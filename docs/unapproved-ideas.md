@@ -127,6 +127,13 @@ pass, after the user decides the last idea of section H.
    - After an approval in the chat, the AI changes the file with no second question.
    - The design has no such prompt. The review of the plan ends with USER-25.
    - The known cost: in the chat, only the rule of the AI stops an edit that nobody approved.
+3. **USER-27: the spec in two passes** (approved on November 28, 2026).
+   - Pass 1: the user approves the user scenarios, and with each scenario the functional
+     requirements that detail it. Pass 2: the non-functional requirements. Both passes use the
+     review document of USER-25.
+   - The user does this one time before the design.
+   - After the UI design (USER-28), the user approves only what changed. A script lists the new,
+     the changed and the removed requirements since the approval.
 
 ### Decided with no work
 
@@ -410,11 +417,7 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
 - **USER-25: one review of the accumulated inputs, in a document for the human.** Approved on
   November 28, 2026, with changes (Part 1).
 - **USER-26: approvals in the chat are enough.** Approved on November 28, 2026 (Part 1).
-- **USER-27: the spec in two passes.** The user approves the user scenarios, and with each
-  scenario, the functional requirements that detail it. Then a second pass approves the
-  non-functional requirements. The user does this only one time before the design, and again
-  after the UI design. Open question: what the approval after the UI design covers (the whole
-  spec again, or only the requirements that the UI design changed).
+- **USER-27: the spec in two passes.** Approved on November 28, 2026 (Part 1).
 - **USER-28: a UI design step.** When the user chose an app that is not CLI only, the workflow
   adds a UI design step. The flow of a version: spec, then design and UI design, then plan.
 - **USER-29: the flow starts from the next version, and the dashboard shows where the user is.**
@@ -441,7 +444,7 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
 - The user's list of November 21, 2026 -> USER-12 to USER-24, no rank (section G). All of them
   are decided (Part 1).
 - The user's notes of B3, November 28, 2026 -> USER-25 to USER-29, no rank (section H).
-  USER-25 and USER-26 are approved (Part 1). USER-27 to USER-29 are open.
+  USER-25 to USER-27 are approved (Part 1). USER-28 and USER-29 are open.
 
 The user decided ranks 1 to 12 on November 20, 2026, and ranks 13 to 21 on November 22, 2026
-(Part 1). Part 2 holds the open ideas USER-27 to USER-29 (section H).
+(Part 1). Part 2 holds the open ideas USER-28 and USER-29 (section H).
