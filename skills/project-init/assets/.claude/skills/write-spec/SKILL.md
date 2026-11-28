@@ -40,6 +40,23 @@ Preserve the project's ID convention, EARS syntax, and approval rules. For an
 approved spec, propose a requirement change before applying it. Do not treat
 permission to draft a spec as approval of its requirements.
 
+## Put decisions to the user
+
+These rules hold in every run: an interview, a draft, and a review. An open item is anything
+that needs the user's answer: a question, a decision, an inferred requirement to confirm, or an
+acceptance example to review.
+
+While open items remain, each message puts one of them to the user, then waits. The message has
+these parts, in this order, and no others:
+
+1. After a draft only: one line that says what changed, as counts.
+2. The item, with its place when the items are a known list ("Item 3 of 14"). One item is one
+   question or decision, or at most 5 inferred requirements or examples of one topic.
+3. For a decision between options: your recommendation, with brief pros and cons.
+4. One question about this item.
+5. When files changed: the end report, where "Assumptions and open questions" is the number of
+   open items. The other items stay in the spec.
+
 ## Run an adaptive interview
 
 Ask one focused question per message, then wait. Use plain language and the user's
@@ -167,8 +184,8 @@ Stop the interview when the next stage has enough confirmed information and no
 unresolved decision would materially change it. Do not use a numerical confidence
 score, fixed question quota, or the presence of template headings as the completion test.
 
-Present the spec for human review, with its main decisions and remaining open items.
-Record approval only when the user gives it for the actual contents. Do not repeat
-confirmation requests for decisions already approved. Report a draft honestly if approval
-is absent. Do not start architecture, planning, coding, or dependency installation.
-After approval, tell the user the next step is `/write-design`.
+Present the spec for human review, with its main decisions. Close what is still open by the rules
+of "Put decisions to the user". Record approval only when the user gives it for the actual
+contents. Do not repeat confirmation requests for decisions already approved. Report a draft
+honestly if approval is absent. Do not start architecture, planning, coding, or dependency
+installation. After approval, tell the user the next step is `/write-design`.

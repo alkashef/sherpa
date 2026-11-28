@@ -159,7 +159,8 @@ effort `medium` unless the step says otherwise.
     unclear questions. On November 25, 2026, before the interview, old personal copies of the
     project skills were found and moved away (C1, row B3). On November 28, 2026, during the
     spec interview, the user noted three faults (C1, rows B3). By the user's decision, they are
-    repaired after B3, so that the interview runs on one version of the skills.
+    repaired after B3, so that the interview runs on one version of the skills. After the
+    interview, on the same day, the user started the repairs while the run of B3 goes on.
   - Done on: ____ README record in commit: ____
 - [x] **B4. A real GitHub run: the two workflows, `/find-bugs` and a release.** Needs approval:
   it creates a private repository on the user's GitHub account. Push the project of B1 or B3 to
@@ -272,7 +273,7 @@ effort `medium` unless the step says otherwise.
   | B3 | Step 1 of `SKILL.md` of `/project-init` ran plain `python` for `--list-modules`, and on this machine it is the Microsoft Store stub (exit code 9009). The fallback to the Python of Miniconda was written only in step 2. It is now before step 1, and a test checks the order | "/project-init finds a working Python before its first command (B3)" |
   | B3 | `dashboard.py` stopped with WinError 10013 when another program held port 8765 (Windows reports a held port so, not as "in use"). With no `--port`, it now falls back to a free port; with `--port`, it stops with a clear message. It no longer sets `SO_REUSEADDR` on Windows, where that let it share a port that another dashboard held | "The dashboard falls back to a free port when 8765 is taken" |
   | B3 | The consistency lines of the dashboard read "milestone milestone M1 in plan.md": `spec_coverage.py` writes "milestone M1", and the dashboard named the ID again with its kind | "The dashboard no longer writes "milestone milestone"" |
-  | B3 | The user's note of November 28, 2026: the interview put its questions all at once, not one at a time. `/write-spec` already says one question at a time, so the skill did not keep its own rule. Open: the user decided to repair it after B3 | ____ |
+  | B3 | The user's note of November 28, 2026: the interview put its questions all at once, not one at a time. The transcript of November 26 shows it: after `/write-spec draft the requirements from what I approved`, one reply asked the user to check 12 inferred requirements, decide 2 data problems and review 3 sections, and reported 14 new open items. Cause: "one question per message" stood only under the interview, and the finishing step said to present the remaining open items. Repaired on November 28, 2026: a section "Put decisions to the user" for each run, by the user's choice (one decision per message, reviews of at most 5 of one topic, a count and no list). Checked in real sonnet sessions on a small invented project. The old skill did not repeat the full bulk reply: each of 6 drafts ended with one question, but named other open items too. Of 3 drafts of the new skill, none listed them; 2 named one other point in passing, and 1 asked two things in one message. In 3 reviews, it gave 3 requirements of one topic with the count | "/write-spec puts one open item in each message (B3)" |
   | B3 | The user's note of November 28, 2026: the replies to the user must be much more concise. Open: repaired after B3, by the user's decision | ____ |
   | B3 | The user's note of November 28, 2026: the report at the end of a task (Files changed, Tests added or updated, Tests run, Assumptions and open questions, TLDR) keeps a section that is empty or "none". A section with nothing in it must not appear. Open: repaired after B3, by the user's decision | ____ |
   | ____ | ____ | ____ |
