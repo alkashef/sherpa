@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="cf01b3c52252da4f118ba6a5c7c5df7a04827afd81a708aa1aab958444a29793">
+<meta name="workflow-md-sha256" content="42aae74a215a28996406b5adc5b9cb5dd6352ca76250acb5c5d7dd083af269a4">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then two rows of four cards that snake. Top row left to right (setup
@@ -492,9 +492,19 @@
             'Marks the file `Status: Draft`.'
           ]),
           p('For an approved spec, it proposes each change first.')],
+        ['UI design',
+          p('For an app with a user interface (UI design `yes` in section 1 of the spec), `/write-ui` runs on the draft before the approval:'),
+          ol([
+            'Lists one screen for each place where a user does a task of a scenario.',
+            'Writes one plain HTML file for each screen in `docs/reference/ui/`, with no script and no link to another file.',
+            'Writes the requirements that a screen needs into the draft.',
+            'Writes the index `docs/reference/ui/ui.md` last.'
+          ]),
+          p('The human approves the spec and its screens together. With claude.ai, the screens can start on a design canvas. Without it, the human sees them on the dashboard.')],
         ['Output',
           ul([
             '`docs/spec.md`',
+            '`docs/reference/ui/`: the screens and `ui.md`, for an app with a user interface',
             'The status becomes `Approved` when the human approves.',
             'The test session writes the tests from the requirements and examples of the spec. Each example gets a test.'
           ])],

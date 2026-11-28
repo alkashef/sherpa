@@ -1,6 +1,6 @@
 ---
 name: project-init
-description: Set up the current folder as a new project from the golden templates and push it to GitHub. Run it in a new, empty project folder that is open in VS Code. Builds CLAUDE.md, the path-scoped rules, docs/ (workflow, spec, design, plan, unapproved ideas), the /sherpa, /write-spec, /write-design, /write-plan, /write-tests, /code-review-sherpa and /find-bugs skills, README, tool configs and starting folders, then commits, creates the GitHub repository, pushes, and creates a conda environment with the project's name. Use whenever the user wants to start, init, bootstrap or scaffold a new project or repo, or says "new project", even if they do not mention GitHub or the docs. Not for adding files to an existing project.
+description: Set up the current folder as a new project from the golden templates and push it to GitHub. Run it in a new, empty project folder that is open in VS Code. Builds CLAUDE.md, the path-scoped rules, docs/ (workflow, spec, design, plan, unapproved ideas), the /sherpa, /write-spec, /write-ui, /write-design, /write-plan, /write-tests, /code-review-sherpa and /find-bugs skills, README, tool configs and starting folders, then commits, creates the GitHub repository, pushes, and creates a conda environment with the project's name. Use whenever the user wants to start, init, bootstrap or scaffold a new project or repo, or says "new project", even if they do not mention GitHub or the docs. Not for adding files to an existing project.
 ---
 
 # Project init
@@ -110,6 +110,8 @@ the Python of Miniconda, `$env:LOCALAPPDATA\miniconda3\python.exe` or
    - In the new session, type `/sherpa`. It reads the state of the docs, names the next step of
      `docs/workflow.md`, and starts that step's skill: first `/write-spec`, which interviews the
      user about the project, starting from the purpose given here, and writes `docs/spec.md`.
+     For an app with a user interface, `/write-ui` then designs its screens in
+     `docs/reference/ui/`, and the user approves the spec with them.
      When the user approves the spec, `/write-design` writes `docs/design.md`, and when the user
      approves the design, `/write-plan` writes the milestones in `docs/plan.md`. `/sherpa` runs one
      step, then stops: run it again for the next one.

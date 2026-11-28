@@ -84,6 +84,7 @@ The approved changes are built. Their first text is in the git history of this f
 | 51 | The rules of `llm` load for `prompts/**` and every file of `src/`, not only for `src/**/llm*`, because the design may give the client of the model any name. A real session showed it: one that read only `src/model_client.py` got the LLM rules with the new paths, and not with the old ones | RUN-18 (option A), approved on November 24, 2026 |
 | 52 | No session reads `config/.env`. Deny rules refuse the Read tool for any `.env` file, and `cat`, `type`, `more`, `head`, `tail` and `grep` (also `Get-Content`, `gc` and `Select-String` in PowerShell) on a path that ends in `.env`. `config/.env.example` stays readable. Security and privacy says it, and the rule to add a setting tells the user to add the key to `config/.env`. Real sessions with a fake key showed it: with the old deny rules the Read tool and `Get-Content` put the key in the transcript, and with the new ones each of 5 reads was refused, also with the rule line removed. `workflow.md`, the page and the README say it | RUN-19 (option A), approved on November 25, 2026 |
 | 53 | `settings.json` no longer asks before an edit of `docs/spec.md`: an approval in the chat is enough, and the AI makes the edit with no second question (`/write-spec`, `workflow.md`). The runner denies `Edit(./docs/spec.md)` to its test and build sessions (the review sessions deny every edit), and keeps its check that compares the spec with the base branch. A real session with the flags of a build session was refused the edit, and the same session without that deny made it. The page and the README say it | USER-26 (option A), approved on November 28, 2026 |
+| 54 | The project skill `/write-ui`: on a draft spec with no open question and UI design `yes`, it writes one plain HTML file for each screen in `docs/reference/ui/` (no script, no link to another file), the requirements that the screens need into the draft as `Proposed`, and the index `ui.md` last; it commits, starts the dashboard and gives the link of the spec review. `/sherpa` routes to it, `/write-spec` hands off to it, and `/write-design` reads the screens. A real session checked it, without claude.ai. `workflow.md`, the page and the README say it | USER-28 (option A), approved on November 28, 2026 |
 
 One real run followed on November 21, 2026 (README, "Checked in real Claude Code sessions"). It
 proved the condition of the user's decision on rank 3: a `claude -p` session runs the built-in
@@ -147,18 +148,7 @@ claude.ai account ("sherpa dashboard").
    - Decided on November 28, 2026: `spec_coverage.py --consistency` refuses an approved spec whose
      table "Open questions" has rows. Section 8 of the spec holds two tables: "Assumptions" and
      "Open questions".
-3. **USER-28: a UI design step** (approved on November 28, 2026, option A).
-   - Each app that is not command-line only gets the step.
-   - The order of a version: version, spec draft, UI design, spec review, design, design review,
-     plan, build, release.
-   - The approved screens are saved in the project, in `docs/reference/ui/`.
-   - The design review shows the approved UI and asks for no second approval, by USER-26.
-   - Decided on November 28, 2026: a new project skill `/write-ui` runs the step, and `/sherpa`
-     routes to it. The saved screens are always plain HTML files that open alone in a browser,
-     one for each screen, with an index `docs/reference/ui/ui.md` (the screens, the date, the
-     canvas link if any). With claude.ai, `/write-ui` can design on a canvas and then writes the
-     files. Without it, `/write-ui` writes the files and the user sees them on the dashboard.
-4. **USER-29: the flow starts from the next version** (approved on November 28, 2026, option A,
+3. **USER-29: the flow starts from the next version** (approved on November 28, 2026, option A,
    with the user's rule).
    - The first step defines the next version: a short block in `docs/spec.md` with its name,
      such as v2, what is in scope and what is out of scope. The spec review of USER-25 shows it.
@@ -171,6 +161,8 @@ claude.ai account ("sherpa dashboard").
      question.
    - The dashboard shows the stages of each version and marks the stage of the user. An app that
      is command-line only has no UI design stage.
+   - The order of a version (USER-28): version, spec draft, UI design, spec review, design,
+     design review, plan, build, release.
    - Decided on November 28, 2026: the version block is section 1 of `docs/spec.md`, with the
      entries Name, UI design (`yes` or `no`), In scope and Out of scope. One release ends its
      version: `release.py` writes the name in a column Name of `docs/releases.md` and refuses a

@@ -1,6 +1,6 @@
 ---
 name: sherpa
-description: The way into spec-driven development (SDD) in this repo. Reads the state of docs/spec.md, docs/design.md, docs/plan.md and docs/unapproved-ideas.md and what the user asks, names the step of docs/workflow.md that comes next, and starts that one skill (/write-spec, /write-design, /write-plan, a milestone with /write-tests, or /find-bugs before a release). Use when the user asks for a new feature, a change, a fix of any size, the next step, to build or run milestones, to note or take up an idea, or where the project stands, even if they do not name a skill. Runs one step, then stops.
+description: The way into spec-driven development (SDD) in this repo. Reads the state of docs/spec.md, docs/design.md, docs/plan.md and docs/unapproved-ideas.md and what the user asks, names the step of docs/workflow.md that comes next, and starts that one skill (/write-spec, /write-ui, /write-design, /write-plan, a milestone with /write-tests, or /find-bugs before a release). Use when the user asks for a new feature, a change, a fix of any size, the next step, to build or run milestones, to note or take up an idea, or where the project stands, even if they do not name a skill. Runs one step, then stops.
 ---
 
 # Sherpa
@@ -34,6 +34,7 @@ the user that one question before you route.
 | The user asks for | Step | Skill |
 | --- | --- | --- |
 | New or changed behavior, or a fix where the spec is silent or wrong | 1. Spec | `/write-spec` |
+| The screens of an app with a user interface, on a draft spec | 1. Spec: UI design | `/write-ui` |
 | A change of architecture, data, interfaces, settings or libraries, with no change of behavior | 2. Design | `/write-design` |
 | Milestones for an approved spec and design | 3. Plan | `/write-plan` |
 | A fix of any size, of behavior the spec already states | 3. Plan: one fix milestone | `/write-plan` |
@@ -54,7 +55,9 @@ Never build, plan or design from an idea that did not pass its step's approval.
 
 The loop runs in order. Before you start a step, check that the steps before it are done:
 
-1. A spec in `Draft` comes first: resume `/write-spec`, or ask the user to approve it.
+1. A spec in `Draft` comes first: resume `/write-spec` while its table "Open questions" has
+   a row. With no open question, UI design `yes` in its section 1 and no
+   `docs/reference/ui/ui.md`, start `/write-ui`. Else ask the user to approve it.
 2. A design that is stale for the approved spec, or that has a `Proposed` decision or an open
    design question, comes next: `/write-design`.
 3. A plan that is missing for an approved design comes next: `/write-plan`.

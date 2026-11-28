@@ -279,7 +279,7 @@ def test_the_spec_review_copies_the_scenarios_requirements_and_screens(project: 
     )
     assert "PAY-002 The system shall refuse a payment over the limit." in text
     assert "NFR-001 The system shall record a payment within 1 second." in text
-    assert "<iframe src='docs/reference/ui/pay.html' sandbox='allow-scripts'" in review
+    assert "<iframe src='docs/reference/ui/pay.html' sandbox=''" in review
     # The examples, the withdrawn rows and the bullets of a scenario block are left out.
     assert "A payment of 10" not in text
     assert "PAY-003" not in text

@@ -191,4 +191,7 @@ Present the spec for human review, with its main decisions. Close what is still 
 of "Put decisions to the user". Record approval only when the user gives it for the actual
 contents. Do not repeat confirmation requests for decisions already approved. Report a draft
 honestly if approval is absent. Do not start architecture, planning, coding, or dependency
-installation. After approval, tell the user the next step is `/write-design`.
+installation. For an app with a user interface (UI design `yes`), the screens come before
+the approval: when the draft has no open question, the next step is `/write-ui`, and the
+user approves the spec with its screens. After approval, tell the user the next step is
+`/write-design`.

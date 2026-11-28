@@ -189,7 +189,7 @@ def project_skills() -> list[Path]:
     return sorted(p for p in (bi.assets_dir() / ".claude" / "skills").iterdir() if p.is_dir())
 
 
-def test_project_skills_are_the_seven_slash_commands() -> None:
+def test_project_skills_are_the_eight_slash_commands() -> None:
     names = [p.name for p in project_skills()]
     assert names == [
         "code-review-sherpa",
@@ -199,6 +199,7 @@ def test_project_skills_are_the_seven_slash_commands() -> None:
         "write-plan",
         "write-spec",
         "write-tests",
+        "write-ui",
     ]
 
 
@@ -233,6 +234,27 @@ def test_the_workflow_and_the_skills_hand_off_to_each_other() -> None:
     assert "/write-spec" in (skills / "write-design" / "SKILL.md").read_text(encoding="utf-8")
 
 
+def test_the_ui_design_step_sits_between_the_draft_and_the_approval() -> None:
+    # USER-28: /write-ui runs on the draft spec of an app with a user interface, saves plain HTML
+    # screens and the index that the dashboard reads, and the design reads them.
+    ui = skill_text("write-ui")
+    for text in (
+        "`Status` is `Draft`",
+        "UI design `yes`",
+        "docs/reference/ui/ui.md",
+        "no script",
+        "python scripts/dashboard.py --background",
+        "Never set `Status` to `Approved` yourself.",
+    ):
+        assert text in ui, text
+    assert "/write-ui" in skill_text("write-spec")
+    assert "docs/reference/ui/ui.md" in skill_text("write-design")
+    assert "`/write-ui` designs the screens on the draft" in workflow_text()
+    dashboard = (bi.assets_dir() / "scripts" / "dashboard.py").read_text(encoding="utf-8")
+    assert 'UI_INDEX = f"{UI_DIR}/ui.md"' in dashboard
+    assert 'UI_DIR = "docs/reference/ui"' in dashboard
+
+
 def test_no_asset_mentions_the_inbox() -> None:
     # The inbox was replaced by /write-spec.
     sources = [bi.assets_dir() / "CLAUDE_GOLDEN.md", *(bi.assets_dir() / "docs").glob("*.md")]
@@ -264,6 +286,7 @@ def test_sherpa_is_the_way_in_and_routes_to_every_other_skill() -> None:
     assert "`/sherpa` is the way in" in workflow_text()
     skills = (
         "/write-spec",
+        "/write-ui",
         "/write-design",
         "/write-plan",
         "/write-tests",

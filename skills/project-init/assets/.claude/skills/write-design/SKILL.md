@@ -11,6 +11,7 @@ Treat this as an adaptation of ADD, not the official method or a guarantee of te
 ## Establish the baseline
 
 - Read project instructions, applicable rules, `docs/workflow.md`, `docs/spec.md`, and the current `docs/design.md`.
+- Read `docs/reference/ui/ui.md` and its screens when they exist. `/write-ui` made them, and the user approved them with the spec: design the components that serve them, and do not ask for a second approval of a screen.
 - Read existing code, manifests, and tests when available. Distinguish an implemented fact from a proposed design.
 - Use the project's paths and conventions. Default to `docs/design.md` when none exist.
 - Identify whether the request creates, resumes, reviews, or amends a design. Preserve unrelated decisions and user edits.

@@ -737,7 +737,7 @@ def screen_figures(names: list[str]) -> str:
     if not names:
         return quiet(f"No screen is saved in {UI_DIR}/ yet.")
     figures = "".join(
-        f"<figure><iframe src='{UI_DIR}/{escape(name)}' sandbox='allow-scripts' loading='lazy' "
+        f"<figure><iframe src='{UI_DIR}/{escape(name)}' sandbox='' loading='lazy' "
         f"title='{escape(name)}'></iframe><figcaption><a href='{UI_DIR}/{escape(name)}' "
         f"target='_blank' rel='noopener'>{escape(name)}</a></figcaption></figure>"
         for name in names

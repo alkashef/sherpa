@@ -162,6 +162,7 @@ def test_build_writes_the_project_skills(tmp_path: Path) -> None:
     skills = (
         "sherpa",
         "write-spec",
+        "write-ui",
         "write-design",
         "write-plan",
         "write-tests",
