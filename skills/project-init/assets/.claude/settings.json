@@ -34,7 +34,6 @@
       "PowerShell(git branch -d milestone/*)"
     ],
     "ask": [
-      "Edit(/docs/spec.md)",
       "Edit(/docs/workflow.md)",
       "Edit(/CLAUDE.md)",
       "Edit(/.claude/settings.json)",

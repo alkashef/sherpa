@@ -83,6 +83,7 @@ The approved changes are built. Their first text is in the git history of this f
 | 50 | The budget ceiling of the live checks is an amount and a currency, such as `5 USD`. `live_checks.py` runs the tests only when the entry starts with one (text after it is a note for people), and else prints "not run" with the reason. The tests get the amount in `LIVE_BUDGET_CEILING` and the currency in `LIVE_BUDGET_CURRENCY`. The template of `workflow.md`, `/write-plan`, `/write-tests`, the page and the README say it | RUN-17 (option A), approved on November 24, 2026 |
 | 51 | The rules of `llm` load for `prompts/**` and every file of `src/`, not only for `src/**/llm*`, because the design may give the client of the model any name. A real session showed it: one that read only `src/model_client.py` got the LLM rules with the new paths, and not with the old ones | RUN-18 (option A), approved on November 24, 2026 |
 | 52 | No session reads `config/.env`. Deny rules refuse the Read tool for any `.env` file, and `cat`, `type`, `more`, `head`, `tail` and `grep` (also `Get-Content`, `gc` and `Select-String` in PowerShell) on a path that ends in `.env`. `config/.env.example` stays readable. Security and privacy says it, and the rule to add a setting tells the user to add the key to `config/.env`. Real sessions with a fake key showed it: with the old deny rules the Read tool and `Get-Content` put the key in the transcript, and with the new ones each of 5 reads was refused, also with the rule line removed. `workflow.md`, the page and the README say it | RUN-19 (option A), approved on November 25, 2026 |
+| 53 | `settings.json` no longer asks before an edit of `docs/spec.md`: an approval in the chat is enough, and the AI makes the edit with no second question (`/write-spec`, `workflow.md`). The runner denies `Edit(./docs/spec.md)` to its test and build sessions (the review sessions deny every edit), and keeps its check that compares the spec with the base branch. A real session with the flags of a build session was refused the edit, and the same session without that deny made it. The page and the README say it | USER-26 (option A), approved on November 28, 2026 |
 
 One real run followed on November 21, 2026 (README, "Checked in real Claude Code sessions"). It
 proved the condition of the user's decision on rank 3: a `claude -p` session runs the built-in
@@ -136,15 +137,7 @@ claude.ai account ("sherpa dashboard").
      other tabs and "Needs you" go: the plan opens under Plan, the blocked milestones, decisions
      and findings under Build, the releases under Release. A review stage opens with a second
      panel that folds and lists its parts. The skill opens the review page.
-2. **USER-26: approvals in the chat are enough** (approved on November 28, 2026, option A).
-   - `settings.json` no longer asks before an edit of `docs/spec.md`.
-   - The runner denies the edit of `docs/spec.md` in each of its sessions
-     (`--disallowedTools`), and keeps its check that compares the spec with the base branch. Show
-     it in a real session.
-   - After an approval in the chat, the AI changes the file with no second question.
-   - The design has no such prompt.
-   - The known cost: in the chat, only the rule of the AI stops an edit that nobody approved.
-3. **USER-27: one approval of the spec** (approved on November 28, 2026; on the same day the user
+2. **USER-27: one approval of the spec** (approved on November 28, 2026; on the same day the user
    replaced the two passes with one approval, because three approvals of one spec are too many).
    - The AI writes the whole spec as a draft: the version, the scenarios, the functional and the
      non-functional requirements, one question at a time.
@@ -154,7 +147,7 @@ claude.ai account ("sherpa dashboard").
    - Decided on November 28, 2026: `spec_coverage.py --consistency` refuses an approved spec whose
      table "Open questions" has rows. Section 7 of the spec holds two tables: "Assumptions" and
      "Open questions".
-4. **USER-28: a UI design step** (approved on November 28, 2026, option A).
+3. **USER-28: a UI design step** (approved on November 28, 2026, option A).
    - Each app that is not command-line only gets the step.
    - The order of a version: version, spec draft, UI design, spec review, design, design review,
      plan, build, release.
@@ -165,7 +158,7 @@ claude.ai account ("sherpa dashboard").
      one for each screen, with an index `docs/reference/ui/ui.md` (the screens, the date, the
      canvas link if any). With claude.ai, `/write-ui` can design on a canvas and then writes the
      files. Without it, `/write-ui` writes the files and the user sees them on the dashboard.
-5. **USER-29: the flow starts from the next version** (approved on November 28, 2026, option A,
+4. **USER-29: the flow starts from the next version** (approved on November 28, 2026, option A,
    with the user's rule).
    - The first step defines the next version: a short block in `docs/spec.md` with its name,
      such as v2, what is in scope and what is out of scope. The spec review of USER-25 shows it.

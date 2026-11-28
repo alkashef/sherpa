@@ -38,7 +38,9 @@ Do not inspect unrelated user data. Request a relevant, redacted example when ne
 
 Preserve the project's ID convention, EARS syntax, and approval rules. For an
 approved spec, propose a requirement change before applying it. Do not treat
-permission to draft a spec as approval of its requirements.
+permission to draft a spec as approval of its requirements. When the user approves in
+the chat, edit `docs/spec.md` at once. Do not ask again: no settings rule asks before
+that edit.
 
 ## Put decisions to the user
 

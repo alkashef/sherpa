@@ -184,8 +184,11 @@ SESSION_RETEST: Final = "retest"  # a test session with the user's decision on a
 # A test session may not read the code: its tests come from the spec and the design. A Read rule
 # with a path also covers Grep and Glob, and an Edit rule with a path also covers Write: claude
 # warns about a Grep, Glob or Write rule with a path, because it matches nothing.
-TEST_SESSION_DENIED: Final = ("Read(./src/**)",)
-BUILD_SESSION_DENIED: Final = ("Edit(./tests/**)",)
+# No session edits the spec: settings.json does not ask before that edit, because an approval
+# in the chat is enough (USER-26), so the runner denies it to each session that may edit.
+SPEC_EDIT: Final = "Edit(./docs/spec.md)"
+TEST_SESSION_DENIED: Final = ("Read(./src/**)", SPEC_EDIT)
+BUILD_SESSION_DENIED: Final = ("Edit(./tests/**)", SPEC_EDIT)
 REVIEW_SESSION_DENIED: Final = ("Edit", "Write", "NotebookEdit")  # it changes no file
 DENIED_TOOLS: Final = {
     SESSION_TEST: TEST_SESSION_DENIED,
@@ -892,7 +895,7 @@ BUILD_INTRO: Final = (
 )
 BUILD_RULES: Final = (
     "Rules:",
-    "(a) never edit docs/spec.md: a settings rule denies that edit in an unattended run;",
+    "(a) never edit docs/spec.md: the runner denies that edit to each session;",
     "(b) in docs/plan.md, when the gate passes, delete the block of M<n> and its row in",
     'the table "Milestones at a glance", and edit nothing else in the plan;',
     "(c) do that edit before the commit so the commit includes it;",
@@ -1190,7 +1193,8 @@ def session_command(row: Row, kind: str) -> list[str]:
     Args:
         row: The milestone; its model and effort go to claude.
         kind: SESSION_TEST (may not read the code in src/), SESSION_BUILD or SESSION_REPAIR (may
-            not edit tests/), SESSION_REVIEW or SESSION_REVIEW_LAST (may not edit any file).
+            not edit tests/), SESSION_REVIEW or SESSION_REVIEW_LAST (may not edit any file). No
+            session may edit docs/spec.md.
 
     Returns:
         The command; --disallowedTools comes last, because it takes every argument after it.

@@ -159,12 +159,14 @@ def test_the_skill_finds_a_working_python_before_its_first_python_command() -> N
     assert text.index(r"miniconda3\python.exe") < first_command
 
 
-def test_the_spec_and_the_workflow_ask_before_an_edit() -> None:
+def test_the_workflow_asks_before_an_edit_and_the_spec_does_not() -> None:
     # An ask rule refuses when nobody can answer, so an unattended milestone cannot change the
-    # requirements or the rules it works under (docs/workflow.md, Approval).
+    # rules it works under. The spec has no ask rule: an approval in the chat is enough
+    # (USER-26), and the runner denies the edit of the spec to its sessions.
     settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))
     ask = settings["permissions"]["ask"]
-    assert [f for f in ("docs/spec.md", "docs/workflow.md") if f"Edit(/{f})" not in ask] == []
+    assert "Edit(/docs/workflow.md)" in ask
+    assert "Edit(/docs/spec.md)" not in ask
 
 
 def test_every_section_id_is_unique() -> None:
