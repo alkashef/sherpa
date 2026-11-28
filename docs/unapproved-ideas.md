@@ -143,6 +143,20 @@ pass, after the user decides the last idea of section H.
      starts.
    - The design review of USER-25 shows the approved UI and asks for no second approval, by
      USER-26. Claude stated this reading when it recorded the decision.
+5. **USER-29: the flow starts from the next version** (approved on November 28, 2026, option A,
+   with the user's rule).
+   - The first step defines the next version: a short block in `docs/spec.md` with its name,
+     such as v2, what is in scope and what is out of scope. The spec review of USER-25 shows it.
+   - A release keeps its date number, and also records the name of the version.
+   - Each stage asks the user for all its input before the next stage starts. Nothing is left
+     for later, so `/write-spec` no longer defers an open question.
+   - No going back: the user does not open an approved stage again for a new wish. The wish
+     goes to the next version.
+   - A real fault, which makes the work wrong or impossible, comes back to the user as one
+     question. The changes that the UI design makes to the spec stay allowed (USER-28).
+   - The dashboard shows the workflow diagram of each version, and marks the stage of the user:
+     version, spec, UI design, design, plan, build, release. An app that is command-line only
+     has no UI design stage.
 
 ### Decided with no work
 
@@ -420,7 +434,7 @@ on the quality of the code. A walk-through item can hold more than one idea.
 
 The user gave these notes on November 28, 2026, after the B3 interview (spec, design and plan of
 the unison project), while its milestones ran. Their goal: the user interacts less with the AI,
-with fewer iterations in the chat. Nobody approved them. The three faults that the user noted on
+with fewer iterations in the chat. The user decided them that day (Part 1). The three faults of
 the same day are not here: they are rows of C1 in `completion-plan.md`.
 
 - **USER-25: one review of the accumulated inputs, in a document for the human.** Approved on
@@ -429,9 +443,7 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
 - **USER-27: the spec in two passes.** Approved on November 28, 2026 (Part 1).
 - **USER-28: a UI design step.** Approved on November 28, 2026 (Part 1).
 - **USER-29: the flow starts from the next version, and the dashboard shows where the user is.**
-  The flow starts with a definition of the next version. The dashboard shows the workflow diagram
-  of each version, for example for v1: spec > design + UI design > plan, and highlights the stage
-  that the user is in for that version.
+  Approved on November 28, 2026 (Part 1).
 
 ---
 
@@ -452,7 +464,7 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
 - The user's list of November 21, 2026 -> USER-12 to USER-24, no rank (section G). All of them
   are decided (Part 1).
 - The user's notes of B3, November 28, 2026 -> USER-25 to USER-29, no rank (section H).
-  USER-25 to USER-28 are approved (Part 1). USER-29 is open.
+  All five are approved (Part 1).
 
 The user decided ranks 1 to 12 on November 20, 2026, and ranks 13 to 21 on November 22, 2026
-(Part 1). Part 2 holds the open idea USER-29 (section H).
+(Part 1). The user decided USER-25 to USER-29 on November 28, 2026. Part 2 holds no open idea.
