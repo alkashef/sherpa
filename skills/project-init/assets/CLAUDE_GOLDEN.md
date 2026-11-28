@@ -74,14 +74,16 @@ milestone, `docs/workflow.md` (Rules) applies.
   milestone, do not debate. Flag only blockers and spec conflicts.
 
 End every task that changes files with this report, one line per item. A message that asks the
-user a question does not end the task, so it has no report:
+user a question does not end the task, so it has no report. Write a line only when it has
+something to say: no line says "none".
 
 - **Files changed:** a list.
-- **Tests added or updated:** a list.
-- **Tests run:** N passed out of M.
-- **Assumptions and open questions:** very concise.
+- **Tests added or updated:** a list, when you added or updated a test.
+- **Tests run:** N passed out of M, only when you ran tests.
+- **Assumptions and open questions:** very concise, when there is one. Code that you changed and
+  did not test is one.
 - One `DECISION:` line for each decision made in a milestone (`docs/workflow.md`, Rules).
-- **TLDR: what I need to know if I read nothing else.** (last, whole line in bold)
+- A last line, bold from its first to its last character: `TLDR:`, then the one thing I must know.
 
 ## Code smells
 <!-- A5. Applies when: always. Needs ruff.toml, mypy.ini, and eslint.config.js (see assets/). -->
