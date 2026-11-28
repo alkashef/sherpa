@@ -119,6 +119,14 @@ pass, after the user decides the last idea of section H.
      (settled with USER-28). The external services, if any: each service, the data that it gets
      and its cost. `docs/design.md` needs a table of the libraries and a part for the services.
    - No review of the plan. A blocked milestone still comes to the user.
+2. **USER-26: approvals in the chat are enough** (approved on November 28, 2026, option A).
+   - `settings.json` no longer asks before an edit of `docs/spec.md`.
+   - The runner denies the edit of `docs/spec.md` in each of its sessions
+     (`--disallowedTools`), and keeps its check that compares the spec with the base branch. Show
+     it in a real session.
+   - After an approval in the chat, the AI changes the file with no second question.
+   - The design has no such prompt. The review of the plan ends with USER-25.
+   - The known cost: in the chat, only the rule of the AI stops an edit that nobody approved.
 
 ### Decided with no work
 
@@ -401,9 +409,7 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
 
 - **USER-25: one review of the accumulated inputs, in a document for the human.** Approved on
   November 28, 2026, with changes (Part 1).
-- **USER-26: approvals in the chat are enough.** When the user approves the spec text in the chat,
-  the user does not approve the changes to `docs/spec.md` again: the chat already approved them.
-  The same applies to the design and the plan.
+- **USER-26: approvals in the chat are enough.** Approved on November 28, 2026 (Part 1).
 - **USER-27: the spec in two passes.** The user approves the user scenarios, and with each
   scenario, the functional requirements that detail it. Then a second pass approves the
   non-functional requirements. The user does this only one time before the design, and again
@@ -435,7 +441,7 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
 - The user's list of November 21, 2026 -> USER-12 to USER-24, no rank (section G). All of them
   are decided (Part 1).
 - The user's notes of B3, November 28, 2026 -> USER-25 to USER-29, no rank (section H).
-  USER-25 is approved (Part 1). USER-26 to USER-29 are open.
+  USER-25 and USER-26 are approved (Part 1). USER-27 to USER-29 are open.
 
 The user decided ranks 1 to 12 on November 20, 2026, and ranks 13 to 21 on November 22, 2026
-(Part 1). Part 2 holds the open ideas USER-26 to USER-29 (section H).
+(Part 1). Part 2 holds the open ideas USER-27 to USER-29 (section H).
