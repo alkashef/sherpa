@@ -64,10 +64,10 @@ plan only. Do not write code, install dependencies, or start a milestone.
    one, stop and propose the spec or design change for approval. For a decision the design leaves
    open, the milestone's session decides and records it (`docs/workflow.md`, Rules): do not turn it
    into a question.
-8. List the dependencies each milestone first imports. Check that a `Decided` decision in
-   `design.md` names each. Tell the user to approve and install every one before the run: an
-   unattended session cannot install a dependency (`.claude/settings.json` asks first), and one
-   that no `Decided` decision names stops the milestone.
+8. List the dependencies each milestone first imports. Check that the table Libraries of
+   `design.md` names each. Tell the user to install every one before the run: an unattended
+   session cannot install a dependency (`.claude/settings.json` asks first), and one that the
+   table does not name stops the milestone.
 
 ## Choose the model and effort
 

@@ -183,7 +183,7 @@ refuses the commit. `.claude/settings.json` denies a way around the hooks.
 <!-- A10. Applies when: the project uses third-party libraries. Environment commands are in the language sections. -->
 
 - Prefer the standard library. Ask before adding any dependency, and say why the standard library is
-  not enough. One that `docs/design.md` names in a `Decided` decision is approved, and so are the
+  not enough. One that the table Libraries of `docs/design.md` names is approved, and so are the
   check and test tools of the project (pytest, pytest-cov, hypothesis, Playwright). Install only into
   the project's isolated environment, never into the global interpreter or a base environment.
   The language sections say how to list a dependency.
@@ -283,7 +283,8 @@ refuses the commit. `.claude/settings.json` denies a way around the hooks.
 - Never read `config/.env`: what a session reads goes to the AI provider. `config/.env.example`
   names the keys. Deny rules in `.claude/settings.json` block the usual commands that read it.
 - User data stays on the machine. A flow of user data to an external service (an LLM API, Notion, a
-  cloud store) must be listed in `docs/design.md` as a `DEC-NNN` and approved by the user. Servers
+  cloud store) must be a row of the table External services of `docs/design.md`, which the user
+  approves. Servers
   listen on `127.0.0.1` unless the design says otherwise. Telemetry is off. At run time the app
   calls only the services the design lists.
 - Never run, test, or debug against the user's real data. Copy it to a scratch folder, point the

@@ -36,6 +36,9 @@ The script has three modes. It only reads files.
   - A requirement ID of the spec has no test level. The table in the design's section "Test
     design" gives the level. The first cell of a row names the requirement IDs, and the second
     cell names `unit`, `e2e`, `ui` or `live`. A withdrawn requirement needs no level.
+  - The spec is approved (`Status: Approved`) and its table "Open questions" has a row. Each
+    stage asks the user for all its input before the next one starts, so the spec defers no
+    question (USER-29).
 
   For these checks, a withdrawn row of the spec is still a row.
 
@@ -85,6 +88,12 @@ STATUS_CELL = 1  # the cells of a decision row: ID, Status, Decision, Why
 TEST_DESIGN_HEADING = re.compile(r"^## (?:\d+\.\s*)?Test design", re.IGNORECASE)
 SECTION_HEADING = re.compile(r"^#{1,2} ")
 TEST_LEVEL = re.compile(r"\b(?:unit|e2e|ui|live)\b", re.IGNORECASE)
+
+# The spec's table "Open questions" (section 8.2) ends at the next heading. The Status line is
+# near the top of the spec.
+OPEN_QUESTIONS_HEADING = re.compile(r"^#{2,3} (?:[\d.]+\s*)?Open questions\s*$", re.IGNORECASE)
+ANY_SPEC_HEADING = re.compile(r"^#{1,6} ")
+APPROVED_STATUS = re.compile(r"^Status:\s*`?Approved`?\s*$", re.IGNORECASE)
 
 # What a named ID must be. Each text ends the message of a consistency problem.
 REQUIREMENT_ROW = "a requirement row of docs/spec.md"
@@ -475,6 +484,28 @@ def level_problems(spec_ids: list[str], levels: list[list[str]]) -> list[str]:
     ]
 
 
+def open_question_rows(spec_lines: list[str]) -> list[list[str]]:
+    """Return the cells of each body row of the spec's table "Open questions".
+
+    The header row and the separator row are left out, and so is a row with no text.
+    """
+    section = section_lines(spec_lines, OPEN_QUESTIONS_HEADING, ANY_SPEC_HEADING)
+    rows = [cells_of(line) for line in section if line.startswith("|")][2:]
+    return [cells for cells in rows if any(cells)]
+
+
+def open_question_problems(spec_lines: list[str]) -> list[str]:
+    """Return a problem when the spec is approved and its table "Open questions" has a row."""
+    approved = any(APPROVED_STATUS.match(line.strip()) for line in spec_lines)
+    count = len(open_question_rows(spec_lines))
+    if not approved or count == 0:
+        return []
+    return [
+        f"{SPEC_PATH.as_posix()} is approved, and its table Open questions has {count} row(s). "
+        "Ask the user each question, and record the answer in the spec. Nothing is deferred."
+    ]
+
+
 def consistency_problems(root: Path) -> list[str]:
     """Return each problem between the spec, the design and the plan under root.
 
@@ -492,6 +523,7 @@ def consistency_problems(root: Path) -> list[str]:
     problems = design_problems(levels, spec_rows)
     problems += plan_problems(blocks, spec_rows, design_rows)
     problems += proposed_problems(blocks, proposed_decisions(design_lines))
+    problems += open_question_problems(spec_lines)
     return problems + level_problems(spec_ids_of(spec_lines), levels)
 
 

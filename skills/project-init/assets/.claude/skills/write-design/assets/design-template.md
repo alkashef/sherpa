@@ -42,6 +42,26 @@ that it can import, or `none`. `scripts/check.py` fails when the code breaks a r
 | Module | May import |
 | --- | --- |
 
+### 2.5 Libraries
+
+Each third-party library that the code uses, and why and how. A row is the user's approval of the
+library: a milestone that needs a library that this table does not name stops (`docs/workflow.md`,
+Blocked), and no milestone session changes a row. The check and test tools of the project are
+approved without a row. The exact versions stay in the dependency files.
+
+| Library | Why | How it is used |
+| --- | --- | --- |
+
+### 2.6 External services
+
+Each service outside the machine that the app calls, the data that it gets, and its cost. A row is
+the user's approval of that flow of data. A milestone that sends data to a service that this table
+does not name stops, and no milestone session changes a row. With no row, the app calls no
+external service.
+
+| Service | Data it gets | Cost |
+| --- | --- | --- |
+
 ## 3. Data model
 
 One Mermaid `erDiagram`: each entity, with its typed attributes, and the relationships between

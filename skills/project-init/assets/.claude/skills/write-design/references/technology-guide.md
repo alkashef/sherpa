@@ -29,7 +29,7 @@ In project-init, `requirements.txt` or `package.json` owns the installed direct 
 
 Identify existing, approved, proposed, and unverified technologies clearly.
 A proposed library remains proposed until the user grants any required dependency approval.
-A dependency is approved when a `Decided` decision in `docs/design.md` names it. An unattended milestone stops at a library that no `Decided` decision names (`docs/workflow.md`, Blocked).
+A dependency is approved when the table Libraries of `docs/design.md` names it, with why and how it is used. An unattended milestone stops at a library that the table does not name (`docs/workflow.md`, Blocked). An external service is approved the same way, in the table External services, with the data that it gets and its cost.
 
 ## Explain choices to non-programmers
 

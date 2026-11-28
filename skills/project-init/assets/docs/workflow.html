@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="0d8de93affaf034cb7ad6273795fe2a71665e0f4bafc8de176bd735a0321053b">
+<meta name="workflow-md-sha256" content="df9fa7f267b1897921c2ee05434bb5440d2143abadc3731de6c0581d67a0d267">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then two rows of four cards that snake. Top row left to right (setup
@@ -502,6 +502,7 @@
           ul([
             'The runner denies each of its sessions the edit of `spec.md`. In chat, an approval is enough: no settings rule asks again.',
             'A milestone never changes the spec. The runner counts a milestone that changed it as not finished.',
+            '`spec_coverage.py --consistency` fails when an approved spec still has an open question. Nothing is deferred.',
             'For a spec change, the human makes the edit and writes an Approval entry in the plan.'
           ])]
       ]
@@ -518,6 +519,7 @@
             'Draws one diagram of the components and their interfaces.',
             'Draws the data model as one Mermaid `erDiagram`, with the Terms of the glossary.',
             'Lists the module boundaries: which module can import which.',
+            'Lists each library (why and how it is used) and each external service (the data that it gets and its cost) in its table. A row is the human\'s approval.',
             'Gives each requirement a test level (`unit`, `e2e`, `ui` or `live`).',
             'Names every interface that a test needs.',
             'Names a real local part for a test where one exists, and a fake only for an external service.'
@@ -526,7 +528,7 @@
           p('`docs/design.md`, with these sections:'),
           ul([
             'Decisions (`DEC-NNN`)',
-            'Architecture, with the diagram and the module boundaries',
+            'Architecture, with the diagram, the module boundaries, the libraries and the external services',
             'Data model, with the `erDiagram`',
             'Interfaces',
             'Test design',
@@ -544,6 +546,7 @@
             '`check.py` fails when the code imports across a module boundary that the design does not permit.',
             '`spec_coverage.py --consistency` fails when a requirement has no test level.',
             'Only the human makes a decision `Decided`. The runner counts a milestone session that changed a `Decided` row as not finished, unless the session only set its Status to `Superseded`.',
+            'The runner also counts a milestone session that changed a row of the tables Libraries and External services as not finished.',
             'The browser tool is Playwright. Each user scenario of a project with a browser gets a `ui` test.',
             'After the first release, a change that breaks released data or a released interface needs a decision that records the transition.'
           ])]
@@ -577,7 +580,7 @@
             'Every requirement ID in the spec must belong to at least one milestone.',
             '`spec_coverage.py` lists each ID as tested, manual, planned or missing.',
             '`spec_coverage.py --consistency` fails when the plan names an ID that the spec or the design does not have, or names a `Proposed` decision in the Refs of a milestone.',
-            'A `Decided` decision must name each dependency. The human installs it before the run.',
+            'The table Libraries of the design must name each dependency. The human installs it before the run.',
             'The runner reads the table.'
           ])]
       ]
@@ -625,7 +628,7 @@
             'The commit hook is on.',
             'Git is clean.',
             'The branch has an upstream.',
-            '`python scripts/spec_coverage.py --consistency` passes: the spec, the design and the plan agree on each ID, and no milestone names a `Proposed` decision in its Refs.'
+            '`python scripts/spec_coverage.py --consistency` passes: the spec, the design and the plan agree on each ID, no milestone names a `Proposed` decision in its Refs, and an approved spec has no open question.'
           ]),
           p('Sessions run with `bypassPermissions`. Their guard rails are the deny and ask rules of `settings.json`, and the runner denies each session the edit of `spec.md`. Deny rules also block the usual commands that read `config/.env`, which holds the real secrets. A session loads only the settings of the project (`--setting-sources project,local`): the plugins and hooks of the user stay out. It loads no MCP server of the account of the user (`--strict-mcp-config`), only those of the `.mcp.json` of the project.')],
         ['In chat',
@@ -699,7 +702,7 @@
           ul([
             'The pre-commit hook runs the same full check on every commit. It refuses the commit if a check fails.',
             'At each push, the GitHub Actions workflow "Checks" installs the project on a clean machine from its dependency files, and runs the same checks.',
-            'After the build session, the runner compares the hashes of `tests/` and runs the spec coverage itself. It also compares `spec.md` and the `Decided` rows of `design.md` with the base branch.'
+            'After the build session, the runner compares the hashes of `tests/` and runs the spec coverage itself. It also compares `spec.md`, the `Decided` rows of `design.md` and its tables Libraries and External services with the base branch.'
           ])],
         ['Offline',
           ul([
@@ -754,7 +757,7 @@
             'The review session cannot edit: Edit and Write are disallowed. It runs in a worktree that the runner deletes, so a change cannot reach the branch; the log gets a warning.',
             'A fault against a requirement that no test catches is a missing test: the review names a test file for it.',
             'The repair session cannot change `tests/`, and the pre-commit hook runs each check again.',
-            'After a repair, the runner compares the hashes of `tests/` and runs the spec coverage again. A repair that changed a `Decided` row in another way than to set its Status to `Superseded` counts as not finished.'
+            'After a repair, the runner compares the hashes of `tests/` and runs the spec coverage again. A repair that changed a `Decided` row in another way than to set its Status to `Superseded`, or a row of the tables Libraries and External services, counts as not finished.'
           ])],
         ['In chat',
           p('When `/sherpa` builds one milestone in chat, `python scripts/milestones-runner.py --review-only M&lt;n&gt;` is the review session, in a worktree. Its findings about tests go to `--tests-only M&lt;n&gt; --review-findings`.')]
@@ -808,10 +811,10 @@
           ul([
             'A spec change',
             'A forbidden action',
-            'A new flow of user data to an external service',
+            'A flow of user data to a service that the table External services does not name',
             'Real user data',
             'A secret in a committed file',
-            'A dependency that no `Decided` decision names (the check and test tools of the project are approved)',
+            'A library that the table Libraries does not name (the check and test tools of the project are approved)',
             'A change to a test',
             'A finding of the last review that is `high`, or `medium` and names a requirement'
           ]),

@@ -5,15 +5,27 @@ Status: Draft
 What to build. Written with `/write-spec`. Change only with the user's approval. Each requirement is
 in EARS syntax and has an ID that tests cite.
 
-## 1. Purpose and scope
+## 1. Version
+
+The version that this spec defines. `/write-spec` asks for it first. The spec review shows it, and
+`scripts/release.py` writes its name into `docs/releases.md`. UI design is `no` only for an app
+that is command-line only.
+
+- **Name:** v1
+- **UI design:** <yes or no>
+- **In scope:**
+  - <one line for each item>
+- **Out of scope:**
+  - <one line for each item>
+
+## 2. Purpose
 
 The purpose given to `/project-init` is "{{PURPOSE}}".
 
-Record the business problem, affected people, current workaround, desired
-improvement, in-scope work, exclusions, and binding constraints.
-Record how the business outcome will be evaluated when applicable.
+Record the business problem, affected people, current workaround, desired improvement, and binding
+constraints. Record how the business outcome will be evaluated when applicable.
 
-## 2. Roles and glossary
+## 3. Roles and glossary
 
 Define the relevant user roles and decision-makers. Then give each domain term one row below.
 Avoid lists the other words that people use for the same thing. The spec and the code use the
@@ -22,11 +34,11 @@ Term, never an Avoid word.
 | Term | Meaning | Avoid |
 | --- | --- | --- |
 
-## 3. User scenarios
+## 4. User scenarios
 
-For each `SCN-NNN`, record:
+Write each scenario as a block: a heading `### SCN-NNN: <actor and goal>`, then one bullet for
+each of these entries.
 
-- Actor and goal
 - Trigger and preconditions
 - Main success path
 - Relevant alternate paths and failure paths
@@ -34,7 +46,7 @@ For each `SCN-NNN`, record:
 - Observable result
 - Source and confirmation status
 
-## 4. Functional requirements
+## 5. Functional requirements
 
 | ID | EARS requirement | Priority | Status | Business reason | Source | Scenarios | Examples |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -42,35 +54,43 @@ For each `SCN-NNN`, record:
 Use `AREA-NNN` for IDs, for example `PAY-001`. Distinguish Proposed, Confirmed, and Withdrawn
 requirements. A confirmed requirement still needs the spec approval before implementation.
 
-## 5. Non-functional requirements
+## 6. Non-functional requirements
 
 | ID | EARS requirement | Priority | Status | Business reason | Source | Acceptance evidence |
 | --- | --- | --- | --- | --- | --- | --- |
 
 Use `NFR-NNN` for IDs. State the relevant workload, conditions, and measurable acceptance limits.
-Keep unknown limits in the open questions. Do not invent values.
+Ask for an unknown limit. Do not invent values.
 
-## 6. Acceptance examples
+## 7. Acceptance examples
 
-| ID | Requirement IDs | Situation and input | Expected result | Reviewed by |
-| --- | --- | --- | --- | --- |
+| ID | Requirement IDs | Situation and input | Expected result |
+| --- | --- | --- | --- |
 
 List the cases of each user scenario: first the most likely cases, in full, then the edge cases.
-Each example gets a test. Record the actual reviewer or mark the example as awaiting review.
-Link rules by ID instead of repeating their text.
+Each example gets a test. Link rules by ID instead of repeating their text. An example decides
+nothing that its requirement does not say: a case that needs a decision is a question to the user.
 
-## 7. Assumptions and open questions
+## 8. Assumptions and open questions
 
-| Item | Evidence or assumption | Consequence if wrong | Owner | Resolution or revisit condition |
-| --- | --- | --- | --- | --- |
+### 8.1 Assumptions
 
-Identify what each material unresolved question blocks.
-Record deliberately deferred decisions with their limits.
+| Assumption | Evidence | Consequence if wrong |
+| --- | --- | --- |
 
-## 8. Review and approval
+### 8.2 Open questions
 
-Record the actual approval, its scope, and remaining exclusions when it occurs.
-Do not prefill approval or treat silence as consent. When the spec is approved, change `Status`
-to `Approved`.
+| Question | What it blocks |
+| --- | --- |
+
+Nothing is deferred to a later stage. The spec is not approved while this table has a row:
+`scripts/spec_coverage.py --consistency` refuses it. A wish that is not in this version goes to
+Out of scope, or to `docs/unapproved-ideas.md`.
+
+## 9. Review and approval
+
+The user reads the spec review on the dashboard and approves the whole spec once, after the UI
+design when UI design is `yes`. Do not prefill approval or treat silence as consent. When the spec
+is approved, change `Status` to `Approved`.
 
 For amendments, record the approved change and affected IDs here. Preserve IDs and withdrawn rows.

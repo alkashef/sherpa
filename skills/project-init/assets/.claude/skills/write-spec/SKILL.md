@@ -84,7 +84,9 @@ decisions, other people or systems, and observable result.
 
 Distinguish current behavior from desired behavior. A legacy process is evidence
 about today's work. It is not automatically a requirement for the new app.
-Use the scenarios to derive required behavior. Do not ask the user to choose
+Write each scenario as a block in section 4: a heading `### SCN-NNN: <actor and goal>`, then
+its entries as bullets. The spec review shows the heading and the functional requirements that
+name the scenario. Use the scenarios to derive required behavior. Do not ask the user to choose
 programming languages, databases, or frameworks unless a binding constraint requires it.
 
 ### Rules, exceptions, and data
@@ -96,7 +98,7 @@ and interrupted work when relevant. Establish the responsible role and expected 
 Clarify domain terms, data relationships, ownership, validation, retention, and permissions.
 Record the required effect of a failure. Leave its technical mechanism to design.
 
-Give each domain term one row in the glossary of section 2: the Term, its Meaning, and the words
+Give each domain term one row in the glossary of section 3: the Term, its Meaning, and the words
 to Avoid (other words that users or documents use for the same thing). Use the Term everywhere
 in the spec. The design names its entities with these Terms, and the code its names.
 
@@ -176,8 +178,10 @@ Review substance before wording:
 - Check that every requirement states a result a test can observe.
 - Identify material unknowns that would change scope, behavior, or acceptance.
 
-Resolve material unknowns or explicitly defer them with an owner and a revisit condition.
-Do not describe a deferred question as answered. Identify what it blocks.
+Resolve each material unknown with the user. Nothing is deferred to a later stage: while the
+table "Open questions" has a row, the spec is not approved (`scripts/spec_coverage.py
+--consistency` refuses it). A wish that is not in this version goes to Out of scope, or to
+`docs/unapproved-ideas.md`. Record a stated fact that the spec relies on in "Assumptions".
 
 Stop the interview when the next stage has enough confirmed information and no
 unresolved decision would materially change it. Do not use a numerical confidence

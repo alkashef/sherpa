@@ -498,3 +498,46 @@ def test_consistency_and_a_milestone_do_not_go_together(tmp_path: Path) -> None:
     code, lines = coverage(project(tmp_path, design=DESIGN), "M1", "--consistency")
     assert code == 2
     assert "not allowed with argument" in lines[-1]
+
+
+OPEN_QUESTIONS = """
+## 8. Assumptions and open questions
+
+### 8.1 Assumptions
+
+| Assumption | Evidence | Consequence if wrong |
+| --- | --- | --- |
+| Clerks use one till. | The interview | Two tills need a lock. |
+
+### 8.2 Open questions
+
+| Question | What it blocks |
+| --- | --- |
+{rows}
+## 9. Review and approval
+"""
+
+
+@pytest.mark.parametrize(
+    ("status", "rows", "refused"),
+    [
+        ("Approved", "| May a clerk undo a payment? | PAY-002 |\n", True),
+        ("`Approved`", "| May a clerk undo a payment? | PAY-002 |\n", True),
+        ("Draft", "| May a clerk undo a payment? | PAY-002 |\n", False),
+        ("Approved", "", False),
+        ("Approved", "|  |  |\n", False),
+    ],
+)
+def test_an_approved_spec_defers_no_open_question(
+    tmp_path: Path, status: str, rows: str, refused: bool
+) -> None:
+    # Each stage asks for all its input before the next one starts (USER-29). An assumption is
+    # a stated fact, not a question, so its table does not count.
+    spec = f"# Spec\n\nStatus: {status}\n" + SPEC.removeprefix("# Spec\n")
+    spec += OPEN_QUESTIONS.format(rows=rows)
+    code, lines = consistency(project(tmp_path, tests=PYTHON_TESTS, spec=spec, design=DESIGN))
+    problem = (
+        "docs/spec.md is approved, and its table Open questions has 1 row(s). Ask the user each "
+        "question, and record the answer in the spec. Nothing is deferred."
+    )
+    assert (code, problem in lines) == ((1, True) if refused else (0, False))

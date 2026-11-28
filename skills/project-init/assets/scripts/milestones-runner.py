@@ -39,10 +39,12 @@ After a build, rebuild or repair session, the runner does its own checks. It com
 of tests/. It runs `python scripts/spec_coverage.py M<n>` over a temporary copy of docs/spec.md
 and tests/, with the saved block. It compares docs/spec.md, and the `Decided` rows of
 docs/design.md, with the base branch: only the user makes a decision `Decided`, so a session may
-change such a row only to set its Status to `Superseded`. A test file that changed, was added or
-was removed, a failed coverage check, a changed spec or a changed `Decided` row means that the
-session did not finish. A review that ended with an error did not finish either. The same holds
-for a session that left its branch.
+change such a row only to set its Status to `Superseded`. It also compares the tables Libraries
+and External services of docs/design.md: a row there is the user's approval of a library or a
+service, so no session changes one. A test file that changed, was added or was removed, a failed
+coverage check, a changed spec, a changed `Decided` row or a changed row of those tables means
+that the session did not finish. A review that ended with an error did not finish either. The
+same holds for a session that left its branch.
 
 Then the runner merges: `git checkout <base>`, `git merge --ff-only milestone/M<n>`, `git push`
 and `git branch -d milestone/M<n>`. If the fast-forward or the push fails, the run stops and the
@@ -285,6 +287,10 @@ ENTRY_BUILT: Final = "built"  # the build commit exists: only the checks, the re
 PLAN_PATH: Final = "docs/plan.md"  # the plan, as git names it
 DESIGN_PATH: Final = "docs/design.md"  # the design, as git names it
 DECISION_ROW: Final = re.compile(r"^\|\s*(DEC-\d{3,})\s*\|")  # | DEC-004 | Decided | ... |
+# The tables of the design whose rows are the user's approval of a library or a service (USER-25).
+APPROVED_TABLES: Final = ("Libraries", "External services")
+# A heading, with its number left out: "### 2.5 Libraries" gives "Libraries".
+HEADING: Final = re.compile(r"^#{1,6}\s+(?:[\d.]+\s+)?(.*?)\s*$")
 DECISION_STATUS_CELL: Final = 1  # the cells of a decision row: ID, Status, Decision, Why
 DECIDED: Final = "decided"  # only the user makes a decision Decided
 SUPERSEDED: Final = "superseded"
@@ -905,8 +911,9 @@ BUILD_RULES: Final = (
     "(e) if the pre-commit hook refuses the commit, fix the cause; never bypass the hook;",
     "(f) stop the milestone only if it needs a new or changed requirement in",
     "docs/spec.md, an action that CLAUDE.md 'Git and destructive actions' forbids, a new",
-    "flow of user data to an external service, real user data, a secret in a committed",
-    "file, a dependency that docs/design.md does not name in a Decided decision (use the",
+    "flow of user data to a service that the table External services of docs/design.md does",
+    "not name, real user data, a secret in a committed file, a library that the table",
+    "Libraries of docs/design.md does not name (use the",
     "standard library first; the check and test tools of the project, such as pytest,",
     "pytest-cov and hypothesis, are approved), or a change to a test in tests/ that you find",
     "wrong, and no",
@@ -963,7 +970,7 @@ TEST_RULES: Final = (
     "that one to Superseded. Never renumber an ID;",
     "(d) stop the milestone only if its tests need a new or changed requirement in",
     "docs/spec.md, an action that CLAUDE.md 'Git and destructive actions' forbids, real",
-    "user data, or a dependency that docs/design.md does not name in a Decided decision (the",
+    "user data, or a library that the table Libraries of docs/design.md does not name (the",
     "check and test tools of the project, such as pytest, pytest-cov, hypothesis and",
     "Playwright, are approved), and",
     "no Approval entry in the block permits it. To stop: set its Status in the table to",
@@ -1022,11 +1029,12 @@ RETEST_RULES: Final = (
     "(e) end with one line for each test that you changed: `CHANGED: <test>`, or with",
     "`NO CHANGE` when the decision asks for no change of a test.",
 )
-DECIDED_RULE: Final = (  # the runner checks it after the session (RUN-13)
+DECIDED_RULE: Final = (  # the runner checks it after the session (RUN-13, USER-25)
     "A Decided decision is the user's: in its row, change only the Status, and only to "
     "Superseded. When your change needs another decision, add a DEC-NNN (the next free "
     "number) with the Status Proposed and 'auto-decided in M<n>, review' in its Why, and set "
-    "the old one to Superseded;"
+    "the old one to Superseded. A row of the tables Libraries and External services of "
+    "docs/design.md is the user's approval: never add, change or delete one;"
 )
 WRONG_TEST_RULE: Final = (
     "(<x>) a test in tests/ that looks wrong is a blocker: do not change it, do not edit "
@@ -2012,6 +2020,62 @@ def decided_problem(root: Path, base: str) -> str | None:
     )
 
 
+def table_rows(lines: Sequence[str], title: str) -> list[str]:
+    """Return the body rows of the first table under the heading `title`, each stripped.
+
+    The heading may carry a number (`### 2.5 Libraries`). The header row and the separator row
+    are left out. A missing heading or table gives no rows.
+    """
+    rows: list[str] = []
+    inside = False
+    for line in lines:
+        heading = HEADING.match(line)
+        if heading is not None:
+            if inside:
+                break
+            inside = heading[1].lower() == title.lower()
+            continue
+        if inside and line.lstrip().startswith("|"):
+            rows.append(line.strip())
+        elif inside and rows:
+            break
+    return rows[2:]
+
+
+def changed_tables(before: Sequence[str], after: Sequence[str]) -> list[str]:
+    """Return the title of each approved table whose rows differ between two versions."""
+    return [
+        title for title in APPROVED_TABLES if table_rows(before, title) != table_rows(after, title)
+    ]
+
+
+def tables_problem(root: Path, base: str) -> str | None:
+    """Return why a milestone does not count: a row of an approved table differs from `base`.
+
+    A row of the tables Libraries and External services approves a library or a service, and
+    only the user approves (USER-25). So no session adds, changes or deletes a row.
+
+    Args:
+        root: The repository root.
+        base: The base branch of the run.
+
+    Returns:
+        The reason with the titles of the changed tables, or None.
+    """
+    done = _git(root, "show", f"{base}:{DESIGN_PATH}")
+    before = _split_lines(done.stdout.removeprefix(BYTE_ORDER_MARK)) if done.returncode == 0 else []
+    design = root / DESIGN_PATH
+    after = _read_lines(design) if design.is_file() else []
+    changed = changed_tables(before, after)
+    if not changed:
+        return None
+    return (
+        f"a session changed what the user approved in {DESIGN_PATH}: the table "
+        f"{' and the table '.join(changed)}. Put each row back as {base} has it. A library or "
+        "a service that the table does not name is a blocker."
+    )
+
+
 def check_range(first: int, last: int) -> None:
     """Refuse a range whose start is after its end.
 
@@ -2462,8 +2526,8 @@ def work_problem(session: Session, running: Running, kind: str) -> str | None:
     """Return why the work of a build or repair session does not count, or None.
 
     These are the runner's own checks: the hashes of tests/, the spec coverage with the saved
-    block, docs/spec.md compared with the base branch, and the Decided decisions of
-    docs/design.md compared with the base branch.
+    block, docs/spec.md compared with the base branch, and the Decided decisions and the tables
+    Libraries and External services of docs/design.md compared with the base branch.
     """
     saved = running.saved
     problem = None if saved is None else tests_problem(session.paths, running.row, saved, kind)
@@ -2471,8 +2535,8 @@ def work_problem(session: Session, running: Running, kind: str) -> str | None:
 
 
 def protected_problem(root: Path, base: str) -> str | None:
-    """Return why a session's work does not count: it changed the spec or a Decided decision."""
-    return locked_problem(root, base) or decided_problem(root, base)
+    """Return why a session's work does not count: it changed the spec or the user's approvals."""
+    return locked_problem(root, base) or decided_problem(root, base) or tables_problem(root, base)
 
 
 def work_verdict(session: Session, running: Running, kind: str) -> Verdict:

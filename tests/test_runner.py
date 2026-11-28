@@ -815,12 +815,58 @@ def test_only_the_user_makes_or_changes_a_decided_decision(
     assert runner.changed_decisions(DESIGN_BEFORE, [*DESIGN_BEFORE[:2], *rows]) == changed
 
 
+LIBRARIES = [
+    "## 2. Architecture",
+    "",
+    "### 2.5 Libraries",
+    "",
+    "| Library | Why | How it is used |",
+    "| --- | --- | --- |",
+    "| Flask | A small web server | Serves the pages |",
+    "",
+    "### 2.6 External services",
+    "",
+    "| Service | Data it gets | Cost |",
+    "| --- | --- | --- |",
+    "",
+    "## 3. Data model",
+]
+
+
+@pytest.mark.parametrize(
+    ("after", "changed"),
+    [
+        (LIBRARIES, []),
+        ([line.replace("Serves the pages", "Serves the pages") + " " for line in LIBRARIES], []),
+        (
+            [*LIBRARIES[:7], "| SQLAlchemy | Safe queries | The store |", *LIBRARIES[7:]],
+            ["Libraries"],
+        ),
+        ([line.replace("Flask", "Django") for line in LIBRARIES], ["Libraries"]),
+        ([*LIBRARIES[:6], *LIBRARIES[7:]], ["Libraries"]),
+        (
+            [*LIBRARIES[:12], "| A map service | The address | 5 USD |", *LIBRARIES[12:]],
+            ["External services"],
+        ),
+        ([line.replace("### 2.5 Libraries", "### Libraries") for line in LIBRARIES], []),
+    ],
+)
+def test_no_session_changes_a_row_of_the_approved_tables(
+    built: Path, after: list[str], changed: list[str]
+) -> None:
+    # A row of the tables Libraries and External services is the user's approval (USER-25).
+    runner = load_runner(built)
+    assert runner.changed_tables(LIBRARIES, after) == changed
+
+
 def test_the_repair_and_rebuild_prompts_keep_the_decided_decisions(built: Path) -> None:
     runner = load_runner(built)
     row = runner.Row(3, "Login", "sonnet", "low", "open")
     rule = "A Decided decision is the user's: in its row, change only the Status"
-    assert rule in runner.repair_prompt(row, [])
-    assert rule in runner.rebuild_prompt(row)
+    tables = "A row of the tables Libraries and External services of docs/design.md"
+    for prompt in (runner.repair_prompt(row, []), runner.rebuild_prompt(row)):
+        assert rule in prompt
+        assert tables in prompt
 
 
 def test_runner_refuses_a_milestone_whose_refs_name_a_proposed_decision(
