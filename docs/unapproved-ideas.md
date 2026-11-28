@@ -134,6 +134,15 @@ pass, after the user decides the last idea of section H.
    - The user does this one time before the design.
    - After the UI design (USER-28), the user approves only what changed. A script lists the new,
      the changed and the removed requirements since the approval.
+4. **USER-28: a UI design step** (approved on November 28, 2026, option A).
+   - Each app that is not command-line only gets the step.
+   - The order of a version: spec, UI design, design, plan.
+   - The UI is designed on a canvas, and the approved canvas is saved in the project, as in the
+     unison project (`docs/reference/`).
+   - The changes that the UI design makes to the spec are approved (USER-27) before the design
+     starts.
+   - The design review of USER-25 shows the approved UI and asks for no second approval, by
+     USER-26. Claude stated this reading when it recorded the decision.
 
 ### Decided with no work
 
@@ -418,8 +427,7 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
   November 28, 2026, with changes (Part 1).
 - **USER-26: approvals in the chat are enough.** Approved on November 28, 2026 (Part 1).
 - **USER-27: the spec in two passes.** Approved on November 28, 2026 (Part 1).
-- **USER-28: a UI design step.** When the user chose an app that is not CLI only, the workflow
-  adds a UI design step. The flow of a version: spec, then design and UI design, then plan.
+- **USER-28: a UI design step.** Approved on November 28, 2026 (Part 1).
 - **USER-29: the flow starts from the next version, and the dashboard shows where the user is.**
   The flow starts with a definition of the next version. The dashboard shows the workflow diagram
   of each version, for example for v1: spec > design + UI design > plan, and highlights the stage
@@ -444,7 +452,7 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
 - The user's list of November 21, 2026 -> USER-12 to USER-24, no rank (section G). All of them
   are decided (Part 1).
 - The user's notes of B3, November 28, 2026 -> USER-25 to USER-29, no rank (section H).
-  USER-25 to USER-27 are approved (Part 1). USER-28 and USER-29 are open.
+  USER-25 to USER-28 are approved (Part 1). USER-29 is open.
 
 The user decided ranks 1 to 12 on November 20, 2026, and ranks 13 to 21 on November 22, 2026
-(Part 1). Part 2 holds the open ideas USER-28 and USER-29 (section H).
+(Part 1). Part 2 holds the open idea USER-29 (section H).
