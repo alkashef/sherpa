@@ -17,6 +17,7 @@ Dates of this file:
 - Combined with `implementation-order.md`, which is deleted: November 21, 2026
 - Added the user's list (USER-12 to USER-24, section G of Part 2): November 21, 2026
 - Walked through section G with the user, and decided each item: November 21, 2026
+- Added the user's notes of B3 (USER-25 to USER-29, section H of Part 2): November 28, 2026
 
 All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
@@ -370,6 +371,32 @@ on the quality of the code. A walk-through item can hold more than one idea.
 | 7 | The table of the milestone runner | USER-21 | Decided (Part 1) |
 | 8 | A dashboard for the developer | USER-22 to USER-24 | Decided (Part 1) |
 
+### H. The user's notes of B3, November 28, 2026
+
+The user gave these notes on November 28, 2026, after the B3 interview (spec, design and plan of
+the unison project), while its milestones ran. Their goal: the user interacts less with the AI,
+with fewer iterations in the chat. Nobody approved them. The three faults that the user noted on
+the same day are not here: they are rows of C1 in `completion-plan.md`.
+
+- **USER-25: one review of the accumulated inputs, in a document for the human.** sherpa
+  accumulates all the inputs of a step and reviews them with the user one time. The review need
+  not have the format of the spec files: the spec is written for the AI, and the human needs a
+  more abstract document with a different structure.
+- **USER-26: approvals in the chat are enough.** When the user approves the spec text in the chat,
+  the user does not approve the changes to `docs/spec.md` again: the chat already approved them.
+  The same applies to the design and the plan.
+- **USER-27: the spec in two passes.** The user approves the user scenarios, and with each
+  scenario, the functional requirements that detail it. Then a second pass approves the
+  non-functional requirements. The user does this only one time before the design, and again
+  after the UI design. Open question: what the approval after the UI design covers (the whole
+  spec again, or only the requirements that the UI design changed).
+- **USER-28: a UI design step.** When the user chose an app that is not CLI only, the workflow
+  adds a UI design step. The flow of a version: spec, then design and UI design, then plan.
+- **USER-29: the flow starts from the next version, and the dashboard shows where the user is.**
+  The flow starts with a definition of the next version. The dashboard shows the workflow diagram
+  of each version, for example for v1: spec > design + UI design > plan, and highlights the stage
+  that the user is in for that version.
+
 ---
 
 ### F. Source map
@@ -388,6 +415,7 @@ on the quality of the code. A walk-through item can hold more than one idea.
   2026 (Part 1).
 - The user's list of November 21, 2026 -> USER-12 to USER-24, no rank (section G). All of them
   are decided (Part 1).
+- The user's notes of B3, November 28, 2026 -> USER-25 to USER-29, no rank (section H). Open.
 
 The user decided ranks 1 to 12 on November 20, 2026, and ranks 13 to 21 on November 22, 2026
-(Part 1). Part 2 holds no open idea.
+(Part 1). Part 2 holds the open ideas USER-25 to USER-29 (section H).
