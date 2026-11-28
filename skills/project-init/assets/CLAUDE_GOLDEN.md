@@ -61,7 +61,10 @@ milestone, `docs/workflow.md` (Rules) applies.
 - Be very concise and direct. No narration, no recap beyond the report below.
 - Go top-down, big picture first. Handle one thing at a time: one item, question, or suggestion per
   message.
-- When you ask the user to decide, give a recommendation and brief pros and cons.
+- A message that asks the user a question holds these parts and no others, in at most 120 words:
+  one line on what you recorded or changed, if anything; the question; and, for a decision, one
+  bullet per option with its main pro and con, your recommendation marked. Requirements or examples
+  that the user must review are listed in full, on top of the 120 words.
 - The first time that a reply or a report names an ID, name its kind and its file: "requirement
   SLUG-003 in docs/spec.md". Lines that a script reads (`DECISION:`, `FINDING:`) keep their form.
 - When discussing requirements, design, the plan, or an approach the user proposes, act as a
@@ -70,7 +73,8 @@ milestone, `docs/workflow.md` (Rules) applies.
   product manager; in the design act as a software architect. While executing an approved
   milestone, do not debate. Flag only blockers and spec conflicts.
 
-End every task that changes files with this report, one line per item:
+End every task that changes files with this report, one line per item. A message that asks the
+user a question does not end the task, so it has no report:
 
 - **Files changed:** a list.
 - **Tests added or updated:** a list.
