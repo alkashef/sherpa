@@ -97,7 +97,28 @@ after the walk-through of section G ends. Several of them change the same files 
 `/write-tests`, `assets/docs/workflow.md` and `workflow.html`), so one pass changes each file and
 the diagram one time.
 
-None. The plan to finish sherpa is in `docs/completion-plan.md`.
+The plan to finish sherpa is in `docs/completion-plan.md`. Build these items together, in one
+pass, after the user decides the last idea of section H.
+
+1. **USER-25: one review of each release, in documents for the human** (approved on November 28,
+   2026, with the user's changes).
+   - A release has several milestones. The user reviews one time for the release, for all its
+     milestones.
+   - Questions stay one for each message. The documents replace the review in the chat of the
+     inferred requirements and the examples.
+   - A script builds each document from selected parts and columns of `docs/spec.md` and
+     `docs/design.md`. It writes no summary and changes no text.
+   - Spec review, and nothing else: what is in scope and out of scope. Each user scenario as a
+     section, with its actor and goal, and its functional requirements as bullets (the EARS text
+     only). Requirements with no scenario under "Other". The non-functional requirements (the
+     EARS text only).
+   - The examples are left out. An example decides nothing that its requirement does not say.
+     Such a case is asked as a decision.
+   - Design review: the libraries, and why and how each is used (2 columns). The directory
+     structure. The layers and components. The data model, if any. The UI, if any, on a canvas
+     (settled with USER-28). The external services, if any: each service, the data that it gets
+     and its cost. `docs/design.md` needs a table of the libraries and a part for the services.
+   - No review of the plan. A blocked milestone still comes to the user.
 
 ### Decided with no work
 
@@ -378,10 +399,8 @@ the unison project), while its milestones ran. Their goal: the user interacts le
 with fewer iterations in the chat. Nobody approved them. The three faults that the user noted on
 the same day are not here: they are rows of C1 in `completion-plan.md`.
 
-- **USER-25: one review of the accumulated inputs, in a document for the human.** sherpa
-  accumulates all the inputs of a step and reviews them with the user one time. The review need
-  not have the format of the spec files: the spec is written for the AI, and the human needs a
-  more abstract document with a different structure.
+- **USER-25: one review of the accumulated inputs, in a document for the human.** Approved on
+  November 28, 2026, with changes (Part 1).
 - **USER-26: approvals in the chat are enough.** When the user approves the spec text in the chat,
   the user does not approve the changes to `docs/spec.md` again: the chat already approved them.
   The same applies to the design and the plan.
@@ -415,7 +434,8 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
   2026 (Part 1).
 - The user's list of November 21, 2026 -> USER-12 to USER-24, no rank (section G). All of them
   are decided (Part 1).
-- The user's notes of B3, November 28, 2026 -> USER-25 to USER-29, no rank (section H). Open.
+- The user's notes of B3, November 28, 2026 -> USER-25 to USER-29, no rank (section H).
+  USER-25 is approved (Part 1). USER-26 to USER-29 are open.
 
 The user decided ranks 1 to 12 on November 20, 2026, and ranks 13 to 21 on November 22, 2026
-(Part 1). Part 2 holds the open ideas USER-25 to USER-29 (section H).
+(Part 1). Part 2 holds the open ideas USER-26 to USER-29 (section H).
