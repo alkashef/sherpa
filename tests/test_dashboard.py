@@ -1,13 +1,18 @@
-"""scripts/dashboard.py, as a new project gets it: the page and what it reads from each owner."""
+"""scripts/dashboard.py in a new project: the stages, the reviews, the trace and the server."""
 
 import html
 import http.client
 import importlib.util
+import json
+import os
 import re
+import signal
 import socket
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 
@@ -15,14 +20,28 @@ import build_instance as bi
 import pytest
 from helpers import Sandbox, run
 
-SPEC_ROWS = (
-    "| PAY-001 | When the user pays, the system shall record it. | Must | Confirmed | x | y | |\n"
-    "| PAY-002 | The system shall refuse a payment over the limit. | Must | Confirmed | x | y |\n"
-    "| EX-001 | PAY-001 | A payment of 10 | It is recorded | Awaiting review |\n"
+VERSION_BLOCK = (
+    "- **Name:** v1\n- **UI design:** yes\n- **In scope:**\n  - Payments.\n"
+    "- **Out of scope:**\n  - Refunds.\n"
 )
+SCENARIO = "\n### SCN-001: The user pays a bill.\n\n- Trigger: a bill is due.\n"
+FUNCTIONAL = (
+    "| PAY-001 | When the user pays, the system shall record it. | Must | Confirmed | x | y "
+    "| SCN-001 | EX-001 |\n"
+    "| PAY-002 | The system shall refuse a payment over the limit. | Must | Confirmed | x | y "
+    "| | |\n"
+    "| PAY-003 | The system shall print a receipt. | Must | Withdrawn | x | y | SCN-001 | |\n"
+)
+NON_FUNCTIONAL = (
+    "| NFR-001 | The system shall record a payment within 1 second. | Must | Confirmed | x | y "
+    "| a test |\n"
+)
+EXAMPLE = "| EX-001 | PAY-001 | A payment of 10 | It is recorded |\n"
 DECISIONS = "| DEC-002 | Proposed | Store payments in SQLite | PAY-001 needs a store |\n"
 TEST_DESIGN = "| PAY-001, PAY-002 | unit | pytest | a database file in a temporary folder |\n"
 BOUNDARIES = "| `src/pay.py` | none |\n| `src/clock.py` | none |\n"
+LIBRARIES = "| Flask | A small web server. | Serves the pages. |\n"
+COMPONENTS = "```mermaid\nflowchart LR\n  Browser --> web\n```\n\n- **web** shows the pages.\n"
 PLAN_ROWS = (
     "| **M1** Pay | Records a payment | sonnet | low | no | blocked |\n"
     "| **M2** Limit | Refuses a payment over the limit | sonnet | low | no | open |\n"
@@ -44,33 +63,39 @@ PAY_CODE = (
 )
 TEST_CODE = "def test_pay_001_records_a_payment() -> None:\n    assert True\n"
 LOG = "Done.\nDECISION: keep the payments in a list | the simplest way | none\n"
+SCREEN = "<!doctype html><html><body><h1>Pay a bill</h1></body></html>\n"
 BARE_ID = re.compile(r"\b(?:[A-Z][A-Z0-9]*-\d{3,}|M\d+)\b")
 KIND_BEFORE = re.compile(
-    r"(?:requirement|design decision|acceptance example|scenario|milestone|Milestones)\s+$"
+    r"(?:requirement|design decision|acceptance example|scenario|milestone)\s+$"
 )
-# A part whose heading names the kind and the file of its items, such as
-# "Requirements in spec.md with no test (2)", and the bare ID that can start each item.
-NAMING_PART = re.compile(r"<h3 id='[^']+'>[^<]* in [a-z-]+\.md[^<]*</h3><ul>.*?</ul>", re.DOTALL)
-LEADING_ID = re.compile(r"<li>(?:[A-Z][A-Z0-9]*-\d{3,}|M\d+)\b")
+COPIED = re.compile(r"<section class='copied part'.*?</section>", re.DOTALL)
+CODE = re.compile(r"<code>.*?</code>", re.DOTALL)  # a command, not prose
 
 
 def insert_after(path: Path, marker: str, text: str) -> None:
-    """Insert text after the first line of a file that starts with the marker (a table header)."""
+    """Insert text after the first table header of a file that starts with the marker."""
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     index = next(i for i, line in enumerate(lines) if line.startswith(marker))
     lines.insert(index + 2, text)  # after the header and the line under it
     path.write_text("".join(lines), encoding="utf-8")
 
 
+def replace_in(path: Path, old: str, new: str) -> None:
+    """Replace one text of a file, which must hold it."""
+    text = path.read_text(encoding="utf-8")
+    assert old in text, old
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
 @pytest.fixture
 def project(sandbox: Sandbox) -> Sandbox:
-    """A project with a spec, a design, a plan, a test, code, a log and a finished milestone."""
+    """A project with a spec draft, a design, a plan, a screen, code, a log and a done milestone."""
     result = sandbox.init("--with", "python", "--no-github", "--no-conda")
     assert result.returncode == 0, result.stderr
-    write_docs(sandbox.folder / "docs")
-    (sandbox.folder / "src" / "pay.py").write_text(PAY_CODE, encoding="utf-8")
-    (sandbox.folder / "src" / "clock.py").write_text('"""Clock."""\n', encoding="utf-8")
-    (sandbox.folder / "tests" / "unit" / "test_pay.py").write_text(TEST_CODE, encoding="utf-8")
+    write_spec(sandbox.folder / "docs" / "spec.md")
+    write_design(sandbox.folder / "docs" / "design.md")
+    write_plan(sandbox.folder / "docs" / "plan.md")
+    write_code(sandbox.folder)
     sandbox.git("add", "-A")
     sandbox.git("commit", "--no-verify", "-m", "Spec, design and plan")
     finish_m2(sandbox)
@@ -80,16 +105,44 @@ def project(sandbox: Sandbox) -> Sandbox:
     return sandbox
 
 
-def write_docs(docs: Path) -> None:
-    """Fill the spec, the design and the plan of a new project with the rows of these tests."""
-    insert_after(docs / "spec.md", "| ID | EARS requirement |", SPEC_ROWS)
-    insert_after(docs / "design.md", "| ID | Status |", DECISIONS)
-    insert_after(docs / "design.md", "| Requirement | Level |", TEST_DESIGN)
-    insert_after(docs / "design.md", "| Module | May import |", BOUNDARIES)
-    plan = docs / "plan.md"
-    text = plan.read_text(encoding="utf-8").replace("None planned.\n", PLAN_BLOCKS.lstrip("\n"))
-    plan.write_text(text, encoding="utf-8")
+def write_spec(spec: Path) -> None:
+    """Fill the version block, a scenario, the requirements and an example of the spec."""
+    replace_in(spec, "- **UI design:** <yes or no>", "- **UI design:** yes")
+    replace_in(spec, "  - <one line for each item>\n- **Out", "  - Payments.\n- **Out")
+    replace_in(spec, "  - <one line for each item>\n", "  - Refunds.\n")
+    replace_in(
+        spec, "- Source and confirmation status\n", "- Source and confirmation status\n" + SCENARIO
+    )
+    header = "| ID | EARS requirement | Priority | Status | Business reason | Source |"
+    insert_after(spec, f"{header} Scenarios", FUNCTIONAL)
+    insert_after(spec, f"{header} Acceptance", NON_FUNCTIONAL)
+    insert_after(spec, "| ID | Requirement IDs |", EXAMPLE)
+
+
+def write_design(design: Path) -> None:
+    """Fill a decision, the test design, the boundaries, a library and the components."""
+    insert_after(design, "| ID | Status |", DECISIONS)
+    insert_after(design, "| Requirement | Level |", TEST_DESIGN)
+    insert_after(design, "| Module | May import |", BOUNDARIES)
+    insert_after(design, "| Library | Why |", LIBRARIES)
+    owns = "what it does and what it owns.\n\n"
+    replace_in(design, f"{owns}TBD", owns + COMPONENTS)
+
+
+def write_plan(plan: Path) -> None:
+    """Fill the plan with two milestones, the first one blocked."""
+    replace_in(plan, "None planned.\n", PLAN_BLOCKS.lstrip("\n"))
     insert_after(plan, "| Milestone | Description |", PLAN_ROWS)
+
+
+def write_code(folder: Path) -> None:
+    """Write two code files, a test and a saved UI screen."""
+    (folder / "src" / "pay.py").write_text(PAY_CODE, encoding="utf-8")
+    (folder / "src" / "clock.py").write_text('"""Clock."""\n', encoding="utf-8")
+    (folder / "tests" / "unit" / "test_pay.py").write_text(TEST_CODE, encoding="utf-8")
+    screens = folder / "docs" / "reference" / "ui"
+    screens.mkdir(parents=True)
+    (screens / "pay.html").write_text(SCREEN, encoding="utf-8")
 
 
 def finish_m2(sandbox: Sandbox) -> None:
@@ -112,97 +165,15 @@ def page_html(project: Sandbox) -> str:
 
 def visible(page: str) -> str:
     """Return the visible text of a page, on one line."""
-    text = re.sub(r"<style>.*?</style>|<[^>]+>", " ", page, flags=re.DOTALL)
+    text = re.sub(r"<style>.*?</style>|<script.*?</script>|<[^>]+>", " ", page, flags=re.DOTALL)
     return " ".join(html.unescape(text).split())
 
 
-def page_text(project: Sandbox) -> str:
-    """Run the dashboard with --out, and return the visible text of the page, on one line."""
-    return visible(page_html(project))
-
-
-def test_the_page_shows_what_needs_you(project: Sandbox) -> None:
-    text = page_text(project)
-    assert "The spec (spec.md) is a draft" in text
-    assert (
-        "Proposed design decisions in design.md: confirm or replace each (2) DEC-002 DEC-001"
-        in text
-    )
-    assert (
-        "Blocked milestones in plan.md (1) M1: Needs a decision: which database for design" in text
-    )
-    assert "Decisions in the runner logs (1) M1.log: keep the payments in a list" in text
-    assert "Requirements in spec.md with no test (1) PAY-002" in text
-    # spec_coverage.py writes "milestone M1": the page names it without a second "milestone".
-    assert "in the Refs of milestone M1 in plan.md, but" in text
-    assert "milestone milestone" not in text
-
-
-def test_the_side_panel_links_to_each_section_and_part(project: Sandbox) -> None:
-    page = page_html(project)
-    nav = page[page.index("<nav") : page.index("</nav>")]
-    targets = re.findall(r"href='#([^']+)'", nav)
-    assert "needs-you" in targets
-    assert "needs-you--requirements-in-spec-md-with-no-test-1" in targets
-    assert "code-map--classes" in targets
-    ids = set(re.findall(r" id='([^']+)'", page))
-    assert set(targets) <= ids
-    assert len(targets) == len(set(targets))
-
-
-def test_the_trace_follows_each_requirement(project: Sandbox) -> None:
-    text = page_text(project)
-    # PAY-001: tested, cited by a decision, planned in M1, a test, and the module that cites it.
-    assert "requirement PAY-001 in spec.md tested design decision DEC-002 in design.md" in text
-    assert "milestone M1 in plan.md test_pay_001_records_a_payment src/pay.py" in text
-    # PAY-002: its milestone left the plan; the commit `M2: Limit` deleted its block.
-    assert "requirement PAY-002 in spec.md missing" in text
-    assert "milestone M2 in plan.md" in text
-
-
-def test_the_code_map_shows_files_imports_and_classes(project: Sandbox) -> None:
-    text = page_text(project)
-    assert "pay.py 10" in text
-    assert "src.pay src.clock no: the table does not permit it" in text
-    assert "Payments src/pay.py Keeps the payments of one user." in text
-
-
-def test_the_page_never_shows_a_bare_id(project: Sandbox) -> None:
-    # An item of a part whose heading names the kind and the file can start with a bare ID.
-    page = NAMING_PART.sub(lambda part: LEADING_ID.sub("<li>", part[0]), page_html(project))
-    text = visible(page)
-    named = (KIND_BEFORE.search(text[: match.start()]) for match in BARE_ID.finditer(text))
-    log_names = (text[match.end() :].startswith(".log") for match in BARE_ID.finditer(text))
-    bare = [
-        m[0]
-        for m, ok, log in zip(BARE_ID.finditer(text), named, log_names, strict=True)
-        if not ok and not log
-    ]
-    assert bare == []
-
-
-def free_port() -> int:
-    """Return a TCP port on 127.0.0.1 that nothing listens on now."""
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port: int = probe.getsockname()[1]
-        return port
-
-
-def fetch(port: int) -> str:
-    """Return the page that the dashboard serves, after the server is up (at most 20 seconds)."""
-    deadline = time.monotonic() + 20
-    while True:
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-        try:
-            connection.request("GET", "/")
-            return connection.getresponse().read().decode("utf-8")
-        except OSError:
-            if time.monotonic() > deadline:
-                raise
-            time.sleep(0.2)
-        finally:
-            connection.close()
+def view_of(page: str, key: str) -> str:
+    """Return the HTML of one page of the main window: from its data-view to the next one."""
+    start = page.index(f"data-view='{key}'")
+    end = page.find("data-view='", start + 1)
+    return page[start : end if end > 0 else len(page)]
 
 
 def load_dashboard() -> ModuleType:
@@ -214,6 +185,200 @@ def load_dashboard() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+# --- the stage rules -----------------------------------------------------------------------------
+
+DASHBOARD = load_dashboard()
+FILLED = DASHBOARD.Version("v1", "yes", ("Payments.",), ())
+# The facts at the Plan stage: an approved spec and design, no milestone row, nothing to release.
+PLAN = DASHBOARD.Facts(
+    version=FILLED,
+    approved=True,
+    requirements=3,
+    open_questions=0,
+    ui_index=True,
+    design_questions=0,
+    design_older=False,
+    proposed=0,
+    milestone_rows=0,
+    new_commits=0,
+    released=False,
+)
+
+
+@pytest.mark.parametrize(
+    ("changes", "stage"),
+    [
+        ({"version": DASHBOARD.Version()}, "version"),
+        ({"version": DASHBOARD.Version("v1", "<yes or no>", ("Payments.",))}, "version"),
+        ({"version": DASHBOARD.Version("v1", "yes")}, "version"),
+        ({"released": True}, "version"),
+        ({"approved": False, "open_questions": 1}, "spec"),
+        ({"approved": False, "requirements": 0}, "spec"),
+        ({"approved": False, "ui_index": False}, "ui"),
+        (
+            {"approved": False, "ui_index": False, "version": replace(FILLED, ui_design="no")},
+            "spec-review",
+        ),
+        ({"approved": False}, "spec-review"),
+        ({"design_questions": 1}, "design"),
+        ({"design_older": True, "proposed": 1}, "design"),
+        ({"proposed": 1, "milestone_rows": 2}, "design-review"),
+        ({"milestone_rows": 2, "new_commits": 1}, "build"),
+        ({"new_commits": 1}, "release"),
+        ({}, "plan"),
+    ],
+)
+def test_the_stage_is_the_first_true_rule(changes: dict[str, object], stage: str) -> None:
+    assert DASHBOARD.stage_of(replace(PLAN, **changes)) == stage
+
+
+def test_an_app_that_is_command_line_only_has_no_ui_design_stage() -> None:
+    keys = [s.key for s in DASHBOARD.stages_of(replace(FILLED, ui_design="no"))]
+    assert "ui" not in keys
+    assert "ui" in [s.key for s in DASHBOARD.stages_of(FILLED)]
+
+
+# --- the page ------------------------------------------------------------------------------------
+
+
+def test_the_panel_shows_the_stages_the_links_and_the_files(project: Sandbox) -> None:
+    page = page_html(project)
+    panel = page[page.index("<aside id='panel'") : page.index("</aside>")]
+    text = visible(panel)
+    assert text.startswith(f"Sherpa Dashboard {project.folder.name} Read at ")
+    assert "Refresh VERSION v1" in text
+    # No ui.md yet and UI design is yes: the user is at the UI design stage.
+    assert "data-current='ui'" in page
+    assert re.findall(r"class='stage (\w+)' data-go='([\w-]+)'", panel) == [
+        ("done", "version"),
+        ("done", "spec"),
+        ("current", "ui"),
+        ("future", "spec-review"),
+        ("future", "design"),
+        ("future", "design-review"),
+        ("future", "plan"),
+        ("future", "build"),
+        ("future", "release"),
+    ]
+    assert panel.count("You review this stage") == 2
+    assert "Unapproved ideas (0) Project: trace and code map Older versions (0)" in text
+    for name in ("docs/spec.md", "docs/design.md", "docs/plan.md"):
+        assert f"href='{name}' data-served='/file/{name}' target='_blank'" in panel
+
+
+def test_the_spec_review_copies_the_scenarios_requirements_and_screens(project: Sandbox) -> None:
+    review = view_of(page_html(project), "spec-review")
+    text = visible(review)
+    assert "Version and scope User scenarios (1) Other requirements (1)" in text
+    assert "Non-functional requirements (1) UI screens (1)" in text
+    assert (
+        "User scenarios SCN-001: The user pays a bill. PAY-001 When the user pays, the system "
+        "shall record it. Other requirements" in text
+    )
+    assert "PAY-002 The system shall refuse a payment over the limit." in text
+    assert "NFR-001 The system shall record a payment within 1 second." in text
+    assert "<iframe src='docs/reference/ui/pay.html' sandbox='allow-scripts'" in review
+    # The examples, the withdrawn rows and the bullets of a scenario block are left out.
+    assert "A payment of 10" not in text
+    assert "PAY-003" not in text
+    assert "Trigger" not in text
+
+
+def test_the_design_review_shows_libraries_folders_components_and_ui(project: Sandbox) -> None:
+    review = view_of(page_html(project), "design-review")
+    text = visible(review)
+    assert "Libraries Directory structure Layers and components UI Design review: v1" in text
+    assert "Library Why How it is used Flask A small web server. Serves the pages." in text
+    assert "<td><code>src/</code></td><td>All source code.</td>" in review
+    assert "<pre class='md-source'>```mermaid\nflowchart LR\n  Browser --&gt; web\n```" in review
+    # The data model has no diagram yet, and no service is named: both parts are left out.
+    assert "Data model" not in text
+    assert "External services" not in text
+
+
+def test_the_other_pages_show_the_plan_the_build_and_the_release(project: Sandbox) -> None:
+    page = page_html(project)
+    build = visible(view_of(page, "build"))
+    assert "milestone M1 in plan.md: Pay Records a payment sonnet low no blocked" in build
+    assert (
+        "Blocked milestones milestone M1 in plan.md: Needs a decision: which database for "
+        "design decision DEC-002 in design.md?" in build
+    )
+    assert "Decisions in the runner logs M1.log: keep the payments in a list" in build
+    release = visible(view_of(page, "release"))
+    assert "python scripts/release.py M2" in release
+    assert "Milestones done since the last release milestone M2 in plan.md: Limit" in release
+    design = visible(view_of(page, "design"))
+    assert "Proposed design decisions design decision DEC-002 in design.md" in design
+    spec = visible(view_of(page, "spec"))
+    assert "1 user scenario, 2 functional requirements (1 with no scenario)" in spec
+
+
+def test_the_project_page_traces_each_requirement_and_maps_the_code(project: Sandbox) -> None:
+    text = visible(view_of(page_html(project), "project"))
+    # PAY-001: tested, cited by a decision, planned in M1, a test, and the module that cites it.
+    assert "requirement PAY-001 in spec.md tested design decision DEC-002 in design.md" in text
+    assert "milestone M1 in plan.md test_pay_001_records_a_payment src/pay.py" in text
+    # PAY-002: its milestone left the plan; the commit `M2: Limit` deleted its block.
+    assert "requirement PAY-002 in spec.md missing" in text
+    assert "milestone M2 in plan.md" in text
+    assert "pay.py 10" in text
+    assert "src.pay src.clock no: the table does not permit it" in text
+    assert "Payments src/pay.py Keeps the payments of one user." in text
+
+
+def test_a_released_version_leads_to_the_next_version(project: Sandbox) -> None:
+    releases = project.folder / "docs" / "releases.md"
+    insert_after(
+        releases, "| Version | Name |", "| 2026.11.20 | v1 | 2026-11-20 | M2 | M2: Limit |\n"
+    )
+    page = page_html(project)
+    assert "data-current='version'" in page
+    assert "NEXT VERSION" in page
+    older = visible(view_of(page, "older"))
+    assert "Older versions v1 · released as 2026.11.20 Version Spec draft UI design" in older
+    assert "Older versions (1)" in visible(page)
+
+
+def test_the_page_never_shows_a_bare_id_outside_the_copied_text(project: Sandbox) -> None:
+    text = visible(CODE.sub("", COPIED.sub("", page_html(project))))
+    bare = [
+        match[0]
+        for match in BARE_ID.finditer(text)
+        if not KIND_BEFORE.search(text[: match.start()])
+        and not text[match.end() :].startswith(".log")
+    ]
+    assert bare == []
+
+
+# --- the server ----------------------------------------------------------------------------------
+
+
+def free_port() -> int:
+    """Return a TCP port on 127.0.0.1 that nothing listens on now."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port: int = probe.getsockname()[1]
+        return port
+
+
+def fetch(port: int, path: str = "/") -> tuple[int, str]:
+    """Return the status and the text that the dashboard serves, once it is up (at most 20 s)."""
+    deadline = time.monotonic() + 20
+    while True:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            connection.request("GET", path)
+            answer = connection.getresponse()
+            return answer.status, answer.read().decode("utf-8")
+        except OSError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.2)
+        finally:
+            connection.close()
 
 
 def held_port() -> socket.socket:
@@ -249,19 +414,87 @@ def test_a_taken_port_given_stops_with_a_clear_message(capsys: pytest.CaptureFix
     assert f"Port {taken} on 127.0.0.1 is not free" in capsys.readouterr().err
 
 
-def test_the_served_page_reads_the_files_again_on_refresh(project: Sandbox) -> None:
+@pytest.fixture
+def served(project: Sandbox) -> Iterator[tuple[Sandbox, int]]:
+    """The project, with its dashboard served on a free port; the port."""
     port = free_port()
     command = [sys.executable, "scripts/dashboard.py", "--port", str(port), "--no-browser"]
     server = subprocess.Popen(command, cwd=project.folder)
     try:
-        first = fetch(port)
-        assert "Refresh</button>" in first
-        assert "Proposed design decisions" in first
-        design = project.folder / "docs" / "design.md"
-        design.write_text(design.read_text("utf-8").replace("Proposed", "Decided"), "utf-8")
-        assert "Proposed design decisions" not in fetch(port)
+        yield project, port
     finally:
         server.terminate()
         server.wait(timeout=20)
-    # The dashboard writes nothing in the project.
+
+
+def test_refresh_reads_the_files_again_and_writes_the_page(served: tuple[Sandbox, int]) -> None:
+    project, port = served
+    first = fetch(port)[1]
+    assert "fetch('/refresh'" in first
+    assert "Start the dashboard: python scripts/dashboard.py" in first
+    assert "No decision is Proposed." not in first
+    design = project.folder / "docs" / "design.md"
+    design.write_text(design.read_text("utf-8").replace("Proposed", "Decided"), "utf-8")
+    status, second = fetch(port, "/refresh")
+    assert status == 200
+    assert "No decision is Proposed." in second
+    written = (project.folder / "dashboard.html").read_text(encoding="utf-8")
+    assert "No decision is Proposed." in written
+    # The page and the state file are ignored by git: only the edit of the design shows.
     assert project.git("status", "--porcelain") == "M docs/design.md"
+
+
+def test_the_server_serves_the_docs_and_the_screens(served: tuple[Sandbox, int]) -> None:
+    project, port = served
+    status, spec = fetch(port, "/file/docs/spec.md")
+    assert status == 200
+    assert "SCN-001: The user pays a bill." in spec
+    assert "integrity='sha384-" in spec
+    assert fetch(port, "/docs/reference/ui/pay.html") == (200, SCREEN)
+    health = json.loads(fetch(port, "/health")[1])
+    assert Path(health["root"]) == project.folder.resolve()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/file/config/.env.example",
+        "/docs/reference/ui/../../../config/.env.example",
+        "/docs/reference/ui/missing.html",
+        "/scripts/dashboard.py",
+    ],
+)
+def test_the_server_serves_nothing_else(served: tuple[Sandbox, int], path: str) -> None:
+    assert fetch(served[1], path)[0] == 404
+
+
+@pytest.fixture
+def background(project: Sandbox) -> Iterator[tuple[Sandbox, subprocess.CompletedProcess[str]]]:
+    """The project, after `dashboard.py --background`, and its result; the server stops after."""
+    result = run([sys.executable, "scripts/dashboard.py", "--background"], project.folder)
+    state = project.folder / ".claude" / "dashboard.json"
+    pid = json.loads(state.read_text(encoding="utf-8"))["pid"] if state.is_file() else None
+    try:
+        yield project, result
+    finally:
+        if pid is not None:
+            os.kill(pid, signal.SIGTERM)
+
+
+def test_background_starts_one_server_that_outlives_the_command(
+    background: tuple[Sandbox, subprocess.CompletedProcess[str]],
+) -> None:
+    project, first = background
+    assert first.returncode == 0, first.stderr
+    url = re.fullmatch(
+        r"The dashboard is at (\S+) \(the page is also in dashboard.html\)\.\n", first.stdout
+    )
+    assert url is not None
+    assert fetch(int(url[1].rsplit(":", 1)[1].strip("/")))[0] == 200
+    assert (project.folder / "dashboard.html").is_file()
+    # A second call finds the server that runs, and starts no other one.
+    state = project.folder / ".claude" / "dashboard.json"
+    pid = json.loads(state.read_text(encoding="utf-8"))["pid"]
+    second = run([sys.executable, "scripts/dashboard.py", "--background"], project.folder)
+    assert second.stdout == first.stdout
+    assert json.loads(state.read_text(encoding="utf-8"))["pid"] == pid

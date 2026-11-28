@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="df9fa7f267b1897921c2ee05434bb5440d2143abadc3731de6c0581d67a0d267">
+<meta name="workflow-md-sha256" content="cf01b3c52252da4f118ba6a5c7c5df7a04827afd81a708aa1aab958444a29793">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then two rows of four cards that snake. Top row left to right (setup
@@ -472,7 +472,7 @@
             'Installs',
             'Recursive deletes'
           ]),
-          p('A milestone in chat needs no prompt: `git switch -c milestone/*`, `git switch main`, `git merge --ff-only milestone/*`, `git branch -d milestone/*`, and `--tests-only` and `--review-only` of the runner are allowed.')]
+          p('A milestone in chat needs no prompt: `git switch -c milestone/*`, `git switch main`, `git merge --ff-only milestone/*`, `git branch -d milestone/*`, and `--tests-only` and `--review-only` of the runner are allowed. So is the start of the dashboard (`python scripts/dashboard.py --background`).')]
       ]
     },
     spec: {
@@ -780,15 +780,13 @@
           p('A table of the run, redrawn each second, shows the finished milestones, the one that runs now, and the planned ones in dark grey. A Total row gives the total time, and the last row a progress bar of the milestones done.'),
           p('Thus the base branch holds only commits that passed each check.')],
         ['Dashboard',
-          p('`python scripts/dashboard.py` shows the state on one page in the browser. It reads the files and git, and writes nothing:'),
+          p('`python scripts/dashboard.py --background` serves the state on a local page. `/project-init` starts it. It reads the files and git, and writes only `dashboard.html`, which git ignores.'),
           ul([
-            'Needs you: a draft spec, Proposed decisions, open questions, blocked milestones, untested requirements, the DECISION and FINDING lines of the logs',
-            'Plan and releases',
-            'Trace: each requirement to its design, milestone, tests and code',
-            'Code map: the files of `src/`, the imports against the module boundaries, the classes'
+            'A left panel that folds: the project, Refresh, and the stages of the version, with the stage of the user marked',
+            'Each stage opens its page: the spec review and the design review (the text of the docs, copied with no summary), the plan, the build (blocked milestones, decisions and findings) and the release',
+            'Links: the unapproved ideas, the project (the trace of each requirement and a map of the code), the older versions, and the spec, the design and the plan in a new tab'
           ]),
-          p('A side panel links to each section and each part of it. Needs you puts the needs of one kind in one part, such as "Requirements in spec.md with no test (3)".'),
-          p('It never shows a bare ID: it names the kind and the file, such as "requirement PAY-001 in spec.md", or the heading of its part names them. The Refresh button reads the files again.')],
+          p('A review stage opens with a second panel that lists its parts. Refresh reads the files again and puts the new content in place. Outside the reviews, the page names an ID with its kind and its file, such as "requirement PAY-001 in spec.md".')],
         ['Human test',
           p('Some milestones have a Human test entry in the plan. For such a milestone, the runner does these steps after the merge:'),
           ol([
@@ -840,12 +838,12 @@
             'The human reads the `DECISION:` lines and the `FINDING:` lines in the logs.'
           ])],
         ['Release',
-          p('The human starts `python scripts/release.py M&lt;n&gt;`. It uses no AI session. The release holds each milestone up to M&lt;n&gt;.'),
+          p('The human starts `python scripts/release.py M&lt;n&gt;`. It uses no AI session. The release holds each milestone up to M&lt;n&gt;. One release ends a version: the script refuses a second release of the version name.'),
           ol([
             'Makes the version from the date: `YYYY.MM.DD`.',
             'Builds the release into `dist/` from the commit of M&lt;n&gt;.',
             'Adds the git tag `v&lt;version&gt;`.',
-            'Adds a row to `docs/releases.md`, commits and pushes.'
+            'Adds a row to `docs/releases.md` with the version name of `spec.md`, commits and pushes.'
           ])]
       ]
     }

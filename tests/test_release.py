@@ -18,15 +18,18 @@ TEMPLATE = bi.assets_dir() / "docs" / "releases.md"
 DAY = "2026-11-20"
 VERSION = "2026.11.20"
 TAG = f"v{VERSION}"
-HEADER = "| Version | Date | Last milestone | Milestones |"
+HEADER = "| Version | Name | Date | Last milestone | Milestones |"
+SPEC = "# Spec\n\n## 1. Version\n\n- **Name:** {name}\n- **UI design:** no\n"
 
 
 @pytest.fixture
 def project(sandbox: Sandbox) -> Sandbox:
-    """A git project with the releases template, one commit, and `main` pushed to `origin`."""
+    """A git project with the releases template, a spec of version v1, one commit, and `main`
+    pushed to `origin`."""
     docs = sandbox.folder / "docs"
     docs.mkdir()
     (docs / "releases.md").write_bytes(TEMPLATE.read_bytes())
+    (docs / "spec.md").write_text(SPEC.format(name="v1"), encoding="utf-8")
     (sandbox.folder / ".gitignore").write_text("dist/\n", encoding="utf-8")
     sandbox.git("init", "-b", "main")
     sandbox.git("remote", "add", "origin", str(sandbox.remote))
@@ -44,6 +47,13 @@ def commit(project: Sandbox, message: str, file: str) -> str:
     project.git("add", ".")
     project.git("commit", "-m", message)
     return project.git("rev-parse", "HEAD")
+
+
+def next_version(project: Sandbox, name: str) -> None:
+    """Name the next version in the spec, and commit it, as /write-spec does after a release."""
+    spec = project.folder / "docs" / "spec.md"
+    spec.write_text(SPEC.format(name=name), encoding="utf-8")
+    project.git("commit", "-am", f"Version {name}")
 
 
 def release(project: Sandbox, *args: str, day: str | None = DAY) -> tuple[int, list[str]]:
@@ -100,13 +110,14 @@ def test_a_release_builds_the_archive_tags_the_cut_commit_and_pushes(project: Sa
     assert archive_files(project) == {
         ".gitignore",
         "docs/releases.md",
+        "docs/spec.md",
         "src/pay.txt",
         "src/refund.txt",
         "versions/pip-freeze.txt",
     }
     assert project.git("cat-file", "-t", TAG) == "tag"
     assert commit_of(project, TAG) == cut
-    assert rows(project) == [[VERSION, DAY, "M2", "M1: Pay<br>M2: Refund"]]
+    assert rows(project) == [[VERSION, "v1", DAY, "M2", "M1: Pay<br>M2: Refund"]]
     assert project.git("log", "-1", "--format=%s") == f"Release {VERSION}"
     assert project.git("diff", "--name-only", "HEAD~1", "HEAD") == "docs/releases.md"
     assert project.git("rev-parse", "HEAD~1") == cut
@@ -128,7 +139,7 @@ def test_it_prints_each_step_and_the_path_of_the_archive(project: Sandbox) -> No
     code, lines = release(project, "m1")
     assert code == 0
     assert lines == [
-        f"Release {VERSION}. Last milestone: M1. Cut commit: {cut[:7]}.",
+        f"Release {VERSION} of version v1. Last milestone: M1. Cut commit: {cut[:7]}.",
         "  M1: Pay",
         f"Done: build dist/demo-{VERSION}.zip from commit {cut[:7]}.",
         f"Done: add the tag {TAG} to commit {cut[:7]}.",
@@ -147,7 +158,7 @@ def test_the_release_holds_the_files_of_the_cut_commit_and_not_of_head(project: 
     assert code == 0, lines
     assert "src/report.txt" not in archive_files(project)
     assert commit_of(project, TAG) == cut
-    assert rows(project) == [[VERSION, DAY, "M2", "M1: Pay<br>M2: Refund"]]
+    assert rows(project) == [[VERSION, "v1", DAY, "M2", "M1: Pay<br>M2: Refund"]]
     with zipfile.ZipFile(project.folder / "dist" / f"demo-{VERSION}.zip") as archive:
         assert archive.read("docs/releases.md") == TEMPLATE.read_bytes()
 
@@ -155,8 +166,10 @@ def test_the_release_holds_the_files_of_the_cut_commit_and_not_of_head(project: 
 def test_a_second_release_on_the_same_day_gets_2_then_3(project: Sandbox) -> None:
     commit(project, "M1: Pay", "pay.txt")
     assert release(project, "M1")[0] == 0
+    next_version(project, "v2")
     second = commit(project, "M2: Refund", "refund.txt")
     assert release(project, "M2")[0] == 0
+    next_version(project, "v3")
     third = commit(project, "M3: Report", "report.txt")
     code, lines = release(project, "M3")
     assert code == 0, lines
@@ -170,12 +183,13 @@ def test_a_release_holds_only_the_milestones_after_the_last_release_tag(project:
     commit(project, "M1: Pay", "pay.txt")
     commit(project, "M2: Refund", "refund.txt")
     assert release(project, "M1")[0] == 0
+    next_version(project, "v2")
     commit(project, "M3: Report", "report.txt")
     code, lines = release(project, "M3", day="2026-12-01")
     assert code == 0, lines
     assert rows(project) == [
-        [VERSION, DAY, "M1", "M1: Pay"],
-        ["2026.12.01", "2026-12-01", "M3", "M2: Refund<br>M3: Report"],
+        [VERSION, "v1", DAY, "M1", "M1: Pay"],
+        ["2026.12.01", "v2", "2026-12-01", "M3", "M2: Refund<br>M3: Report"],
     ]
 
 
@@ -192,7 +206,7 @@ def test_each_milestone_counts_one_time_with_the_title_of_its_first_commit(
     cut = commit(project, "M3: Report", "report.txt")
     code, lines = release(project, "M3")
     assert code == 0, lines
-    assert rows(project) == [[VERSION, DAY, "M3", "M1: Pay<br>M2: Refund<br>M3: Report"]]
+    assert rows(project) == [[VERSION, "v1", DAY, "M3", "M1: Pay<br>M2: Refund<br>M3: Report"]]
     assert commit_of(project, TAG) == cut
 
 
@@ -203,7 +217,7 @@ def test_the_cut_commit_is_the_newest_commit_of_the_milestone(project: Sandbox) 
     code, lines = release(project, "M1")
     assert code == 0, lines
     assert commit_of(project, TAG) == repairs
-    assert rows(project) == [[VERSION, DAY, "M1", "M1: Pay"]]
+    assert rows(project) == [[VERSION, "v1", DAY, "M1", "M1: Pay"]]
     assert "src/repairs.txt" in archive_files(project)
 
 
@@ -211,7 +225,7 @@ def test_a_bar_in_a_title_does_not_break_the_table(project: Sandbox) -> None:
     commit(project, "M1: Pay | refund", "pay.txt")
     assert release(project, "M1")[0] == 0
     text = (project.folder / "docs" / "releases.md").read_text(encoding="utf-8")
-    assert text.splitlines()[-1] == f"| {VERSION} | {DAY} | M1 | M1: Pay \\| refund |"
+    assert text.splitlines()[-1] == f"| {VERSION} | v1 | {DAY} | M1 | M1: Pay \\| refund |"
 
 
 def test_dry_run_prints_the_steps_and_changes_nothing(project: Sandbox) -> None:
@@ -220,7 +234,7 @@ def test_dry_run_prints_the_steps_and_changes_nothing(project: Sandbox) -> None:
     code, lines = release(project, "M1", "--dry-run")
     assert code == 0
     assert lines == [
-        f"Release {VERSION}. Last milestone: M1. Cut commit: {cut[:7]}.",
+        f"Release {VERSION} of version v1. Last milestone: M1. Cut commit: {cut[:7]}.",
         "  M1: Pay",
         f"Would build dist/demo-{VERSION}.zip from commit {cut[:7]}.",
         f"Would add the tag {TAG} to commit {cut[:7]}.",
@@ -240,7 +254,7 @@ def test_the_version_is_the_date_of_today_without_a_date(project: Sandbox) -> No
     code, lines = release(project, "M1", "--dry-run", day=None)
     days.add(date.today())
     assert code == 0
-    assert lines[0].split(". ")[0] in {f"Release {day:%Y.%m.%d}" for day in days}
+    assert lines[0].split(" of ")[0] in {f"Release {day:%Y.%m.%d}" for day in days}
 
 
 def test_a_dirty_tree_stops_the_release(project: Sandbox) -> None:
@@ -269,6 +283,7 @@ def test_a_milestone_that_a_release_already_holds_stops_the_release(project: San
     commit(project, "M1: Pay", "pay.txt")
     commit(project, "M2: Refund", "refund.txt")
     assert release(project, "M2")[0] == 0
+    next_version(project, "v2")
     before = state(project)
     code, lines = release(project, "M1")
     assert code == 1
@@ -276,6 +291,35 @@ def test_a_milestone_that_a_release_already_holds_stops_the_release(project: San
         f"Nothing to release. No milestone is new from the tag {TAG} to the cut commit of M1."
     ]
     assert state(project) == before
+
+
+def test_a_second_release_of_a_version_stops_the_release(project: Sandbox) -> None:
+    commit(project, "M1: Pay", "pay.txt")
+    assert release(project, "M1")[0] == 0
+    commit(project, "M2: Fix the total", "fix.txt")
+    before = state(project)
+    code, lines = release(project, "M2", day="2026-12-01")
+    assert code == 1
+    assert lines == [
+        f"Version v1 already has the release {VERSION}. One release ends a version: a fix after "
+        "it goes into the next version. Write the next version in section 1 of docs/spec.md "
+        "(/write-spec)."
+    ]
+    assert state(project) == before
+
+
+@pytest.mark.parametrize("spec", ["# Spec\n", SPEC.format(name="<name>")])
+def test_a_spec_that_names_no_version_stops_the_release(project: Sandbox, spec: str) -> None:
+    (project.folder / "docs" / "spec.md").write_text(spec, encoding="utf-8")
+    project.git("commit", "-am", "No version name")
+    commit(project, "M1: Pay", "pay.txt")
+    code, lines = release(project, "M1")
+    assert code == 1
+    assert lines == [
+        "docs/spec.md names no version. Fill in Name in section 1 of the spec (/write-spec), "
+        "then run the release again."
+    ]
+    assert project.git("tag", "--list") == ""
 
 
 def test_a_head_that_is_on_no_branch_stops_the_release(project: Sandbox) -> None:
@@ -340,5 +384,5 @@ def test_a_bad_argument_is_a_usage_error(project: Sandbox, args: list[str], mess
 def test_the_template_is_a_heading_two_lines_and_an_empty_table() -> None:
     lines = TEMPLATE.read_text(encoding="utf-8").splitlines()
     assert lines[0] == "# Releases"
-    assert lines[-2:] == [HEADER, "| --- | --- | --- | --- |"]
-    assert len([line for line in lines[1:-2] if line.strip()]) == 2
+    assert lines[-2:] == [HEADER, "| --- | --- | --- | --- | --- |"]
+    assert len([line for line in lines[1:-2] if line.strip()]) == 3

@@ -1,45 +1,60 @@
-"""Show the state of the project on one HTML page: what needs you, the plan, the trace, the code.
+"""Show the state of the project in the browser: the stages of the version, its reviews, the trace.
 
-Standard library only. The script reads the files and git, and writes nothing (except the page
-with --out). It holds no fact of its own: each fact comes from its owner.
+Standard library only. The script reads the files and git, and holds no fact of its own: each fact
+comes from its owner. It writes two files, which git ignores: `dashboard.html` at the project root
+(the page), and `.claude/dashboard.json` (the port and the process of the server).
 
-- Needs you: a draft spec, each Proposed design decision and open design question, each blocked
-  milestone with its question, the problems of `spec_coverage.py --consistency`, each requirement
-  with no test, uncommitted docs, the `DECISION:` lines and the kept `FINDING:` lines of the
-  runner logs in .claude/logs/, and the count of unapproved ideas.
-- Plan and releases: the rows of docs/plan.md, the rows of docs/releases.md, and the last
-  milestone commits of git.
-- Trace: for each requirement of docs/spec.md, its state (from `spec_coverage.py`), the design
-  rows that cite it, its milestone (the Refs of a block in the plan, or the block that a commit
-  `M<n>: <title>` deleted), the tests with its ID in their name, and the modules whose docstring
-  cites it.
-- Code map: one box for each file of src/, its size by lines; the imports between the modules of
-  the design's table "Module boundaries", each with whether the table permits it; and the class
-  list, from the first line of each class docstring.
+The page has a left panel that folds: the project, the time of the last read, Refresh, the stages
+of the current version, the links Unapproved ideas, Project and Older versions, and the files
+docs/spec.md, docs/design.md and docs/plan.md, which open in a new browser tab. A stage opens in
+the main window. The stage of the user is the first true row of:
 
-A side panel links to each section and each part of it. Needs you puts the needs of one kind in
-one part, such as "Requirements in spec.md with no test (3)".
+1. Version: section 1 of docs/spec.md is not filled in, or a release has its name.
+2. Spec draft: the spec is not `Approved`, and has an open question or no functional requirement.
+3. UI design: UI design is `yes`, and docs/reference/ui/ui.md does not exist.
+4. Spec review: the spec is not `Approved`.
+5. Design: the design has an open question, or its last change is older than that of the spec.
+6. Design review: a decision is `Proposed`.
+7. Build: the plan has a milestone row.
+8. Release: git has milestone commits after the last release tag.
+9. Plan: none of the rows above.
 
-The page never shows a bare ID: it names the kind and the file, such as "requirement PAY-001 in
-spec.md" or "milestone M4 in plan.md", or the heading of its part names them. The review findings
-exist only in the runner logs of the machine that ran the milestones.
+An app that is command-line only (UI design `no`) has no UI design stage. A review stage opens
+with a second panel that folds and lists its parts. The reviews copy the text of the spec and the
+design, and change none:
+
+- Spec review: the version, each user scenario with the functional requirements that name it,
+  the requirements of no scenario, the non-functional requirements, and the UI screens.
+- Design review: the libraries, the directory structure, the components, the data model, the UI
+  screens and the external services (the last three only when the project has them).
+
+Each other page names an ID with its kind and its file, such as "requirement PAY-001 in spec.md".
+The decisions and findings of the runner come from the logs of the machine that ran the milestones.
 
 Run:
     python scripts/dashboard.py [--port N] [--no-browser]   # serves the page on 127.0.0.1
+    python scripts/dashboard.py --background   # starts the server alone, and prints its address
     python scripts/dashboard.py --out FILE   # saves the page to FILE, and serves nothing
-The Refresh button of the page reads the files again. With no --port, the page is on port 8765,
-or on a free port that the system picks when another program holds 8765.
+With no --port, the page is on port 8765, or on a free port when another program holds 8765.
+Refresh asks the server to read the files again, write dashboard.html again, and put the new
+content in place. With no server, the page says how to start it. The browser draws the Markdown and
+the Mermaid diagrams with pinned scripts from a CDN, which it checks by their hash. With no
+network, it shows the text as it is.
 """
 
 import argparse
 import ast
 import html
+import json
 import math
+import os
 import re
 import shutil
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 import webbrowser
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -49,28 +64,123 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
+PAGE_FILE = "dashboard.html"
+STATE_FILE = Path(".claude") / "dashboard.json"
+START_SECONDS = 15  # how long --background waits for the server
+DOC_FILES = ("docs/spec.md", "docs/design.md", "docs/plan.md")
+UI_DIR = "docs/reference/ui"
+UI_INDEX = f"{UI_DIR}/ui.md"
+SCREEN_NAME = re.compile(r"[A-Za-z0-9_-]+\.html")
+MARKED = (
+    "https://cdn.jsdelivr.net/npm/marked@18.3.0/lib/marked.umd.js",
+    "sha384-hH4NOxDIQY57RnVrD2fqqLH/RL4DK2iPPnw/nHh2KuepyxA6z62hUUPNnuXf6AMX",
+)
+MERMAID = (
+    "https://cdn.jsdelivr.net/npm/mermaid@12.4.0/dist/mermaid.min.js",
+    "sha384-n1jHfucCtiftsu9hl/KCcarRUTI3jLj33rYUj5vXdu3PkUfNVZh6p9TcXnwiHLv/",
+)
 ANY_ID = re.compile(r"\b(?:[A-Z][A-Z0-9]*-\d{3,}|M\d+)\b")
 KIND_AND_ID = re.compile(
     r"\b(?:(?:requirement|design decision|acceptance example|scenario|milestone)\s+)?"
     rf"({ANY_ID.pattern})"
 )
-ROW_ID = re.compile(r"^\|\s*([A-Z][A-Z0-9]*-\d{3,})\s*\|")
 STATE_LINE = re.compile(r"^([A-Z][A-Z0-9]*-\d{3,})\s+(tested|manual|planned|missing)$")
 PLAN_ROW = re.compile(r"^\|\s*\*\*M(\d+)\*\*\s*([^|]*)\|")
 MILESTONE_COMMIT = re.compile(r"^M(\d+): (?!blocked$|partial work$|review repairs$|test repairs$)")
-DEC_ROW = re.compile(r"^\|\s*(DEC-\d{3,})\s*\|\s*([^|]*?)\s*\|")
-QUESTION_ROW = re.compile(r"^\|\s*([A-Z]+-\d+|\d+)\s*\|\s*([^|]+?)\s*\|")
+RELEASE_TAG_GLOB = "v[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*"
+HEADING = re.compile(r"^(#{1,6})\s+(?:[\d.]+\s+)?(.*?)\s*$")
+FENCE = "```"
+CELL_SPLIT = re.compile(r"(?<!\\)\|")
+STATUS = re.compile(r"^Status:\s*`?(\w+)`?\s*$")
+ENTRY = re.compile(r"^- \*\*(Name|UI design|In scope|Out of scope):\*\*\s*(.*?)\s*$")
+SUB_ITEM = re.compile(r"^\s+- (.*?)\s*$")
+SCENARIO = re.compile(r"^### (SCN-\d{3,}):\s*(.*?)\s*$")
 BLOCKED_ENTRY = "- **Blocked:**"
-BOUNDARIES_HEADING = "### 2.4 Module boundaries"
-QUESTIONS_HEADING = re.compile(r"^## (?:\d+\.\s*)?Open design questions", re.IGNORECASE)
 LOG_LINE = re.compile(r"^\W*(DECISION|FINDING):\s*(.*?)\W*$")
 KINDS = {"EX": "acceptance example", "SCN": "scenario", "DEC": "design decision"}
 FILES = {"EX": "spec.md", "SCN": "spec.md", "DEC": "design.md"}
-SECTIONS = ("Needs you", "Plan and releases", "Trace", "Code map")
 BOX_SCALE = 6  # pixels for the square root of one line of code
 
-type Group = tuple[str, list[str]]  # a heading that names the kind and file, and its items
-type Part = tuple[str, str]  # the subheading of a part of a section ('' for none), and its HTML
+type Row = dict[str, str]  # the cells of a table row, by the header of each column
+
+
+@dataclass(frozen=True)
+class Stage:
+    """One stage of a version: its key in the page, its label, and whether the user reviews it."""
+
+    key: str
+    label: str
+    review: bool
+
+
+STAGES = (
+    Stage("version", "Version", review=False),
+    Stage("spec", "Spec draft", review=False),
+    Stage("ui", "UI design", review=False),
+    Stage("spec-review", "Spec review", review=True),
+    Stage("design", "Design", review=False),
+    Stage("design-review", "Design review", review=True),
+    Stage("plan", "Plan", review=False),
+    Stage("build", "Build", review=False),
+    Stage("release", "Release", review=False),
+)
+
+
+@dataclass(frozen=True)
+class Version:
+    """The version block, section 1 of the spec. A placeholder such as `<yes or no>` is empty."""
+
+    name: str = ""
+    ui_design: str = ""
+    in_scope: tuple[str, ...] = ()
+    out_of_scope: tuple[str, ...] = ()
+
+    @property
+    def filled(self) -> bool:
+        """Return True when the block has a name, UI design `yes` or `no`, and a scope."""
+        return bool(self.name and self.ui_design in ("yes", "no") and self.in_scope)
+
+
+@dataclass(frozen=True)
+class Facts:
+    """What the stage rules read: one fact from each owner."""
+
+    version: Version
+    approved: bool
+    requirements: int
+    open_questions: int
+    ui_index: bool
+    design_questions: int
+    design_older: bool
+    proposed: int
+    milestone_rows: int
+    new_commits: int
+    released: bool
+
+
+@dataclass(frozen=True)
+class Spec:
+    """The parts of docs/spec.md that the page shows."""
+
+    approved: bool
+    version: Version
+    scenarios: tuple[tuple[str, str], ...]
+    functional: tuple[Row, ...]
+    non_functional: tuple[Row, ...]
+    open_questions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Design:
+    """The parts of docs/design.md that the page shows."""
+
+    decisions: tuple[Row, ...]
+    questions: tuple[str, ...]
+    folders: tuple[list[str], list[list[str]]]
+    libraries: tuple[list[str], list[list[str]]]
+    services: tuple[list[str], list[list[str]]]
+    components: list[str]
+    data_model: list[str]
 
 
 @dataclass(frozen=True)
@@ -120,7 +230,7 @@ def read(relative: str) -> list[str]:
 def run(command: list[str]) -> subprocess.CompletedProcess[str]:
     """Run a command in the project and return its result."""
     program = shutil.which(command[0]) or command[0]
-    done = subprocess.run(
+    return subprocess.run(
         [program, *command[1:]],
         cwd=ROOT,
         capture_output=True,
@@ -129,7 +239,6 @@ def run(command: list[str]) -> subprocess.CompletedProcess[str]:
         errors="replace",
         check=False,
     )
-    return done
 
 
 def script_output(name: str, *args: str) -> subprocess.CompletedProcess[str] | None:
@@ -139,106 +248,188 @@ def script_output(name: str, *args: str) -> subprocess.CompletedProcess[str] | N
     return run([sys.executable, str(ROOT / "scripts" / name), *args])
 
 
-def section(lines: list[str], heading: re.Pattern[str]) -> list[str]:
-    """Return the lines under a heading, up to the next heading of level 1 or 2."""
+# --- Markdown ------------------------------------------------------------------------------------
+
+
+def section_of(lines: list[str], title: str) -> list[str]:
+    """Return the lines under the first heading with this text, up to a heading of its level.
+
+    The number of a heading ("## 4. User scenarios") is not part of its text. A line in a code
+    block is never a heading.
+    """
     found: list[str] = []
-    inside = False
+    level = 0
+    in_code = False
     for line in lines:
-        if line.startswith("#") and not line.startswith("###"):
-            inside = heading.match(line) is not None
-        elif inside:
+        in_code ^= line.lstrip().startswith(FENCE)
+        match = None if in_code else HEADING.match(line)
+        if level:
+            if match and len(match[1]) <= level:
+                break
             found.append(line)
+        elif match and match[2].lower() == title.lower():
+            level = len(match[1])
     return found
 
 
-# --- needs you -----------------------------------------------------------------------------------
+def cells(line: str) -> list[str]:
+    """Return the cells of a table line. A bar after a backslash stays in its cell."""
+    inner = line.strip().removeprefix("|").removesuffix("|")
+    return [cell.strip().replace("\\|", "|") for cell in CELL_SPLIT.split(inner)]
 
 
-def single_needs() -> list[str]:
-    """Return the needs that come one at a time: a draft spec, uncommitted docs, waiting ideas."""
-    needs: list[str] = []
-    if any(line.strip() == "Status: Draft" for line in read("docs/spec.md")):
-        needs.append("The spec (spec.md) is a draft: approve it, or go on with /write-spec.")
-    if run(["git", "status", "--porcelain", "--", "docs"]).stdout.strip():
-        needs.append("docs/ has uncommitted changes: commit them before a run.")
-    ideas = [
-        line
-        for line in section(read("docs/unapproved-ideas.md"), re.compile("## Ideas"))
-        if line.startswith("- ")
-    ]
-    if ideas:
-        needs.append(f"{len(ideas)} unapproved ideas wait in unapproved-ideas.md.")
-    return needs
+def first_table(lines: list[str]) -> tuple[list[str], list[list[str]]]:
+    """Return the header and the rows of the first table of the lines.
 
-
-def design_needs() -> list[Group]:
-    """Return the Proposed decisions and the open questions of the design."""
-    lines = read("docs/design.md")
-    proposed = [match[1] for match in map(DEC_ROW.match, lines) if match and match[2] == "Proposed"]
-    questions = [
-        with_names(match[2])
-        for match in map(QUESTION_ROW.match, section(lines, QUESTIONS_HEADING))
-        if match and not set(match[2]) <= {"-", " "}
-    ]
-    return [
-        ("Proposed design decisions in design.md: confirm or replace each", proposed),
-        ("Open design questions in design.md", questions),
-    ]
-
-
-def plan_needs() -> list[Group]:
-    """Return each blocked milestone of the plan with the first line of its Blocked entry."""
-    blocked: list[str] = []
-    current = ""
-    for line in read("docs/plan.md"):
-        heading = re.match(r"^### (M\d+)\b", line)
-        current = heading[1] if heading else current
-        if line.startswith(BLOCKED_ENTRY):
-            blocked.append(f"{current}: {with_names(line[len(BLOCKED_ENTRY) :].strip())}")
-    return [("Blocked milestones in plan.md", blocked)]
-
-
-def spec_needs(states: dict[str, str]) -> list[Group]:
-    """Return the consistency problems of the spec and its requirements with no test."""
-    consistency = script_output("spec_coverage.py", "--consistency")
-    problems = consistency.stdout if consistency is not None and consistency.returncode else ""
-    return [
-        ("Consistency problems of the spec", [with_names(line) for line in problems.splitlines()]),
-        (
-            "Requirements in spec.md with no test",
-            [spec_id for spec_id, state in states.items() if state == "missing"],
-        ),
-    ]
-
-
-def log_needs() -> list[Group]:
-    """Return the DECISION lines and the kept FINDING lines of the runner logs of this machine."""
-    logs = ROOT / ".claude" / "logs"
-    found: dict[str, list[str]] = {"DECISION": [], "FINDING": []}
-    for path in sorted(logs.glob("M*.log")) if logs.is_dir() else []:
-        keeps_findings = path.stem.endswith("review-last")
-        for match in map(LOG_LINE.match, path.read_text(encoding="utf-8").splitlines()):
-            if match and (match[1] == "DECISION" or keeps_findings):
-                found[match[1]].append(f"{path.name}: {with_names(match[2])}")
-    return [
-        ("Decisions in the runner logs", found["DECISION"]),
-        ("Findings of the last reviews in the runner logs", found["FINDING"]),
-    ]
-
-
-def needs_parts(states: dict[str, str]) -> list[Part]:
-    """Return what needs the user: the single needs first, then one part for each kind of need.
-
-    The heading of a part names the kind and the file of its items, so an item can be a bare ID.
+    A row with no text (only spaces and `-`) is left out, and each row has one cell per column.
     """
-    single = single_needs()
-    groups = design_needs() + plan_needs() + spec_needs(states) + log_needs()
-    parts = [("", items(single, ""))] if single else []
-    parts += [(f"{heading} ({len(lines)})", items(lines, "")) for heading, lines in groups if lines]
-    return parts or [("", items([], "Nothing needs you now."))]
+    header: list[str] = []
+    rows: list[list[str]] = []
+    for line in lines:
+        if not line.lstrip().startswith("|"):
+            if header:
+                break
+            continue
+        row = cells(line)
+        if not header:
+            header = row
+        elif "".join(row).strip("-: "):
+            rows.append((row + [""] * len(header))[: len(header)])
+    return header, rows
 
 
-# --- the plan and the trace ----------------------------------------------------------------------
+def table_rows(lines: list[str]) -> list[Row]:
+    """Return each row of the first table of the lines, by the header of each column."""
+    header, rows = first_table(lines)
+    return [dict(zip(header, row, strict=True)) for row in rows]
+
+
+def blocks_from_first(lines: list[str]) -> list[str]:
+    """Return the lines from the first code block (the diagram) to the end, or none without one.
+
+    The lines above the diagram tell the AI what to write, so the review leaves them out.
+    """
+    start = next((i for i, line in enumerate(lines) if line.lstrip().startswith(FENCE)), None)
+    return [] if start is None else lines[start:]
+
+
+def cleaned(value: str) -> str:
+    """Return a value of the version block without its backticks, or '' for a placeholder."""
+    value = value.strip().strip("`").strip()
+    return "" if value.startswith("<") and value.endswith(">") else value
+
+
+# --- the spec and the design ---------------------------------------------------------------------
+
+
+def read_version(lines: list[str]) -> Version:
+    """Read the version block: Name, UI design, In scope and Out of scope."""
+    values: dict[str, str] = {}
+    lists: dict[str, list[str]] = {"In scope": [], "Out of scope": []}
+    current = ""
+    for line in section_of(lines, "Version"):
+        entry = ENTRY.match(line)
+        item = SUB_ITEM.match(line)
+        if entry:
+            current = entry[1]
+            values[current] = cleaned(entry[2])
+        elif item and current in lists and cleaned(item[1]):
+            lists[current].append(cleaned(item[1]))
+    return Version(
+        values.get("Name", ""),
+        values.get("UI design", "").lower(),
+        tuple(lists["In scope"]),
+        tuple(lists["Out of scope"]),
+    )
+
+
+def read_spec() -> Spec:
+    """Read the status, the version, the scenarios, the requirements and the open questions."""
+    lines = read("docs/spec.md")
+    status = next((match[1] for match in map(STATUS.match, lines) if match), "")
+    scenarios = tuple((match[1], match[2]) for match in map(SCENARIO.match, lines) if match)
+    functional = [
+        row
+        for row in table_rows(section_of(lines, "Functional requirements"))
+        if row.get("Status", "").lower() != "withdrawn"
+    ]
+    non_functional = [
+        row
+        for row in table_rows(section_of(lines, "Non-functional requirements"))
+        if row.get("Status", "").lower() != "withdrawn"
+    ]
+    _, questions = first_table(section_of(lines, "Open questions"))
+    return Spec(
+        status.lower() == "approved",
+        read_version(lines),
+        scenarios,
+        tuple(functional),
+        tuple(non_functional),
+        tuple(row[0] for row in questions if row[0]),
+    )
+
+
+def read_design() -> Design:
+    """Read the decisions, the open questions, the architecture tables and the diagrams."""
+    lines = read("docs/design.md")
+    questions = [
+        row.get("Question", "") for row in table_rows(section_of(lines, "Open design questions"))
+    ]
+    return Design(
+        tuple(table_rows(section_of(lines, "Decisions"))),
+        tuple(question for question in questions if question.strip("- ")),
+        first_table(section_of(lines, "Directory structure")),
+        first_table(section_of(lines, "Libraries")),
+        first_table(section_of(lines, "External services")),
+        blocks_from_first(section_of(lines, "Components")),
+        blocks_from_first(section_of(lines, "Data model")),
+    )
+
+
+def screens() -> list[str]:
+    """Return the file name of each saved UI screen of docs/reference/ui/, sorted."""
+    folder = ROOT / UI_DIR
+    found = folder.glob("*.html") if folder.is_dir() else ()
+    return sorted(path.name for path in found if SCREEN_NAME.fullmatch(path.name))
+
+
+def last_change(relative: str) -> float:
+    """Return when a file last changed: now when git sees a change, else its last commit time."""
+    if run(["git", "status", "--porcelain", "--", relative]).stdout.strip():
+        return time.time()
+    stamp = run(["git", "log", "-1", "--format=%ct", "--", relative]).stdout.strip()
+    return float(stamp) if stamp.isdigit() else 0.0
+
+
+# --- the stage -----------------------------------------------------------------------------------
+
+
+def stage_rules(facts: Facts) -> list[tuple[str, bool]]:
+    """Return each stage rule in its order: the key of the stage, and whether the rule is true."""
+    draft = not facts.approved
+    return [
+        ("version", not facts.version.filled or facts.released),
+        ("spec", draft and (facts.open_questions > 0 or facts.requirements == 0)),
+        ("ui", draft and facts.version.ui_design == "yes" and not facts.ui_index),
+        ("spec-review", draft),
+        ("design", facts.design_questions > 0 or facts.design_older),
+        ("design-review", facts.proposed > 0),
+        ("build", facts.milestone_rows > 0),
+        ("release", facts.new_commits > 0),
+    ]
+
+
+def stage_of(facts: Facts) -> str:
+    """Return the key of the stage of the user: the first true rule, or Plan when none is."""
+    return next((key for key, true in stage_rules(facts) if true), "plan")
+
+
+def stages_of(version: Version) -> list[Stage]:
+    """Return the stages of a version. With UI design `no` it has no UI design stage."""
+    return [stage for stage in STAGES if stage.key != "ui" or version.ui_design != "no"]
+
+
+# --- the plan, the releases and the trace --------------------------------------------------------
 
 
 def requirement_states() -> dict[str, str]:
@@ -255,30 +446,60 @@ def plan_rows() -> list[list[str]]:
     for line in read("docs/plan.md"):
         match = PLAN_ROW.match(line)
         if match:
-            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-            rows.append(
-                [f"{named('M' + match[1])}: {match[2].strip()}", *map(with_names, cells[1:])]
-            )
+            row = cells(line)
+            rows.append([f"{named('M' + match[1])}: {match[2].strip()}", *map(with_names, row[1:])])
     return rows
 
 
-def release_rows() -> list[list[str]]:
-    """Return the cells of each row of docs/releases.md, without the header and its line."""
-    rows = [
-        line.strip().strip("|").split("|")
-        for line in read("docs/releases.md")
-        if line.startswith("|")
-    ]
-    return [[cell.strip() for cell in row] for row in rows[2:]]
+def blocked_milestones() -> list[str]:
+    """Return each blocked milestone of the plan with its Blocked entry."""
+    blocked: list[str] = []
+    current = ""
+    for line in read("docs/plan.md"):
+        heading = re.match(r"^### (M\d+)\b", line)
+        current = heading[1] if heading else current
+        if line.startswith(BLOCKED_ENTRY):
+            entry = with_names(line[len(BLOCKED_ENTRY) :].strip())
+            blocked.append(f"{named(current)}: {entry}")
+    return blocked
 
 
-def milestone_commits() -> list[tuple[str, str, str]]:
+def log_lines() -> tuple[list[str], list[str]]:
+    """Return the DECISION lines and the kept FINDING lines of the runner logs of this machine."""
+    logs = ROOT / ".claude" / "logs"
+    found: dict[str, list[str]] = {"DECISION": [], "FINDING": []}
+    for path in sorted(logs.glob("M*.log")) if logs.is_dir() else []:
+        keeps_findings = path.stem.endswith("review-last")
+        for match in map(LOG_LINE.match, path.read_text(encoding="utf-8").splitlines()):
+            if match and (match[1] == "DECISION" or keeps_findings):
+                found[match[1]].append(f"{path.name}: {with_names(match[2])}")
+    return found["DECISION"], found["FINDING"]
+
+
+def consistency_problems() -> list[str]:
+    """Return the problems of `spec_coverage.py --consistency`, each ID named."""
+    done = script_output("spec_coverage.py", "--consistency")
+    problems = done.stdout if done is not None and done.returncode else ""
+    return [with_names(line) for line in problems.splitlines() if line.strip()]
+
+
+def release_rows() -> list[Row]:
+    """Return each row of docs/releases.md, by the header of each column."""
+    return table_rows(read("docs/releases.md"))
+
+
+def milestone_commits(since_last_release: bool = False) -> list[tuple[str, str, str]]:
     """Return the hash, the milestone and the subject of each commit that finished a milestone.
 
-    The newest commit comes first.
+    The newest commit comes first. With since_last_release, only the commits after the last
+    release tag.
     """
+    span = ["HEAD"]
+    if since_last_release:
+        tag = run(["git", "describe", "--tags", "--abbrev=0", "--match", RELEASE_TAG_GLOB, "HEAD"])
+        span = [f"{tag.stdout.strip()}..HEAD"] if tag.returncode == 0 else ["HEAD"]
     commits: list[tuple[str, str, str]] = []
-    for line in run(["git", "log", "--format=%H%x09%s"]).stdout.splitlines():
+    for line in run(["git", "log", "--format=%H%x09%s", *span]).stdout.splitlines():
         sha, _, subject = line.partition("\t")
         match = MILESTONE_COMMIT.match(subject)
         if match:
@@ -312,10 +533,10 @@ def design_by_requirement() -> dict[str, list[str]]:
     """Return the design decisions and test-design rows that cite each requirement."""
     found: dict[str, list[str]] = {}
     for line in read("docs/design.md"):
-        decision = DEC_ROW.match(line)
-        label = named(decision[1]) if decision else "a table row of design.md"
         if not line.startswith("|"):
             continue
+        decision = re.match(r"^\|\s*(DEC-\d{3,})\s*\|", line)
+        label = named(decision[1]) if decision else "a table row of design.md"
         for spec_id in {i for i in ANY_ID.findall(line) if not i.startswith(("DEC-", "M"))}:
             labels = found.setdefault(spec_id, [])
             if label not in labels:
@@ -405,13 +626,10 @@ def module_citations(files: list[SourceFile]) -> dict[str, list[str]]:
 def boundary_table() -> dict[str, set[str]]:
     """Return each module of the table "Module boundaries" of the design, and what it may import."""
     table: dict[str, set[str]] = {}
-    inside = False
-    for line in read("docs/design.md"):
-        if line.startswith("#"):
-            inside = line.strip() == BOUNDARIES_HEADING
-        elif inside and line.startswith("|") and "`" in line:
-            cells = [cell.strip().strip("`") for cell in line.strip("| \n").split("|")]
-            table[dotted(cells[0])] = {dotted(name) for name in cells[1].split(",")} - {"", "none"}
+    for line in section_of(read("docs/design.md"), "Module boundaries"):
+        if line.startswith("|") and "`" in line:
+            row = [cell.strip("`") for cell in cells(line)]
+            table[dotted(row[0])] = {dotted(name) for name in row[1].split(",")} - {"", "none"}
     return table
 
 
@@ -440,7 +658,7 @@ def import_edges(
     return sorted(edges)
 
 
-# --- the page ------------------------------------------------------------------------------------
+# --- HTML parts ----------------------------------------------------------------------------------
 
 
 def escape(text: str) -> str:
@@ -448,39 +666,291 @@ def escape(text: str) -> str:
     return html.escape(text, quote=True)
 
 
-def items(lines: list[str], empty: str) -> str:
-    """Render lines as an HTML list, or a sentence when there is none."""
-    if not lines:
-        return f"<p class='quiet'>{escape(empty)}</p>"
-    return "<ul>" + "".join(f"<li>{escape(line)}</li>" for line in lines) + "</ul>"
+def counted(number: int, noun: str) -> str:
+    """Return a number with its noun, such as "1 decision" or "2 decisions"."""
+    return f"{number} {noun}{'' if number == 1 else 's'}"
+
+
+def quiet(text: str) -> str:
+    """Return a muted paragraph."""
+    return f"<p class='quiet'>{escape(text)}</p>"
+
+
+def items(lines: Iterable[str], empty: str) -> str:
+    """Render lines as an HTML list, or a muted sentence when there is none."""
+    body = "".join(f"<li>{escape(line)}</li>" for line in lines)
+    return f"<ul>{body}</ul>" if body else quiet(empty)
+
+
+def inline(text: str) -> str:
+    """Return the text safe for HTML, with each `code` span of Markdown as code."""
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", escape(text))
 
 
 def table(header: list[str], rows: list[list[str]], empty: str) -> str:
-    """Render rows as an HTML table, or a sentence when there is none."""
+    """Render rows as an HTML table, or a muted sentence when there is none."""
     if not rows:
-        return f"<p class='quiet'>{escape(empty)}</p>"
-    head = "".join(f"<th>{escape(cell)}</th>" for cell in header)
-    body = "".join("<tr>" + "".join(f"<td>{escape(c)}</td>" for c in row) + "</tr>" for row in rows)
-    return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+        return quiet(empty)
+    head = "".join(f"<th>{inline(cell)}</th>" for cell in header)
+    body = "".join("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in row) + "</tr>" for row in rows)
+    rows_html = f"<thead><tr>{head}</tr></thead><tbody>{body}</tbody>"
+    return f"<div class='wide'><table>{rows_html}</table></div>"
 
 
-def plan_parts() -> list[Part]:
-    """Render the plan table, the releases and the last milestone commits."""
-    commits = [[with_names(subject)] for _, _, subject in milestone_commits()[:10]]
-    plan_header = ["Milestone", "Description", "Model", "Effort", "Human test", "Status"]
-    releases = [[with_names(c) for c in r] for r in release_rows()]
-    return [
-        ("Milestones at a glance", table(plan_header, plan_rows(), "No milestone is planned.")),
+def markdown(lines: list[str]) -> str:
+    """Return Markdown that the browser draws, with its text as the fallback."""
+    return f"<div class='md'><pre class='md-source'>{escape(chr(10).join(lines))}</pre></div>"
+
+
+def view(key: str, title: str, body: str) -> str:
+    """Return one page of the main window, hidden until its stage or link is picked."""
+    return f"<div class='view' data-view='{key}' hidden><h2>{escape(title)}</h2>{body}</div>"
+
+
+def review(key: str, title: str, intro: str, parts: list[tuple[str, str, str]]) -> str:
+    """Return a review page: a second panel that folds and lists the parts, and each part.
+
+    The text of a part is copied from the spec or the design, so its IDs stay as they are.
+    """
+    buttons = "".join(
+        f"<button type='button' class='part-link' data-part='{key}:{part}'>{escape(label)}</button>"
+        for part, label, _ in parts
+    )
+    bodies = "".join(
+        f"<section class='copied part' data-part-body='{key}:{part}' hidden>"
+        f"<h3>{escape(label.split(' (')[0])}</h3>{body}</section>"
+        for part, label, body in parts
+    )
+    return (
+        f"<div class='view review' data-view='{key}' hidden>"
+        f"<aside class='parts' aria-label='Part of the review'><div class='bar'>"
+        "<span class='label'>PART OF THE REVIEW</span>"
+        f"<button type='button' class='fold' data-fold='{key}' title='Fold the review parts'>"
+        "&lsaquo;</button></div><nav>"
+        f"{buttons}</nav></aside><div class='review-body'><h2>{escape(title)}</h2>"
+        f"{quiet(intro)}{bodies}</div></div>"
+    )
+
+
+def screen_figures(names: list[str]) -> str:
+    """Return each saved UI screen shown in place, with a link that opens it alone."""
+    if not names:
+        return quiet(f"No screen is saved in {UI_DIR}/ yet.")
+    figures = "".join(
+        f"<figure><iframe src='{UI_DIR}/{escape(name)}' sandbox='allow-scripts' loading='lazy' "
+        f"title='{escape(name)}'></iframe><figcaption><a href='{UI_DIR}/{escape(name)}' "
+        f"target='_blank' rel='noopener'>{escape(name)}</a></figcaption></figure>"
+        for name in names
+    )
+    return f"<div class='screens'>{figures}</div>"
+
+
+def version_block(version: Version) -> str:
+    """Return the version block as a list of terms."""
+    if not version.filled:
+        return quiet("Section 1 of docs/spec.md is not filled in yet: /write-spec asks for it.")
+    return (
+        "<dl class='terms'>"
+        f"<dt>Name</dt><dd>{escape(version.name)}</dd>"
+        f"<dt>UI design</dt><dd>{escape(version.ui_design)}</dd>"
+        f"<dt>In scope</dt><dd>{items(version.in_scope, 'Nothing.')}</dd>"
+        f"<dt>Out of scope</dt><dd>{items(version.out_of_scope, 'Nothing.')}</dd></dl>"
+    )
+
+
+def requirement_items(rows: Iterable[Row]) -> str:
+    """Return requirements as bullets: the ID and the EARS text only."""
+    body = "".join(
+        f"<li><strong>{escape(row.get('ID', ''))}</strong> "
+        f"{escape(row.get('EARS requirement', ''))}</li>"
+        for row in rows
+    )
+    return f"<ul>{body}</ul>" if body else quiet("None.")
+
+
+# --- the pages of the stages ---------------------------------------------------------------------
+
+
+def scenario_ids(row: Row, known: set[str]) -> set[str]:
+    """Return the scenarios of the spec that a requirement names in its Scenarios column."""
+    return set(re.findall(r"SCN-\d{3,}", row.get("Scenarios", ""))) & known
+
+
+def spec_review_view(spec: Spec, names: list[str]) -> str:
+    """Return the spec review: the version, the scenarios, the other requirements, the screens."""
+    known = {scn for scn, _ in spec.scenarios}
+    blocks = "".join(
+        f"<h4>{escape(scn)}: {escape(title)}</h4>"
+        + requirement_items(row for row in spec.functional if scn in scenario_ids(row, known))
+        for scn, title in spec.scenarios
+    )
+    other = [row for row in spec.functional if not scenario_ids(row, known)]
+    parts = [
+        ("version", "Version and scope", version_block(spec.version)),
         (
-            "Releases",
-            table(["Version", "Date", "Last milestone", "Milestones"], releases, "No release yet."),
+            "scenarios",
+            f"User scenarios ({len(spec.scenarios)})",
+            blocks or quiet("The spec has no user scenario yet."),
         ),
-        ("Last milestones done", table(["Commit"], commits, "No milestone is done yet.")),
+        (
+            "other",
+            f"Other requirements ({len(other)})",
+            quiet("Functional requirements that no scenario names.") + requirement_items(other),
+        ),
+        (
+            "nfr",
+            f"Non-functional requirements ({len(spec.non_functional)})",
+            requirement_items(spec.non_functional),
+        ),
     ]
+    if spec.version.ui_design != "no":
+        parts.append(("ui", f"UI screens ({len(names)})", screen_figures(names)))
+    intro = (
+        "From docs/spec.md, with the UI screens. The text is copied, not changed. Answer in the "
+        "chat, one question at a time. You approve the whole spec once."
+    )
+    return review("spec-review", f"Spec review: {spec.version.name}", intro, parts)
 
 
-def trace_parts(requirements: list[Requirement]) -> list[Part]:
-    """Render the trace of each requirement as one table."""
+def design_review_view(design: Design, version: Version, names: list[str]) -> str:
+    """Return the design review: libraries, folders, components, data model, UI and services."""
+    libraries, folders, services = design.libraries, design.folders, design.services
+    parts = [
+        ("libraries", "Libraries", table(*libraries, "The design names no library.")),
+        ("folders", "Directory structure", table(*folders, "The design has no folder table.")),
+        (
+            "components",
+            "Layers and components",
+            markdown(design.components) if design.components else quiet("Not written yet."),
+        ),
+    ]
+    if design.data_model:
+        parts.append(("data", "Data model", markdown(design.data_model)))
+    if names:
+        note = quiet("You approved these screens with the spec. They are here to read.")
+        parts.append(("ui", "UI", note + screen_figures(names)))
+    if services[1]:
+        parts.append(("services", "External services", table(*services, "")))
+    intro = (
+        "From docs/design.md and docs/reference/ui/. The text is copied, not changed. Answer in "
+        "the chat, one question at a time."
+    )
+    return review("design-review", f"Design review: {version.name}", intro, parts)
+
+
+def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
+    """Return the page of each stage that is not a review."""
+    version = spec.version
+    known = {scn for scn, _ in spec.scenarios}
+    no_scenario = sum(1 for row in spec.functional if not scenario_ids(row, known))
+    questions = [with_names(question) for question in spec.open_questions]
+    proposed = [
+        named(row.get("ID", "")) for row in design.decisions if row.get("Status") == "Proposed"
+    ]
+    rows, problems = plan_rows(), consistency_problems()
+    decisions, findings = log_lines()
+    commits = milestone_commits(since_last_release=True)
+    last = commits[0][1] if commits else "M<n>"
+    uncommitted = run(["git", "status", "--porcelain", "--", "docs"]).stdout.strip()
+    warning = (
+        quiet("docs/ has uncommitted changes: commit them before a run.") if uncommitted else ""
+    )
+    plan_header = ["Milestone", "Description", "Model", "Effort", "Human test", "Status"]
+    plan_table = table(plan_header, rows, "No milestone is planned.")
+    return "".join(
+        [
+            view(
+                "version",
+                f"Version: {version.name or 'not named yet'}",
+                quiet("From section 1 of docs/spec.md.") + version_block(version),
+            ),
+            view(
+                "spec",
+                "Spec draft",
+                f"<p>The draft has {counted(len(spec.scenarios), 'user scenario')}, "
+                f"{counted(len(spec.functional), 'functional requirement')} ({no_scenario} with "
+                f"no scenario) and "
+                f"{counted(len(spec.non_functional), 'non-functional requirement')}.</p>"
+                "<h3>Open questions in spec.md</h3>"
+                + items(questions, "No question is open.")
+                + quiet("Nothing is deferred: the spec is not approved while a question is open."),
+            ),
+            view(
+                "ui",
+                "UI design",
+                quiet(f"/write-ui saves the screens in {UI_DIR}/, with the index {UI_INDEX}.")
+                + screen_figures(names),
+            ),
+            view(
+                "design",
+                "Design",
+                f"<p>docs/design.md has {counted(len(design.decisions), 'decision')}.</p>"
+                "<h3>Open design questions in design.md</h3>"
+                + items(map(with_names, design.questions), "No design question is open.")
+                + "<h3>Proposed design decisions</h3>"
+                + items(proposed, "No decision is Proposed."),
+            ),
+            view(
+                "plan",
+                "Plan",
+                quiet(
+                    "/write-plan writes and commits the plan. There is no approval of the plan: "
+                    "your start of python scripts/milestones-runner.py is the go."
+                )
+                + plan_table
+                + "<h3>Problems that stop the runner</h3>"
+                + items(problems, "None."),
+            ),
+            view(
+                "build",
+                "Build",
+                warning
+                + plan_table
+                + "<h3>Blocked milestones</h3>"
+                + items(blocked_milestones(), "No milestone is blocked.")
+                + "<h3>Decisions in the runner logs</h3>"
+                + items(decisions, "None.")
+                + "<h3>Findings of the last reviews in the runner logs</h3>"
+                + items(findings, "None.")
+                + "<h3>Problems that stop the runner</h3>"
+                + items(problems, "None."),
+            ),
+            view(
+                "release",
+                "Release",
+                f"<p>One release ends version {escape(version.name)}: "
+                f"<code>python scripts/release.py {escape(last)}</code>. A fix after the release "
+                "goes into the next version.</p>"
+                + "<h3>Milestones done since the last release</h3>"
+                + items((with_names(subject) for _, _, subject in commits), "None yet."),
+            ),
+        ]
+    )
+
+
+def older_view(releases: list[Row], stages: list[Stage]) -> str:
+    """Return the older versions: each release, its version name and its stages, all done."""
+    strip = "<div class='strip'>" + "".join(
+        f"<span>{escape(stage.label)}</span>" for stage in stages
+    )
+    strip += "</div>"
+    blocks = "".join(
+        f"<h3>{escape(row.get('Name', '') or 'No name')} · released as "
+        f"{escape(row.get('Version', ''))}</h3>{strip}"
+        + table(list(row), [[with_names(cell) for cell in row.values()]], "")
+        for row in releases
+    )
+    return view("older", "Older versions", blocks or quiet("No version is released yet."))
+
+
+def ideas() -> list[str]:
+    """Return the lines of the list of unapproved ideas."""
+    lines = section_of(read("docs/unapproved-ideas.md"), "Ideas")
+    return [line[2:] for line in lines if line.startswith("- ")]
+
+
+def project_view(requirements: list[Requirement], files: list[SourceFile]) -> str:
+    """Return the trace of each requirement and the code map, at any stage."""
     rows = [
         [
             named(item.spec_id),
@@ -492,12 +962,6 @@ def trace_parts(requirements: list[Requirement]) -> list[Part]:
         ]
         for item in requirements
     ]
-    header = ["Requirement", "State", "Design", "Milestone", "Tests", "Code"]
-    return [("", table(header, rows, "The spec has no requirement yet."))]
-
-
-def code_parts(files: list[SourceFile]) -> list[Part]:
-    """Render the floor plan of src/, the import graph against the table, and the class list."""
     boxes = "".join(
         f"<div class='box' style='width:{max(int(math.sqrt(f.lines) * BOX_SCALE), 40)}px;"
         f"height:{max(int(math.sqrt(f.lines) * BOX_SCALE), 40)}px' title='{escape(f.path)}'>"
@@ -509,114 +973,372 @@ def code_parts(files: list[SourceFile]) -> list[Part]:
         for a, b, ok in import_edges(files, boundary_table())
     ]
     classes = [[name, file.path, doc or "-"] for file in files for name, doc in file.classes]
-    floor = (
-        f"<div class='plan'>{boxes}</div>"
-        if boxes
-        else "<p class='quiet'>src/ holds no Python yet.</p>"
+    header = ["Requirement", "State", "Design", "Milestone", "Tests", "Code"]
+    return view(
+        "project",
+        "Project",
+        quiet("The whole project, at any stage.")
+        + "<h3>Trace</h3>"
+        + table(header, rows, "The spec has no requirement yet.")
+        + "<h3>Floor plan of src/ (box size by lines)</h3>"
+        + (f"<div class='plan'>{boxes}</div>" if boxes else quiet("src/ holds no Python yet."))
+        + "<h3>Imports between the modules of the design</h3>"
+        + table(["From", "To", "Permitted"], edges, "No import between the modules of the table.")
+        + "<h3>Classes</h3>"
+        + table(["Class", "File", "Responsibility"], classes, "No class yet."),
     )
-    return [
-        ("Floor plan of src/ (box size by lines)", floor),
-        (
-            "Imports between the modules of the design",
-            table(
-                ["From", "To", "Permitted"], edges, "No import between the modules of the table."
-            ),
+
+
+# --- the panel and the page ----------------------------------------------------------------------
+
+
+def stage_buttons(stages: list[Stage], current: str) -> str:
+    """Return a button for each stage: done, current or future; a person marks a review."""
+    keys = [stage.key for stage in stages]
+    place = keys.index(current)
+    buttons = []
+    for index, stage in enumerate(stages):
+        state = "done" if index < place else "current" if index == place else "future"
+        mark = "<span class='check' aria-hidden='true'>&#10003;</span>" * (state == "done")
+        person = (
+            "<span class='person' title='You review this stage'>&#128100;</span>" * stage.review
+        )
+        disabled = " disabled" if state == "future" else ""
+        buttons.append(
+            f"<button type='button' class='stage {state}' data-go='{stage.key}'{disabled}>"
+            f"{mark}{person}<span>{escape(stage.label)}</span></button>"
+        )
+    return "".join(buttons)
+
+
+def panel(version: Version, stages: list[Stage], current: str, counts: tuple[int, int]) -> str:
+    """Return the left panel: the project, Refresh, the stages, the links and the files."""
+    title = f"VERSION {version.name}" if version.filled else "VERSION"
+    if current == "version" and version.name:
+        title = "NEXT VERSION"
+    files = "".join(
+        f"<a class='file' href='{name}' data-served='/file/{name}' target='_blank' "
+        f"rel='noopener'>{escape(name)} &#8599;</a>"
+        for name in DOC_FILES
+    )
+    return (
+        "<aside id='panel' aria-label='Stages'><div class='bar'><div>"
+        "<span class='label'>Sherpa Dashboard</span>"
+        f"<h1>{escape(ROOT.name)}</h1>"
+        f"<span class='label'>Read at {time.strftime('%Y-%m-%d %H:%M:%S')}</span></div>"
+        "<button type='button' class='fold' data-fold='panel' title='Fold the panel'>&lsaquo;"
+        "</button></div>"
+        "<button type='button' id='refresh' title='Read the files again, and put the new content "
+        "in place'>Refresh</button><p id='refresh-note' class='note' hidden></p>"
+        f"<span class='label'>{escape(title)}</span>"
+        f"<div class='stages'>{stage_buttons(stages, current)}</div><div class='links'>"
+        f"<button type='button' class='link' data-go='ideas'>Unapproved ideas ({counts[0]})"
+        "</button><button type='button' class='link' data-go='project'>Project: trace and code "
+        "map</button>"
+        f"<button type='button' class='link' data-go='older'>Older versions ({counts[1]})"
+        f"</button></div><div class='links'><span class='label'>FILES</span>{files}</div></aside>"
+    )
+
+
+def facts_of(spec: Spec, design: Design, releases: list[Row]) -> Facts:
+    """Return the facts that the stage rules read."""
+    return Facts(
+        version=spec.version,
+        approved=spec.approved,
+        requirements=len(spec.functional),
+        open_questions=len(spec.open_questions),
+        ui_index=(ROOT / UI_INDEX).is_file(),
+        design_questions=len(design.questions),
+        design_older=last_change("docs/design.md") < last_change("docs/spec.md"),
+        proposed=sum(1 for row in design.decisions if row.get("Status") == "Proposed"),
+        milestone_rows=len(plan_rows()),
+        new_commits=len(milestone_commits(since_last_release=True)),
+        released=any(row.get("Name") == spec.version.name for row in releases),
+    )
+
+
+def app() -> str:
+    """Read every owner of a fact, and return the content of the page that Refresh replaces."""
+    spec, design, releases, names = read_spec(), read_design(), release_rows(), screens()
+    current = stage_of(facts_of(spec, design, releases))
+    stages = stages_of(spec.version)
+    files = source_files()
+    states = requirement_states()
+    views = [
+        stage_views(spec, design, names),
+        spec_review_view(spec, names),
+        design_review_view(design, spec.version, names),
+        view(
+            "ideas",
+            "Unapproved ideas",
+            quiet(
+                "From docs/unapproved-ideas.md. An idea is not a requirement. It can become "
+                "work in the next version."
+            )
+            + items(ideas(), "No idea waits."),
         ),
-        ("Classes", table(["Class", "File", "Responsibility"], classes, "No class yet.")),
+        project_view(trace(states, files), files),
+        older_view(releases, stages),
     ]
-
-
-def anchor(*texts: str) -> str:
-    """Return an HTML id made of the texts, such as 'needs-you--blocked-milestones-in-plan-md-1'."""
-    return "--".join(re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") for text in texts)
-
-
-def sections_html(sections: list[tuple[str, list[Part]]]) -> tuple[str, str]:
-    """Render the side panel of links, and the sections with their parts."""
-    links: list[str] = []
-    bodies: list[str] = []
-    for title, parts in sections:
-        sub_links = ""
-        body = f"<section id='{anchor(title)}'><h2>{escape(title)}</h2>"
-        for heading, part in parts:
-            if heading:
-                key = anchor(title, heading)
-                sub_links += f"<li><a href='#{key}'>{escape(heading)}</a></li>"
-                body += f"<h3 id='{key}'>{escape(heading)}</h3>"
-            body += part
-        sub_list = f"<ul>{sub_links}</ul>" if sub_links else ""
-        links.append(f"<li><a href='#{anchor(title)}'>{escape(title)}</a>{sub_list}</li>")
-        bodies.append(body + "</section>")
-    nav = f"<nav aria-label='Contents'><ul>{''.join(links)}</ul></nav>"
-    return nav, "".join(bodies)
+    counts = (len(ideas()), len(releases))
+    return (
+        f"<div id='app' data-current='{current}'>"
+        f"{panel(spec.version, stages, current, counts)}"
+        "<aside id='panel-folded' hidden><button type='button' class='fold' data-fold='panel' "
+        "title='Open the panel'>&rsaquo;</button></aside>"
+        f"<main>{''.join(views)}</main></div>"
+    )
 
 
 STYLE = """
-:root { color-scheme: light dark; --fg: #1f2328; --bg: #ffffff; --muted: #59636e;
-  --line: #d1d9e0; --box: #ddf4ff; }
-@media (prefers-color-scheme: dark) { :root { --fg: #e6edf3; --bg: #0d1117; --muted: #9198a1;
-  --line: #3d444d; --box: #0c2d6b; } }
-html { scroll-behavior: smooth; }
-body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: var(--fg); background: var(--bg); }
-.layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 32px;
-  max-width: 1380px; margin: 0 auto; padding: 16px; }
-nav { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 32px);
-  overflow-y: auto; font-size: 14px; border-right: 1px solid var(--line); padding-right: 16px; }
-nav ul { list-style: none; margin: 0; padding: 0; }
-nav > ul > li { margin-bottom: 12px; font-weight: 600; }
-nav li li { font-weight: 400; margin: 4px 0 0 12px; }
-nav a { color: var(--fg); text-decoration: none; }
-nav li li a { color: var(--muted); }
-nav a:hover { text-decoration: underline; }
-main { min-width: 0; overflow-x: auto; }
-h2, h3 { scroll-margin-top: 16px; }
-@media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); }
-  nav { position: static; max-height: none; border-right: 0; padding-right: 0;
-    border-bottom: 1px solid var(--line); padding-bottom: 8px; } }
-header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+[hidden] { display: none !important; }
+body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: #1f2328; background: #fff; }
+#app { display: flex; min-height: 100vh; align-items: flex-start; }
+#panel, #panel-folded { position: sticky; top: 0; height: 100vh; box-sizing: border-box;
+  background: #1a1a1a; color: #fff; border-right: 1px solid #3d3d3d; overflow: hidden; }
+#panel { flex: 0 0 280px; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+#panel-folded { flex: 0 0 48px; padding: 16px 8px; }
+#panel h1 { margin: 0; font-size: 24px; }
+.bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.bar > div { display: flex; flex-direction: column; gap: 2px; }
+.label { font-size: 13px; font-weight: 600; color: #c9d1d9; }
+button { font: inherit; border-radius: 6px; cursor: pointer; }
+.fold { width: 32px; height: 32px; padding: 0; background: #2d2d2d; color: #fff;
+  border: 1px solid #4a4a4a; font-size: 18px; }
+#refresh { align-self: flex-start; padding: 4px 12px; background: #2d2d2d; color: #fff;
+  border: 1px solid #4a4a4a; }
+.note { margin: 0; font-size: 13px; color: #f0b72f; }
+.stages, .links { display: flex; flex-direction: column; gap: 4px; }
+.links { gap: 6px; padding-top: 12px; border-top: 1px solid #3d3d3d; }
+.stage { width: 100%; padding: 6px 10px; display: flex; gap: 8px; align-items: center;
+  text-align: left; font-size: 14px; }
+.stage.done { background: #2d2d2d; color: #fff; border: 1px solid #4a4a4a; }
+.stage.current { background: #0969da; color: #fff; border: 1px solid #0969da; font-weight: 600; }
+.stage.future { background: transparent; color: #9ba4ad; border: 1px dashed #6e7681;
+  cursor: default; }
+.stage.shown { border-color: #fff; }
+.check { color: #3fb950; }
+.person { font-size: 12px; }
+.link { width: 100%; padding: 6px 10px; text-align: left; background: transparent; color: #fff;
+  border: 1px solid #3d3d3d; font-size: 14px; }
+.link.shown { border-color: #fff; }
+.file { color: #58a6ff; font-size: 14px; }
+main { flex: 1 1 auto; min-width: 0; }
+.view { padding: 16px 24px 32px; }
+.view h2 { margin: 0 0 8px; font-size: 24px; }
+.view h3 { margin: 16px 0 4px; font-size: 18px; }
+.view h4 { margin: 12px 0 0; font-size: 16px; }
+.review { display: flex; padding: 0; align-items: flex-start; }
+.parts { position: sticky; top: 0; height: 100vh; box-sizing: border-box; flex: 0 0 240px;
+  padding: 16px; background: #383838; color: #fff; border-right: 1px solid #555;
+  display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+.parts nav { display: flex; flex-direction: column; gap: 4px; }
+.parts .fold { background: #4a4a4a; border-color: #666; }
+.parts.folded { flex-basis: 48px; padding: 16px 8px; }
+.parts.folded nav, .parts.folded .label { display: none; }
+.part-link { width: 100%; padding: 6px 10px; text-align: left; font-size: 14px;
+  background: #4a4a4a; color: #fff; border: 1px solid #666; }
+.part-link.shown { background: #0969da; border-color: #0969da; font-weight: 600; }
+.review-body { flex: 1 1 auto; min-width: 0; padding: 16px 24px 32px; }
+.quiet { color: #59636e; }
+.terms { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; }
+.terms dt { font-weight: 600; }
+.terms dd { margin: 0; }
+.terms ul { margin: 0; padding-left: 20px; }
+.wide { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; margin: 8px 0 16px; }
-th, td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; vertical-align: top; }
-.quiet { color: var(--muted); }
+th, td { border: 1px solid #d1d9e0; padding: 4px 8px; text-align: left; vertical-align: top; }
+.screens { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px; }
+.screens figure { margin: 0; }
+.screens iframe { width: 100%; aspect-ratio: 16 / 10; border: 1px solid #d1d9e0;
+  border-radius: 6px; }
+.strip { display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; }
+.strip span { padding: 4px 10px; border: 1px solid #d1d9e0; background: #f6f8fa;
+  border-radius: 6px; }
 .plan { display: flex; flex-wrap: wrap; gap: 4px; }
-.box { background: var(--box); border: 1px solid var(--line); font-size: 12px; overflow: hidden;
-  padding: 4px; box-sizing: border-box; }
-button { font: inherit; padding: 4px 12px; }
+.box { background: #ddf4ff; border: 1px solid #d1d9e0; font-size: 12px; overflow: hidden;
+  padding: 4px; box-sizing: border-box; border-radius: 4px; }
+.md-source { white-space: pre-wrap; font: 13px/1.4 ui-monospace, monospace; }
 """
+
+SCRIPT = """
+const START = 'Start the dashboard: python scripts/dashboard.py';
+const MERMAID = %MERMAID%;
+function app() { return document.getElementById('app'); }
+function pick(key) {
+  const views = [...document.querySelectorAll('[data-view]')];
+  if (!views.some(v => v.dataset.view === key)) key = app().dataset.current;
+  views.forEach(v => { v.hidden = v.dataset.view !== key; });
+  document.querySelectorAll('[data-go]').forEach(b => {
+    b.classList.toggle('shown', b.dataset.go === key);
+  });
+  const part = sessionStorage.getItem('part:' + key);
+  history.replaceState(null, '', '#' + (part || key));
+}
+function pickPart(id) {
+  const [key] = id.split(':');
+  document.querySelectorAll(`[data-part-body^="${key}:"]`).forEach(p => {
+    p.hidden = p.dataset.partBody !== id;
+  });
+  document.querySelectorAll(`[data-part^="${key}:"]`).forEach(b => {
+    b.classList.toggle('shown', b.dataset.part === id);
+  });
+  sessionStorage.setItem('part:' + key, id);
+}
+function fold(key, folded) {
+  if (key === 'panel') {
+    document.getElementById('panel').hidden = folded;
+    document.getElementById('panel-folded').hidden = !folded;
+  } else {
+    const parts = document.querySelector(`[data-view="${key}"] .parts`);
+    if (parts) parts.classList.toggle('folded', folded);
+  }
+  sessionStorage.setItem('fold:' + key, folded ? '1' : '');
+}
+function loadMermaid() {
+  if (window.mermaid) return Promise.resolve();
+  return new Promise((done, fail) => {
+    const s = document.createElement('script');
+    s.src = MERMAID[0]; s.integrity = MERMAID[1]; s.crossOrigin = 'anonymous';
+    s.onload = done; s.onerror = fail; document.head.appendChild(s);
+  });
+}
+function draw() {
+  if (!window.marked) return;
+  document.querySelectorAll('.md').forEach(box => {
+    const source = box.querySelector('.md-source');
+    if (!source) return;
+    box.innerHTML = marked.parse(source.textContent);
+    box.querySelectorAll('code.language-mermaid').forEach(code => {
+      const pre = document.createElement('pre');
+      pre.className = 'mermaid'; pre.textContent = code.textContent;
+      code.parentElement.replaceWith(pre);
+    });
+  });
+  const diagrams = document.querySelectorAll('pre.mermaid');
+  if (diagrams.length) {
+    loadMermaid().then(() => {
+      mermaid.initialize({ startOnLoad: false });
+      mermaid.run({ nodes: diagrams });
+    }).catch(() => {});
+  }
+}
+function apply() {
+  if (location.protocol.startsWith('http')) {
+    document.querySelectorAll('[data-served]').forEach(a => { a.href = a.dataset.served; });
+  }
+  document.querySelectorAll('.review').forEach(r => {
+    const key = r.dataset.view;
+    const first = r.querySelector('[data-part]');
+    pickPart(sessionStorage.getItem('part:' + key) || (first && first.dataset.part) || '');
+    fold(key, !!sessionStorage.getItem('fold:' + key));
+  });
+  fold('panel', !!sessionStorage.getItem('fold:panel'));
+  const [key, part] = location.hash.slice(1).split(':');
+  if (part) pickPart(key + ':' + part);
+  pick(key);
+  draw();
+}
+async function refresh() {
+  const note = document.getElementById('refresh-note');
+  try {
+    if (!location.protocol.startsWith('http')) throw new Error('no server');
+    const answer = await fetch('/refresh', { cache: 'no-store' });
+    if (!answer.ok) throw new Error(answer.statusText);
+    const page = new DOMParser().parseFromString(await answer.text(), 'text/html');
+    app().replaceWith(page.getElementById('app'));
+    apply();
+  } catch (error) {
+    note.textContent = START;
+    note.hidden = false;
+  }
+}
+document.addEventListener('click', event => {
+  const target = event.target.closest('button');
+  if (!target) return;
+  if (target.id === 'refresh') refresh();
+  else if (target.dataset.go) pick(target.dataset.go);
+  else if (target.dataset.part) {
+    pickPart(target.dataset.part);
+    pick(target.dataset.part.split(':')[0]);
+  }
+  else if (target.dataset.fold) {
+    const key = target.dataset.fold;
+    fold(key, !sessionStorage.getItem('fold:' + key));
+  }
+});
+apply();
+"""
+
+
+def library_tag() -> str:
+    """Return the script tag of the pinned Markdown library, checked by its hash."""
+    return (
+        f"<script src='{MARKED[0]}' integrity='{MARKED[1]}' crossorigin='anonymous' "
+        "referrerpolicy='no-referrer'></script>"
+    )
+
+
+def document(title: str, body: str, script: str) -> str:
+    """Return a whole HTML page: the head, the style, the body and the scripts."""
+    return (
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
+        f"<title>{escape(title)}</title><style>{STYLE}</style></head><body>{body}"
+        f"{library_tag()}<script>{script.replace('%MERMAID%', json.dumps(MERMAID))}</script>"
+        "</body></html>"
+    )
 
 
 def page() -> str:
     """Read every owner of a fact, and return the whole page."""
-    states = requirement_states()
-    files = source_files()
-    parts = [
-        needs_parts(states),
-        plan_parts(),
-        trace_parts(trace(states, files)),
-        code_parts(files),
-    ]
-    nav, sections = sections_html(list(zip(SECTIONS, parts, strict=True)))
-    note = "Review findings and decisions come from the runner logs of this machine only."
-    return (
-        "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
-        "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-        f"<title>Dashboard - {escape(ROOT.name)}</title><style>{STYLE}</style></head><body>"
-        f"<div class='layout'>{nav}<main>"
-        f"<header><h1>{escape(ROOT.name)}</h1><form method='get' action='/'>"
-        "<button type='submit' title='Read the files again'>Refresh</button></form></header>"
-        f"<p class='quiet'>Read at {time.strftime('%Y-%m-%d %H:%M:%S')}. {note}</p>"
-        f"{sections}</main></div></body></html>"
+    return document(f"Dashboard - {ROOT.name}", app(), SCRIPT)
+
+
+def file_page(relative: str) -> str:
+    """Return a page that draws one Markdown file of the project."""
+    body = f"<div class='view'><h2>{escape(relative)}</h2>{markdown(read(relative))}</div>"
+    return document(
+        f"{relative} - {ROOT.name}", body, SCRIPT.split("function apply()")[0] + "draw();"
     )
 
 
+def write_page() -> str:
+    """Build the page, write it to dashboard.html at the project root, and return it."""
+    text = page()
+    (ROOT / PAGE_FILE).write_text(text, encoding="utf-8")
+    return text
+
+
+# --- the server ----------------------------------------------------------------------------------
+
+
 class PageHandler(BaseHTTPRequestHandler):
-    """Answers each GET with the page, read again from the files; it serves nothing else."""
+    """Answers a GET: the page, read again; a Markdown file; a saved UI screen; the health check."""
 
     def do_GET(self) -> None:
-        """Send the page."""
-        body = page().encode("utf-8")
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+        """Send what the path asks for, or 404."""
+        path = self.path.split("?")[0].split("#")[0]
+        screen = path.removeprefix(f"/{UI_DIR}/")
+        if path in ("/", "/refresh"):
+            self.send(write_page(), "text/html")
+        elif path == "/health":
+            self.send(json.dumps({"root": str(ROOT)}), "application/json")
+        elif path.removeprefix("/file/") in DOC_FILES:
+            self.send(file_page(path.removeprefix("/file/")), "text/html")
+        elif screen != path and SCREEN_NAME.fullmatch(screen) and screen in screens():
+            self.send((ROOT / UI_DIR / screen).read_text(encoding="utf-8"), "text/html")
+        else:
+            self.send("Not found.", "text/plain", status=404)
+
+    def send(self, text: str, kind: str, status: int = 200) -> None:
+        """Send a text with its type."""
+        body = text.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", f"{kind}; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -648,9 +1370,86 @@ def open_server(port: int | None) -> PageServer:
         return PageServer((HOST, 0), PageHandler)
 
 
+def running_url() -> str | None:
+    """Return the address of the dashboard server of this project when it answers, else None."""
+    try:
+        state = json.loads((ROOT / STATE_FILE).read_text(encoding="utf-8"))
+        url = f"http://{HOST}:{int(state['port'])}/"
+        with urllib.request.urlopen(f"{url}health", timeout=2) as answer:  # noqa: S310 (local)
+            root = json.loads(answer.read().decode("utf-8")).get("root")
+    except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError):
+        return None
+    return url if root == str(ROOT) else None
+
+
+def spawn(port: int | None) -> None:
+    """Start this script as a server in its own process, which outlives this one."""
+    command = [sys.executable, str(Path(__file__).resolve()), "--no-browser"]
+    command += ["--port", str(port)] if port is not None else []
+    flags = 0
+    if sys.platform == "win32":
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    subprocess.Popen(
+        command,
+        cwd=ROOT,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=flags,
+        start_new_session=sys.platform != "win32",
+    )
+
+
+def start_alone(port: int | None) -> int:
+    """Start the server as its own process, wait until it answers, and print its address.
+
+    When the server of this project already answers, print its address and start nothing.
+    """
+    url = running_url()
+    if url is None:
+        spawn(port)
+        deadline = time.monotonic() + START_SECONDS
+        while url is None and time.monotonic() < deadline:
+            time.sleep(0.2)
+            url = running_url()
+    if url is None:
+        sys.stderr.write(
+            f"The dashboard did not start in {START_SECONDS} seconds. Run "
+            "python scripts/dashboard.py to see why.\n"
+        )
+        return 1
+    sys.stdout.write(f"The dashboard is at {url} (the page is also in {PAGE_FILE}).\n")
+    return 0
+
+
+def write_state(port: int) -> Path:
+    """Write the port and the process of the server to the state file, and return its path."""
+    state = ROOT / STATE_FILE
+    state.parent.mkdir(exist_ok=True)
+    state.write_text(json.dumps({"port": port, "pid": os.getpid()}), encoding="utf-8")
+    return state
+
+
+def serve(server: PageServer, open_browser: bool) -> None:
+    """Write the page and the state file, print the address, and serve until Ctrl+C."""
+    port = server.server_address[1]
+    url = f"http://{HOST}:{port}/"
+    write_page()
+    state = write_state(port)
+    sys.stdout.write(f"The dashboard is at {url} (Ctrl+C stops it).\n")
+    if open_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        sys.stdout.write("Stopped.\n")
+    finally:
+        state.unlink(missing_ok=True)
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Read the command line."""
-    parser = argparse.ArgumentParser(description="Show the state of the project on one page.")
+    parser = argparse.ArgumentParser(description="Show the state of the project in the browser.")
     parser.add_argument("--out", type=Path, default=None, help="save the page to this file")
     parser.add_argument(
         "--port",
@@ -659,27 +1458,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=f"the port on {HOST} (default: {DEFAULT_PORT}, or a free port if it is taken)",
     )
     parser.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    parser.add_argument(
+        "--background",
+        action="store_true",
+        help="start the server as its own process, print its address, and return",
+    )
     return parser.parse_args(argv)
 
 
-def serve(server: PageServer, open_browser: bool) -> None:
-    """Print the URL, open the browser if asked, and serve the page until Ctrl+C."""
-    url = f"http://{HOST}:{server.server_address[1]}/"
-    sys.stdout.write(f"The dashboard is at {url} (Ctrl+C stops it).\n")
-    if open_browser:
-        webbrowser.open(url)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        sys.stdout.write("Stopped.\n")
-
-
 def main(argv: list[str] | None = None) -> int:
-    """Save the page, or serve it on 127.0.0.1 and open the browser until Ctrl+C."""
+    """Save the page, start the server alone, or serve the page until Ctrl+C."""
     args = parse_args(argv)
     if args.out is not None:
         args.out.write_text(page(), encoding="utf-8")
         return 0
+    if args.background:
+        return start_alone(args.port)
     try:
         server = open_server(args.port)
     except OSError as error:

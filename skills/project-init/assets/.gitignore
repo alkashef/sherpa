@@ -35,3 +35,7 @@ dist/
 !.vscode/extensions.json
 .DS_Store
 Thumbs.db
+
+# The dashboard (scripts/dashboard.py writes them)
+dashboard.html
+.claude/dashboard.json

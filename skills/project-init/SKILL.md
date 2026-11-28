@@ -81,7 +81,17 @@ the Python of Miniconda, `$env:LOCALAPPDATA\miniconda3\python.exe` or
      `requirements.txt` unpinned). Give the user the commands the error prints.
    - Anything else: the script says what to change. Rerun with the corrected input.
 
-4. **Report**: the repository URL and the next steps:
+4. **Start the dashboard** from the project folder with the PowerShell tool:
+
+   ```powershell
+   python scripts/dashboard.py --background
+   ```
+
+   It writes `dashboard.html` (git ignores it), serves it on 127.0.0.1 in its own process, and
+   prints the link. It needs only the standard library, so any Python runs it. If it fails, report
+   the error and go on: the project is set up.
+
+5. **Report**: the repository URL, the link of the dashboard, and the next steps:
    - **Start a new Claude Code session in this folder.** `CLAUDE.md`, the rules, and
      `.claude/settings.json` (permissions and the edit hook) were created after this session
      started, so they load only in a new one. If Claude Code asks whether to trust the folder,
@@ -109,8 +119,12 @@ the Python of Miniconda, `$env:LOCALAPPDATA\miniconda3\python.exe` or
      and one reviews the change with `/code-review-sherpa`, without changing a file. The runner
      merges the branch and pushes. It stops at the first milestone that fails, needs a decision,
      or has a human test.
-   - `python scripts/release.py M<n>` makes a release that holds every milestone up to M<n>. Its
-     version is the date, and `docs/releases.md` records it.
+   - Open the link of the dashboard: it shows the stages of the version and marks the user's
+     stage. The reviews of the spec and the design are pages of it, and Refresh reads the files
+     again. After a restart of the machine, `python scripts/dashboard.py --background` starts it
+     again (`/sherpa` does it too).
+   - `python scripts/release.py M<n>` makes the one release of the version, with every milestone
+     up to M<n>. Its version is the date, and `docs/releases.md` records it with the version name.
    - Open `docs/workflow.html` in a browser: it shows this loop as a diagram. Click a step to see
      who does it, what it produces, and what enforces it. The rules themselves are in
      `docs/workflow.md`.

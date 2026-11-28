@@ -145,7 +145,7 @@ claude.ai account ("sherpa dashboard").
    - The user reads one spec review on the dashboard, with the UI screens, and approves one time.
    - `Status` keeps the values `Draft` and `Approved`. No list of the changes since an approval.
    - Decided on November 28, 2026: `spec_coverage.py --consistency` refuses an approved spec whose
-     table "Open questions" has rows. Section 7 of the spec holds two tables: "Assumptions" and
+     table "Open questions" has rows. Section 8 of the spec holds two tables: "Assumptions" and
      "Open questions".
 3. **USER-28: a UI design step** (approved on November 28, 2026, option A).
    - Each app that is not command-line only gets the step.
@@ -181,6 +181,10 @@ claude.ai account ("sherpa dashboard").
      (`Approved`, an open design question, or a design older than the spec); Design review (a
      `Proposed` decision); Plan (no milestone row); Build (milestone rows); Release (no row,
      milestone commits since the last release tag, no release of the name).
+   - Built on November 29, 2026 (step 3), with three readings of these rules: Version also when
+     the block has a placeholder or no scope; Spec draft also when the spec has no functional
+     requirement (a new spec has no open question yet); Plan only when no milestone commit
+     follows the last release tag, else Plan, which comes first, hides Release forever.
 
 ### Decided with no work
 

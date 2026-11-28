@@ -94,6 +94,16 @@ def test_a_milestone_in_chat_needs_no_permission_prompt() -> None:
     assert [rule for rule in allow if "checkout" in rule] == []
 
 
+def test_the_dashboard_starts_with_no_permission_prompt() -> None:
+    # USER-25: /project-init and /sherpa start the dashboard in its own process.
+    settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))
+    allow = settings["permissions"]["allow"]
+    for tool in ("Bash", "PowerShell"):
+        assert f"{tool}(python scripts/dashboard.py --background)" in allow
+    ignored = (bi.assets_dir() / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert {"dashboard.html", ".claude/dashboard.json"} <= set(ignored)
+
+
 def test_a_shell_may_not_write_a_file_in_another_encoding() -> None:
     # RUN-04: Windows PowerShell 5.1 writes these in the ANSI code page, not in UTF-8.
     settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))

@@ -3,7 +3,9 @@
 The human starts it. It uses no AI session. `M<n>` is the last milestone of the release.
 
 It stops when git is not clean, or when HEAD reaches no commit whose message starts with `M<n>: `
-(a commit `M<n>: blocked` does not count). The newest such commit is the cut commit. Then:
+(a commit `M<n>: blocked` does not count). The newest such commit is the cut commit. It also stops
+when section 1 of docs/spec.md names no version, or when docs/releases.md already has a release of
+that name: one release ends a version, and a fix after it goes into the next version. Then:
 
 1. It builds dist/<project>-<version>.zip with `git archive` from the cut commit. So the release
    holds the exact files that passed the checks. <project> is the name of the root folder. It
@@ -11,7 +13,8 @@ It stops when git is not clean, or when HEAD reaches no commit whose message sta
    package.json, versions/npm-ls.txt (`npm ls --all`). So the release can be installed again
    with the same versions.
 2. It adds the annotated tag v<version> to the cut commit.
-3. It adds a row to docs/releases.md: version, date, last milestone, milestones with titles.
+3. It adds a row to docs/releases.md: version, name, date, last milestone, milestones with
+   titles. The name is the Name of the version block of docs/spec.md, such as v2.
 4. It commits docs/releases.md with the message `Release <version>`.
 5. It pushes the branch and the tag to origin.
 
@@ -46,6 +49,7 @@ logger = logging.getLogger("release")
 ROOT = Path(__file__).resolve().parent.parent
 RELEASES_PATH = Path("docs") / "releases.md"
 RELEASES = RELEASES_PATH.as_posix()
+SPEC_PATH = Path("docs") / "spec.md"
 DIST_DIR = "dist"
 VERSIONS_DIR = "versions"  # in the archive: the installed versions, for a reinstall
 REMOTE = "origin"
@@ -53,6 +57,8 @@ SHORT_ID_LENGTH = 7
 
 MILESTONE_ARGUMENT = re.compile(r"M(\d+)", re.IGNORECASE)
 MILESTONE_COMMIT = re.compile(r"M(\d+): (.+)")
+VERSION_NAME = re.compile(r"^- \*\*Name:\*\*\s*`?([^`<>]*?)`?\s*$")
+CELL_SPLIT = re.compile(r"(?<!\\)\|")
 BLOCKED = "blocked"
 # What follows `M<k>: ` in a commit that does not carry the title of the milestone.
 NOT_TITLES = (BLOCKED, "review repairs", "partial work")
@@ -73,6 +79,7 @@ class Release:
 
     project: str
     version: str
+    name: str
     day: date
     milestone: int
     cut: str
@@ -236,6 +243,39 @@ def require_table(root: Path) -> None:
     table_end(path.read_text(encoding="utf-8").splitlines())
 
 
+def version_name(root: Path) -> str:
+    """Return the Name of the version block of docs/spec.md, and stop when it has none."""
+    path = root / SPEC_PATH
+    lines = path.read_text(encoding="utf-8-sig").splitlines() if path.is_file() else []
+    names = [match[1] for match in map(VERSION_NAME.match, lines) if match and match[1]]
+    if not names:
+        raise ReleaseStoppedError(
+            f"{SPEC_PATH.as_posix()} names no version. Fill in Name in section 1 of the spec "
+            "(/write-spec), then run the release again."
+        )
+    return names[0]
+
+
+def table_cells(line: str) -> list[str]:
+    """Return the cells of a table line. A bar after a backslash stays in its cell."""
+    return [cell.strip() for cell in CELL_SPLIT.split(line.strip().strip("|"))]
+
+
+def require_new_name(root: Path, name: str) -> None:
+    """Stop the release when docs/releases.md already has a release of the version name."""
+    lines = (root / RELEASES_PATH).read_text(encoding="utf-8").splitlines()
+    table = [line for line in lines if line.lstrip().startswith("|")]
+    header = table_cells(table[0]) if table else []
+    column = header.index("Name") if "Name" in header else None
+    for row in map(table_cells, table[2:] if column is not None else []):
+        if column is not None and len(row) > column and row[column] == name:
+            raise ReleaseStoppedError(
+                f"Version {name} already has the release {row[0]}. One release ends a version: "
+                "a fix after it goes into the next version. Write the next version in section 1 "
+                "of docs/spec.md (/write-spec)."
+            )
+
+
 def plan_release(root: Path, milestone: int, day: date) -> Release:
     """Check that the release can start, and return what it holds. It only reads.
 
@@ -251,10 +291,12 @@ def plan_release(root: Path, milestone: int, day: date) -> Release:
     cut = cut_commit(root, milestone)
     branch = current_branch(root)
     require_table(root)
+    name = version_name(root)
+    require_new_name(root, name)
     milestones = new_milestones(root, cut, milestone)
     tags = set(git_output(root, "tag", "--list").splitlines())
     version = next_version(day, tags)
-    return Release(root.name, version, day, milestone, cut, branch, tuple(milestones))
+    return Release(root.name, version, name, day, milestone, cut, branch, tuple(milestones))
 
 
 def archive_path(release: Release) -> Path:
@@ -304,9 +346,10 @@ def add_tag(root: Path, release: Release) -> None:
 
 
 def table_row(release: Release) -> str:
-    """Return the row of the release: version, date, last milestone, milestones with titles."""
+    """Return the row of the release: version, name, date, last milestone, milestones."""
     milestones = "<br>".join(release.milestones).replace("|", "\\|")
-    cells = [release.version, release.day.isoformat(), f"M{release.milestone}", milestones]
+    name = release.name.replace("|", "\\|")
+    cells = [release.version, name, release.day.isoformat(), f"M{release.milestone}", milestones]
     return f"| {' | '.join(cells)} |"
 
 
@@ -361,8 +404,9 @@ def release_steps(release: Release) -> list[tuple[str, Callable[[Path, Release],
 def log_release(release: Release) -> None:
     """Log the version, the last milestone, the cut commit and each milestone of the release."""
     logger.info(
-        "Release %s. Last milestone: M%d. Cut commit: %s.",
+        "Release %s of version %s. Last milestone: M%d. Cut commit: %s.",
         release.version,
+        release.name,
         release.milestone,
         release.short_cut,
     )
