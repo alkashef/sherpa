@@ -339,6 +339,11 @@ effort `medium` unless the step says otherwise.
     `check.yml`, `mutation.yml`, `find-bugs`, `.prettierrc.json`, `.stylelintrc.json` and
     `test_dashboard.py`. The suite passes (375 tests).
   - Done on: November 25, 2026. Commit: "Correct the file tree of the README (D3)"
+  - Open again on November 29, 2026: USER-25 to USER-29 added files. Record: the tree names
+    `write-ui` and, for a project, `docs/reference/ui/`, `dashboard.html` and
+    `.claude/dashboard.json`; the table "Every project" has a row for `docs/reference/ui/`, and
+    the row of `.gitignore` names the two files of the dashboard. The suite passes (422 tests).
+  - Done again on: November 29, 2026. Commit: "README: what a project gets and the file tree (D3, step 6 of USER-25 to USER-29)"
 
 ## E. Write the final docs and release
 

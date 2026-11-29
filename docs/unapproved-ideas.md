@@ -103,8 +103,7 @@ open points the same day, one at a time. Their text and decisions are in the git
 file (the items USER-25, USER-27 and USER-29, deleted on November 29, 2026). A mockup of the
 dashboard is on a design canvas of the user's claude.ai account ("sherpa dashboard").
 
-1. **Step 6 of that build:** the README (what a project gets, and the file tree: step D3 of
-   `docs/completion-plan.md`) and the record of the real sessions.
+None. Step 6, the last step of that build, ended on November 29, 2026.
 
 ### Decided with no work
 
