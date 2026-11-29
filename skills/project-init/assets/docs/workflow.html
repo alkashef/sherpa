@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="220daf0a5a7adea7095ad43e8f5c8dbbf63ec1d481be7d7c6ecb4112c8c7ec18">
+<meta name="workflow-md-sha256" content="a657858c918411a5a5b36ca430966356473ab57fa4f8bac1d47b3852f31cd75a">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -957,7 +957,7 @@
         ['Not finished',
           p('When a session does not finish, the runner does these steps:'),
           ol([
-            'Tries the session again (`--retries`, default 1), and gives it the reason for the failure. A session that runs longer than 90 minutes counts as not finished.',
+            'Tries the session again (`--retries`, default 1), and gives it the reason for the failure. A session that runs longer than 90 minutes counts as not finished: the runner stops it with every process that it started.',
             'Stops after the last try.'
           ]),
           p('`--resume` continues from the changes that are left.')],

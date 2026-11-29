@@ -313,6 +313,8 @@ DEFAULT_RETRIES: Final = 1  # extra tries of a milestone whose session did not f
 DEFAULT_TIMEOUT_MINUTES: Final = 90  # the longest one claude session may run
 REFRESH_SECONDS: Final = 1.0
 TIMEOUT_EXIT_CODE: Final = 124  # the exit code of a session the runner cut off (as GNU timeout)
+CHECK_TIMEOUT_SECONDS: Final = 30 * 60  # the longest run of one command of the runner's own checks
+KILL_WAIT_SECONDS: Final = 30  # how long the runner waits for the output after it stops a tree
 OUTCOME_DONE: Final = "done"
 OUTCOME_FAILED: Final = "failed"
 OUTCOME_BLOCKED: Final = "blocked"
@@ -1849,28 +1851,103 @@ def add_ignore_entries(gitignore: Path) -> bool:
     return True
 
 
+@dataclass(frozen=True)
+class Bounded:
+    """What a command run with a time limit gave: its output, its exit code, and if it was cut off.
+
+    stderr is empty when the command wrote its errors into stdout.
+    """
+
+    stdout: str
+    stderr: str
+    returncode: int
+    timed_out: bool = False
+
+
+def stop_tree(process: subprocess.Popen[str]) -> None:
+    """Stop a process and every process that it started.
+
+    On Windows, killing the process alone leaves its children, which hold its output open, so a
+    read of the output waits until they end (the M30 session of a real run went on for 139
+    minutes after its limit of 90). taskkill /T stops the whole tree.
+    """
+    if sys.platform == "win32":
+        taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "taskkill.exe"
+        subprocess.run(
+            [str(taskkill), "/T", "/F", "/PID", str(process.pid)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    else:
+        try:
+            os.killpg(process.pid, 9)
+        except OSError:
+            process.kill()
+
+
+def run_bounded(launch: Launch, timeout: float, *, merge: bool = False) -> Bounded:
+    """Run a command with a time limit, and stop it with every process it started at the limit.
+
+    Args:
+        launch: The command, its folder, the text on its standard input and its environment.
+        timeout: The seconds after which the runner stops the command and its children.
+        merge: True writes its standard error into its standard output.
+
+    Returns:
+        The output, the exit code (TIMEOUT_EXIT_CODE when it was cut off) and timed_out.
+
+    Raises:
+        OSError: If the program cannot start.
+    """
+    # On POSIX the command gets its own process group, so that stop_tree reaches its children;
+    # Windows ignores start_new_session, and taskkill /T follows the tree there.
+    process = subprocess.Popen(
+        launch.command,
+        cwd=launch.folder,
+        env=launch.environment,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT if merge else subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        start_new_session=True,
+    )
+    try:
+        out, err = process.communicate(launch.stdin, timeout=timeout)
+    except KeyboardInterrupt:
+        stop_tree(process)  # Ctrl+C stops the session with the runner
+        raise
+    except subprocess.TimeoutExpired:
+        stop_tree(process)
+        try:
+            out, err = process.communicate(timeout=KILL_WAIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            out, err = "", ""
+        return Bounded(out or "", err or "", TIMEOUT_EXIT_CODE, timed_out=True)
+    return Bounded(out or "", err or "", process.returncode)
+
+
 def _run(
     args: Sequence[str], cwd: Path, environment: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
     """Run a command in the repository and return its result, or stop the run if it cannot start.
 
     The command gets no input, so it cannot take the answer that the user types for a human test.
-    environment None means the environment of the runner.
+    environment None means the environment of the runner. A command that runs over
+    CHECK_TIMEOUT_SECONDS, such as a test that hangs, is stopped with its children, and the run
+    stops.
     """
     try:
-        return subprocess.run(
-            list(args),
-            cwd=cwd,
-            env=environment,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-        )
+        done = run_bounded(Launch(list(args), cwd, "", environment), CHECK_TIMEOUT_SECONDS)
     except OSError as exc:
         raise _error(f"`{args[0]}` could not run: {exc}") from exc
+    if done.timed_out:
+        minutes = CHECK_TIMEOUT_SECONDS // 60
+        raise _error(f"`{' '.join(args)}` ran over {minutes} minutes and was stopped.")
+    return subprocess.CompletedProcess(list(args), done.returncode, done.stdout, done.stderr)
 
 
 def _error(message: str) -> RunStoppedError:
@@ -2498,31 +2575,16 @@ def _claude_process(launch: Launch, timeout: float) -> ClaudeRun:
     """
     command = found_program(launch.command, launch.environment or {})
     try:
-        done = subprocess.run(
-            command,
-            cwd=launch.folder,
-            env=launch.environment,
-            input=launch.stdin,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            check=False,
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired as exc:
-        # Not re-raised: running over the time limit is a verdict (failed), so it is retried.
-        cut_off = (
-            exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else exc.stdout
-        )
+        done = run_bounded(replace(launch, command=command), timeout, merge=True)
+    except OSError as exc:
+        raise _error(f"`{command[0]}` could not run: {exc}") from exc
+    if done.timed_out:
+        # Not an error: running over the time limit is a verdict (failed), so it is retried.
         lines = [
-            *_output_lines(cut_off or ""),
+            *_output_lines(done.stdout),
             f"[runner] the session was stopped after {timeout / 60:.0f} minutes.",
         ]
         return ClaudeRun(lines, TIMEOUT_EXIT_CODE, timed_out=True)
-    except OSError as exc:
-        raise _error(f"`{command[0]}` could not run: {exc}") from exc
     return ClaudeRun(_output_lines(done.stdout), done.returncode)
 
 

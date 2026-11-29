@@ -8,7 +8,9 @@ skips it, in a project set up by init_project.py, with the real git hooks.
 import importlib.util
 import json
 import os
+import subprocess
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -316,6 +318,53 @@ def test_each_claude_session_loads_only_the_settings_of_the_project(built: Path)
         assert index < command.index("--disallowedTools"), kind
         # RUN-16: no MCP server of the user's account, such as a mail or chat connector.
         assert command.index("--strict-mcp-config") < command.index("--disallowedTools"), kind
+
+
+# A parent that starts a child, which keeps the output of the parent open for 120 seconds.
+TREE_SCRIPT = """
+import subprocess, sys, time
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+print(child.pid, flush=True)
+time.sleep(120)
+"""
+
+
+def test_a_command_over_its_time_limit_is_stopped_with_its_children(
+    built: Path, tmp_path: Path
+) -> None:
+    # The M30 session of a real run went on for 139 minutes after its limit of 90: on Windows,
+    # killing claude left its children, which held its output open.
+    runner = load_runner(built)
+    launch = runner.Launch([sys.executable, "-c", TREE_SCRIPT], tmp_path, "")
+    started = time.monotonic()
+    done = runner.run_bounded(launch, 3, merge=True)
+    assert time.monotonic() - started < runner.KILL_WAIT_SECONDS
+    assert done.timed_out
+    assert done.returncode == runner.TIMEOUT_EXIT_CODE
+    child = int(done.stdout.split()[0])
+    time.sleep(1)
+    assert not process_lives(child)
+    # A command that ends in time gives its output and its exit code.
+    quick = runner.run_bounded(runner.Launch([sys.executable, "-c", "print(1)"], tmp_path, ""), 30)
+    assert (quick.stdout.strip(), quick.returncode, quick.timed_out) == ("1", 0, False)
+
+
+def process_lives(pid: int) -> bool:
+    """Tell whether a process with this ID still runs (tasklist on Windows, signal 0 elsewhere)."""
+    if os.name == "nt":
+        tasklist = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "tasklist.exe"
+        found = subprocess.run(
+            [str(tasklist), "/FI", f"PID eq {pid}", "/NH"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return str(pid) in found.stdout
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return True
 
 
 def test_the_report_and_the_tokens_come_from_the_json_result(built: Path) -> None:
