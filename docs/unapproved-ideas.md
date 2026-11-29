@@ -135,6 +135,11 @@ Step 6, the last step of that build, ended on November 29, 2026.
    stops with "a failure from before: plan a fix milestone", and blames neither the test writer
    nor the build session. It changes the runner, `docs/workflow.md`, its page and the README,
    with tests. Built with RUN-20 to RUN-22 (row 14 of `docs/status.md`).
+5. **RUN-24: rules of Playwright in `/write-tests`.** Approved by the user on November 29, 2026,
+   as proposed in Part 2, section E. About five lines in `/write-tests`: use
+   `expect(locator).to_have_...`, which waits; scope a locator to a region; one new browser
+   context for each profile; never `networkidle` or `wait_for_timeout`; only the argument types
+   of the Playwright docs. Built with RUN-20 to RUN-23 (row 15 of `docs/status.md`).
 
 ### Decided with no work
 
@@ -440,7 +445,8 @@ review found are repairs of C1 (`docs/status.md`).
   failed under the load of the whole suite. Proposal: when an older test fails, the runner runs it
   again on the base commit; if it fails there too, the runner stops with "a failure from before:
   plan a fix milestone", and blames neither the writer nor the build.
-- **RUN-24: rules of Playwright in `/write-tests`.** 3 of the 6 stops were Playwright mistakes: a
+- **RUN-24: rules of Playwright in `/write-tests`.** Approved on November 29, 2026, as proposed
+  (Part 1). 3 of the 6 stops were Playwright mistakes: a
   regex passed to `label=` (M28), a locator that found two elements (M34), `networkidle` with a
   5 second wait under load (M30). Proposal: about five lines: use `expect(locator).to_have_...`,
   which waits; scope a locator to a region; one new browser context for each profile; never

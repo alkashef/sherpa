@@ -31,10 +31,11 @@ Last update: November 29, 2026. The section after the table says what each step 
 | 12 | RUN-21 | `opus`, high | - |
 | 13 | RUN-22 | `opus`, medium | - |
 | 14 | RUN-23 | `opus`, high | - |
-| 15 | Run metrics | `opus`, high | done |
-| 16 | E1 | `opus`, high | - |
-| 17 | E2 | `opus`, medium | - |
-| 18 | E3 | `sonnet`, low | - |
+| 15 | RUN-24 | `opus`, medium | - |
+| 16 | Run metrics | `opus`, high | done |
+| 17 | E1 | `opus`, high | - |
+| 18 | E2 | `opus`, medium | - |
+| 19 | E3 | `sonnet`, low | - |
 
 ## What each step is, and why it is in its place
 
@@ -94,18 +95,22 @@ Fewer stops of a run. In meas3, M27 blocked because no line told its test sessio
 
 Fewer stops of a run. In meas3 M30, an older browser test failed 3 of 3 times on the commit of M29, and the milestone ran 3.6 hours and failed; in M27 an older test passed alone and failed under the load of the whole suite. When an older test fails, the runner runs it again on the base commit; if it fails there too, the runner stops with "a failure from before: plan a fix milestone", and blames neither the test writer nor the build session. Approved by the user on November 29, 2026, as proposed (Part 1 of `unapproved-ideas.md`). Built with RUN-20 to RUN-22, after B3 and before E1.
 
-### 15. Run metrics
+### 15. RUN-24
+
+Fewer stops of a run. In meas3, 3 of the 6 stops were mistakes of Playwright in a test: a regex passed to `label=` (M28), a locator that found two elements (M34), `networkidle` with a 5 second wait under load (M30). About five lines in `/write-tests`: use `expect(locator).to_have_...`, which waits; scope a locator to a region; one new browser context for each profile; never `networkidle` or `wait_for_timeout`; only the argument types of the Playwright docs. Approved by the user on November 29, 2026, as proposed (Part 1 of `unapproved-ideas.md`). Built with RUN-20 to RUN-23, after B3 and before E1.
+
+### 16. Run metrics
 
 The user's request of November 29, 2026: for each milestone, the tokens, the number of sessions, and the time of tests, build, repairs, reviews, the runner's own checks and the wait for the user, as a share with the time in brackets, in a table of the dashboard. The runner now calls claude with `--output-format json`, writes the report to the log, and adds a row for each session to `.claude/logs/sessions.csv`; the Build page of the dashboard shows the table, with a Total row. One real call checked the JSON form. A backfill from the session transcripts (read only, in the scratchpad) gave the numbers of the runs so far. unison, M1 to M9: 83 sessions, 86.1M tokens (with the subagents of the reviews), 24 h 48 m in all: waiting 55%, repairs 18%, build 14%, the runner's checks 7%, reviews 3%, tests 2%. meas3, M1 to M37 (an old runner with no review): 72 sessions, 177.2M tokens, 51 h 26 m: waiting 67% (M27 and M28 alone 34 h), build 26%, tests 6%. The tokens count input, cache write, cache read and output; the cache reads are most of them. On the same day the user asked for the columns in the order of the runner's table and of a run, and for the meaning of each column on the page: done. The tokens come from `modelUsage` of the JSON result, because its `usage` leaves out the subagents (one real call: 36,823 cache reads in `usage`, 103,843 in `modelUsage`).
 
-### 16. E1
+### 17. E1
 
 `docs/v5/`: report, presentation and demo. After parts B to D, so it is written one time. On November 25, 2026, the user decided that it waits until B3 is done. Row 8 is done.
 
-### 17. E2
+### 18. E2
 
 Last README pass. After E1, and after every row of the paths table is closed.
 
-### 18. E3
+### 19. E3
 
 Release tag. Last.
