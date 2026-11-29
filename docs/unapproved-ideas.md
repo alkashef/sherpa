@@ -145,6 +145,13 @@ Step 6, the last step of that build, ended on November 29, 2026.
    its process ID, and `/sherpa` and the skills refuse to edit while that process lives. It
    changes the runner, the project skills, `docs/workflow.md`, its page and the README, with
    tests. Built with RUN-20 to RUN-24 (row 16 of `docs/status.md`).
+7. **RUN-26: the hook does not run the whole suite again on the same files.** Approved by the
+   user on November 29, 2026, with the recommended guard. After a full pass, `check.py` saves one
+   hash of the tree that it tested (`git write-tree`) and of the installed versions (`pip
+   freeze`, and `npm ls --all` when the project has `package.json`). The hook skips pytest only
+   when the staged tree and the installed versions give the same hash. It changes `check.py`,
+   the hook, `docs/workflow.md`, its page and the README, with tests. Built with RUN-20 to
+   RUN-25 (row 17 of `docs/status.md`).
 
 ### Decided with no work
 
@@ -461,7 +468,8 @@ review found are repairs of C1 (`docs/status.md`).
   in the session's tree; M4 counted as failed although it was pushed, and its retry was lost.
   Proposal: the runner writes `.claude/logs/runner.lock` with its process ID, and `/sherpa` and
   the skills refuse to edit while that process lives.
-- **RUN-26: the whole suite runs about four times for each commit.** In M27 the writer, the
+- **RUN-26: the whole suite runs about four times for each commit.** Approved on November 29,
+  2026, with a guard (Part 1): the hash also covers the installed versions. In M27 the writer, the
   runner, the build session (`check.py`) and the hook each ran all 193 tests (one run: 482 s).
   Proposal: `check.py` saves the hash of the tree (`git write-tree`) after a full pass, and the
   hook skips pytest when the staged tree has that hash.
