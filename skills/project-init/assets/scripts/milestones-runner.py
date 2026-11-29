@@ -951,6 +951,11 @@ BUILD_INTRO: Final = (
     "You work in the branch milestone/M<n>: stay on it.",
     "This is an unattended run: nobody can answer questions.",
 )
+# A probe file left in tests/ cost a whole retry session in a real run.
+PROBE_RULE: Final = (
+    "Put a file that you only try something with (a probe, a script) in the temp folder of the "
+    "system, never in the project;"
+)
 BUILD_RULES: Final = (
     "Rules:",
     "(a) never edit docs/spec.md: the runner denies that edit to each session;",
@@ -993,7 +998,8 @@ BUILD_RULES: Final = (
     "needs a live service is a live check, and one that needs a person is the human test of",
     "the milestone: neither is yours;",
     "(k) write and change files with the Edit and Write tools, not through the shell: a shell",
-    "can write a file in another encoding than UTF-8;",
+    "can write a file in another encoding than UTF-8.",
+    PROBE_RULE,
     "(l) end with the report in CLAUDE.md 'Communication and reporting'. In it, write each",
     "decision of (i) as its own line: `DECISION: <what> | <why> | <DEC-NNN or none>`.",
 )
@@ -1112,7 +1118,8 @@ REBUILD_RULES: Final = (
     "(d) a public function that you add goes into Interfaces of docs/design.md as a decision:",
     "a DEC-NNN with the Status Proposed and 'auto-decided in M<n>, review' in its Why.",
     DECIDED_RULE,
-    "(e) write and change files with the Edit and Write tools, not through the shell;",
+    "(e) write and change files with the Edit and Write tools, not through the shell.",
+    PROBE_RULE,
     WRONG_TEST_RULE.replace("<x>", "f"),
 )
 REVIEW_INTRO: Final = (
@@ -1154,7 +1161,8 @@ REPAIR_RULES: Final = (
     "(a DEC-NNN with the Status Proposed and 'auto-decided in M<n>, review' in its Why), so",
     "that a test writer can test it from the design.",
     DECIDED_RULE,
-    "(j) write and change files with the Edit and Write tools, not through the shell;",
+    "(j) write and change files with the Edit and Write tools, not through the shell.",
+    PROBE_RULE,
     WRONG_TEST_RULE.replace("<x>", "k"),
 )
 

@@ -76,11 +76,14 @@ comes back to you once, with its error type and message.
    **Owner**, a missing entry point, a wrong value. A syntax error, a broken fixture, or a wrong
    import path of the test itself is not a valid failure: fix the test until it fails for the
    right reason.
-2. Run the whole suite. Every older test must still pass.
+2. Do not run the older tests: the folder of a test session has no `src/`, so they cannot run
+   there. The runner runs them after you, with the code.
 
 ## Finish
 
 Do not commit: the pre-commit hook refuses failing tests. Leave the files for the build session.
+Leave no other file: put a file that you only try something with in the temp folder of the
+system, never in the project.
 Report, one line each: the test, the requirement ID and the example ID it checks, and how it fails
 now. Then each requirement ID in **Refs** without a test, and why (`Manual: <requirement ID>`).
 Then each `live:` test that you wrote and did not run. Then the `DECISION:` lines.
