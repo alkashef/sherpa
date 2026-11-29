@@ -152,6 +152,12 @@ Step 6, the last step of that build, ended on November 29, 2026.
    when the staged tree and the installed versions give the same hash. It changes `check.py`,
    the hook, `docs/workflow.md`, its page and the README, with tests. Built with RUN-20 to
    RUN-25 (row 17 of `docs/status.md`).
+8. **RUN-27: a network outage does not use up the retry.** Approved by the user on November 29,
+   2026, with the recommended limit. When the last line of a session's output starts with `API
+   Error:`, the runner waits and runs the try again without counting it: at most 3 times, after
+   1, 5 and 15 minutes. A longer outage still stops the run. It changes the runner,
+   `docs/workflow.md`, its page and the README, with tests. Built with RUN-20 to RUN-26 (row 18
+   of `docs/status.md`).
 
 ### Decided with no work
 
@@ -473,7 +479,8 @@ review found are repairs of C1 (`docs/status.md`).
   runner, the build session (`check.py`) and the hook each ran all 193 tests (one run: 482 s).
   Proposal: `check.py` saves the hash of the tree (`git write-tree`) after a full pass, and the
   hook skips pytest when the staged tree has that hash.
-- **RUN-27: a network outage uses up the retry.** In M30 the first build session got "Connection
+- **RUN-27: a network outage uses up the retry.** Approved on November 29, 2026, with a limit
+  (Part 1): 3 tries, after 1, 5 and 15 minutes. In M30 the first build session got "Connection
   error" for 50 minutes and ended with `API Error: Connection refused`, which counted as a failed
   try. Proposal: when the last line of the output starts with `API Error:`, the runner waits and
   tries again without counting the try, up to a limit.
