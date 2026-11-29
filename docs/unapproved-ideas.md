@@ -140,6 +140,11 @@ Step 6, the last step of that build, ended on November 29, 2026.
    `expect(locator).to_have_...`, which waits; scope a locator to a region; one new browser
    context for each profile; never `networkidle` or `wait_for_timeout`; only the argument types
    of the Playwright docs. Built with RUN-20 to RUN-23 (row 15 of `docs/status.md`).
+6. **RUN-25: no edit of the project while the runner works.** Approved by the user on November
+   29, 2026, as proposed in Part 2, section E. The runner writes `.claude/logs/runner.lock` with
+   its process ID, and `/sherpa` and the skills refuse to edit while that process lives. It
+   changes the runner, the project skills, `docs/workflow.md`, its page and the README, with
+   tests. Built with RUN-20 to RUN-24 (row 16 of `docs/status.md`).
 
 ### Decided with no work
 
@@ -451,7 +456,8 @@ review found are repairs of C1 (`docs/status.md`).
   5 second wait under load (M30). Proposal: about five lines: use `expect(locator).to_have_...`,
   which waits; scope a locator to a region; one new browser context for each profile; never
   `networkidle` or `wait_for_timeout`; only the argument types of the Playwright docs.
-- **RUN-25: no edit of the project while the runner works.** In M4 the user's chat edits appeared
+- **RUN-25: no edit of the project while the runner works.** Approved on November 29, 2026, as
+  proposed (Part 1). In M4 the user's chat edits appeared
   in the session's tree; M4 counted as failed although it was pushed, and its retry was lost.
   Proposal: the runner writes `.claude/logs/runner.lock` with its process ID, and `/sherpa` and
   the skills refuse to edit while that process lives.
