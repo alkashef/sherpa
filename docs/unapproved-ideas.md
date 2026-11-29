@@ -103,7 +103,15 @@ open points the same day, one at a time. Their text and decisions are in the git
 file (the items USER-25, USER-27 and USER-29, deleted on November 29, 2026). A mockup of the
 dashboard is on a design canvas of the user's claude.ai account ("sherpa dashboard").
 
-None. Step 6, the last step of that build, ended on November 29, 2026.
+Step 6, the last step of that build, ended on November 29, 2026.
+
+1. **RUN-20: one more repair before the last review blocks.** Approved by the user on November
+   29, 2026, as proposed in Part 2, section E. When each finding of the last review names a
+   repair that changes no requirement, no `Decided` decision and no row of the tables Libraries
+   and External services, the runner runs one more repair session and one more last review, and
+   blocks only for a finding that is left. It changes the runner, `docs/workflow.md`, its page
+   and the README, with tests. Built after the unison run (B3), before E1 (row 11 of
+   `docs/status.md`).
 
 ### Decided with no work
 
@@ -360,10 +368,11 @@ New idea from the plan of a run with a hosted model (November 25, 2026). Nobody 
   A. It costs little, and it holds also in a session in chat.
 
 New ideas from the unison run (B3) and the meas3 run (November 29, 2026). The user's objective:
-fewer stops of a run, so that the user is not asked when the answer is clear. Both wait for the
-user's approval (rows RUN-20 and RUN-21 of `docs/status.md`).
+fewer stops of a run, so that the user is not asked when the answer is clear. Rows RUN-20 and
+RUN-21 of `docs/status.md`.
 
-- **RUN-20: the last review blocks for a finding whose repair is clear.** In unison, 5 of the 6
+- **RUN-20: the last review blocks for a finding whose repair is clear.** Approved on November
+  29, 2026, as proposed (Part 1). In unison, 5 of the 6
   blocks came from the last review (M1 two times, M5, M6 two times), and each one waited for the
   user, up to 3 hours. In M5 and the second block of M6, the user approved the repair that the
   finding named. Proposal: when each finding of the last review names a repair that changes no
