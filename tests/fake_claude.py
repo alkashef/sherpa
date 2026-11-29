@@ -50,11 +50,15 @@ test session works in the folder of the test writer, which has no git.
     "review-edits"   the review session changes a file of the code (in its worktree)
     "review-error"   the review session ends with exit code 1
 
+With `--output-format json` (as the runner calls claude), the report goes into one JSON object of
+type `result`, with the token counts of FAKE_USAGE, as claude writes it.
+
 Every call's arguments are appended to FAKE_CLAUDE_LOG, one JSON list per line. The kind, the
 milestone number and the prompt of every call are appended to `claude-sessions.jsonl` in the
 folder of that log, one JSON object per line.
 """
 
+import io
 import json
 import os
 import re
@@ -80,6 +84,12 @@ PROMPTS = {
     "retest": r"Change the tests of milestone M(\d+) \((.*?)\) as the user decided\.",
 }
 START_CHECK = "Reply with the single word ok."
+FAKE_USAGE = {
+    "input_tokens": 10,
+    "cache_creation_input_tokens": 200,
+    "cache_read_input_tokens": 3000,
+    "output_tokens": 40,
+}
 TEST_FINDING = "FINDING: medium | tests/unit/test_m<n>.py:4 | Weak Test | Also check the type."
 HIGH_FINDING = "FINDING: high | src/m<n>.py:7 | Error Handling | Raise on a bad value."
 FINDINGS = (
@@ -414,6 +424,21 @@ def read_call(prompt: str) -> Call | None:
 
 
 def main() -> int:
+    """Act as claude; with --output-format json, put the report and the tokens in a JSON result."""
+    if "--output-format" not in sys.argv[1:]:
+        return act()
+    real, sys.stdout = sys.stdout, io.StringIO()
+    try:
+        code = act()
+        report = sys.stdout.getvalue()
+    finally:
+        sys.stdout = real
+    result = {"type": "result", "is_error": code != 0, "result": report, "usage": FAKE_USAGE}
+    sys.stdout.write(json.dumps(result) + "\n")
+    return code
+
+
+def act() -> int:
     """Log the call, then act on the session and the milestone named in the prompt."""
     log_call(sys.argv[1:])
     prompt = read_prompt(sys.argv[1:])

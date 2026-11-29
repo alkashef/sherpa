@@ -47,6 +47,20 @@ PLAN_ROWS = (
     "| **M1** Pay | Records a payment | sonnet | low | no | blocked |\n"
     "| **M2** Limit | Refuses a payment over the limit | sonnet | low | no | open |\n"
 )
+TIMINGS = """id,model,effort,start,seconds,result
+M2,sonnet,low,2026-11-28 10:00:00,600.0,done
+M1,sonnet,low,2026-11-28 11:00:00,300.0,blocked
+M1,sonnet,low,2026-11-28 12:00:00,600.0,done
+"""
+SESSIONS = """id,kind,try,model,effort,start,seconds,input,cache_write,cache_read,output
+M2,test,1,sonnet,low,2026-11-28 10:00:10,60.0,10,200,3000,40
+M2,build,1,sonnet,low,2026-11-28 10:01:20,300.0,10,200,3000,40
+M2,review,1,sonnet,low,2026-11-28 10:06:30,60.0,10,200,3000,40
+M1,build,1,sonnet,low,2026-11-28 11:00:05,240.0,,,,
+M1,retest,1,sonnet,low,2026-11-28 12:00:05,60.0,10,200,3000,40
+M1,build,1,sonnet,low,2026-11-28 12:01:10,300.0,10,200,3000,40
+M1,repair,1,sonnet,low,2026-11-28 12:06:15,120.0,10,200,3000,40
+"""
 PLAN_BLOCKS = """
 ### M1 — Pay
 
@@ -103,6 +117,8 @@ def project(sandbox: Sandbox) -> Sandbox:
     logs = sandbox.folder / ".claude" / "logs"
     logs.mkdir(parents=True)
     (logs / "M1.log").write_text(LOG, encoding="utf-8")
+    (logs / "timings.csv").write_text(TIMINGS, encoding="utf-8")
+    (logs / "sessions.csv").write_text(SESSIONS, encoding="utf-8")
     return sandbox
 
 
@@ -321,6 +337,39 @@ def test_the_other_pages_show_the_plan_the_build_and_the_release(project: Sandbo
     assert "Proposed design decisions design decision DEC-002 in design.md" in design
     spec = visible(view_of(page, "spec"))
     assert "1 user scenario, 2 functional requirements (1 with no scenario)" in spec
+
+
+def test_the_build_page_shows_the_time_and_the_tokens_of_each_milestone(project: Sandbox) -> None:
+    build = visible(view_of(page_html(project), "build"))
+    header = (
+        "Milestone Model Effort Sessions Tokens Test Build Repair Review Runner checks Waiting "
+        "Total Result"
+    )
+    assert header in build
+    # M2: one run of 10 minutes; its sessions take 7, so the runner's checks take 3.
+    m2 = "milestone M2 in plan.md sonnet low 3 10k 10% (1m) 50% (5m) - 10% (1m) 30% (3m) - 10m done"
+    assert m2 in build
+    # M1: a blocked run, 55 minutes of waiting, then a run that repairs and finishes. The first
+    # session has no token counts, so the tokens count only the other three.
+    m1 = (
+        "milestone M1 in plan.md sonnet low 4 10k - 13% (9m) 4% (3m) - 4% (3m) 79% (55m) "
+        "1h 10m done"
+    )
+    assert m1 in build
+    total = "Total 7 20k 1% (1m) 18% (14m) 4% (3m) 1% (1m) 8% (6m) 69% (55m) 1h 20m"
+    assert total in build
+
+
+def test_the_time_table_reads_missing_or_bad_logs_as_no_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(DASHBOARD, "ROOT", tmp_path)
+    assert DASHBOARD.milestone_times() == []
+    logs = tmp_path / ".claude" / "logs"
+    logs.mkdir(parents=True)
+    (logs / "timings.csv").write_text("id,start\nM1,not a time\n", encoding="utf-8")
+    assert DASHBOARD.milestone_times() == []
+    assert "No milestone has run on this machine yet." in DASHBOARD.time_table([])
 
 
 def test_the_project_page_traces_each_requirement_and_maps_the_code(project: Sandbox) -> None:

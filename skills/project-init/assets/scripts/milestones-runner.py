@@ -103,7 +103,11 @@ counts the DECISION lines of the reports, and the Findings column counts the FIN
 last review. It logs each
 session to .claude/logs/ (M<n>-test.log, M<n>-test-fix.log, M<n>.log, M<n>-review.log,
 M<n>-review-tests.log, M<n>-rebuild.log, M<n>-repair.log and M<n>-review-last.log, with -<try>
-for a retry), and appends a timing to .claude/logs/timings.csv.
+for a retry), and appends a timing to .claude/logs/timings.csv. Each session of claude writes its
+report and its token counts in one JSON object (--output-format json): the runner puts the report
+in the log, and appends a row to .claude/logs/sessions.csv (milestone, kind, try, model, effort,
+start, seconds, and the input, cache write, cache read and output tokens). The dashboard reads
+both files for its table of the time and the tokens of each milestone.
 
 The runner writes no code, no test and no text of the plan except the Blocked entry of a review:
 the sessions do that. Its git work is the branch, the worktree of a review, the merge, the push
@@ -330,6 +334,26 @@ BAR_DONE: Final = "█"
 BAR_OPEN: Final = "░"
 MIN_TITLE_WIDTH: Final = 10
 STATUS_BLOCKED: Final = "blocked"  # in the Status column: the milestone waits for an approval
+OUTPUT_FORMAT: Final = ("--output-format", "json")  # the report and the tokens in one JSON object
+SESSIONS_HEADER: Final = (
+    "id",
+    "kind",
+    "try",
+    "model",
+    "effort",
+    "start",
+    "seconds",
+    "input",
+    "cache_write",
+    "cache_read",
+    "output",
+)
+USAGE_KEYS: Final = (  # the keys of the usage of claude, in the order of Tokens
+    "input_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+    "output_tokens",
+)
 
 
 @dataclass(frozen=True)
@@ -450,19 +474,39 @@ class Paths:
         """.claude/logs/timings.csv."""
         return self.log_dir / "timings.csv"
 
+    @property
+    def sessions(self) -> Path:
+        """.claude/logs/sessions.csv: one row for each session, with its time and its tokens."""
+        return self.log_dir / "sessions.csv"
+
     def tests_file(self, milestone_id: int) -> Path:
         """.claude/logs/M<n>-tests.json: the hashes of tests/ after the test session."""
         return self.log_dir / f"M{milestone_id}-tests.json"
 
 
 @dataclass(frozen=True)
+class Tokens:
+    """The tokens of one session: input, cache write, cache read and output."""
+
+    input: int
+    cache_write: int
+    cache_read: int
+    output: int
+
+
+@dataclass(frozen=True)
 class ClaudeRun:
-    """The output lines and the exit code of one `claude -p` run; timed_out if it was cut off."""
+    """The output lines and the exit code of one `claude -p` run; timed_out if it was cut off.
+
+    tokens is None when the output has no JSON result, as from another test writer or a session
+    that the runner cut off.
+    """
 
     lines: list[str]
     exit_code: int
     timed_out: bool = False
     log_name: str = ""
+    tokens: Tokens | None = None
 
 
 @dataclass(frozen=True)
@@ -1222,6 +1266,7 @@ def session_command(row: Row, kind: str) -> list[str]:
         "--setting-sources",
         SETTING_SOURCES,
         STRICT_MCP,
+        *OUTPUT_FORMAT,
         "--disallowedTools",
         *DENIED_TOOLS[kind],
     ]
@@ -2475,6 +2520,77 @@ def _claude_process(launch: Launch, timeout: float) -> ClaudeRun:
     return ClaudeRun(_output_lines(done.stdout), done.returncode)
 
 
+def report_and_tokens(lines: Sequence[str]) -> tuple[list[str], Tokens | None]:
+    """Return the lines of a run with its JSON result replaced by the report, and its tokens.
+
+    claude -p --output-format json writes one JSON object of type `result`: its `result` is the
+    report of the session, and its `usage` counts the tokens. The lines around it (warnings on
+    standard error) stay. Output with no such object stays as it is, with no tokens.
+    """
+    for index in range(len(lines) - 1, -1, -1):
+        text = lines[index].strip()
+        if not text.startswith("{"):
+            continue
+        try:
+            data = json.loads(text)
+        except ValueError:
+            continue
+        if not isinstance(data, dict) or data.get("type") != "result":
+            continue
+        usage = data.get("usage")
+        counts = usage if isinstance(usage, dict) else {}
+        tokens = Tokens(*(int(counts.get(key) or 0) for key in USAGE_KEYS))
+        report = _output_lines(str(data.get("result") or ""))
+        return [*lines[:index], *report, *lines[index + 1 :]], tokens
+    return list(lines), None
+
+
+@dataclass(frozen=True)
+class SessionRecord:
+    """One row of sessions.csv: which session ran, when it started, how long it took, its tokens.
+
+    tokens None leaves the four cells of the tokens empty.
+    """
+
+    row: Row
+    kind: str
+    number: int
+    started_at: str
+    seconds: float
+    tokens: Tokens | None
+
+    def cells(self) -> list[str]:
+        """Return the cells of the row, in the order of SESSIONS_HEADER."""
+        tokens = self.tokens
+        counts = (
+            [str(tokens.input), str(tokens.cache_write), str(tokens.cache_read), str(tokens.output)]
+            if tokens is not None
+            else ["", "", "", ""]
+        )
+        row = self.row
+        head = [f"M{row.id}", self.kind, str(self.number), row.model, row.effort, self.started_at]
+        return [*head, f"{self.seconds:.1f}", *counts]
+
+
+def append_session(path: Path, record: SessionRecord) -> None:
+    """Append the row of one session to sessions.csv; a new file gets the header first."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    is_new = not path.exists()
+    with path.open("a", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        if is_new:
+            writer.writerow(SESSIONS_HEADER)
+        writer.writerow(record.cells())
+
+
+def record_session(session: Session, record: SessionRecord) -> None:
+    """Add the row of one session to sessions.csv (only a warning if that fails)."""
+    try:
+        append_session(session.paths.sessions, record)
+    except OSError as exc:
+        session.console.say(f"WARNING: could not write {session.paths.sessions}: {exc}", "yellow")
+
+
 def log_file_name(row: Row, kind: str, number: int) -> str:
     """Return the log name of a try: M<n>.log for a build session, M<n>-<kind>.log for the others.
 
@@ -2513,10 +2629,16 @@ def run_claude(session: Session, row: Row, attempt: Attempt, job: Job) -> Claude
         command, stdin = writer_command(job.writer, row, job.kind, prompt)
     folder = job.folder or session.paths.root
     launch = Launch(with_project_mcp(command, folder), folder, stdin, session.environment or None)
+    started_at, clock = _now(), time.monotonic()
     run = _claude_process(launch, attempt.timeout_seconds)
+    seconds = time.monotonic() - clock
+    lines, tokens = report_and_tokens(run.lines)
     log_name = log_file_name(row, job.kind, attempt.number)
-    write_log(session.paths, log_name, run.lines)
-    return replace(run, log_name=log_name)
+    write_log(session.paths, log_name, lines)
+    record_session(
+        session, SessionRecord(row, job.kind, attempt.number, started_at, seconds, tokens)
+    )
+    return replace(run, lines=lines, log_name=log_name, tokens=tokens)
 
 
 # --- judging a session ---------------------------------------------------------------------------

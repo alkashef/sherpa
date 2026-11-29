@@ -318,6 +318,24 @@ def test_each_claude_session_loads_only_the_settings_of_the_project(built: Path)
         assert command.index("--strict-mcp-config") < command.index("--disallowedTools"), kind
 
 
+def test_the_report_and_the_tokens_come_from_the_json_result(built: Path) -> None:
+    runner = load_runner(built)
+    result = {
+        "type": "result",
+        "result": "Done.\nTLDR: ok",
+        "usage": {"input_tokens": 1, "cache_read_input_tokens": 3, "output_tokens": 4},
+    }
+    lines, tokens = runner.report_and_tokens(["a warning", json.dumps(result)])
+    assert lines == ["a warning", "Done.", "TLDR: ok"]
+    assert tokens == runner.Tokens(1, 0, 3, 4)
+    # Output with no JSON result, as from another test writer, stays as it is, with no tokens.
+    assert runner.report_and_tokens(["plain", "{not json"]) == (["plain", "{not json"], None)
+    command = runner.session_command(runner.Row(3, "Login", "sonnet", "low", "open"), "build")
+    output = command.index("--output-format")
+    assert command[output + 1] == "json"
+    assert output < command.index("--disallowedTools")
+
+
 def test_a_session_loads_the_mcp_servers_of_its_folder_only(built: Path, tmp_path: Path) -> None:
     runner = load_runner(built)
     command = runner.session_command(runner.Row(3, "Login", "sonnet", "low", "open"), "build")
@@ -398,6 +416,29 @@ def test_gitignore_entries_start_on_a_new_line(built: Path, tmp_path: Path) -> N
     assert not runner.add_ignore_entries(gitignore)
 
 
+def assert_sessions_recorded(logs: Path) -> None:
+    """Check the logs after the run of M1 (sonnet, low) and M2 (haiku, medium)."""
+    assert len((logs / "timings.csv").read_text("utf-8").splitlines()) == 3
+    assert {"M1-test.log", "M1.log", "M1-review.log", "M1-tests.json"} <= {
+        p.name for p in logs.iterdir()
+    }
+    # One row for each session, with the tokens of its JSON result (the fake's FAKE_USAGE).
+    sessions = (logs / "sessions.csv").read_text("utf-8").splitlines()
+    assert (
+        sessions[0] == "id,kind,try,model,effort,start,seconds,input,cache_write,cache_read,output"
+    )
+    assert [row.split(",")[:5] for row in sessions[1:]] == [
+        [f"M{n}", kind, "1", model, effort]
+        for n, model, effort in ((1, "sonnet", "low"), (2, "haiku", "medium"))
+        for kind in ("test", "build", "review")
+    ]
+    assert all(row.endswith(",10,200,3000,40") for row in sessions[1:])
+    # The log holds the report of the session, not its JSON.
+    report = (logs / "M1.log").read_text("utf-8")
+    assert "- **TLDR: M1 is done.**" in report
+    assert '"type": "result"' not in report
+
+
 def test_runner_finishes_every_open_milestone(planned: Sandbox) -> None:
     code, output = run_runner(planned)
     assert code == 0, output
@@ -413,11 +454,7 @@ def test_runner_finishes_every_open_milestone(planned: Sandbox) -> None:
         DENIED_TO_BUILD,
         DENIED_TO_REVIEW,
     ] * 2
-    logs = planned.folder / ".claude" / "logs"
-    assert len((logs / "timings.csv").read_text("utf-8").splitlines()) == 3
-    assert {"M1-test.log", "M1.log", "M1-review.log", "M1-tests.json"} <= {
-        p.name for p in logs.iterdir()
-    }
+    assert_sessions_recorded(planned.folder / ".claude" / "logs")
     assert "tests/unit/test_m1.py" in planned.git("show", "--name-only", "--format=", "HEAD~1")
     # The table counts the DECISION line of each build session, and no finding.
     assert table_cells(output, "M1")[5:] == ["1", "0", "done"]

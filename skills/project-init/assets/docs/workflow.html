@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="f369880673d2227583666191b9987c39b255891f1ac89dc907171770d31de112">
+<meta name="workflow-md-sha256" content="5168f416b3ede64cba1d3577a12db297a967cf46d349d70a02b20281e509c56f">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -472,6 +472,7 @@
           ul([
             'A left panel that folds: the project, Refresh, and the stages of the version, with the stage of the user marked',
             'Each stage opens its page: the spec review and the design review (the text of the docs, copied with no summary), the plan, the build (blocked milestones, decisions and findings) and the release',
+            'The build page also has a table of each milestone that ran: its sessions, its tokens, and the share of its time in tests, build, repairs, reviews, the checks of the runner, and the wait for the human, from `.claude/logs/timings.csv` and `sessions.csv`',
             'Links: the unapproved ideas, the project (the trace of each requirement and a map of the code), the older versions, and the spec, the design and the plan in a new tab'
           ]),
           p('A review stage opens with a second panel that lists its parts. Refresh reads the files again and puts the new content in place. Outside the reviews, the page names an ID with its kind and its file, such as "requirement PAY-001 in spec.md".')],
@@ -991,7 +992,8 @@
         ['After the last milestone',
           ul([
             'The runner runs `python scripts/live_checks.py`. The live checks run only with the human\'s approval and a budget ceiling in `plan.md`, an amount and a currency such as 5 USD. The tests get the amount and the currency, and stop before they pass the ceiling. The result is passed, failed or not run.',
-            'The human reads the `DECISION:` lines and the `FINDING:` lines in the logs.'
+            'The human reads the `DECISION:` lines and the `FINDING:` lines in the logs.',
+            'The runner writes a row for each session to `.claude/logs/sessions.csv`: its kind, its time and its tokens. The build page of the dashboard shows them.'
           ])],
         ['Release',
           p('The human starts `python scripts/release.py M&lt;n&gt;`. It uses no AI session. The release holds each milestone up to M&lt;n&gt;. One release ends a version: the script refuses a second release of the version name.'),

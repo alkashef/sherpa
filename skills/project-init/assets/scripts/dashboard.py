@@ -30,6 +30,9 @@ design, and change none:
 
 Each other page names an ID with its kind and its file, such as "requirement PAY-001 in spec.md".
 The decisions and findings of the runner come from the logs of the machine that ran the milestones.
+So does the table of the time and the tokens of each milestone on the Build page: from
+.claude/logs/timings.csv (one row for each run of a milestone) and .claude/logs/sessions.csv (one
+row for each session). Each time is its share of the milestone's total, with the time in brackets.
 
 Run:
     python scripts/dashboard.py [--port N] [--no-browser]   # serves the page on 127.0.0.1
@@ -44,6 +47,7 @@ network, it shows the text as it is.
 
 import argparse
 import ast
+import csv
 import html
 import json
 import math
@@ -57,7 +61,8 @@ import urllib.error
 import urllib.request
 import webbrowser
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -100,6 +105,35 @@ LOG_LINE = re.compile(r"^\W*(DECISION|FINDING):\s*(.*?)\W*$")
 KINDS = {"EX": "acceptance example", "SCN": "scenario", "DEC": "design decision"}
 FILES = {"EX": "spec.md", "SCN": "spec.md", "DEC": "design.md"}
 BOX_SCALE = 6  # pixels for the square root of one line of code
+LOG_DIR = Path(".claude") / "logs"
+LOG_TIME = "%Y-%m-%d %H:%M:%S"  # the local time of timings.csv and sessions.csv
+SESSION_GROUPS = {  # the kind of a session in sessions.csv, and its column in the table
+    "test": "Test",
+    "build": "Build",
+    "test-fix": "Repair",
+    "review-tests": "Repair",
+    "rebuild": "Repair",
+    "repair": "Repair",
+    "retest": "Repair",
+    "review": "Review",
+    "review-last": "Review",
+}
+CHECKS = "Runner checks"  # the time of a run outside its sessions
+WAITING = "Waiting"  # from the end of a blocked or failed run to the next run of the milestone
+TIME_COLUMNS = ("Test", "Build", "Repair", "Review", CHECKS, WAITING)
+TOKEN_COLUMNS = ("input", "cache_write", "cache_read", "output")
+RUN_HEADER = [
+    "Milestone",
+    "Model",
+    "Effort",
+    "Sessions",
+    "Tokens",
+    *TIME_COLUMNS,
+    "Total",
+    "Result",
+]
+MILLION, THOUSAND = 1_000_000, 1000
+SLACK_SECONDS = 2.0  # a session that starts this close to a run still belongs to it
 
 type Row = dict[str, str]  # the cells of a table row, by the header of each column
 
@@ -476,6 +510,167 @@ def log_lines() -> tuple[list[str], list[str]]:
             if match and (match[1] == "DECISION" or keeps_findings):
                 found[match[1]].append(f"{path.name}: {with_names(match[2])}")
     return found["DECISION"], found["FINDING"]
+
+
+@dataclass
+class MilestoneTime:
+    """The time and the tokens of one milestone over all its runs, from the logs of the runner.
+
+    seconds holds the time of each column of TIME_COLUMNS; tokens is None when no session of the
+    milestone has token counts.
+    """
+
+    id: str
+    model: str = ""
+    effort: str = ""
+    result: str = ""
+    sessions: int = 0
+    tokens: int | None = None
+    seconds: dict[str, float] = field(default_factory=lambda: dict.fromkeys(TIME_COLUMNS, 0.0))
+
+    def total(self) -> float:
+        """Return the whole time of the milestone: runs, waits, and sessions outside a run."""
+        return sum(self.seconds.values())
+
+
+def log_rows(name: str) -> list[Row]:
+    """Return the rows of a CSV file of the runner logs, or none when it is missing or bad."""
+    path = ROOT / LOG_DIR / name
+    try:
+        with path.open(encoding="utf-8", newline="") as handle:
+            return list(csv.DictReader(handle))
+    except (OSError, csv.Error, UnicodeDecodeError):
+        return []
+
+
+def log_time(text: str) -> float | None:
+    """Return a local time of the logs as seconds, or None when it is not one."""
+    try:
+        return datetime.strptime(text.strip(), LOG_TIME).timestamp()
+    except ValueError:
+        return None
+
+
+def number(text: str | None) -> float:
+    """Return the number in a cell of the logs, or 0 when the cell has none."""
+    try:
+        return float(text or 0)
+    except ValueError:
+        return 0.0
+
+
+type Windows = dict[str, list[tuple[float, float]]]  # the start and end of each run, by milestone
+
+
+def add_runs(times: dict[str, MilestoneTime], runs: list[Row]) -> Windows:
+    """Add each run of timings.csv to its milestone, and return the windows of the runs.
+
+    A run counts first as the runner's checks; add_sessions takes the time of its sessions out.
+    The waiting time is the gap from the end of one run of a milestone to its next run.
+    """
+    windows: Windows = {}
+    for run in runs:
+        start = log_time(run.get("start", ""))
+        if start is None or not run.get("id"):
+            continue
+        item = times.setdefault(run["id"], MilestoneTime(run["id"]))
+        item.model, item.effort = run.get("model", ""), run.get("effort", "")
+        item.result = run.get("result", "")
+        seconds = number(run.get("seconds"))
+        earlier = windows.setdefault(item.id, [])
+        if earlier:
+            item.seconds[WAITING] += max(0.0, start - earlier[-1][1])
+        earlier.append((start, start + seconds))
+        item.seconds[CHECKS] += seconds
+    return windows
+
+
+def add_sessions(
+    times: dict[str, MilestoneTime],
+    sessions: list[Row],
+    windows: Windows,
+) -> None:
+    """Add each session of sessions.csv to its column; the rest of a run is the runner's checks.
+
+    A session outside every run of its milestone (a chat step) adds its own time to the total.
+    """
+    for session in sessions:
+        identifier, start = session.get("id", ""), log_time(session.get("start", ""))
+        if not identifier or start is None:
+            continue
+        item = times.setdefault(identifier, MilestoneTime(identifier))
+        seconds = number(session.get("seconds"))
+        item.seconds[SESSION_GROUPS.get(session.get("kind", ""), "Build")] += seconds
+        item.sessions += 1
+        runs = windows.get(identifier, [])
+        if any(begin - SLACK_SECONDS <= start <= end for begin, end in runs):
+            item.seconds[CHECKS] -= seconds
+        if all(session.get(column) for column in TOKEN_COLUMNS):
+            tokens = sum(int(number(session.get(column))) for column in TOKEN_COLUMNS)
+            item.tokens = (item.tokens or 0) + tokens
+    for item in times.values():
+        item.seconds[CHECKS] = max(0.0, item.seconds[CHECKS])
+
+
+def milestone_times() -> list[MilestoneTime]:
+    """Return the time and the tokens of each milestone in the logs, in the order of its runs."""
+    times: dict[str, MilestoneTime] = {}
+    windows = add_runs(times, log_rows("timings.csv"))
+    add_sessions(times, log_rows("sessions.csv"), windows)
+    return list(times.values())
+
+
+def duration(seconds: float) -> str:
+    """Return a time such as "1h 05m", "12m" or "40s"."""
+    whole = round(seconds)
+    hours, minutes = whole // 3600, whole % 3600 // 60
+    if hours:
+        return f"{hours}h {minutes:02d}m"
+    return f"{minutes}m" if minutes else f"{whole}s"
+
+
+def share(part: float, total: float) -> str:
+    """Return the share of a part as "42% (12m)", or "-" when the part is nothing."""
+    if part <= 0 or total <= 0:
+        return "-"
+    return f"{round(100 * part / total)}% ({duration(part)})"
+
+
+def token_count(tokens: int | None) -> str:
+    """Return a count of tokens such as "14.3M" or "820k", or "-" when there is none."""
+    if tokens is None:
+        return "-"
+    if tokens >= MILLION:
+        return f"{tokens / MILLION:.1f}M"
+    return f"{round(tokens / THOUSAND)}k" if tokens >= THOUSAND else str(tokens)
+
+
+def time_row(item: MilestoneTime) -> list[str]:
+    """Return the cells of one milestone, or of the Total row, in the order of RUN_HEADER."""
+    total = item.total()
+    return [
+        named(item.id) if ANY_ID.fullmatch(item.id) else item.id,
+        item.model,
+        item.effort,
+        str(item.sessions),
+        token_count(item.tokens),
+        *(share(item.seconds[column], total) for column in TIME_COLUMNS),
+        duration(total),
+        item.result,
+    ]
+
+
+def time_table(times: list[MilestoneTime]) -> str:
+    """Return the table of the time and the tokens of each milestone, with a Total row."""
+    rows = [time_row(item) for item in times]
+    if times:
+        total = MilestoneTime("Total", sessions=sum(item.sessions for item in times))
+        counted_tokens = [item.tokens for item in times if item.tokens is not None]
+        total.tokens = sum(counted_tokens) if counted_tokens else None
+        for column in TIME_COLUMNS:
+            total.seconds[column] = sum(item.seconds[column] for item in times)
+        rows.append(time_row(total))
+    return table(RUN_HEADER, rows, "No milestone has run on this machine yet.")
 
 
 def consistency_problems() -> list[str]:
@@ -909,6 +1104,16 @@ def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
                 "Build",
                 warning
                 + plan_table
+                + "<h3>Time and tokens of each milestone</h3>"
+                + quiet(
+                    "From .claude/logs/ of this machine. Each time is its share of the "
+                    "milestone's total, with the time in brackets. Repair: the sessions that "
+                    "repair tests or code after a check, a review or a block. Runner checks: the "
+                    "time of a run outside its sessions. Waiting: from the end of a blocked or "
+                    "failed run to the next run of the milestone. Tokens: input, cache write, "
+                    "cache read and output."
+                )
+                + time_table(milestone_times())
                 + "<h3>Blocked milestones</h3>"
                 + items(blocked_milestones(), "No milestone is blocked.")
                 + "<h3>Decisions in the runner logs</h3>"
