@@ -36,6 +36,10 @@ The script has three modes. It only reads files.
   - A requirement ID of the spec has no test level. The table in the design's section "Test
     design" gives the level. The first cell of a row names the requirement IDs, and the second
     cell names `unit`, `e2e`, `ui` or `live`. A withdrawn requirement needs no level.
+  - The spec names a requirement ID (AREA-NNN, three digits) that no table row of the spec
+    defines, such as a requirement written in a list item. No coverage check sees it, so it
+    would never get a test (a real run). An ID in a `code` span, and a standard name such as
+    SHA-256, do not count.
   - The spec is approved (`Status: Approved`) and its table "Open questions" has a row. Each
     stage asks the user for all its input before the next one starts, so the spec defers no
     question (USER-29).
@@ -68,6 +72,9 @@ WEB_TESTS = ("*.test.js", "*.test.mjs", "*.test.ts")
 EXAMPLE_PREFIX = "EX"
 DECISION_PREFIX = "DEC"
 OTHER_PREFIXES = ("SCN", EXAMPLE_PREFIX, DECISION_PREFIX)
+REQUIREMENT_SHAPE = re.compile(r"^[A-Z][A-Z0-9]*-\d{3}$")  # AREA-NNN: three digits
+STANDARD_NAMES = ("AES", "CVE", "ECMA", "IEC", "ISO", "RFC", "RSA", "SHA", "UTF")
+CODE_SPAN = re.compile(r"`[^`\n]*`")
 ANY_ID = r"[A-Z][A-Z0-9]*-\d{3,}"
 SPEC_ID = re.compile(rf"\b{ANY_ID}\b")
 SPEC_ROW = re.compile(rf"^\|\s*({ANY_ID})\s*\|")
@@ -506,6 +513,20 @@ def open_question_problems(spec_lines: list[str]) -> list[str]:
     ]
 
 
+def undefined_problems(spec_lines: list[str], spec_rows: list[str]) -> list[str]:
+    """Return a problem for each requirement ID that the spec names and no table row defines."""
+    defined = set(spec_rows)
+    text = CODE_SPAN.sub(" ", "\n".join(spec_lines))
+    return [
+        f"docs/spec.md names {spec_id}, but no table row of docs/spec.md defines it: write it "
+        "as a row of the requirements table."
+        for spec_id in requirement_ids(text)
+        if spec_id not in defined
+        and REQUIREMENT_SHAPE.match(spec_id)
+        and prefix_of(spec_id) not in STANDARD_NAMES
+    ]
+
+
 def consistency_problems(root: Path) -> list[str]:
     """Return each problem between the spec, the design and the plan under root.
 
@@ -523,6 +544,7 @@ def consistency_problems(root: Path) -> list[str]:
     problems = design_problems(levels, spec_rows)
     problems += plan_problems(blocks, spec_rows, design_rows)
     problems += proposed_problems(blocks, proposed_decisions(design_lines))
+    problems += undefined_problems(spec_lines, spec_rows)
     problems += open_question_problems(spec_lines)
     return problems + level_problems(spec_ids_of(spec_lines), levels)
 

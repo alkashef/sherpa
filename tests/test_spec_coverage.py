@@ -356,6 +356,28 @@ def test_a_text_of_the_design_that_looks_like_an_id_is_no_problem(tmp_path: Path
     assert lines == [CONSISTENT]
 
 
+def test_a_requirement_that_no_row_defines_is_a_problem(tmp_path: Path) -> None:
+    # A real run: a requirement written in a list item ("- Colors (UI-001): ...") had no row, so
+    # no coverage check saw it, and it never got a test.
+    spec = SPEC.replace(
+        "## 5. Non-functional requirements",
+        "- Colors and fonts (UI-001): navy for the top bar.\n\n## 5. Non-functional requirements",
+    )
+    code, lines = consistency(project(tmp_path, spec=spec, design=DESIGN))
+    assert code == 1
+    assert lines == [
+        "docs/spec.md names UI-001, but no table row of docs/spec.md defines it: write it as a "
+        "row of the requirements table."
+    ]
+
+
+def test_a_code_span_or_a_standard_name_in_the_spec_is_no_problem(tmp_path: Path) -> None:
+    spec = SPEC + "\nUse `AREA-NNN` IDs, for example `ABC-001`. Hash: SHA-256. Dates: ISO-8601.\n"
+    code, lines = consistency(project(tmp_path, spec=spec, design=DESIGN))
+    assert code == 0, lines
+    assert lines == [CONSISTENT]
+
+
 @pytest.mark.parametrize(
     ("entry", "name", "kind"),
     [
