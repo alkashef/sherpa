@@ -218,6 +218,13 @@ The user decided these points of section G on November 21, 2026. They need no ch
 
 ---
 
+The user decided this point of the meas3 run on November 29, 2026. It needs no change.
+
+- RUN-28 (a hook against shell writes): rejected. In the unison run, 91 sessions of the runner
+  wrote 525 times with the Edit and Write tools and at most 14 times through the shell, most of
+  them in their own scratch folder; rule (k) of the runner and the UTF-8 check of `check.py`
+  hold. A hook could refuse a right command and stop a run.
+
 ## Part 2: ideas that nobody approved
 
 On November 22, 2026 the user decided each idea of Part 2, and Part 1 holds the result. The
@@ -484,7 +491,8 @@ review found are repairs of C1 (`docs/status.md`).
   error" for 50 minutes and ended with `API Error: Connection refused`, which counted as a failed
   try. Proposal: when the last line of the output starts with `API Error:`, the runner waits and
   tries again without counting the try, up to a limit.
-- **RUN-28: sessions write files through the shell.** The build sessions of meas3 wrote files with
+- **RUN-28: sessions write files through the shell.** Rejected on November 29, 2026 (Part 1,
+  "Decided with no work"): the unison run shows few shell writes. The build sessions of meas3 wrote files with
   `cat >`, `sed -i` and `python - <<EOF` (M17: 30 shell writes, no Edit or Write), so the edit
   hook never ran. sherpa has rule (k) and the UTF-8 check of `check.py`. Proposal: first count the
   shell writes in the unison logs; if they are still there, a PreToolUse hook refuses a shell
