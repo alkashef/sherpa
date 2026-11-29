@@ -428,10 +428,14 @@ def free_port() -> int:
 
 
 def fetch(port: int, path: str = "/") -> tuple[int, str]:
-    """Return the status and the text that the dashboard serves, once it is up (at most 20 s)."""
-    deadline = time.monotonic() + 20
+    """Return the status and the text that the dashboard serves, once it is up (at most 60 s).
+
+    Each request builds the page again, which runs git and the scripts: under the load of the
+    whole suite in 6 workers it can take more than 5 seconds, so a request waits up to 30.
+    """
+    deadline = time.monotonic() + 60
     while True:
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
         try:
             connection.request("GET", path)
             answer = connection.getresponse()
