@@ -1738,8 +1738,16 @@ def new_test_problems(root: Path, new: Sequence[str], owners: Sequence[str]) -> 
     return [problem for problem in problems if problem is not None]
 
 
-def old_test_problems(root: Path, new: Sequence[str]) -> list[str]:
-    """Run every older test file; return the end of the output when one fails."""
+def old_test_problems(root: Path, new: Sequence[str], reference: str) -> list[str]:
+    """Run every older test file; return the end of the output when one fails.
+
+    When one fails, the runner runs the older test files again on the reference commit, the one
+    before the writer's change (RUN-23). If one fails there too, the failure is older than the
+    milestone, and neither the writer nor the build is to blame: the run stops.
+
+    Raises:
+        RunStoppedError: If an older test fails on the reference commit too.
+    """
     tests = root / "tests"
     every = (path.relative_to(root).as_posix() for path in tests.rglob("test_*.py"))
     old = sorted(name for name in every if _is_test_file(name) and name not in new)
@@ -1748,10 +1756,39 @@ def old_test_problems(root: Path, new: Sequence[str]) -> list[str]:
     done = _run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *old], root)
     if done.returncode in {0, PYTEST_NO_TESTS}:
         return []
+    before = failure_before(root, reference, old)
+    if before:
+        raise RunStoppedError(
+            f"ERROR: an older test fails on {reference} too, before this milestone changed "
+            "anything: a failure from before. Plan a fix milestone for it with /write-plan, "
+            "commit, and run again with --resume.",
+            before,
+        )
     return [
         "An older test fails, and every older test must pass:",
         *_all_output(done)[-TAIL_LINES:],
     ]
+
+
+def failure_before(root: Path, reference: str, old: Sequence[str]) -> list[str]:
+    """Run the older test files in a worktree of the reference commit; return a failure's output.
+
+    Returns no line when they pass there, or when none of them exists there.
+    """
+    folder = add_worktree(root, reference)
+    try:
+        there = [name for name in old if (folder / name).is_file()]
+        if not there:
+            return []
+        command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *there]
+        done = _run(command, folder)
+    finally:
+        _git(root, "worktree", "remove", "--force", str(folder))
+        shutil.rmtree(folder.parent, ignore_errors=True)
+        _git(root, "worktree", "prune")
+    if done.returncode in {0, PYTEST_NO_TESTS}:
+        return []
+    return _all_output(done)[-TAIL_LINES:]
 
 
 def written_tests_problems(check: TestsCheck) -> list[str]:
@@ -1768,7 +1805,7 @@ def written_tests_problems(check: TestsCheck) -> list[str]:
     return [
         *lint_problems(check.folder),
         *new_test_problems(check.root, new, check.owners),
-        *old_test_problems(check.root, new),
+        *old_test_problems(check.root, new, check.reference),
     ]
 
 
@@ -3095,10 +3132,13 @@ def rebase_on(root: Path, base: str, row: Row) -> list[str] | None:
     return None
 
 
-def add_worktree(root: Path) -> Path:
-    """Add a worktree of HEAD outside the project, for one review. The caller removes it."""
+def add_worktree(root: Path, commit: str = "HEAD") -> Path:
+    """Add a worktree of a commit outside the project, for one review or check.
+
+    The caller removes it.
+    """
     folder = new_folder("sherpa-review-") / "tree"
-    _git_must(root, "worktree", "add", "--detach", str(folder), "HEAD")
+    _git_must(root, "worktree", "add", "--detach", str(folder), commit)
     return folder
 
 

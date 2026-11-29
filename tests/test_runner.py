@@ -759,6 +759,22 @@ def test_a_test_fault_that_the_test_session_rejects_blocks_the_milestone(
     assert subjects(planned, "-1", "milestone/M1") == ["M1: partial work"]
 
 
+def test_an_older_test_that_fails_before_the_milestone_stops_the_run(planned: Sandbox) -> None:
+    # RUN-23: in a real run, an older test that already failed on the commit before the
+    # milestone was blamed on the milestone, which ran 3.6 hours and failed.
+    old = planned.folder / "tests" / "unit" / "test_old.py"
+    old.write_text("def test_old() -> None:\n    assert 1 == 2\n", encoding="utf-8")
+    planned.git("add", "-A")
+    planned.git("commit", "--no-verify", "-m", "An older test that fails")
+    planned.git("push", "--no-verify")
+    code, output = run_runner(planned, "--end", "1")
+    assert code == 1
+    assert "an older test fails on main too, before this milestone changed anything" in output
+    assert "a failure from before. Plan a fix milestone for it with /write-plan" in output
+    # The writer got no round of repair for it, and no build session ran.
+    assert kinds(planned) == ["test M1"]
+
+
 def test_a_network_outage_does_not_use_up_the_retries(planned: Sandbox) -> None:
     # RUN-27: in a real run, a network outage ended the build session with an API error, and
     # that used up its one retry.

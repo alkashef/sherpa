@@ -30,7 +30,7 @@ Last update: November 29, 2026. The section after the table says what each step 
 | 11 | RUN-20 | `opus`, high | done |
 | 12 | RUN-21 | `opus`, high | done |
 | 13 | RUN-22 | `opus`, medium | done |
-| 14 | RUN-23 | `opus`, high | - |
+| 14 | RUN-23 | `opus`, high | done |
 | 15 | RUN-24 | `opus`, medium | done |
 | 16 | RUN-25 | `opus`, high | - |
 | 17 | RUN-26 | `opus`, high | - |
@@ -96,7 +96,7 @@ Fewer stops of a run. In meas3, M27 blocked because no line told its test sessio
 
 ### 14. RUN-23
 
-Fewer stops of a run. In meas3 M30, an older browser test failed 3 of 3 times on the commit of M29, and the milestone ran 3.6 hours and failed; in M27 an older test passed alone and failed under the load of the whole suite. When an older test fails, the runner runs it again on the base commit; if it fails there too, the runner stops with "a failure from before: plan a fix milestone", and blames neither the test writer nor the build session. Approved by the user on November 29, 2026, as proposed (Part 1 of `unapproved-ideas.md`). Built with RUN-20 to RUN-22, after B3 and before E1.
+Fewer stops of a run. In meas3 M30, an older browser test failed 3 of 3 times on the commit of M29, and the milestone ran 3.6 hours and failed; in M27 an older test passed alone and failed under the load of the whole suite. When an older test fails, the runner runs it again on the base commit; if it fails there too, the runner stops with "a failure from before: plan a fix milestone", and blames neither the test writer nor the build session. Approved by the user on November 29, 2026, as proposed. Built on November 29, 2026: the runner's check of the older tests, `workflow.md`, its page and the README, with a test.
 
 ### 15. RUN-24
 
