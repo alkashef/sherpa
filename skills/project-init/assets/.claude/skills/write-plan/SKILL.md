@@ -44,7 +44,11 @@ plan only. Do not write code, install dependencies, or start a milestone.
      with `/write-tests` from the spec's requirements and examples and the design, without the
      code, so each name must say which case and which result it checks. Write
      `Manual: <requirement ID>` only for what only a person can judge. Then the milestone has a
-     human test (see 5).
+     human test (see 5). When the milestone changes a requirement or a decision that an older
+     test states, add one line for each such test: `Changed because its requirement changed
+     (<ID>, <date>): <older test> is replaced by <new test>.` Find them by the ID in the test
+     names under `tests/`. Without that line, the test session leaves the older test, and the
+     build session cannot pass both.
    - **Build:** the smallest change that passes the tests, in terms the design already fixed.
    - **Gate:** what must be true before the commit, by checks a session can run alone.
    - **Human test:** only for a milestone whose row says `yes` (see 5).

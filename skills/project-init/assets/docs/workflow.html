@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="a657858c918411a5a5b36ca430966356473ab57fa4f8bac1d47b3852f31cd75a">
+<meta name="workflow-md-sha256" content="fb301cf7c9a85a8d0928e74a7f45c7a5383d04056ac0b6b3e1857a664144880d">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -738,6 +738,7 @@
           ul([
             'The table "Milestones at a glance": milestone, description, model, effort, human test and status',
             'One block for each milestone: Refs, Owner, Tests first, Build, Gate and, for some, Human test',
+            'When a milestone changes a requirement or a decision that an older test states, Tests first names that test as replaced',
             '"Live checks": the tests that need a live external service, with the human\'s approval and a budget ceiling (an amount and a currency, such as 5 USD)'
           ])],
         ['Gate',
@@ -760,7 +761,7 @@
             'The runner makes the branch `milestone/M&lt;n&gt;` from the base branch.',
             'The runner makes a temporary folder outside the project. It holds the docs, the rules, the tool configs and `tests/`, but no `src/` and no `.git`.',
             'The test writer of `config/test-writer.json` runs there: Claude (the default, with the model and effort of the row), Antigravity, Codex or GitHub Copilot. Claude runs `/write-tests`; the others read the same rules in one `AGENTS.md`.',
-            'The writer writes the tests under Tests first: at least one for each requirement and one for each acceptance example. The most likely cases come first, then the edge cases, the limits and the defaults.',
+            'The writer writes the tests under Tests first: at least one for each requirement and one for each acceptance example. The most likely cases come first, then the edge cases, the limits and the defaults. The writer also changes each older test that Tests first names as replaced.',
             'The runner copies `tests/` back and runs its own checks.',
             'Nothing is committed.'
           ])],

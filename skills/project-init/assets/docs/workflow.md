@@ -143,7 +143,7 @@ A block under "Milestones":
 
 - **Refs:** <requirement IDs (AREA-NNN, NFR-NNN)>, <design decisions (DEC-NNN)>.
 - **Owner:** <module or file that owns the change>.
-- **Tests first:** <test names, at least one per requirement ID and one per acceptance example, grouped as unit:, e2e:, ui:, live:>.
+- **Tests first:** <test names, at least one per requirement ID and one per acceptance example, grouped as unit:, e2e:, ui:, live:; and a line "Changed because its requirement changed (<ID>, <date>): <older test> is replaced by <new test>." for each older test whose requirement or decision the milestone changes>.
 - **Build:** <the smallest change that passes them>.
 - **Gate:** <what must be true before commit>.
 - **Human test:** <only when the row says yes: what the user tests, step by step, and the result to expect>.

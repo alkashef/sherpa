@@ -29,9 +29,9 @@ Last update: November 29, 2026. The section after the table says what each step 
 | 10 | D3 | `sonnet`, low | done |
 | 11 | RUN-20 | `opus`, high | - |
 | 12 | RUN-21 | `opus`, high | - |
-| 13 | RUN-22 | `opus`, medium | - |
+| 13 | RUN-22 | `opus`, medium | done |
 | 14 | RUN-23 | `opus`, high | - |
-| 15 | RUN-24 | `opus`, medium | - |
+| 15 | RUN-24 | `opus`, medium | done |
 | 16 | RUN-25 | `opus`, high | - |
 | 17 | RUN-26 | `opus`, high | - |
 | 18 | RUN-27 | `opus`, medium | - |
@@ -92,7 +92,7 @@ Fewer stops of a run (the same objective). In unison M8, a build session blocked
 
 ### 13. RUN-22
 
-Fewer stops of a run. In meas3, M27 blocked because no line told its test session to change the older test of a requirement that had changed; after meas3 named such tests in the plan, M34 to M37 ran with no block. `/write-plan` adds to the Tests first entry of a milestone a line for each older test whose requirement or decision the milestone changes, and the test session changes those tests. Approved by the user on November 29, 2026, as proposed (Part 1 of `unapproved-ideas.md`). Built with RUN-20 and RUN-21, after B3 and before E1.
+Fewer stops of a run. In meas3, M27 blocked because no line told its test session to change the older test of a requirement that had changed; after meas3 named such tests in the plan, M34 to M37 ran with no block. `/write-plan` adds to the Tests first entry of a milestone a line for each older test whose requirement or decision the milestone changes, and the test session changes those tests. Approved by the user on November 29, 2026, as proposed. Built on November 29, 2026: `/write-plan`, `/write-tests` and the block template of `workflow.md`.
 
 ### 14. RUN-23
 
@@ -100,7 +100,7 @@ Fewer stops of a run. In meas3 M30, an older browser test failed 3 of 3 times on
 
 ### 15. RUN-24
 
-Fewer stops of a run. In meas3, 3 of the 6 stops were mistakes of Playwright in a test: a regex passed to `label=` (M28), a locator that found two elements (M34), `networkidle` with a 5 second wait under load (M30). About five lines in `/write-tests`: use `expect(locator).to_have_...`, which waits; scope a locator to a region; one new browser context for each profile; never `networkidle` or `wait_for_timeout`; only the argument types of the Playwright docs. Approved by the user on November 29, 2026, as proposed (Part 1 of `unapproved-ideas.md`). Built with RUN-20 to RUN-23, after B3 and before E1.
+Fewer stops of a run. In meas3, 3 of the 6 stops were mistakes of Playwright in a test: a regex passed to `label=` (M28), a locator that found two elements (M34), `networkidle` with a 5 second wait under load (M30). About five lines in `/write-tests`: use `expect(locator).to_have_...`, which waits; scope a locator to a region; one new browser context for each profile; never `networkidle` or `wait_for_timeout`; only the argument types of the Playwright docs. Approved by the user on November 29, 2026, as proposed. Built on November 29, 2026, in `/write-tests`.
 
 ### 16. RUN-25
 

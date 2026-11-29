@@ -36,7 +36,11 @@ comes back to you once, with its error type and message.
    - `e2e:` in `tests/e2e/`: a user workflow, through the outermost non-browser entry point (HTTP
      API, CLI or service).
    - `ui:` in `tests/e2e/ui/`: the page, through Playwright, against a server that a fixture
-     starts on 127.0.0.1.
+     starts on 127.0.0.1. Check with `expect(locator).to_have_...`, which waits by itself. Scope
+     a locator to the region it is in (a panel, a row), so that it finds one element. Use one new
+     browser context for each user or profile. Never use `networkidle` or `wait_for_timeout`.
+     Pass only the argument types that the Playwright docs give (a `label=` takes a string, not
+     a regex).
    - `live:` in `tests/live/`: a live external service, with the test account that the design
      names. Write the test, but do not run it: no milestone session calls a live service. The
      test reads the amount of the budget ceiling from the environment variable
@@ -68,7 +72,8 @@ comes back to you once, with its error type and message.
    host but this machine. A test keeps its files in a temporary folder. Fix the clock and any random value, so
    the test gives the same result on every run.
 5. Do not change an existing test, unless its requirement changed in `spec.md`. Then name the test
-   and the spec change in the report.
+   and the spec change in the report. Change each older test that **Tests first** names as
+   replaced ("Changed because its requirement changed"), so that it states the new requirement.
 
 ## Run them
 

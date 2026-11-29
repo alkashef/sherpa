@@ -89,6 +89,8 @@ The approved changes are built. Their first text is in the git history of this f
 | 56 | One approval of the spec (USER-27): `/write-spec` writes the whole draft, with no review of an inferred requirement or an example in the chat, hands an app with a user interface to `/write-ui`, commits the draft, gives the link of the spec review and asks one question. On the approval it sets `Approved` and commits, with no second question. `/write-design` does the same with the design review. `CLAUDE_GOLDEN.md` lists in a question only a requirement that it changes | USER-27, approved on November 28, 2026 |
 | 57 | No approval of the plan (USER-25): `/write-plan` writes and commits the plan and gives the link of the plan on the dashboard; the start of the runner is the go. Real sessions checked the flow (README) | USER-25, approved on November 28, 2026 |
 | 58 | The rules modules in the one approval of the design: `/write-design` writes the table "Rules modules" of `design.md` (module, rules file, paths) before the design review, the review shows it, and after the approval `/write-design` adds the missing modules with `--add` and sets the globs, with no second question | The user's answer on November 29, 2026 |
+| 59 | The plan names the older tests that a changed requirement replaces (RUN-22): `/write-plan` adds a line "Changed because its requirement changed (<ID>, <date>): <older test> is replaced by <new test>" to Tests first, and `/write-tests` changes those tests | RUN-22, approved on November 29, 2026 |
+| 60 | Rules of Playwright in `/write-tests` (RUN-24): `expect(...)`, which waits; a locator scoped to its region; one browser context for each profile; no `networkidle` or `wait_for_timeout`; only the argument types of the docs | RUN-24, approved on November 29, 2026 |
 
 One real run followed on November 21, 2026 (README, "Checked in real Claude Code sessions"). It
 proved the condition of the user's decision on rank 3: a `claude -p` session runs the built-in
@@ -122,37 +124,25 @@ Step 6, the last step of that build, ended on November 29, 2026.
    type and message as the evidence, and the build session undoes each change that it made only
    to fit that test. It changes the runner, the build prompt, `docs/workflow.md`, its page and the
    README, with tests. Built with RUN-20 (row 12 of `docs/status.md`).
-3. **RUN-22: the plan names the older tests that a changed requirement replaces.** Approved by
-   the user on November 29, 2026, as proposed in Part 2, section E. `/write-plan` adds to the
-   Tests first entry of a milestone a line for each older test whose requirement or decision the
-   milestone changes ("Changed because its requirement changed (<ID>, <date>): `<test>` is
-   replaced by the test above"), and the test session changes those tests. It changes
-   `/write-plan`, `/write-tests`, `docs/workflow.md` and its page if they name the entry, with
-   tests. Built with RUN-20 and RUN-21 (row 13 of `docs/status.md`).
-4. **RUN-23: an older test that failed before the milestone is not the milestone's fault.**
+3. **RUN-23: an older test that failed before the milestone is not the milestone's fault.**
    Approved by the user on November 29, 2026, as proposed in Part 2, section E. When an older
    test fails, the runner runs it again on the base commit. If it fails there too, the runner
    stops with "a failure from before: plan a fix milestone", and blames neither the test writer
    nor the build session. It changes the runner, `docs/workflow.md`, its page and the README,
    with tests. Built with RUN-20 to RUN-22 (row 14 of `docs/status.md`).
-5. **RUN-24: rules of Playwright in `/write-tests`.** Approved by the user on November 29, 2026,
-   as proposed in Part 2, section E. About five lines in `/write-tests`: use
-   `expect(locator).to_have_...`, which waits; scope a locator to a region; one new browser
-   context for each profile; never `networkidle` or `wait_for_timeout`; only the argument types
-   of the Playwright docs. Built with RUN-20 to RUN-23 (row 15 of `docs/status.md`).
-6. **RUN-25: no edit of the project while the runner works.** Approved by the user on November
+4. **RUN-25: no edit of the project while the runner works.** Approved by the user on November
    29, 2026, as proposed in Part 2, section E. The runner writes `.claude/logs/runner.lock` with
    its process ID, and `/sherpa` and the skills refuse to edit while that process lives. It
    changes the runner, the project skills, `docs/workflow.md`, its page and the README, with
    tests. Built with RUN-20 to RUN-24 (row 16 of `docs/status.md`).
-7. **RUN-26: the hook does not run the whole suite again on the same files.** Approved by the
+5. **RUN-26: the hook does not run the whole suite again on the same files.** Approved by the
    user on November 29, 2026, with the recommended guard. After a full pass, `check.py` saves one
    hash of the tree that it tested (`git write-tree`) and of the installed versions (`pip
    freeze`, and `npm ls --all` when the project has `package.json`). The hook skips pytest only
    when the staged tree and the installed versions give the same hash. It changes `check.py`,
    the hook, `docs/workflow.md`, its page and the README, with tests. Built with RUN-20 to
    RUN-25 (row 17 of `docs/status.md`).
-8. **RUN-27: a network outage does not use up the retry.** Approved by the user on November 29,
+6. **RUN-27: a network outage does not use up the retry.** Approved by the user on November 29,
    2026, with the recommended limit. When the last line of a session's output starts with `API
    Error:`, the runner waits and runs the try again without counting it: at most 3 times, after
    1, 5 and 15 minutes. A longer outage still stops the run. It changes the runner,
