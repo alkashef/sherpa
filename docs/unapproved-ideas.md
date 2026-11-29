@@ -398,6 +398,52 @@ RUN-21 of `docs/status.md`.
   not agree. Risk: a build session can call a right test wrong to make its code pass; the test
   session, which does not see the code, decides.
 
+Ideas from the finished meas3 run (November 29, 2026): a project of the user with the skills of
+November 14, 2026, 37 milestones, 5 blocks (each a fault of a test), 10 runs marked failed (4 of
+them false: the work was pushed). Each waits for the user's approval. The faults that the same
+review found are repairs of C1 (`docs/status.md`).
+
+- **RUN-21, wider: a test that no right code can pass.** Only 1 of the 5 blocks of meas3 (M27: an
+  older test of a requirement that changed) fits RUN-21 as approved. The other 4 were broken tests:
+  a fixture names data that does not exist (M10), a file read before it exists (M10), a Playwright
+  `TypeError` (M28), a strict-mode error (M34). The user chose the session's own repair in 4 of 5.
+  The check of a valid failure did not catch M28 and M34: they failed first on a right assertion,
+  and the broken line ran only after the build. Proposal: a `TESTFAULT:` line also covers a test
+  that no right code can pass, with the error type and message as the evidence; the build session
+  undoes each change that it made only to fit that test.
+- **RUN-22: the plan names the older tests that a changed requirement replaces.** M27 blocked
+  because no line told its test session to change the older test of FRM-020. meas3 then added a
+  line "Changed because its requirement changed (...): `test_...` is replaced by the test above"
+  to M34 to M37, and those ran with no block. Proposal: `/write-plan` adds such a line for each
+  older test whose requirement or decision the milestone changes.
+- **RUN-23: an older test that failed before the milestone is not the milestone's fault.** In M30
+  an older browser test failed 3 of 3 times on the commit of M29; in M27 one passed alone and
+  failed under the load of the whole suite. Proposal: when an older test fails, the runner runs it
+  again on the base commit; if it fails there too, the runner stops with "a failure from before:
+  plan a fix milestone", and blames neither the writer nor the build.
+- **RUN-24: rules of Playwright in `/write-tests`.** 3 of the 6 stops were Playwright mistakes: a
+  regex passed to `label=` (M28), a locator that found two elements (M34), `networkidle` with a
+  5 second wait under load (M30). Proposal: about five lines: use `expect(locator).to_have_...`,
+  which waits; scope a locator to a region; one new browser context for each profile; never
+  `networkidle` or `wait_for_timeout`; only the argument types of the Playwright docs.
+- **RUN-25: no edit of the project while the runner works.** In M4 the user's chat edits appeared
+  in the session's tree; M4 counted as failed although it was pushed, and its retry was lost.
+  Proposal: the runner writes `.claude/logs/runner.lock` with its process ID, and `/sherpa` and
+  the skills refuse to edit while that process lives.
+- **RUN-26: the whole suite runs about four times for each commit.** In M27 the writer, the
+  runner, the build session (`check.py`) and the hook each ran all 193 tests (one run: 482 s).
+  Proposal: `check.py` saves the hash of the tree (`git write-tree`) after a full pass, and the
+  hook skips pytest when the staged tree has that hash.
+- **RUN-27: a network outage uses up the retry.** In M30 the first build session got "Connection
+  error" for 50 minutes and ended with `API Error: Connection refused`, which counted as a failed
+  try. Proposal: when the last line of the output starts with `API Error:`, the runner waits and
+  tries again without counting the try, up to a limit.
+- **RUN-28: sessions write files through the shell.** The build sessions of meas3 wrote files with
+  `cat >`, `sed -i` and `python - <<EOF` (M17: 30 shell writes, no Edit or Write), so the edit
+  hook never ran. sherpa has rule (k) and the UTF-8 check of `check.py`. Proposal: first count the
+  shell writes in the unison logs; if they are still there, a PreToolUse hook refuses a shell
+  redirect into `src/`, `tests/` and `docs/` in a session of the runner.
+
 ### G. The user's list of November 21, 2026
 
 The user gave this list on November 21, 2026, and asked for a walk-through, one item at a time.
