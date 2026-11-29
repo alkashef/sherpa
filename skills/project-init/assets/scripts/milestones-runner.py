@@ -354,6 +354,12 @@ USAGE_KEYS: Final = (  # the keys of the usage of claude, in the order of Tokens
     "cache_read_input_tokens",
     "output_tokens",
 )
+MODEL_USAGE_KEYS: Final = (  # the same counts in modelUsage, which also counts the subagents
+    "inputTokens",
+    "cacheCreationInputTokens",
+    "cacheReadInputTokens",
+    "outputTokens",
+)
 
 
 @dataclass(frozen=True)
@@ -2524,8 +2530,10 @@ def report_and_tokens(lines: Sequence[str]) -> tuple[list[str], Tokens | None]:
     """Return the lines of a run with its JSON result replaced by the report, and its tokens.
 
     claude -p --output-format json writes one JSON object of type `result`: its `result` is the
-    report of the session, and its `usage` counts the tokens. The lines around it (warnings on
-    standard error) stay. Output with no such object stays as it is, with no tokens.
+    report of the session. Its `modelUsage` counts the tokens of every model of the session, with
+    its subagents (a review runs subagents); its `usage` counts less, and is read only when
+    `modelUsage` is missing. The lines around the object (warnings on standard error) stay.
+    Output with no such object stays as it is, with no tokens.
     """
     for index in range(len(lines) - 1, -1, -1):
         text = lines[index].strip()
@@ -2537,9 +2545,7 @@ def report_and_tokens(lines: Sequence[str]) -> tuple[list[str], Tokens | None]:
             continue
         if not isinstance(data, dict) or data.get("type") != "result":
             continue
-        usage = data.get("usage")
-        counts = usage if isinstance(usage, dict) else {}
-        tokens = Tokens(*(int(counts.get(key) or 0) for key in USAGE_KEYS))
+        tokens = session_tokens(data)
         report = _output_lines(str(data.get("result") or ""))
         return [*lines[:index], *report, *lines[index + 1 :]], tokens
     return list(lines), None
@@ -2570,6 +2576,21 @@ class SessionRecord:
         row = self.row
         head = [f"M{row.id}", self.kind, str(self.number), row.model, row.effort, self.started_at]
         return [*head, f"{self.seconds:.1f}", *counts]
+
+
+def session_tokens(result: dict[str, object]) -> Tokens:
+    """Return the tokens of a JSON result: the sum of its modelUsage, else its usage."""
+    models = result.get("modelUsage")
+    if isinstance(models, dict) and models:
+        counts = [0, 0, 0, 0]
+        for model in models.values():
+            if isinstance(model, dict):
+                for index, key in enumerate(MODEL_USAGE_KEYS):
+                    counts[index] += int(model.get(key) or 0)
+        return Tokens(*counts)
+    usage = result.get("usage")
+    found = usage if isinstance(usage, dict) else {}
+    return Tokens(*(int(found.get(key) or 0) for key in USAGE_KEYS))
 
 
 def append_session(path: Path, record: SessionRecord) -> None:

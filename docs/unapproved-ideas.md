@@ -117,7 +117,10 @@ Step 6, the last step of that build, ended on November 29, 2026.
    goes against the spec or a `Decided` decision writes a `TESTFAULT:` line (the test, the rule
    that it breaks). The runner gives it to a test session, which does not see the code and may
    change only that test; then the build goes on. The runner blocks only when the test session
-   does not agree. It changes the runner, the build prompt, `docs/workflow.md`, its page and the
+   does not agree. Widened by the user on November 29, 2026, after the meas3 run (Part 2,
+   section E): a `TESTFAULT:` line also covers a test that no right code can pass, with the error
+   type and message as the evidence, and the build session undoes each change that it made only
+   to fit that test. It changes the runner, the build prompt, `docs/workflow.md`, its page and the
    README, with tests. Built with RUN-20 (row 12 of `docs/status.md`).
 
 ### Decided with no work
@@ -403,7 +406,8 @@ November 14, 2026, 37 milestones, 5 blocks (each a fault of a test), 10 runs mar
 them false: the work was pushed). Each waits for the user's approval. The faults that the same
 review found are repairs of C1 (`docs/status.md`).
 
-- **RUN-21, wider: a test that no right code can pass.** Only 1 of the 5 blocks of meas3 (M27: an
+- **RUN-21, wider: a test that no right code can pass.** Approved on November 29, 2026 (Part 1).
+  Only 1 of the 5 blocks of meas3 (M27: an
   older test of a requirement that changed) fits RUN-21 as approved. The other 4 were broken tests:
   a fixture names data that does not exist (M10), a file read before it exists (M10), a Playwright
   `TypeError` (M28), a strict-mode error (M34). The user chose the session's own repair in 4 of 5.

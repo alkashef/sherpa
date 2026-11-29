@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="5168f416b3ede64cba1d3577a12db297a967cf46d349d70a02b20281e509c56f">
+<meta name="workflow-md-sha256" content="220daf0a5a7adea7095ad43e8f5c8dbbf63ec1d481be7d7c6ecb4112c8c7ec18">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -472,7 +472,7 @@
           ul([
             'A left panel that folds: the project, Refresh, and the stages of the version, with the stage of the user marked',
             'Each stage opens its page: the spec review and the design review (the text of the docs, copied with no summary), the plan, the build (blocked milestones, decisions and findings) and the release',
-            'The build page also has a table of each milestone that ran: its sessions, its tokens, and the share of its time in tests, build, repairs, reviews, the checks of the runner, and the wait for the human, from `.claude/logs/timings.csv` and `sessions.csv`',
+            'The build page also has a table of each milestone that ran: its sessions, its tokens, and the share of its time in the order of a run (tests, build, reviews, repairs), the checks of the runner, and the wait for the human, from `.claude/logs/timings.csv` and `sessions.csv`. A list under it says what each column means',
             'Links: the unapproved ideas, the project (the trace of each requirement and a map of the code), the older versions, and the spec, the design and the plan in a new tab'
           ]),
           p('A review stage opens with a second panel that lists its parts. Refresh reads the files again and puts the new content in place. Outside the reviews, the page names an ID with its kind and its file, such as "requirement PAY-001 in spec.md".')],

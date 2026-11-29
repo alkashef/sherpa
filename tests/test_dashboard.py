@@ -342,22 +342,29 @@ def test_the_other_pages_show_the_plan_the_build_and_the_release(project: Sandbo
 def test_the_build_page_shows_the_time_and_the_tokens_of_each_milestone(project: Sandbox) -> None:
     build = visible(view_of(page_html(project), "build"))
     header = (
-        "Milestone Model Effort Sessions Tokens Test Build Repair Review Runner checks Waiting "
-        "Total Result"
+        "Milestone Title Model Effort Sessions Tokens Test Build Review Repair Runner checks "
+        "Waiting Total Result"
     )
     assert header in build
-    # M2: one run of 10 minutes; its sessions take 7, so the runner's checks take 3.
-    m2 = "milestone M2 in plan.md sonnet low 3 10k 10% (1m) 50% (5m) - 10% (1m) 30% (3m) - 10m done"
+    # M2: one run of 10 minutes; its sessions take 7, so the runner's checks take 3. Its title
+    # comes from the commit that finished it.
+    m2 = (
+        "milestone M2 in plan.md Limit sonnet low 3 10k 10% (1m) 50% (5m) 10% (1m) - 30% (3m) - "
+        "10m done"
+    )
     assert m2 in build
     # M1: a blocked run, 55 minutes of waiting, then a run that repairs and finishes. The first
     # session has no token counts, so the tokens count only the other three.
     m1 = (
-        "milestone M1 in plan.md sonnet low 4 10k - 13% (9m) 4% (3m) - 4% (3m) 79% (55m) "
+        "milestone M1 in plan.md Pay sonnet low 4 10k - 13% (9m) - 4% (3m) 4% (3m) 79% (55m) "
         "1h 10m done"
     )
     assert m1 in build
-    total = "Total 7 20k 1% (1m) 18% (14m) 4% (3m) 1% (1m) 8% (6m) 69% (55m) 1h 20m"
+    total = "Total 7 20k 1% (1m) 18% (14m) 1% (1m) 4% (3m) 8% (6m) 69% (55m) 1h 20m"
     assert total in build
+    # Under the table, each column is explained.
+    assert "Repair: the sessions that repair after a check, a review or a block" in build
+    assert "Waiting: from the end of a blocked or failed run to the next run" in build
 
 
 def test_the_time_table_reads_missing_or_bad_logs_as_no_run(

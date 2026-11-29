@@ -90,7 +90,7 @@ second: the finished milestones, the one that runs now, and the planned ones in 
 Decisions column counts the `DECISION:` lines of a milestone and its Findings column counts the
 `FINDING:` lines of its last review, and you read the lines themselves in its logs. A Total row
 gives the total time, and the last row a progress bar of the milestones done.
-Logs and timings go to `.claude/logs/`: `timings.csv` has a row for each run of a milestone, and `sessions.csv` a row for each session, with its kind, its time and its tokens (input, cache write, cache read and output). The Build page of the dashboard turns them into a table of each milestone: its sessions, its tokens, and the share of its time in tests, build, repairs, reviews, the runner's own checks, and the wait for your approval. It needs a clean git tree (except with `--resume`) and a
+Logs and timings go to `.claude/logs/`: `timings.csv` has a row for each run of a milestone, and `sessions.csv` a row for each session, with its kind, its time and its tokens (input, cache write, cache read and output, with its subagents). The Build page of the dashboard turns them into a table of each milestone: its sessions, its tokens, and the share of its time in the order of a run (tests, build, reviews, repairs), the runner's own checks, and the wait for your approval. A list under the table says what each column means. It needs a clean git tree (except with `--resume`) and a
 branch that pushes to a remote.
 
 Each session starts with permission prompts off. Its guard rails are the rules in

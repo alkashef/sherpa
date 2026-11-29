@@ -33,6 +33,7 @@ The decisions and findings of the runner come from the logs of the machine that 
 So does the table of the time and the tokens of each milestone on the Build page: from
 .claude/logs/timings.csv (one row for each run of a milestone) and .claude/logs/sessions.csv (one
 row for each session). Each time is its share of the milestone's total, with the time in brackets.
+Under the table, a list says what each column means.
 
 Run:
     python scripts/dashboard.py [--port N] [--no-browser]   # serves the page on 127.0.0.1
@@ -120,10 +121,12 @@ SESSION_GROUPS = {  # the kind of a session in sessions.csv, and its column in t
 }
 CHECKS = "Runner checks"  # the time of a run outside its sessions
 WAITING = "Waiting"  # from the end of a blocked or failed run to the next run of the milestone
-TIME_COLUMNS = ("Test", "Build", "Repair", "Review", CHECKS, WAITING)
+# In the order of a run: the test session, the build, the review, the repairs.
+TIME_COLUMNS = ("Test", "Build", "Review", "Repair", CHECKS, WAITING)
 TOKEN_COLUMNS = ("input", "cache_write", "cache_read", "output")
-RUN_HEADER = [
+RUN_HEADER = [  # in the order of the table of the runner, then the time of each step of a run
     "Milestone",
+    "Title",
     "Model",
     "Effort",
     "Sessions",
@@ -133,6 +136,35 @@ RUN_HEADER = [
     "Result",
 ]
 MILLION, THOUSAND = 1_000_000, 1000
+TIME_TERMS = (  # what each column of the table of time and tokens means
+    ("Sessions", "the claude sessions of the milestone, in all its runs."),
+    (
+        "Tokens",
+        "the input, cache write, cache read and output tokens of those sessions, with their "
+        "subagents. Most are cache reads, which cost the least.",
+    ),
+    ("Test", "the test session, which writes the failing tests."),
+    ("Build", "the build session, which makes them pass, and its retries."),
+    ("Review", "the first review and the last review."),
+    (
+        "Repair",
+        "the sessions that repair after a check, a review or a block: the repair of the tests "
+        "after the runner's check, the tests and the code after the review, and the tests after "
+        "your approval.",
+    ),
+    (
+        CHECKS,
+        "the time of a run outside its sessions: the runner's own checks (ruff, mypy and the "
+        "older tests), the branch, the worktree of the review, the merge and the push.",
+    ),
+    (
+        WAITING,
+        "from the end of a blocked or failed run to the next run of the milestone: mostly the "
+        "wait for your approval.",
+    ),
+    ("Total", "all of the above. Each time is its share of the Total, with the time in brackets."),
+    ("Result", "how the last run of the milestone ended."),
+)
 SLACK_SECONDS = 2.0  # a session that starts this close to a run still belongs to it
 
 type Row = dict[str, str]  # the cells of a table row, by the header of each column
@@ -521,6 +553,7 @@ class MilestoneTime:
     """
 
     id: str
+    title: str = ""
     model: str = ""
     effort: str = ""
     result: str = ""
@@ -612,11 +645,27 @@ def add_sessions(
         item.seconds[CHECKS] = max(0.0, item.seconds[CHECKS])
 
 
+def milestone_titles() -> dict[str, str]:
+    """Return the title of each milestone: from the plan, else from the commit that finished it."""
+    titles: dict[str, str] = {}
+    for _, identifier, subject in milestone_commits():
+        titles.setdefault(identifier, subject.partition(": ")[2])
+    for line in read("docs/plan.md"):
+        match = PLAN_ROW.match(line)
+        if match:
+            titles[f"M{match[1]}"] = match[2].strip()
+    return titles
+
+
 def milestone_times() -> list[MilestoneTime]:
     """Return the time and the tokens of each milestone in the logs, in the order of its runs."""
     times: dict[str, MilestoneTime] = {}
     windows = add_runs(times, log_rows("timings.csv"))
     add_sessions(times, log_rows("sessions.csv"), windows)
+    if times:
+        titles = milestone_titles()
+        for item in times.values():
+            item.title = titles.get(item.id, "")
     return list(times.values())
 
 
@@ -650,6 +699,7 @@ def time_row(item: MilestoneTime) -> list[str]:
     total = item.total()
     return [
         named(item.id) if ANY_ID.fullmatch(item.id) else item.id,
+        item.title,
         item.model,
         item.effort,
         str(item.sessions),
@@ -1105,15 +1155,9 @@ def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
                 warning
                 + plan_table
                 + "<h3>Time and tokens of each milestone</h3>"
-                + quiet(
-                    "From .claude/logs/ of this machine. Each time is its share of the "
-                    "milestone's total, with the time in brackets. Repair: the sessions that "
-                    "repair tests or code after a check, a review or a block. Runner checks: the "
-                    "time of a run outside its sessions. Waiting: from the end of a blocked or "
-                    "failed run to the next run of the milestone. Tokens: input, cache write, "
-                    "cache read and output."
-                )
+                + quiet("From .claude/logs/timings.csv and sessions.csv of this machine.")
                 + time_table(milestone_times())
+                + items((f"{term}: {meaning}" for term, meaning in TIME_TERMS), "")
                 + "<h3>Blocked milestones</h3>"
                 + items(blocked_milestones(), "No milestone is blocked.")
                 + "<h3>Decisions in the runner logs</h3>"

@@ -328,6 +328,13 @@ def test_the_report_and_the_tokens_come_from_the_json_result(built: Path) -> Non
     lines, tokens = runner.report_and_tokens(["a warning", json.dumps(result)])
     assert lines == ["a warning", "Done.", "TLDR: ok"]
     assert tokens == runner.Tokens(1, 0, 3, 4)
+    # modelUsage counts every model of the session, with its subagents: it comes first.
+    models = {
+        "claude-sonnet-5-5": {"inputTokens": 5, "cacheReadInputTokens": 7, "outputTokens": 9},
+        "claude-haiku-5-5": {"inputTokens": 1, "cacheCreationInputTokens": 2, "outputTokens": 3},
+    }
+    _, counted = runner.report_and_tokens([json.dumps({**result, "modelUsage": models})])
+    assert counted == runner.Tokens(6, 2, 7, 12)
     # Output with no JSON result, as from another test writer, stays as it is, with no tokens.
     assert runner.report_and_tokens(["plain", "{not json"]) == (["plain", "{not json"], None)
     command = runner.session_command(runner.Row(3, "Login", "sonnet", "low", "open"), "build")
