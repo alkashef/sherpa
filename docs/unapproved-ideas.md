@@ -92,6 +92,7 @@ The approved changes are built. Their first text is in the git history of this f
 | 59 | The plan names the older tests that a changed requirement replaces (RUN-22): `/write-plan` adds a line "Changed because its requirement changed (<ID>, <date>): <older test> is replaced by <new test>" to Tests first, and `/write-tests` changes those tests | RUN-22, approved on November 29, 2026 |
 | 60 | Rules of Playwright in `/write-tests` (RUN-24): `expect(...)`, which waits; a locator scoped to its region; one browser context for each profile; no `networkidle` or `wait_for_timeout`; only the argument types of the docs | RUN-24, approved on November 29, 2026 |
 | 61 | A network outage does not use up the retry (RUN-27): a try whose last line starts with `API Error:` runs again without counting, after 1, 5 and 15 minutes | RUN-27, approved on November 29, 2026 |
+| 62 | One more repair before the last review blocks (RUN-20): the first time that the last review finds a blocking finding, the finding goes to one more repair session and one more last review; when the repair rejects it, or that review still finds it, the milestone is blocked. Not after an approval (RUN-08) | RUN-20, approved on November 29, 2026 |
 
 One real run followed on November 21, 2026 (README, "Checked in real Claude Code sessions"). It
 proved the condition of the user's decision on rank 3: a `claude -p` session runs the built-in
@@ -108,14 +109,7 @@ dashboard is on a design canvas of the user's claude.ai account ("sherpa dashboa
 
 Step 6, the last step of that build, ended on November 29, 2026.
 
-1. **RUN-20: one more repair before the last review blocks.** Approved by the user on November
-   29, 2026, as proposed in Part 2, section E. When each finding of the last review names a
-   repair that changes no requirement, no `Decided` decision and no row of the tables Libraries
-   and External services, the runner runs one more repair session and one more last review, and
-   blocks only for a finding that is left. It changes the runner, `docs/workflow.md`, its page
-   and the README, with tests. Built after the unison run (B3), before E1 (row 11 of
-   `docs/status.md`).
-2. **RUN-21: a test fault goes to a test session, not to the user.** Approved by the user on
+1. **RUN-21: a test fault goes to a test session, not to the user.** Approved by the user on
    November 29, 2026, as proposed in Part 2, section E. A build session that finds a test that
    goes against the spec or a `Decided` decision writes a `TESTFAULT:` line (the test, the rule
    that it breaks). The runner gives it to a test session, which does not see the code and may
@@ -125,18 +119,18 @@ Step 6, the last step of that build, ended on November 29, 2026.
    type and message as the evidence, and the build session undoes each change that it made only
    to fit that test. It changes the runner, the build prompt, `docs/workflow.md`, its page and the
    README, with tests. Built with RUN-20 (row 12 of `docs/status.md`).
-3. **RUN-23: an older test that failed before the milestone is not the milestone's fault.**
+2. **RUN-23: an older test that failed before the milestone is not the milestone's fault.**
    Approved by the user on November 29, 2026, as proposed in Part 2, section E. When an older
    test fails, the runner runs it again on the base commit. If it fails there too, the runner
    stops with "a failure from before: plan a fix milestone", and blames neither the test writer
    nor the build session. It changes the runner, `docs/workflow.md`, its page and the README,
    with tests. Built with RUN-20 to RUN-22 (row 14 of `docs/status.md`).
-4. **RUN-25: no edit of the project while the runner works.** Approved by the user on November
+3. **RUN-25: no edit of the project while the runner works.** Approved by the user on November
    29, 2026, as proposed in Part 2, section E. The runner writes `.claude/logs/runner.lock` with
    its process ID, and `/sherpa` and the skills refuse to edit while that process lives. It
    changes the runner, the project skills, `docs/workflow.md`, its page and the README, with
    tests. Built with RUN-20 to RUN-24 (row 16 of `docs/status.md`).
-5. **RUN-26: the hook does not run the whole suite again on the same files.** Approved by the
+4. **RUN-26: the hook does not run the whole suite again on the same files.** Approved by the
    user on November 29, 2026, with the recommended guard. After a full pass, `check.py` saves one
    hash of the tree that it tested (`git write-tree`) and of the installed versions (`pip
    freeze`, and `npm ls --all` when the project has `package.json`). The hook skips pytest only

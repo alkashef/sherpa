@@ -3722,7 +3722,7 @@ def review_milestone(session: Session, running: Running) -> tuple[ClaudeRun, Ver
     run, verdict = repair_findings(session, running, findings)
     if verdict.outcome != OUTCOME_DONE:
         return run, verdict
-    return last_review(session, running)
+    return last_review(session, running, once_more=True)
 
 
 def review_approved(session: Session, running: Running) -> tuple[ClaudeRun, Verdict]:
@@ -3746,17 +3746,49 @@ def review_approved(session: Session, running: Running) -> tuple[ClaudeRun, Verd
     return last_review(session, running)
 
 
-def last_review(session: Session, running: Running) -> tuple[ClaudeRun, Verdict]:
-    """Run the last review: a finding that blocks the merge blocks the milestone."""
+BLOCKED_BY_REVIEW: Final = "the last review found a fault that blocks the merge."
+
+
+def last_review(
+    session: Session, running: Running, *, once_more: bool = False
+) -> tuple[ClaudeRun, Verdict]:
+    """Run the last review: a finding that blocks the merge blocks the milestone.
+
+    With once_more (the first pass of a milestone, not after an approval), the blocking findings
+    go to one more repair and one more last review first (RUN-20): in a real run, the user
+    approved the repair that the finding named in most of these blocks.
+    """
     run, verdict = run_review(session, running, SESSION_REVIEW_LAST)
     if verdict.outcome != OUTCOME_DONE:
         return run, verdict
     last = finding_lines(run.lines)
     running.findings = len(last)
     running.blocking = [finding for finding in last if blocks_merge(finding)]
+    if running.blocking and once_more:
+        return repair_once_more(session, running, run)
     if running.blocking:
-        return run, Verdict(OUTCOME_BLOCKED, "the last review found a fault that blocks the merge.")
+        return run, Verdict(OUTCOME_BLOCKED, BLOCKED_BY_REVIEW)
     return run, verdict
+
+
+def repair_once_more(
+    session: Session, running: Running, review: ClaudeRun
+) -> tuple[ClaudeRun, Verdict]:
+    """Give the blocking findings of the last review to one more repair, then review again.
+
+    The repair may change no requirement, no Decided decision and no row of the tables Libraries
+    and External services: the runner's own checks fail such a repair. When the repair commits
+    nothing (it rejected the findings), the user decides: the milestone is blocked by them.
+    """
+    blocking, root = running.blocking, session.paths.root
+    head = git_head(root)
+    run, verdict = repair_findings(session, running, blocking)
+    if verdict.outcome != OUTCOME_DONE:
+        return run, verdict
+    if git_head(root) == head:
+        running.blocking = blocking
+        return review, Verdict(OUTCOME_BLOCKED, BLOCKED_BY_REVIEW)
+    return last_review(session, running)
 
 
 def run_stages(session: Session, running: Running) -> tuple[ClaudeRun, Verdict]:

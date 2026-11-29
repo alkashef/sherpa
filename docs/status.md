@@ -27,7 +27,7 @@ Last update: November 29, 2026. The section after the table says what each step 
 | 8 | USER-25 to USER-29 | `opus`, high | done |
 | 9 | D2 | `sonnet`, medium | done |
 | 10 | D3 | `sonnet`, low | done |
-| 11 | RUN-20 | `opus`, high | - |
+| 11 | RUN-20 | `opus`, high | done |
 | 12 | RUN-21 | `opus`, high | - |
 | 13 | RUN-22 | `opus`, medium | done |
 | 14 | RUN-23 | `opus`, high | - |
@@ -84,7 +84,7 @@ README file tree. After every step that adds files, so the tree is written one t
 
 ### 11. RUN-20
 
-Fewer stops of a run, so that the user is not asked when the answer is clear (the user's objective of November 29, 2026). In unison, 5 of the 6 blocks came from the last review (M1 two times, M5, M6 two times). In M5 and the second block of M6, the user approved the repair that the finding named. Proposal in Part 2, section E, of `unapproved-ideas.md`: when each finding of the last review names a repair that changes no requirement, no `Decided` decision and no row of the tables Libraries and External services, the runner runs one more repair session and one more last review, and blocks only for a finding that is left. Approved by the user on November 29, 2026, as proposed (Part 1 of `unapproved-ideas.md`). After B3, so that the rest of the run can add data, and before E1, which describes the runner. It changes the runner, `workflow.md`, its page and the README, with tests.
+Fewer stops of a run, so that the user is not asked when the answer is clear (the user's objective of November 29, 2026). In unison, 5 of the 6 blocks came from the last review (M1 two times, M5, M6 two times). In M5 and the second block of M6, the user approved the repair that the finding named. Proposal in Part 2, section E, of `unapproved-ideas.md`: when each finding of the last review names a repair that changes no requirement, no `Decided` decision and no row of the tables Libraries and External services, the runner runs one more repair session and one more last review, and blocks only for a finding that is left. Approved by the user on November 29, 2026, as proposed. Built on November 29, 2026: the runner, `workflow.md`, its page and the README, with tests. Not after an approval: then the last review blocks as before (RUN-08).
 
 ### 12. RUN-21
 

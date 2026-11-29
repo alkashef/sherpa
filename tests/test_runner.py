@@ -1428,11 +1428,18 @@ def test_a_high_finding_of_the_last_review_blocks_the_merge(planned: Sandbox) ->
     assert code == 1
     assert "Milestone M1 in docs/plan.md waits for your approval." in output
     assert "FINDING: high | src/m1.py:7 | Error Handling" in output
-    assert kinds(planned) == [*M1_SESSIONS, "repair M1", "review M1"]
-    # The base branch got the blocked plan; the branch keeps the build and its repair.
+    # RUN-20: the blocking finding of the last review went to one more repair and one more last
+    # review first; that review still found it, so the milestone waits for the user.
+    repairs = ["repair M1", "review M1"] * 2
+    assert kinds(planned) == [*M1_SESSIONS, *repairs]
+    # The base branch got the blocked plan; the branch keeps the build and its repairs.
     assert subjects(planned, "-1") == ["M1: blocked"]
     assert planned.remote_head() == planned.git("rev-parse", "HEAD")
-    assert subjects(planned, "-2", "milestone/M1") == ["M1: review repairs", "M1: First"]
+    assert subjects(planned, "-3", "milestone/M1") == [
+        "M1: review repairs",
+        "M1: review repairs",
+        "M1: First",
+    ]
     plan = (planned.folder / "docs" / "plan.md").read_text("utf-8")
     assert "| **M1** First | Does one thing | sonnet | low | no | blocked |" in plan
 
@@ -1445,12 +1452,17 @@ def test_an_approved_review_block_is_merged_on_the_next_run(planned: Sandbox) ->
     assert code == 0, output
     # The build exists: the runner rebased the branch on the approval, and gave the decision and
     # the finding of the block to a repair session. No new review ran (RUN-08).
-    assert kinds(planned)[5:] == ["repair M1"]
-    repair = sessions(planned)[5]["prompt"]
+    assert kinds(planned)[7:] == ["repair M1"]
+    repair = sessions(planned)[7]["prompt"]
     assert "The user's decision on an earlier review: Merge it as it is." in repair
     assert "FINDING: high | src/m1.py:7 | Error Handling | Raise on a bad value." in repair
     # The repair changed nothing, so it made no commit, and the code the user saw merged.
-    assert subjects(planned, "-3") == ["M1: review repairs", "M1: First", "Approve M1"]
+    assert subjects(planned, "-4") == [
+        "M1: review repairs",
+        "M1: review repairs",
+        "M1: First",
+        "Approve M1",
+    ]
     plan = (planned.folder / "docs" / "plan.md").read_text("utf-8")
     assert "**M1**" not in plan
     assert "### M1" not in plan
@@ -1474,7 +1486,10 @@ def test_a_repair_after_an_approval_gets_a_last_review_that_can_block_again(
     # The repair changed the code after the approval, so the last review checked the change, and
     # its high finding blocked the milestone again.
     assert "Milestone M1 in docs/plan.md waits for your approval." in output
-    assert kinds(planned)[5:] == ["repair M1", "review M1"]
+    # The first run: the repair and the one more repair (RUN-20) rejected the finding, so it
+    # blocked; after the approval, a repair and the last review, with no repair once more.
+    assert kinds(planned)[3:6] == ["repair M1", "review M1", "repair M1"]
+    assert kinds(planned)[6:] == ["repair M1", "review M1"]
     assert subjects(planned, "-1", "milestone/M1") == ["M1: review repairs"]
     plan = (planned.folder / "docs" / "plan.md").read_text("utf-8")
     assert plan.count("- **Blocked:**") == 2
@@ -1485,8 +1500,8 @@ def test_the_next_approval_answers_the_last_block(planned: Sandbox) -> None:
     approve_review_block(planned, "Merge it as it is.")
     code, output = run_runner(planned, "--end", "1")
     assert code == 0, output
-    assert kinds(planned)[7:] == ["repair M1"]
-    repair = sessions(planned)[7]["prompt"]
+    assert kinds(planned)[8:] == ["repair M1"]
+    repair = sessions(planned)[8]["prompt"]
     assert "The user's decision on an earlier review: Merge it as it is." in repair
     assert "Repair it in this way" not in repair
     assert branches(planned) == ["main"]
@@ -1523,6 +1538,8 @@ def test_after_an_approved_wrong_test_the_last_review_blocks_as_usual(planned: S
     assert kinds(planned)[5:] == [
         "retest M1",
         "build M1",
+        "review M1",
+        "repair M1",
         "review M1",
         "repair M1",
         "review M1",

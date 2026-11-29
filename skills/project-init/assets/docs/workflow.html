@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="1b485be2209e9ca00aa368067e4a8e1a347e88ffac744bfe4423c73d15b1b5ef">
+<meta name="workflow-md-sha256" content="ee83a077286116c9bb1c8b097098743eed11ef675dd5bff41fabc6afd427b6ec">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -894,6 +894,7 @@
           ]),
           ul([
             'A milestone gets at most two reviews.',
+            'Before such a finding blocks, the first time, it goes to one more repair session and one more last review. If the repair rejects it, or that review still finds it, it blocks.',
             'A finding of the last review blocks the milestone when its severity is `high`, or `medium` with a requirement ID as its rule. The finding is the question of the block. A `low` finding never blocks. The review rates wrong behavior against a requirement `high`, also when it reports it as a missing test.',
             'After the approval, the decision and the findings go to the repair sessions, and no new review runs. If the repairs change nothing, the runner merges. If they commit a change, the last review checks it, and its findings block as usual.',
             'The other findings stay in the log, and the human reads them after the run.',

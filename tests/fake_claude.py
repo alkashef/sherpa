@@ -382,15 +382,19 @@ def act_review(call: Call) -> int:
 
 
 def act_repair(call: Call) -> int:
-    """Do the repair session: reject every finding, or change the code and commit the repair."""
+    """Do the repair session: reject every finding, or change the code and commit the repair.
+
+    After the user's decision "Merge it as it is", it rejects every finding and changes nothing.
+    """
     if call.state == "blocking-repair" and "decision on an earlier review: Repair" in call.prompt:
         write_code(call.number, note=f", repaired {call.earlier}")
         return commit(f"M{call.number}: review repairs")
-    if call.state not in REPAIR_STATES:
+    merge = "decision on an earlier review: Merge it as it is" in call.prompt
+    if call.state not in REPAIR_STATES or merge:
         for finding in re.findall(r"^FINDING:.*$", call.prompt, re.MULTILINE):
             sys.stdout.write(f"REJECTED: {finding} | the code is right\n")
         return 0
-    write_code(call.number, note=", after the review")
+    write_code(call.number, note=f", after the review {call.earlier}")
     if call.state == "repair-tamper":
         weaken_test(call.number)
     return commit(f"M{call.number}: review repairs")
