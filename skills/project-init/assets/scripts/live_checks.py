@@ -144,11 +144,12 @@ def live_commands(root: Path) -> dict[str, list[str]]:
     """Return the command for each kind of live test that tests/live/ holds, by tool name.
 
     pytest gets the folder by name, because pytest.ini keeps the normal run out of it. No
-    coverage option is given, so the 80% floor does not apply.
+    coverage option is given, so the 80% floor does not apply. `-o addopts=` clears the
+    addopts of pytest.ini, whose pytest-socket option refuses the network that a live test needs.
     """
     commands: dict[str, list[str]] = {}
     if live_tests(root, PYTHON_TESTS):
-        options = ["-q", "-p", "no:cacheprovider"]
+        options = ["-q", "-p", "no:cacheprovider", "-o", "addopts="]
         commands["pytest"] = [sys.executable, "-m", "pytest", *options, LIVE_DIR.as_posix()]
     web_tests = live_tests(root, WEB_TESTS)
     if web_tests:

@@ -147,6 +147,36 @@ def test_it_passes_when_the_live_tests_pass(tmp_path: Path) -> None:
     assert (code, lines, errors) == (0, [PASSED], "")
 
 
+# A connection to a documentation address (TEST-NET-1): pytest-socket refuses it before it
+# starts; with no guard, it only times out.
+CONNECT = """import socket
+
+import pytest_socket
+
+
+def test_connect() -> None:
+    try:
+        socket.create_connection(("192.0.2.1", 9), timeout=0.5).close()
+    except pytest_socket.SocketConnectBlockedError:
+        print("BLOCKED")
+        raise
+    except OSError:
+        print("NOT BLOCKED")
+"""
+
+
+def test_a_normal_test_cannot_reach_the_network_and_a_live_test_can(tmp_path: Path) -> None:
+    # A test of a real run downloaded a book for 15 milestones before it failed.
+    root = project(
+        tmp_path, files={"tests/unit/test_net.py": CONNECT, "tests/live/test_net.py": CONNECT}
+    )
+    normal = run([sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider"], root)
+    assert normal.returncode == 1, normal.stdout
+    assert "BLOCKED" in normal.stdout
+    code, lines, errors = live_checks(root)
+    assert (code, lines, errors) == (0, [PASSED], "")
+
+
 def test_it_fails_with_the_output_of_the_failed_tests(tmp_path: Path) -> None:
     files = {"tests/live/test_api.py": FAILING, "tests/live/deep/test_more.py": PASSING}
     code, lines, errors = live_checks(project(tmp_path, files=files))

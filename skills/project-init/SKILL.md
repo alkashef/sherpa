@@ -62,7 +62,7 @@ the Python of Miniconda, `$env:LOCALAPPDATA\miniconda3\python.exe` or
    with no commits; (3) runs `build_instance.py`, which keeps any file that already exists;
    (4) runs `conda create -n <name> -c conda-forge --override-channels python=3.12` (conda-forge
    needs no acceptance of terms) unless that environment already exists and, with
-   the `python` module, installs pytest, pytest-cov, hypothesis, mypy, ruff and python-dotenv into it and pins
+   the `python` module, installs pytest, pytest-cov, pytest-socket, hypothesis, mypy, ruff and python-dotenv into it and pins
    them in `requirements.txt`; (5) commits, then turns on the pre-commit hook
    (`git config core.hooksPath .githooks`); (6) runs `gh repo create` unless `origin` already
    exists, then pushes `main`. The first commit holds the whole scaffold, so the push is never

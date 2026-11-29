@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 from helpers import Sandbox
 
+TOOLS = ["pytest", "pytest-cov", "pytest-socket", "hypothesis", "mypy", "ruff", "python-dotenv"]
+
 
 def test_new_project_is_committed_and_pushed(sandbox: Sandbox) -> None:
     result = sandbox.init("--with", "python", "--purpose", "Counts sheep")
@@ -124,11 +126,9 @@ def test_python_tools_are_installed_and_pinned_in_the_first_commit(sandbox: Sand
     result = sandbox.init("--with", "python")
     assert result.returncode == 0, result.stderr
     install = ["run", "-n", "demo", "python", "-m", "pip", "install"]
-    assert [*install, "pytest", "pytest-cov", "hypothesis", "mypy", "ruff", "python-dotenv"] in (
-        sandbox.conda_calls()
-    )
+    assert [*install, *TOOLS] in (sandbox.conda_calls())
     pins = [line for line in requirements(sandbox).splitlines() if not line.startswith("#")]
-    expected = ["pytest", "pytest-cov", "hypothesis", "mypy", "ruff", "python-dotenv"]
+    expected = TOOLS
     assert pins == [f"{tool}==1.2.3" for tool in expected]
     assert sandbox.git("rev-list", "--count", "HEAD") == "1"
     assert "Python tools installed and pinned" in result.stdout
@@ -143,7 +143,7 @@ def test_failed_pip_install_says_how_to_finish(sandbox: Sandbox) -> None:
     sandbox.env["FAKE_PIP_STATE"] = "fail"
     result = sandbox.init("--with", "python")
     assert result.returncode == 1
-    assert "pip install pytest pytest-cov hypothesis mypy ruff python-dotenv" in result.stderr
+    assert f"pip install {' '.join(TOOLS)}" in result.stderr
     assert [line for line in requirements(sandbox).splitlines() if not line.startswith("#")] == []
     assert sandbox.remote_head() == sandbox.git("rev-parse", "HEAD")
 

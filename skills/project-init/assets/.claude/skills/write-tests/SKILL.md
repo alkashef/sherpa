@@ -64,7 +64,8 @@ comes back to you once, with its error type and message.
      requirement ID in its name, as the other tests do. Hypothesis, like pytest, is a test tool
      of the project: it needs no decision.
 4. Use invented data. No test outside `tests/live/` calls a live external service (an LLM, a
-   network API), and no test reads the user's data. A test keeps its files in a temporary folder. Fix the clock and any random value, so
+   network API), and no test reads the user's data. `pytest.ini` refuses a connection to any
+   host but this machine. A test keeps its files in a temporary folder. Fix the clock and any random value, so
    the test gives the same result on every run.
 5. Do not change an existing test, unless its requirement changed in `spec.md`. Then name the test
    and the spec change in the report.
