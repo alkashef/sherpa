@@ -122,6 +122,13 @@ Step 6, the last step of that build, ended on November 29, 2026.
    type and message as the evidence, and the build session undoes each change that it made only
    to fit that test. It changes the runner, the build prompt, `docs/workflow.md`, its page and the
    README, with tests. Built with RUN-20 (row 12 of `docs/status.md`).
+3. **RUN-22: the plan names the older tests that a changed requirement replaces.** Approved by
+   the user on November 29, 2026, as proposed in Part 2, section E. `/write-plan` adds to the
+   Tests first entry of a milestone a line for each older test whose requirement or decision the
+   milestone changes ("Changed because its requirement changed (<ID>, <date>): `<test>` is
+   replaced by the test above"), and the test session changes those tests. It changes
+   `/write-plan`, `/write-tests`, `docs/workflow.md` and its page if they name the entry, with
+   tests. Built with RUN-20 and RUN-21 (row 13 of `docs/status.md`).
 
 ### Decided with no work
 
@@ -415,7 +422,8 @@ review found are repairs of C1 (`docs/status.md`).
   and the broken line ran only after the build. Proposal: a `TESTFAULT:` line also covers a test
   that no right code can pass, with the error type and message as the evidence; the build session
   undoes each change that it made only to fit that test.
-- **RUN-22: the plan names the older tests that a changed requirement replaces.** M27 blocked
+- **RUN-22: the plan names the older tests that a changed requirement replaces.** Approved on
+  November 29, 2026, as proposed (Part 1). M27 blocked
   because no line told its test session to change the older test of FRM-020. meas3 then added a
   line "Changed because its requirement changed (...): `test_...` is replaced by the test above"
   to M34 to M37, and those ran with no block. Proposal: `/write-plan` adds such a line for each
