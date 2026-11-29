@@ -116,6 +116,7 @@ SESSION_GROUPS = {  # the kind of a session in sessions.csv, and its column in t
     "rebuild": "Repair",
     "repair": "Repair",
     "retest": "Repair",
+    "test-fault": "Repair",
     "review": "Review",
     "review-last": "Review",
 }
@@ -150,7 +151,7 @@ TIME_TERMS = (  # what each column of the table of time and tokens means
         "Repair",
         "the sessions that repair after a check, a review or a block: the repair of the tests "
         "after the runner's check, the tests and the code after the review, and the tests after "
-        "your approval.",
+        "your approval or a test fault.",
     ),
     (
         CHECKS,

@@ -187,6 +187,7 @@ SESSION_TEST_FIX: Final = "test-fix"  # the round of repair of a test session, a
 SESSION_REVIEW_TESTS: Final = "review-tests"  # a test session for the review findings on tests
 SESSION_REBUILD: Final = "rebuild"  # a build session after the review-tests session changed tests
 SESSION_RETEST: Final = "retest"  # a test session with the user's decision on a block by a session
+SESSION_TEST_FAULT: Final = "test-fault"  # a test session for the test faults of a build (RUN-21)
 # A test session may not read the code: its tests come from the spec and the design. A Read rule
 # with a path also covers Grep and Glob, and an Edit rule with a path also covers Write: claude
 # warns about a Grep, Glob or Write rule with a path, because it matches nothing.
@@ -206,9 +207,16 @@ DENIED_TOOLS: Final = {
     SESSION_REVIEW_TESTS: TEST_SESSION_DENIED,
     SESSION_REBUILD: BUILD_SESSION_DENIED,
     SESSION_RETEST: TEST_SESSION_DENIED,
+    SESSION_TEST_FAULT: TEST_SESSION_DENIED,
 }
 # The sessions that the test writer runs, in a folder without the code (docs/workflow.md).
-WRITER_SESSIONS: Final = (SESSION_TEST, SESSION_TEST_FIX, SESSION_REVIEW_TESTS, SESSION_RETEST)
+WRITER_SESSIONS: Final = (
+    SESSION_TEST,
+    SESSION_TEST_FIX,
+    SESSION_REVIEW_TESTS,
+    SESSION_RETEST,
+    SESSION_TEST_FAULT,
+)
 WRITER_CLAUDE: Final = "claude"
 WRITER_CODEX: Final = "codex"
 WRITER_ANTIGRAVITY: Final = "antigravity"
@@ -637,6 +645,7 @@ class Running:
     decision: tuple[str, ...] = ()
     blocking: list[str] = field(default_factory=list)
     retest: bool = False
+    test_faults_sent: bool = False
     approved: tuple[str, ...] = ()
 
 
@@ -956,6 +965,17 @@ BUILD_INTRO: Final = (
     "You work in the branch milestone/M<n>: stay on it.",
     "This is an unattended run: nobody can answer questions.",
 )
+# RUN-21: a test fault goes to a test session, not to the user.
+TEST_FAULT_RULE: Final = (
+    "A test in tests/ that goes against docs/spec.md or a Decided decision of docs/design.md, "
+    "or that no right code can pass (it fails on an error of its own, such as a wrong locator, "
+    "a missing fixture or a file it reads before it exists), is a test fault: do not change "
+    "the test and do not stop the milestone. Undo each change that you made only to fit that "
+    "test, commit nothing, and end the report with one line for each such test: "
+    "`TESTFAULT: <the test> | <the requirement, decision or error that it breaks> | <the "
+    "evidence: the expected value against the spec, or the error type and message>`. The "
+    "runner gives these lines to a test session, then runs the build again;"
+)
 # A probe file left in tests/ cost a whole retry session in a real run.
 PROBE_RULE: Final = (
     "Put a file that you only try something with (a probe, a script) in the temp folder of the "
@@ -977,12 +997,12 @@ BUILD_RULES: Final = (
     "not name, real user data, a secret in a committed file, a library that the table",
     "Libraries of docs/design.md does not name (use the",
     "standard library first; the check and test tools of the project, such as pytest,",
-    "pytest-cov and hypothesis, are approved), or a change to a test in tests/ that you find",
-    "wrong, and no",
+    "pytest-cov and hypothesis, are approved), and no",
     "Approval entry in the block permits it. To stop: set",
     "its Status in the table to `blocked`, add a Blocked entry with the reason and the",
     "exact question to its block (template in docs/workflow.md), change nothing else and",
     "commit nothing. Do not undo your work: the runner keeps it in the milestone branch;",
+    TEST_FAULT_RULE,
     "(g) an Approval entry in the block is the user's decision: it permits exactly what it",
     "says, even an action these rules or CLAUDE.md otherwise forbid, and nothing more;",
     "(h) a tool call that a settings rule denies is not allowed in an unattended run: do",
@@ -1091,6 +1111,21 @@ RETEST_RULES: Final = (
     *REVIEW_TESTS_RULES[:-2],
     "(e) end with one line for each test that you changed: `CHANGED: <test>`, or with",
     "`NO CHANGE` when the decision asks for no change of a test.",
+)
+TEST_FAULT_INTRO: Final = (
+    "A build session of milestone M<n> (<title>) reports that tests of this milestone are",
+    "wrong. Each TESTFAULT line below names a test, the requirement, decision or error that it",
+    "breaks, and the evidence. Read docs/spec.md and docs/design.md. Change a test only when you",
+    "agree that it goes against the spec or a Decided decision, or that no right code can pass",
+    "it. Change nothing else. A build session goes on after you, and it may not change a test.",
+    "This folder holds no src/ and no .git, on purpose: the tests come from the spec and the",
+    "design. The runner copies tests/ back to the project and checks them.",
+    "This is an unattended run: nobody can answer questions.",
+)
+TEST_FAULT_RULES: Final = (
+    *REVIEW_TESTS_RULES[:-2],
+    "(e) end with one line for each TESTFAULT line: `CHANGED: <test>` when you changed it, or",
+    "`DISAGREE: <test> | <why the test is right>` when you did not.",
 )
 DECIDED_RULE: Final = (  # the runner checks it after the session (RUN-13, USER-25)
     "A Decided decision is the user's: in its row, change only the Status, and only to "
@@ -1238,6 +1273,13 @@ def retest_prompt(row: Row, decision: Sequence[str], resume: bool = False, reaso
     notes = retry_notes(TEST_RESUME_NOTE, resume, reason)
     intro = " ".join((_fill(RETEST_INTRO, row), *notes, "The decision:"))
     return "\n".join((intro, *decision, _fill(RETEST_RULES, row)))
+
+
+def faults_prompt(row: Row, faults: Sequence[str], resume: bool = False, reason: str = "") -> str:
+    """Return the text of the test session that gets the test faults of a build session."""
+    notes = retry_notes(TEST_RESUME_NOTE, resume, reason)
+    intro = " ".join((_fill(TEST_FAULT_INTRO, row), *notes, "The test faults:"))
+    return "\n".join((intro, *faults, _fill(TEST_FAULT_RULES, row)))
 
 
 def rebuild_prompt(row: Row, resume: bool = False, reason: str = "") -> str:
@@ -2786,6 +2828,10 @@ def judge_build(session: Session, running: Running, run: ClaudeRun) -> Verdict:
     paths, row = session.paths, running.row
     if is_blocked(paths, row):
         return blocked_verdict(session)
+    faults = fault_lines(run.lines)
+    if faults and plan_has_row(_read_lines(paths.plan), row.id):
+        running.blocking = faults
+        return Verdict(OUTCOME_BLOCKED, "the build session found a test fault.")
     if plan_has_row(_read_lines(paths.plan), row.id):
         cause = (
             "it ran over the time limit" if run.timed_out else f"claude exit code {run.exit_code}"
@@ -2823,6 +2869,11 @@ def judge_repair(session: Session, running: Running, kind: str, run: ClaudeRun) 
         running.blocking = blocked
         return Verdict(OUTCOME_BLOCKED, f"the {kind} session found a test that looks wrong.")
     return work_verdict(session, running, kind)
+
+
+def fault_lines(lines: Sequence[str]) -> list[str]:
+    """Return the lines of a build report that name a test fault (`TESTFAULT: ...`, RUN-21)."""
+    return [line.strip() for line in lines if re.match(r"^\W*TESTFAULT:", line.strip())]
 
 
 def blocked_lines(lines: Sequence[str]) -> list[str]:
@@ -3288,7 +3339,7 @@ def review_block_entry(findings: Sequence[str]) -> list[str]:
     reason = (
         "The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9)."
         if from_review
-        else "A session after the review found a test that looks wrong (docs/workflow.md, step 5)."
+        else "A session found a test that looks wrong (docs/workflow.md, step 5)."
     )
     return [
         f"- **Blocked:** {reason}",
@@ -3606,6 +3657,44 @@ def run_sessions(session: Session, running: Running, entry: str) -> tuple[Claude
     if verdict.outcome != OUTCOME_DONE:
         return run, verdict
     run, verdict = run_claude_session(session, running, build_job(session, running), build_resumes)
+    running.decisions += len(decision_lines(run.lines))
+    if verdict.outcome == OUTCOME_BLOCKED and fault_lines(running.blocking):
+        return repair_test_faults(session, running, run, verdict)
+    return run, verdict
+
+
+def repair_test_faults(
+    session: Session, running: Running, build: ClaudeRun, blocked: Verdict
+) -> tuple[ClaudeRun, Verdict]:
+    """Give the test faults of a build session to a test session, then build again (RUN-21).
+
+    The test session does not see the code. When it changes no test (it disagrees), or the
+    second build finds a test fault again, the milestone is blocked by the TESTFAULT lines, and
+    the user decides. A milestone gets one such test session in a run.
+    """
+    root, row, faults = session.paths.root, running.row, running.blocking
+    if running.test_faults_sent:
+        return build, blocked
+    running.test_faults_sent = True
+    before = snapshot_tests(root)
+    prompt = partial(faults_prompt, row, faults)
+    task = WriterTask(SESSION_TEST_FAULT, prompt, session.base, blocks=False)
+    run, verdict = run_attempts(session, running, partial(writer_try, session, running, task))
+    if verdict.outcome != OUTCOME_DONE:
+        return run, verdict
+    if snapshot_tests(root) == before:
+        running.blocking = faults
+        return run, blocked
+    return build_after_faults(session, running)
+
+
+def build_after_faults(session: Session, running: Running) -> tuple[ClaudeRun, Verdict]:
+    """Save the tests that the test session changed, then run the build session again."""
+    root, row = session.paths.root, running.row
+    running.blocking = []
+    running.saved = SavedTests(running.block, snapshot_tests(root))
+    save_tests(session.paths.tests_file(row.id), running.saved)
+    run, verdict = run_claude_session(session, running, build_job(session, running), True)
     running.decisions += len(decision_lines(run.lines))
     return run, verdict
 

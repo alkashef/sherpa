@@ -28,7 +28,7 @@ Last update: November 29, 2026. The section after the table says what each step 
 | 9 | D2 | `sonnet`, medium | done |
 | 10 | D3 | `sonnet`, low | done |
 | 11 | RUN-20 | `opus`, high | done |
-| 12 | RUN-21 | `opus`, high | - |
+| 12 | RUN-21 | `opus`, high | done |
 | 13 | RUN-22 | `opus`, medium | done |
 | 14 | RUN-23 | `opus`, high | - |
 | 15 | RUN-24 | `opus`, medium | done |
@@ -88,7 +88,7 @@ Fewer stops of a run, so that the user is not asked when the answer is clear (th
 
 ### 12. RUN-21
 
-Fewer stops of a run (the same objective). In unison M8, a build session blocked for a test whose expected order went against DEC-055, and the user approved the change of the test. meas3 M34 stopped for a fault of a test too. Proposal in Part 2, section E, of `unapproved-ideas.md`: a build session that finds a test that goes against the spec or a `Decided` decision writes a `TESTFAULT:` line; the runner gives it to a test session, which does not see the code and may change only that test; then the build goes on. The runner blocks only when the test session does not agree. Approved by the user on November 29, 2026, as proposed (Part 1 of `unapproved-ideas.md`). Widened the same day, after the meas3 run: a `TESTFAULT:` line also covers a test that no right code can pass (in meas3, 4 of the 5 blocks), with the error as the evidence, and the build session undoes each change that it made only to fit that test. With RUN-20, for the same reasons.
+Fewer stops of a run (the same objective). In unison M8, a build session blocked for a test whose expected order went against DEC-055, and the user approved the change of the test. meas3 M34 stopped for a fault of a test too. Proposal in Part 2, section E, of `unapproved-ideas.md`: a build session that finds a test that goes against the spec or a `Decided` decision writes a `TESTFAULT:` line; the runner gives it to a test session, which does not see the code and may change only that test; then the build goes on. The runner blocks only when the test session does not agree. Approved by the user on November 29, 2026, as proposed (Part 1 of `unapproved-ideas.md`). Widened the same day, after the meas3 run: a `TESTFAULT:` line also covers a test that no right code can pass (in meas3, 4 of the 5 blocks), with the error as the evidence, and the build session undoes each change that it made only to fit that test. Built on November 29, 2026: the build rule, the runner (a `test-fault` session, then the build again), `workflow.md`, its page, the README and the dashboard, with tests. With RUN-20, for the same reasons.
 
 ### 13. RUN-22
 

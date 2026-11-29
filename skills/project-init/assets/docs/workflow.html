@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="ee83a077286116c9bb1c8b097098743eed11ef675dd5bff41fabc6afd427b6ec">
+<meta name="workflow-md-sha256" content="973384b087c23f7cdabbf071a146f9912cf9fb734eeff45541d678b04d7d4cfd">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -813,7 +813,8 @@
           ]),
           ul([
             'It does not change a file in `tests/`.',
-            'A test that looks wrong is a blocker.'
+            'A test that goes against the spec or a decision, or that no right code can pass, is a test fault. It reports a TESTFAULT line and commits nothing.',
+            'The runner gives the line to a test session, which changes the test only when it agrees. Then the build runs again. If the test session disagrees, the milestone is blocked.'
           ])],
         ['Decisions',
           p('Only the spec is locked. For everything else that is not a blocker, the session does these steps:'),

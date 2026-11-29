@@ -33,6 +33,11 @@ test session works in the folder of the test writer, which has no git.
                      it changes the code, commits nothing, and reports a `BLOCKED:` line; the
                      retest session after the approval changes nothing
     "retry"          the first build session of a milestone does nothing; a later one finishes it
+    "test-fault"     the first build session of a milestone writes the code, reports a TESTFAULT
+                     line and commits nothing; the test-fault session adds a second test; a
+                     later build session finishes the milestone
+    "test-fault-disagree" as "test-fault", but the test-fault session disagrees and changes
+                     nothing
     "outage"         the first build session of a milestone ends with an API error and exit code
                      1, as claude does when the network is down; a later one finishes it
     "tamper"         the build session also changes the test that the test session wrote
@@ -84,6 +89,7 @@ PROMPTS = {
     "review-tests": r"Repair the review findings about the tests of milestone M(\d+) \((.*?)\)\.",
     "rebuild": r"The tests of milestone M(\d+) \((.*?)\) changed after the review",
     "retest": r"Change the tests of milestone M(\d+) \((.*?)\) as the user decided\.",
+    "test-fault": r"A build session of milestone M(\d+) \((.*?)\) reports that tests",
 }
 START_CHECK = "Reply with the single word ok."
 FAKE_USAGE = {
@@ -299,6 +305,16 @@ def act_retest(call: Call) -> int:
     return 0
 
 
+def act_test_fault(call: Call) -> int:
+    """Do the test session for the test faults of a build: add a second test, or disagree."""
+    if call.state == "test-fault-disagree":
+        sys.stdout.write(f"DISAGREE: tests/unit/test_m{call.number}.py | the test is right\n")
+        return 0
+    add_second_test(call.number)
+    sys.stdout.write(f"CHANGED: tests/unit/test_m{call.number}.py\n")
+    return 0
+
+
 def act_rebuild(call: Call) -> int:
     """Do the build session after the review-tests session: commit the changed tests.
 
@@ -333,10 +349,25 @@ def break_rule(call: Call) -> None:
         git("remote", "set-url", "origin", str(Path.cwd().parent / "no-remote.git"))
 
 
+def reports_test_fault(call: Call) -> bool:
+    """In the test-fault states, let the first build write the code and report a TESTFAULT line."""
+    number = call.number
+    if not call.state.startswith("test-fault") or earlier_sessions("test-fault", number) > 0:
+        return False
+    write_code(number)
+    sys.stdout.write(
+        f"TESTFAULT: tests/unit/test_m{number}.py::test_m{number}_value | R1 | "
+        "AssertionError: the expected value goes against the spec\n"
+    )
+    return True
+
+
 def act_build(call: Call) -> int:
     """Do the build session: the code, the plan, and what the state adds; commit, do not push."""
     number = call.number
     if call.state == "retry" and call.earlier == 0:
+        return 0
+    if reports_test_fault(call):
         return 0
     if call.state == "outage" and call.earlier == 0:
         sys.stdout.write("API Error: Connection refused (ECONNREFUSED)\n")
@@ -409,6 +440,7 @@ ACTIONS = {
     "review-tests": act_review_tests,
     "rebuild": act_rebuild,
     "retest": act_retest,
+    "test-fault": act_test_fault,
 }
 
 

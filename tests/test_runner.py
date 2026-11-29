@@ -304,6 +304,7 @@ def test_each_session_is_denied_the_tools_of_its_kind(built: Path) -> None:
         runner.SESSION_REVIEW_TESTS: DENIED_TO_TEST,
         runner.SESSION_REBUILD: DENIED_TO_BUILD,
         runner.SESSION_RETEST: DENIED_TO_TEST,
+        runner.SESSION_TEST_FAULT: DENIED_TO_TEST,
     }
 
 
@@ -420,6 +421,7 @@ def test_each_session_kind_has_its_log(built: Path) -> None:
         "M3-review-tests.log",
         "M3-rebuild.log",
         "M3-retest.log",
+        "M3-test-fault.log",
     ]
     assert runner.log_file_name(row, runner.SESSION_BUILD, 2) == "M3-2.log"
     assert runner.log_file_name(row, runner.SESSION_REVIEW_LAST, 2) == "M3-review-last-2.log"
@@ -723,6 +725,38 @@ def test_a_session_that_did_not_finish_is_tried_again_with_the_reason(planned: S
     assert reason not in first
     assert reason in retry
     assert retry.index("A previous session worked on this milestone") < retry.index(reason)
+
+
+def test_a_test_fault_of_the_build_goes_to_a_test_session_then_the_build(
+    planned: Sandbox,
+) -> None:
+    # RUN-21: in the real runs, most blocks were a wrong test that the user then let a session
+    # repair; now a test session gets the TESTFAULT lines, and the build goes on.
+    planned.env["FAKE_CLAUDE_STATE"] = "test-fault"
+    code, output = run_runner(planned, "--end", "1")
+    assert code == 0, output
+    assert kinds(planned) == ["test M1", "build M1", "test-fault M1", "build M1", "review M1"]
+    prompt = sessions(planned)[2]["prompt"]
+    assert "TESTFAULT: tests/unit/test_m1.py::test_m1_value | R1 |" in prompt
+    assert "DISAGREE: <test>" in prompt
+    assert subjects(planned, "-1") == ["M1: First"]
+    assert "value_is_an_int" in (planned.folder / "tests/unit/test_m1.py").read_text("utf-8")
+
+
+def test_a_test_fault_that_the_test_session_rejects_blocks_the_milestone(
+    planned: Sandbox,
+) -> None:
+    planned.env["FAKE_CLAUDE_STATE"] = "test-fault-disagree"
+    code, output = run_runner(planned, "--end", "1")
+    assert code == 1
+    assert "Milestone M1 in docs/plan.md waits for your approval." in output
+    assert kinds(planned) == ["test M1", "build M1", "test-fault M1"]
+    plan = (planned.folder / "docs" / "plan.md").read_text("utf-8")
+    assert "- **Blocked:** A session found a test that looks wrong" in plan
+    assert "  - TESTFAULT: tests/unit/test_m1.py::test_m1_value | R1 |" in plan
+    assert "1. Keep the test as it is: the code must pass it." in plan
+    # The code that the build wrote is kept in the milestone branch.
+    assert subjects(planned, "-1", "milestone/M1") == ["M1: partial work"]
 
 
 def test_a_network_outage_does_not_use_up_the_retries(planned: Sandbox) -> None:
@@ -1734,7 +1768,7 @@ def test_a_session_after_the_review_that_finds_a_wrong_test_blocks_the_milestone
     planned.env["FAKE_CLAUDE_STATE"] = "wrong-test"
     code, output = run_runner(planned, "--end", "1")
     assert code == 1
-    assert "A session after the review found a test that looks wrong" in output
+    assert "A session found a test that looks wrong" in output
     assert "BLOCKED: tests/unit/test_m1.py | the type check looks wrong | Keep the test?" in output
     assert kinds(planned) == [*M1_SESSIONS, "review-tests M1", "rebuild M1"]
     # The rebuild left its work uncommitted: the runner kept it as partial work in the branch.
