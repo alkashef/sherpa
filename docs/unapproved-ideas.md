@@ -359,6 +359,28 @@ New idea from the plan of a run with a hosted model (November 25, 2026). Nobody 
   after; (C) no change: the user keeps real keys out of the project during a run. Recommendation:
   A. It costs little, and it holds also in a session in chat.
 
+New ideas from the unison run (B3) and the meas3 run (November 29, 2026). The user's objective:
+fewer stops of a run, so that the user is not asked when the answer is clear. Both wait for the
+user's approval (rows RUN-20 and RUN-21 of `docs/status.md`).
+
+- **RUN-20: the last review blocks for a finding whose repair is clear.** In unison, 5 of the 6
+  blocks came from the last review (M1 two times, M5, M6 two times), and each one waited for the
+  user, up to 3 hours. In M5 and the second block of M6, the user approved the repair that the
+  finding named. Proposal: when each finding of the last review names a repair that changes no
+  requirement, no `Decided` decision and no row of the tables Libraries and External services,
+  the runner runs one more repair session and one more last review, and blocks only for a finding
+  that is left. The first block of M6 changed the words of DEC-053, so it still blocks. Cost: up to
+  two sessions more for such a milestone, against hours of waiting. Risk: a repair that the user
+  would not have chosen; the git history and the review record it.
+- **RUN-21: a test that goes against the spec or a decision stops the run.** In unison M8, the
+  build session found a test whose expected order went against DEC-055 and blocked, as it must; the
+  run waited 9 hours, and the user approved the change of the test. RUN-12 runs a test session only
+  after the approval. Proposal: the build session writes a `TESTFAULT:` line (the test, the rule
+  that it breaks); the runner gives it to a test session, which does not see the code and may
+  change only that test; then the build goes on. The runner blocks only when the test session does
+  not agree. Risk: a build session can call a right test wrong to make its code pass; the test
+  session, which does not see the code, decides.
+
 ### G. The user's list of November 21, 2026
 
 The user gave this list on November 21, 2026, and asked for a walk-through, one item at a time.
