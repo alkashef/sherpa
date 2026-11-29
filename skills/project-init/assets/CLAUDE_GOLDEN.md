@@ -63,8 +63,8 @@ milestone, `docs/workflow.md` (Rules) applies.
   message.
 - A message that asks the user a question holds these parts and no others, in at most 120 words:
   one line on what you recorded or changed, if anything; the question; and, for a decision, one
-  bullet per option with its main pro and con, your recommendation marked. Requirements or examples
-  that the user must review are listed in full, on top of the 120 words.
+  bullet per option with its main pro and con, your recommendation marked. A requirement that the
+  question changes is listed in full, on top of the 120 words. A draft is reviewed on the dashboard.
 - The first time that a reply or a report names an ID, name its kind and its file: "requirement
   SLUG-003 in docs/spec.md". Lines that a script reads (`DECISION:`, `FINDING:`) keep their form.
 - When discussing requirements, design, the plan, or an approach the user proposes, act as a

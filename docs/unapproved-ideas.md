@@ -85,6 +85,9 @@ The approved changes are built. Their first text is in the git history of this f
 | 52 | No session reads `config/.env`. Deny rules refuse the Read tool for any `.env` file, and `cat`, `type`, `more`, `head`, `tail` and `grep` (also `Get-Content`, `gc` and `Select-String` in PowerShell) on a path that ends in `.env`. `config/.env.example` stays readable. Security and privacy says it, and the rule to add a setting tells the user to add the key to `config/.env`. Real sessions with a fake key showed it: with the old deny rules the Read tool and `Get-Content` put the key in the transcript, and with the new ones each of 5 reads was refused, also with the rule line removed. `workflow.md`, the page and the README say it | RUN-19 (option A), approved on November 25, 2026 |
 | 53 | `settings.json` no longer asks before an edit of `docs/spec.md`: an approval in the chat is enough, and the AI makes the edit with no second question (`/write-spec`, `workflow.md`). The runner denies `Edit(./docs/spec.md)` to its test and build sessions (the review sessions deny every edit), and keeps its check that compares the spec with the base branch. A real session with the flags of a build session was refused the edit, and the same session without that deny made it. The page and the README say it | USER-26 (option A), approved on November 28, 2026 |
 | 54 | The project skill `/write-ui`: on a draft spec with no open question and UI design `yes`, it writes one plain HTML file for each screen in `docs/reference/ui/` (no script, no link to another file), the requirements that the screens need into the draft as `Proposed`, and the index `ui.md` last; it commits, starts the dashboard and gives the link of the spec review. `/sherpa` routes to it, `/write-spec` hands off to it, and `/write-design` reads the screens. A real session checked it, without claude.ai. `workflow.md`, the page and the README say it | USER-28 (option A), approved on November 28, 2026 |
+| 55 | The version first (USER-29): `/write-spec` starts with section 1 of the spec (Name, UI design, In scope, Out of scope), writes the next version after a release and sets `Draft`. No going back: while the spec is `Approved` and its version has no release, a new wish goes to `docs/unapproved-ideas.md`, for the next version; only a real fault comes back, as one question. `/sherpa` names the stages in the order of the dashboard (Version, Spec draft, UI design, Spec review, Design, Design review, Plan, Build, Release), starts the dashboard and gives its link. `workflow.md`, the page (new cards Version, UI design, Spec review and Design review) and the README say it | USER-29 (option A), approved on November 28, 2026 |
+| 56 | One approval of the spec (USER-27): `/write-spec` writes the whole draft, with no review of an inferred requirement or an example in the chat, hands an app with a user interface to `/write-ui`, commits the draft, gives the link of the spec review and asks one question. On the approval it sets `Approved` and commits, with no second question. `/write-design` does the same with the design review. `CLAUDE_GOLDEN.md` lists in a question only a requirement that it changes | USER-27, approved on November 28, 2026 |
+| 57 | No approval of the plan (USER-25): `/write-plan` writes and commits the plan and gives the link of the plan on the dashboard; the start of the runner is the go. Real sessions checked the flow (README) | USER-25, approved on November 28, 2026 |
 
 One real run followed on November 21, 2026 (README, "Checked in real Claude Code sessions"). It
 proved the condition of the user's decision on rank 3: a `claude -p` session runs the built-in
@@ -92,91 +95,15 @@ proved the condition of the user's decision on rank 3: a `claude -p` session run
 `assets/ruff.toml` permits `subprocess` (S603) in `tests/**`. `docs/v3/` shows the workflow with
 these changes.
 
-### Open work, in this order
+### Open work
 
-The user decided on November 21, 2026: build the approved changes together, in one pass,
-after the walk-through of section G ends. Several of them change the same files (the runner,
-`/write-tests`, `assets/docs/workflow.md` and `workflow.html`), so one pass changes each file and
-the diagram one time.
+The user approved the build plan of USER-25 to USER-29 on November 28, 2026, and decided its
+open points the same day, one at a time. Their text and decisions are in the git history of this
+file (the items USER-25, USER-27 and USER-29, deleted on November 29, 2026). A mockup of the
+dashboard is on a design canvas of the user's claude.ai account ("sherpa dashboard").
 
-The plan to finish sherpa is in `docs/completion-plan.md`. The user approved the build plan of
-USER-25 to USER-29 on November 28, 2026, and decided its open points the same day, one at a time.
-The decisions are below each item. A mockup of the dashboard is on a design canvas of the user's
-claude.ai account ("sherpa dashboard").
-
-1. **USER-25: one review of each release, in documents for the human** (approved on November 28,
-   2026, with the user's changes).
-   - A release has several milestones. The user reviews one time for the release, for all its
-     milestones.
-   - Questions stay one for each message. The documents replace the review in the chat of the
-     inferred requirements and the examples.
-   - A script builds each document from selected parts and columns of `docs/spec.md` and
-     `docs/design.md`. It writes no summary and changes no text.
-   - Spec review, and nothing else: what is in scope and out of scope. Each user scenario as a
-     section, with its actor and goal, and its functional requirements as bullets (the EARS text
-     only). Requirements with no scenario under "Other". The non-functional requirements (the
-     EARS text only).
-   - The examples are left out. An example decides nothing that its requirement does not say.
-     Such a case is asked as a decision.
-   - Design review: the libraries, and why and how each is used. The directory structure. The
-     layers and components. The data model, if any. The UI, if any. The external services, if
-     any: each service, the data that it gets and its cost.
-   - No review of the plan, and no approval of the plan: `/write-plan` writes and commits the
-     plan, and the user's start of the runner is the go. A blocked milestone still comes to the
-     user.
-   - Decided on November 28, 2026: each scenario is a block `### SCN-NNN: <actor and goal>` with
-     bullets. `docs/design.md` has a table "Libraries" (Library, Why, How it is used) and a table
-     "External services" (Service, Data it gets, Cost). A row approves itself: a dependency or a
-     service that its table does not name is a blocker, and the runner refuses a session that
-     adds or changes a row of either table.
-   - Decided on November 28, 2026: the review documents are pages of `scripts/dashboard.py`, not
-     files. The dashboard has a fixed left panel that folds: the project name, the time of the
-     last read, Refresh (it reads the files again and puts the new content in place), and the
-     stages of the current version. A stage opens in the main window. The panel also links the
-     unapproved ideas, "Project" (trace and code map, at any stage), the older versions, and
-     `docs/spec.md`, `docs/design.md` and `docs/plan.md`, which open in a new browser tab. The
-     other tabs and "Needs you" go: the plan opens under Plan, the blocked milestones, decisions
-     and findings under Build, the releases under Release. A review stage opens with a second
-     panel that folds and lists its parts. The skill opens the review page.
-2. **USER-27: one approval of the spec** (approved on November 28, 2026; on the same day the user
-   replaced the two passes with one approval, because three approvals of one spec are too many).
-   - The AI writes the whole spec as a draft: the version, the scenarios, the functional and the
-     non-functional requirements, one question at a time.
-   - For an app with a UI, the UI design runs on that draft, and its changes go into the draft.
-   - The user reads one spec review on the dashboard, with the UI screens, and approves one time.
-   - `Status` keeps the values `Draft` and `Approved`. No list of the changes since an approval.
-   - Decided on November 28, 2026: `spec_coverage.py --consistency` refuses an approved spec whose
-     table "Open questions" has rows. Section 8 of the spec holds two tables: "Assumptions" and
-     "Open questions".
-3. **USER-29: the flow starts from the next version** (approved on November 28, 2026, option A,
-   with the user's rule).
-   - The first step defines the next version: a short block in `docs/spec.md` with its name,
-     such as v2, what is in scope and what is out of scope. The spec review of USER-25 shows it.
-   - A release keeps its date number, and also records the name of the version.
-   - Each stage asks the user for all its input before the next stage starts. Nothing is left
-     for later, so `/write-spec` no longer defers an open question.
-   - No going back: the user does not open an approved stage again for a new wish. The wish
-     goes to the next version.
-   - A real fault, which makes the work wrong or impossible, comes back to the user as one
-     question.
-   - The dashboard shows the stages of each version and marks the stage of the user. An app that
-     is command-line only has no UI design stage.
-   - The order of a version (USER-28): version, spec draft, UI design, spec review, design,
-     design review, plan, build, release.
-   - Decided on November 28, 2026: the version block is section 1 of `docs/spec.md`, with the
-     entries Name, UI design (`yes` or `no`), In scope and Out of scope. One release ends its
-     version: `release.py` writes the name in a column Name of `docs/releases.md` and refuses a
-     second release of a name. A fix after a release goes into the next version.
-   - Decided on November 28, 2026, the stage rules (the first true row): Version (no block, or
-     its name has a release); Spec draft (`Draft`, open questions); UI design (`Draft`, no open
-     question, UI design `yes`, no `ui.md`); Spec review (`Draft`, no open question); Design
-     (`Approved`, an open design question, or a design older than the spec); Design review (a
-     `Proposed` decision); Plan (no milestone row); Build (milestone rows); Release (no row,
-     milestone commits since the last release tag, no release of the name).
-   - Built on November 29, 2026 (step 3), with three readings of these rules: Version also when
-     the block has a placeholder or no scope; Spec draft also when the spec has no functional
-     requirement (a new spec has no open question yet); Plan only when no milestone commit
-     follows the last release tag, else Plan, which comes first, hides Release forever.
+1. **Step 6 of that build:** the README (what a project gets, and the file tree: step D3 of
+   `docs/completion-plan.md`) and the record of the real sessions.
 
 ### Decided with no work
 

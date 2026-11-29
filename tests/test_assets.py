@@ -255,6 +255,61 @@ def test_the_ui_design_step_sits_between_the_draft_and_the_approval() -> None:
     assert 'UI_DIR = "docs/reference/ui"' in dashboard
 
 
+def flat(text: str) -> str:
+    """Return the text with each run of white space as one space."""
+    return " ".join(text.split())
+
+
+def test_a_version_runs_its_stages_in_order_with_one_approval_of_each_review() -> None:
+    # USER-25, USER-27, USER-29: the version first, the whole draft, one review on the dashboard
+    # and one approval; no approval of the plan; no going back for a new wish.
+    spec = flat(skill_text("write-spec"))
+    for text in (
+        "## Start from the version",
+        "there is no going back",
+        "Put it to the user as one question",
+        "Do not list them in the chat for review.",
+        "`#spec-review`",
+        "python scripts/dashboard.py --background",
+        "set `Status` to `Approved` and commit `docs/spec.md`",
+        "with no second question",
+    ):
+        assert text in spec, text
+    assert "inferred requirements or examples of one topic" not in spec
+    assert "review the expected results" not in spec
+    plan = flat(skill_text("write-plan"))
+    assert "Do not ask the user to approve the table." in plan
+    assert "Ask for the user's approval" not in plan
+    assert "`#plan`" in plan
+    assert "`#design-review`" in flat(skill_text("write-design"))
+    assert "start `/write-spec`: it records the approval" in flat(skill_text("write-ui"))
+
+
+def stage_labels() -> list[str]:
+    """Return the labels of the stages of a version, in the order of the dashboard."""
+    dashboard = (bi.assets_dir() / "scripts" / "dashboard.py").read_text(encoding="utf-8")
+    return re.findall(r'Stage\("[a-z-]+", "([^"]+)"', dashboard)
+
+
+def test_sherpa_the_workflow_and_the_page_name_the_stages_of_the_dashboard() -> None:
+    # /sherpa names the stages in the order of the dashboard, which marks the same stage.
+    labels = stage_labels()
+    assert len(labels) == 9
+    stages = skill_text("sherpa").split("## 3.")[1]
+    places = [stages.index(f"**{label}:**") for label in labels]
+    assert places == sorted(places)
+    assert "No going back" in stages
+    assert "python scripts/dashboard.py --background" in skill_text("sherpa")
+    workflow = workflow_text()
+    order = ", ".join(label if label == "UI design" else label.lower() for label in labels)
+    ui = "UI design (only for an app with a user interface)"
+    assert order.replace("UI design", ui) in workflow
+    assert "- No going back:" in workflow
+    assert "The plan has no approval" in workflow
+    cards = set(re.findall(r'data-step="([a-z]+)"', workflow_page()))
+    assert {"version", "spec", "ui", "specreview", "design", "designreview", "plan"} <= cards
+
+
 def test_no_asset_mentions_the_inbox() -> None:
     # The inbox was replaced by /write-spec.
     sources = [bi.assets_dir() / "CLAUDE_GOLDEN.md", *(bi.assets_dir() / "docs").glob("*.md")]
@@ -489,7 +544,7 @@ def test_the_review_checks_the_short_list_of_smells_and_no_polymorphism() -> Non
 
 
 def test_the_plan_table_has_the_human_test_column() -> None:
-    # The runner reads six cells of a row, and the user sees the stops when approving the table.
+    # The runner reads six cells of a row, and the user sees the stops in the table before the run.
     header = "| Milestone | Description | Model | Effort | Human test | Status |"
     assert header in (bi.assets_dir() / "docs" / "plan.md").read_text(encoding="utf-8")
     cells = ("**M<n>** <title>", "<one line: what it delivers>", "<model>", "<effort>")

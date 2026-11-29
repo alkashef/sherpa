@@ -70,7 +70,8 @@ If stakeholders disagree, record both positions and the responsible decision-mak
 Use examples to expose ambiguity before formalizing a requirement.
 Capture the situation, relevant input, business rule, and expected result.
 Record unresolved questions instead of choosing an answer to make the example complete.
-Use invented or redacted data. The domain owner must review the expected result.
+Use invented or redacted data. The expected result follows from a requirement: a case
+that no requirement decides is a question to the user.
 
 For example, suppose a user requests a late-payment alert. Clarify who receives it,
 what establishes the due date, and when a payment counts as received. Investigate

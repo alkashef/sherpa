@@ -1,6 +1,6 @@
 ---
 name: write-plan
-description: Turn an approved spec and design into the milestone plan in docs/plan.md. A table at the top shows each milestone with its model, effort and status; a block per milestone gives its tests and how to build it. Use after the design is approved, to add milestones when the spec or design changes, or to plan a fix of behavior the spec already states (a fix is one milestone). Do not use for requirements, architecture, or coding.
+description: Turn an approved spec and design into the milestone plan in docs/plan.md, and commit it with no approval step. A table at the top shows each milestone with its model, effort and status; a block per milestone gives its tests and how to build it. Use after the design is approved, to add milestones when the spec or design changes, or to plan a fix of behavior the spec already states (a fix is one milestone). Do not use for requirements, architecture, or coding.
 ---
 
 # Write Plan
@@ -71,19 +71,20 @@ plan only. Do not write code, install dependencies, or start a milestone.
 
 ## Choose the model and effort
 
-Propose a model and an effort for each milestone, using the guide. The user may change any of them.
+Choose a model and an effort for each milestone, using the guide. The user may change any of them
+in `docs/plan.md` before the run.
 Use the aliases `haiku`, `sonnet`, and `opus` by default. Each alias means the latest model of that
 family at the time of the run. Use a full model ID, for example `claude-sonnet-5-5`, only when the
 user asks to pin a version.
 
-## Show the table, then write the file
+## Write the file
 
-1. Show the milestones table in chat first: milestone, description, model, effort, human test,
-   status. Say how many milestones stop for a human test. Add a line for each uncovered
-   requirement. Ask for the user's approval or changes.
-2. After approval, write the rows under "Milestones at a glance" and the blocks under "Milestones".
-   Set every Status to `open`. Advance the counter at the top.
-3. Keep the table at the top of the file, directly under the counter, so the user sees every
+The plan has no approval and no review. You write it and commit it, and the user's start of the
+runner is the go. Do not ask the user to approve the table.
+
+1. Write the rows under "Milestones at a glance" and the blocks under "Milestones". Set every
+   Status to `open`. Advance the counter at the top.
+2. Keep the table at the top of the file, directly under the counter, so the user sees every
    milestone and its status at a glance. The milestone runner reads this table: keep its columns and
    heading exactly.
 
@@ -95,8 +96,7 @@ user asks to pin a version.
 - Add new milestones after the last one. Do not renumber.
 - Do not edit a milestone whose Status is `blocked` or `approved`, or any **Blocked** or **Approval**
   entry. If the change affects one, tell the user.
-- For an `open` milestone that the new spec or design changes, show the proposed edit before making
-  it.
+- Edit an `open` milestone that the new spec or design changes, and name the edit in the report.
 - A finished milestone is not in the plan: its row and block are deleted in its commit.
 
 ## Finish
@@ -104,6 +104,11 @@ user asks to pin a version.
 Check that every row has a block, every block has a row, every number is unique, and every ID in
 Refs exists in the spec or the design. Run `python scripts/spec_coverage.py --consistency` and
 correct what it lists. A decision in Refs that is still `Proposed` is not yours to correct: never
-change a Status. Tell the user to confirm it with `/write-design`. Report the milestones and any requirement left uncovered.
+change a Status. Tell the user to confirm it with `/write-design`.
+
+Commit `docs/plan.md` with the message `Plan of <version name>` (the Name of section 1 of the
+spec). Run `python scripts/dashboard.py --background` and give the user its link with `#plan` at
+its end: the plan opens there. Report in a few lines: the number of milestones, how many stop for
+a human test, each requirement left uncovered, and the dependencies to install before the run.
 Tell the user the next step: run `python scripts/milestones-runner.py`, or run `/sherpa` to work the
 first milestone in chat. Stop there.

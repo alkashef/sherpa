@@ -13,8 +13,10 @@ gate for the user.
 
 Read the files, not memory:
 
-- **Spec:** the `Status` line at the top of `docs/spec.md` (`Draft` or `Approved`), and its table
-  "Assumptions and open questions".
+- **Version:** section 1 of `docs/spec.md` (Name, UI design, In scope, Out of scope), and whether
+  its Name has a row in `docs/releases.md`.
+- **Spec:** the `Status` line at the top of `docs/spec.md` (`Draft` or `Approved`), its table
+  "Open questions" (section 8), and whether `docs/reference/ui/ui.md` exists.
 - **Design:** the Status of each decision in `docs/design.md` (`Decided`, `Proposed` or
   `Superseded`), and its table "Open design questions". The design is approved when no decision is
   `Proposed` and no question is open. Compare the date of the last commit of each file
@@ -23,8 +25,12 @@ Read the files, not memory:
 - **Plan:** the rows of "Milestones at a glance" in `docs/plan.md`, and the Status of each (`open`,
   `blocked`, `approved`).
 - **Ideas:** the lines under "Ideas" in `docs/unapproved-ideas.md`. They are not requirements.
-- **Git:** `git status --short`, whether the branch is ahead of its remote, and whether a branch
-  `milestone/M<n>` exists (`git branch --list "milestone/*"`): a milestone that did not finish.
+- **Git:** `git status --short`, whether the branch is ahead of its remote, whether a branch
+  `milestone/M<n>` exists (`git branch --list "milestone/*"`): a milestone that did not finish, and
+  whether a milestone commit follows the last release tag (`git describe --tags --abbrev=0`).
+
+Run `python scripts/dashboard.py --background` too. It starts the dashboard, or finds the one that
+runs, and prints its link. The dashboard reads the same files and marks the same stage.
 
 If a state is unclear (for example, you cannot tell whether the design covers the newest spec), ask
 the user that one question before you route.
@@ -33,7 +39,8 @@ the user that one question before you route.
 
 | The user asks for | Step | Skill |
 | --- | --- | --- |
-| New or changed behavior, or a fix where the spec is silent or wrong | 1. Spec | `/write-spec` |
+| New or changed behavior, or the next version | 1. Spec (see 3 for an approved version) | `/write-spec` |
+| A real fault in the spec: it is wrong or silent, so the work is wrong or impossible | 1. Spec: one question | `/write-spec` |
 | The screens of an app with a user interface, on a draft spec | 1. Spec: UI design | `/write-ui` |
 | A change of architecture, data, interfaces, settings or libraries, with no change of behavior | 2. Design | `/write-design` |
 | Milestones for an approved spec and design | 3. Plan | `/write-plan` |
@@ -53,23 +60,37 @@ Never build, plan or design from an idea that did not pass its step's approval.
 
 ## 3. Check the order, then route
 
-The loop runs in order. Before you start a step, check that the steps before it are done:
+The stages of a version run in order (`docs/workflow.md`). The first stage whose row is true is
+the stage of the user, and its skill comes next:
 
-1. A spec in `Draft` comes first: resume `/write-spec` while its table "Open questions" has
-   a row. With no open question, UI design `yes` in its section 1 and no
-   `docs/reference/ui/ui.md`, start `/write-ui`. Else ask the user to approve it.
-2. A design that is stale for the approved spec, or that has a `Proposed` decision or an open
-   design question, comes next: `/write-design`.
-3. A plan that is missing for an approved design comes next: `/write-plan`.
-4. A `blocked` milestone comes before every other milestone: show its **Blocked** entry, and ask the
-   user to approve or change it (`docs/workflow.md`, Approval). Do not edit its entries.
-5. Uncommitted changes to `docs/` come before a run: name them, and ask the user to commit them.
+1. **Version:** section 1 has no Name, or a Name with a release: `/write-spec` writes the next
+   version.
+2. **Spec draft:** `Draft`, and an open question or no functional requirement: `/write-spec`.
+3. **UI design:** `Draft`, UI design `yes`, and no `docs/reference/ui/ui.md`: `/write-ui`.
+4. **Spec review:** `Draft`: `/write-spec`. It gives the link of the spec review and asks for the
+   one approval.
+5. **Design:** an open design question, or a design older than the approved spec:
+   `/write-design`.
+6. **Design review:** a `Proposed` decision: `/write-design`. It gives the link of the design review
+   and asks for the approval.
+7. **Plan:** no milestone row, and no milestone commit since the last release tag: `/write-plan`.
+8. **Build:** milestone rows. A `blocked` milestone comes before every other milestone: show its
+   **Blocked** entry, and ask the user to approve or change it (`docs/workflow.md`, Approval). Do
+   not edit its entries. Uncommitted changes to `docs/` come before a run: name them, and ask the
+   user to commit them. Then see 4.
+9. **Release:** no milestone row, and milestone commits since the last release tag: see 4.
 
-If the request skips a step (for example, "build X" when X is not in the spec), say which step comes
-first and why, and route there.
+If the request skips a stage (for example, "build X" when X is not in the spec), say which stage
+comes first and why, and route there.
 
-Before you start the skill, tell the user in two lines: the state you found, and the step you start.
-For a status request, give only those lines, the number of unapproved ideas, and the next command.
+No going back: a stage that the user approved does not open again for a new wish. While the spec
+is `Approved` and its version has no release, a request for new or changed behavior is an idea
+for the next version: note it (section 2), tell the user that the next version starts after the
+release, and stop. Only a real fault goes back to an approved stage, as one question.
+
+Before you start the skill, tell the user in two lines: the stage you found, with the link of the
+dashboard, and the step you start. For a status request, give only those lines, the number of
+unapproved ideas, and the next command.
 
 ## 4. Execute
 

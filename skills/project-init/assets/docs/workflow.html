@@ -5,13 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="42aae74a215a28996406b5adc5b9cb5dd6352ca76250acb5c5d7dd083af269a4">
+<meta name="workflow-md-sha256" content="24087479ce366eb5539894e475c4c7e819e6d46c7640fef1c952790c5d8e3603">
 <title>Sherpa SDD Workflow</title>
 <style>
-  /* Layout: a slim /sherpa bar, then two rows of four cards that snake. Top row left to right (setup
-     and approvals), bottom row right to left (the milestone loop: a test, a build and a review
-     session), then the runner's Merge card under Review. A card opens a docked right panel. The
-     text follows docs/workflow.md, which owns the rules. */
+  /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
+     the stages of a version before the build: left to right (Constitution, Version, Spec draft,
+     UI design), then right to left (Spec review, Design, Design review, Plan). The third row is
+     the milestone loop, left to right (a test, a build and a review session), then the runner's
+     Merge card under Review. A card opens a docked right panel. The text follows
+     docs/workflow.md, which owns the rules. */
   :root {
     --bg: #f3f5f8;
     --card: #ffffff;
@@ -71,14 +73,16 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr) 84px minmax(0, 1fr) 84px minmax(0, 1fr);
     grid-template-areas:
-      ".      .  sherpa   sherpa sherpa  sherpa sherpa"
-      ".      .  r1    .   r2   .   r3"
-      "con    a1 spec  a2  des  a3  plan"
-      ".      .  .     .   .    .   d1"
-      "review a6 check a5  code a4  test"
-      "d2     .  .     .   .    .   ."
-      "merge  .  .     .   .    .   .";
-    grid-template-rows: auto 20px auto 56px auto 56px auto;
+      ".     .  sherpa sherpa sherpa sherpa sherpa"
+      ".     .  r1     .      r2     .      r3"
+      "con   a1 ver    a2     spec   a3     ui"
+      ".     .  .      .      .      .      d1"
+      "plan  a6 dsr    a5     des    a4     srev"
+      "d2    .  .      .      .      .      ."
+      "test  a7 code   a8     check  a9     review"
+      ".     .  .      .      .      .      d3"
+      ".     .  .      .      .      .      merge";
+    grid-template-rows: auto 20px auto 56px auto 56px auto 56px auto;
     row-gap: 10px;
     align-items: center;
     min-width: 0;
@@ -107,6 +111,7 @@
      the panel docks beside it. The padding keeps the title clear of one icon, or of two (.duo). */
   .node b { font-size: clamp(1rem, 1.8cqw, 1.35rem); line-height: 1.15; color: var(--head); text-wrap: balance; padding-right: 2.6rem; }
   .node.duo b { padding-right: 4.4rem; }
+  .node .note { margin-top: -6px; color: var(--muted); font-size: .85rem; }
   .who { position: absolute; top: 14px; right: 14px; display: flex; gap: 6px; }
 
   /* The /sherpa bar: the way into every step to its right and below. */
@@ -124,17 +129,17 @@
 
   /* One dashed box per session of a milestone. Its name sits on the top edge. */
   .bracket { align-self: stretch; margin: -12px; border: 1.5px dashed var(--rule); border-radius: 16px; pointer-events: none; position: relative; z-index: 0; }
-  .bracket.review { grid-area: 5 / 1 / 6 / 2; }
-  .bracket.build { grid-area: 5 / 3 / 6 / 6; }
-  .bracket.test { grid-area: 5 / 7 / 6 / 8; }
+  .bracket.test { grid-area: 7 / 1 / 8 / 2; }
+  .bracket.build { grid-area: 7 / 3 / 8 / 6; }
+  .bracket.review { grid-area: 7 / 7 / 8 / 8; }
   .bracket .tag { left: 14px; bottom: auto; top: 0; transform: translateY(-50%); padding: 0 6px; background: var(--bg); }
 
-  /* The way back: from the right side of Merge, along the bottom, then up to Tests first. A node
+  /* The way back: from the left side of Merge, along the bottom, then up to Tests first. A node
      column is (100% - 252px) / 4 wide: the flow less its three arrow columns. */
-  .loop { grid-area: 6 / 1 / 8 / 8; align-self: stretch; margin-top: -10px; position: relative; pointer-events: none; z-index: 2; }
-  .loop::before { content: ""; position: absolute; left: calc((100% - 252px) / 4); right: calc((100% - 252px) / 8); top: 0; bottom: 45px; border: 2px solid var(--accent); border-top: 0; border-left: 0; border-radius: 0 0 28px 0; }
-  .loop::after { content: ""; position: absolute; right: calc((100% - 252px) / 8 - 6px); top: -3px; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 10px solid var(--accent); }
-  .loop .tag { left: 60%; bottom: 37px; transform: translateX(-50%); padding: 0 10px; background: var(--bg); }
+  .loop { grid-area: 8 / 1 / 10 / 8; align-self: stretch; margin-top: -10px; position: relative; pointer-events: none; z-index: 2; }
+  .loop::before { content: ""; position: absolute; left: calc((100% - 252px) / 8); right: calc((100% - 252px) / 4); top: 0; bottom: 45px; border: 2px solid var(--accent); border-top: 0; border-right: 0; border-radius: 0 0 0 28px; }
+  .loop::after { content: ""; position: absolute; left: calc((100% - 252px) / 8 - 6px); top: -3px; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 10px solid var(--accent); }
+  .loop .tag { left: 45%; bottom: 37px; transform: translateX(-50%); padding: 0 10px; background: var(--bg); }
 
   /* The philosophy: one sentence under the title, and its principles under the flow. */
   .lead { max-width: 70ch; margin: -12px 0 20px; font-size: 1.05rem; color: var(--ink); }
@@ -209,6 +214,7 @@
     .node:not(.bar) { padding: 14px; }
     .node:not(.bar) b { padding-right: 0; }
     .node:not(.bar) .who { position: static; }
+    .node .note { margin-top: 0; }
   }
 
   @media (max-width: 900px) {
@@ -216,7 +222,7 @@
     .node:not(.bar) .who { position: absolute; }
     .flow {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: "con" "a1" "sherpa" "r1" "spec" "a2" "des" "a3" "plan" "d1" "test" "a4" "code" "a5" "check" "a6" "review" "d2" "merge";
+      grid-template-areas: "con" "a1" "sherpa" "r1" "ver" "a2" "spec" "a3" "ui" "d1" "srev" "a4" "des" "a5" "dsr" "a6" "plan" "d2" "test" "a7" "code" "a8" "check" "a9" "review" "d3" "merge";
       grid-template-rows: none;
       row-gap: 8px;
     }
@@ -242,7 +248,7 @@
   </div>
 
   <div class="layout" id="layout">
-    <div class="flow" role="group" aria-label="Constitution, then /sherpa routes to Spec, Design or Plan. Then per milestone, in its own branch: a test session writes the tests first, a build session does Code, then Check and commit, a review session reviews the change, and the runner merges and pushes. Repeated for the next milestone.">
+    <div class="flow" role="group" aria-label="Constitution, then the stages of each version: Version, Spec draft, UI design (only with a user interface), Spec review, Design, Design review and Plan. /sherpa routes to each. Then per milestone, in its own branch: a test session writes the tests first, a build session does Code, then Check and commit, a review session reviews the change, and the runner merges and pushes. Repeated for the next milestone.">
 
       <button type="button" class="node bar" data-step="sherpa" aria-pressed="false" aria-controls="panel" style="grid-area: sherpa">
         <b>/sherpa</b>
@@ -259,14 +265,42 @@
       </button>
       <div class="arrow right" style="grid-area: a1" aria-hidden="true">&rarr;</div>
 
-      <button type="button" class="node duo" data-step="spec" aria-pressed="false" aria-controls="panel" style="grid-area: spec">
-        <b>Spec</b>
+      <button type="button" class="node duo" data-step="version" aria-pressed="false" aria-controls="panel" style="grid-area: ver">
+        <b>Version</b>
         <span class="who">
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
         </span>
       </button>
-      <div class="arrow right" style="grid-area: a2" aria-hidden="true">&rarr;<span class="tag">Approved</span></div>
+      <div class="arrow right" style="grid-area: a2" aria-hidden="true">&rarr;</div>
+
+      <button type="button" class="node duo" data-step="spec" aria-pressed="false" aria-controls="panel" style="grid-area: spec">
+        <b>Spec draft</b>
+        <span class="who">
+          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
+          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
+        </span>
+      </button>
+      <div class="arrow right" style="grid-area: a3" aria-hidden="true">&rarr;<span class="tag">Drafted</span></div>
+
+      <button type="button" class="node duo" data-step="ui" aria-pressed="false" aria-controls="panel" style="grid-area: ui">
+        <b>UI design</b>
+        <span class="note">Only with a user interface</span>
+        <span class="who">
+          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
+          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
+        </span>
+      </button>
+      <div class="arrow down" style="grid-area: d1" aria-hidden="true">&darr;<span class="tag">Screens done</span></div>
+
+      <button type="button" class="node duo" data-step="specreview" aria-pressed="false" aria-controls="panel" style="grid-area: srev">
+        <b>Spec review</b>
+        <span class="who">
+          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
+          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
+        </span>
+      </button>
+      <div class="arrow left" style="grid-area: a4" aria-hidden="true">&larr;<span class="tag">Approved</span></div>
 
       <button type="button" class="node duo" data-step="design" aria-pressed="false" aria-controls="panel" style="grid-area: des">
         <b>Design</b>
@@ -275,28 +309,34 @@
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
         </span>
       </button>
-      <div class="arrow right" style="grid-area: a3" aria-hidden="true">&rarr;<span class="tag">Approved</span></div>
+      <div class="arrow left" style="grid-area: a5" aria-hidden="true">&larr;</div>
 
-      <button type="button" class="node duo" data-step="plan" aria-pressed="false" aria-controls="panel" style="grid-area: plan">
-        <b>Plan</b>
+      <button type="button" class="node duo" data-step="designreview" aria-pressed="false" aria-controls="panel" style="grid-area: dsr">
+        <b>Design review</b>
         <span class="who">
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
+          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
         </span>
       </button>
-      <div class="arrow down" style="grid-area: d1" aria-hidden="true">&darr;<span class="tag">Table approved</span></div>
+      <div class="arrow left" style="grid-area: a6" aria-hidden="true">&larr;<span class="tag">Approved</span></div>
+
+      <button type="button" class="node" data-step="plan" aria-pressed="false" aria-controls="panel" style="grid-area: plan">
+        <b>Plan</b>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
+      </button>
+      <div class="arrow down after" style="grid-area: d2" aria-hidden="true">&darr;<span class="tag">Runner started</span></div>
 
       <button type="button" class="node" data-step="tests" aria-pressed="false" aria-controls="panel" style="grid-area: test">
         <b>Tests first</b>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
-      <div class="arrow left" style="grid-area: a4" aria-hidden="true">&larr;<span class="tag">Fail</span></div>
+      <div class="arrow right" style="grid-area: a7" aria-hidden="true">&rarr;<span class="tag">Fail</span></div>
 
       <button type="button" class="node" data-step="code" aria-pressed="false" aria-controls="panel" style="grid-area: code">
         <b>Code</b>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
-      <div class="arrow left" style="grid-area: a5" aria-hidden="true">&larr;</div>
+      <div class="arrow right" style="grid-area: a8" aria-hidden="true">&rarr;</div>
 
       <button type="button" class="node duo" data-step="check" aria-pressed="false" aria-controls="panel" style="grid-area: check">
         <b>Check &amp; commit</b>
@@ -305,13 +345,13 @@
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
         </span>
       </button>
-      <div class="arrow left" style="grid-area: a6" aria-hidden="true">&larr;<span class="tag">Pass</span></div>
+      <div class="arrow right" style="grid-area: a9" aria-hidden="true">&rarr;<span class="tag">Pass</span></div>
 
       <button type="button" class="node" data-step="review" aria-pressed="false" aria-controls="panel" style="grid-area: review">
         <b>Review</b>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
-      <div class="arrow down after" style="grid-area: d2" aria-hidden="true">&darr;<span class="tag">Reviewed</span></div>
+      <div class="arrow down" style="grid-area: d3" aria-hidden="true">&darr;<span class="tag">Reviewed</span></div>
 
       <button type="button" class="node duo script" data-step="merge" aria-pressed="false" aria-controls="panel" style="grid-area: merge">
         <b>Merge &amp; push</b>
@@ -384,40 +424,57 @@
         ['What happens',
           p('`/sherpa` reads the state from the files, not from memory:'),
           ul([
-            'The Status of `spec.md`',
+            'The version in section 1 of `spec.md`, and whether it has a release in `releases.md`',
+            'The Status of `spec.md`, its open questions, and the screens of the UI design',
             'The decisions and open questions of `design.md`',
             'The rows of `plan.md`',
             'The ideas in `unapproved-ideas.md`',
-            'Git, and a branch `milestone/M&lt;n&gt;` that an earlier run left'
+            'Git: a branch `milestone/M&lt;n&gt;` that an earlier run left, and the milestone commits since the last release tag'
           ]),
           p('Then `/sherpa` does these steps:'),
           ol([
-            'Names the step that comes next.',
-            'Starts the skill of that step.',
+            'Starts the dashboard, or finds the one that runs, and gives its link.',
+            'Names the stage of the version that comes next.',
+            'Starts the skill of that stage.',
             'Stops. It runs one step only.'
           ])],
         ['Routing',
           ul([
-            'New or changed behavior: `/write-spec`',
+            'New or changed behavior, or the next version: `/write-spec`',
+            'The screens of an app with a user interface, on the draft: `/write-ui`',
+            'A real fault in the spec, which makes the work wrong or impossible: `/write-spec`, as one question',
             'A change of architecture, data, interfaces or libraries, with no change of behavior: `/write-design`',
             'Milestones, or a fix of behavior that the spec already states: `/write-plan`',
             'To build: the runner command (`python scripts/milestones-runner.py`), or one milestone in chat, with `--tests-only` and `--review-only` of the runner',
             'A release: the command `python scripts/release.py M&lt;n&gt;`',
             'Bugs before a release: `/find-bugs`. Each bug becomes a fix milestone.'
           ])],
-        ['Order',
-          p('An earlier item comes before a later one:'),
+        ['Stages',
+          p('The stages of a version run in this order. The first one that is not done comes next, and the dashboard marks it:'),
           ol([
-            'A draft spec',
-            'A design that is stale or not approved',
-            'A missing plan',
-            'A blocked milestone',
-            'Uncommitted docs'
+            'Version',
+            'Spec draft',
+            'UI design, only for an app with a user interface',
+            'Spec review',
+            'Design',
+            'Design review',
+            'Plan',
+            'Build: a blocked milestone and uncommitted docs come first',
+            'Release'
           ]),
           ul([
-            'A request that skips a step goes to that step.',
+            'A request that skips a stage goes to that stage.',
+            'No going back: an approved stage does not open again for a new wish. The wish goes to the next version.',
             '`/sherpa` never passes an approval gate for the user.'
           ])],
+        ['Dashboard',
+          p('`python scripts/dashboard.py --background` serves the state on a local page. `/project-init` starts it, and so do `/sherpa` and each skill that ends at a review. It reads the files and git, and writes only `dashboard.html`, which git ignores.'),
+          ul([
+            'A left panel that folds: the project, Refresh, and the stages of the version, with the stage of the user marked',
+            'Each stage opens its page: the spec review and the design review (the text of the docs, copied with no summary), the plan, the build (blocked milestones, decisions and findings) and the release',
+            'Links: the unapproved ideas, the project (the trace of each requirement and a map of the code), the older versions, and the spec, the design and the plan in a new tab'
+          ]),
+          p('A review stage opens with a second panel that lists its parts. Refresh reads the files again and puts the new content in place. Outside the reviews, the page names an ID with its kind and its file, such as "requirement PAY-001 in spec.md".')],
         ['Ideas',
           ul([
             'An idea for later is one line in `docs/unapproved-ideas.md`.',
@@ -448,7 +505,7 @@
             '`CLAUDE.md`: the rules that are always loaded',
             '`.claude/rules/`: the path-scoped rules',
             '`.claude/settings.json`',
-            'The skills `/sherpa`, `/write-spec`, `/write-design`, `/write-plan`, `/write-tests`, `/code-review-sherpa` and `/find-bugs`',
+            'The skills `/sherpa`, `/write-spec`, `/write-ui`, `/write-design`, `/write-plan`, `/write-tests`, `/code-review-sherpa` and `/find-bugs`',
             '`.githooks/pre-commit`',
             '`scripts/`: the checks, the runner, the live checks and the release script',
             '`docs/`: the workflow and this page, spec, design, plan, unapproved ideas, releases',
@@ -475,57 +532,129 @@
           p('A milestone in chat needs no prompt: `git switch -c milestone/*`, `git switch main`, `git merge --ff-only milestone/*`, `git branch -d milestone/*`, and `--tests-only` and `--review-only` of the runner are allowed. So is the start of the dashboard (`python scripts/dashboard.py --background`).')]
       ]
     },
-    spec: {
-      eyebrow: 'Once per change · human approves',
-      title: 'Spec',
-      actors: [['ai', 'interviews and drafts'], ['human', 'answers and approves']],
+    version: {
+      eyebrow: 'Once per version · the first stage',
+      title: 'Version',
+      actors: [['ai', 'asks and writes the block'], ['human', 'answers']],
       sections: [
         ['What happens',
-          p('`/write-spec` does these steps:'),
+          p('`/write-spec` starts each version with its block in section 1 of `spec.md`, one question at a time:'),
+          ul([
+            'Name, such as `v1`',
+            'UI design: `yes`, or `no` for an app that is command-line only',
+            'In scope',
+            'Out of scope'
+          ]),
+          p('Each stage of the version gets all its input from the human before the next stage starts. Nothing is left for later.')],
+        ['The next version',
+          ul([
+            'One release ends a version. After it, `/write-spec` writes the block of the next version and sets the spec to `Draft`. The requirements of the earlier versions stay.',
+            'No going back: an approved stage does not open again for a new wish. While the version has no release, a new wish goes to `docs/unapproved-ideas.md`, for the next version.',
+            'Only a real fault, which makes the work wrong or impossible, comes back to the human, as one question.'
+          ])],
+        ['Enforced by',
+          ul([
+            '`release.py` writes the name of the version into `docs/releases.md`, and refuses a second release of a name.',
+            'The dashboard shows the stages of the version and marks the stage of the human. An app that is command-line only has no UI design stage.'
+          ])]
+      ]
+    },
+    spec: {
+      eyebrow: 'Once per version · the draft',
+      title: 'Spec draft',
+      actors: [['ai', 'interviews and drafts'], ['human', 'answers']],
+      sections: [
+        ['What happens',
+          p('`/write-spec` writes the whole spec as a draft (`Status: Draft`). It does these steps:'),
           ol([
-            'Asks one question at a time. In a draft or a review too, each message puts one open item to you. Inferred requirements and examples come at most 5 at a time. A question is short: one bullet for each option, and no report.',
+            'Asks one question at a time. A question is short: one bullet for each option, and no report.',
             'Gives each domain term one row in a glossary: the Term, its Meaning, and the words to Avoid. The design and the code use the Term.',
             'Writes each requirement as one statement in the Easy Approach to Requirements Syntax (EARS). A test can check the statement without the design.',
             'Gives each requirement a stable ID (`AREA-NNN` or `NFR-NNN`).',
-            'Lists the cases of each user scenario as acceptance examples (`EX-NNN`): first the most likely cases, in full, then the edge cases.',
+            'Lists the cases of each user scenario as acceptance examples (`EX-NNN`): first the most likely cases, in full, then the edge cases. An example decides nothing that its requirement does not say.',
             'Asks, for each external system, what the program must do when that system fails.',
-            'Marks the file `Status: Draft`.'
-          ]),
-          p('For an approved spec, it proposes each change first.')],
-        ['UI design',
-          p('For an app with a user interface (UI design `yes` in section 1 of the spec), `/write-ui` runs on the draft before the approval:'),
-          ol([
-            'Lists one screen for each place where a user does a task of a scenario.',
-            'Writes one plain HTML file for each screen in `docs/reference/ui/`, with no script and no link to another file.',
-            'Writes the requirements that a screen needs into the draft.',
-            'Writes the index `docs/reference/ui/ui.md` last.'
-          ]),
-          p('The human approves the spec and its screens together. With claude.ai, the screens can start on a design canvas. Without it, the human sees them on the dashboard.')],
+            'Writes the requirements that it infers and the examples into the draft. It does not review them in the chat.'
+          ])],
         ['Output',
           ul([
-            '`docs/spec.md`',
-            '`docs/reference/ui/`: the screens and `ui.md`, for an app with a user interface',
-            'The status becomes `Approved` when the human approves.',
+            '`docs/spec.md`, with the Status `Draft`',
             'The test session writes the tests from the requirements and examples of the spec. Each example gets a test.'
           ])],
         ['Enforced by',
           ul([
+            '`spec_coverage.py --consistency` fails when an approved spec still has an open question. Nothing is deferred.',
             'The runner denies each of its sessions the edit of `spec.md`. In chat, an approval is enough: no settings rule asks again.',
             'A milestone never changes the spec. The runner counts a milestone that changed it as not finished.',
-            '`spec_coverage.py --consistency` fails when an approved spec still has an open question. Nothing is deferred.',
-            'For a spec change, the human makes the edit and writes an Approval entry in the plan.'
+            'For a spec change in a milestone, the human makes the edit and writes an Approval entry in the plan.'
+          ])]
+      ]
+    },
+    ui: {
+      eyebrow: 'Once per version · only with a user interface',
+      title: 'UI design',
+      actors: [['ai', 'designs the screens'], ['human', 'answers']],
+      sections: [
+        ['What happens',
+          p('For an app with a user interface (UI design `yes` in section 1 of the spec), `/write-ui` runs on the draft when it has no open question:'),
+          ol([
+            'Lists one screen for each place where a user does a task of a scenario.',
+            'Writes one plain HTML file for each screen in `docs/reference/ui/`, with no script and no link to another file.',
+            'Writes the requirements that a screen needs into the draft.',
+            'Writes the index `docs/reference/ui/ui.md` last.',
+            'Commits, and gives the link of the spec review.'
+          ]),
+          p('With claude.ai, the screens can start on a design canvas. Without it, the human sees them on the dashboard. An app that is command-line only skips this stage.')],
+        ['Output',
+          ul([
+            '`docs/reference/ui/`: the screens and `ui.md`',
+            'New or changed requirements in the draft spec'
+          ])],
+        ['Rules',
+          ul([
+            'The dashboard shows each screen in a frame that runs no script.',
+            '`/write-ui` never sets the spec to `Approved`. The human approves the spec and its screens together, in the spec review.'
+          ])]
+      ]
+    },
+    specreview: {
+      eyebrow: 'Once per version · human approves',
+      title: 'Spec review',
+      actors: [['script', 'the dashboard shows the review'], ['human', 'reads and approves once']],
+      sections: [
+        ['What happens',
+          ol([
+            '`/write-spec` commits the draft and starts the dashboard.',
+            'It gives the link of the spec review and asks one question: does the human approve the whole spec?',
+            'The human reads the review and approves one time, in the chat.',
+            'The AI sets `Status` to `Approved` and commits, with no second question. A change goes into the draft, and the AI asks again.'
+          ])],
+        ['The review page',
+          p('The dashboard copies parts of `spec.md`, with no summary and no change of text:'),
+          ul([
+            'The version: what is in scope and what is out of scope',
+            'Each user scenario, with its actor and goal, and its functional requirements (the EARS text only)',
+            'The requirements with no scenario, under "Other"',
+            'The non-functional requirements (the EARS text only)',
+            'The screens, for an app with a user interface'
+          ]),
+          p('The examples are left out. An example decides nothing that its requirement does not say.')],
+        ['Enforced by',
+          ul([
+            '`spec_coverage.py --consistency` fails when an approved spec still has an open question.',
+            'The runner does not start while that check fails.'
           ])]
       ]
     },
     design: {
-      eyebrow: 'Once per change · human approves',
+      eyebrow: 'Once per version',
       title: 'Design',
-      actors: [['ai', 'designs and asks'], ['human', 'answers and approves'], ['script', 'checks the boundaries']],
+      actors: [['ai', 'designs and asks'], ['human', 'answers'], ['script', 'checks the boundaries']],
       sections: [
         ['What happens',
           p('`/write-design` reads the approved spec and applies a light version of Attribute-Driven Design 3.0. It also does this:'),
           ul([
             'Asks only what it cannot decide itself.',
+            'Reads the screens of the UI design, with no second approval.',
             'Draws one diagram of the components and their interfaces.',
             'Draws the data model as one Mermaid `erDiagram`, with the Terms of the glossary.',
             'Lists the module boundaries: which module can import which.',
@@ -544,13 +673,6 @@
             'Test design',
             'Open design questions'
           ])],
-        ['Gate',
-          p('The design is approved when both conditions are true:'),
-          ul([
-            'No decision is `Proposed`.',
-            'No design question is open.'
-          ]),
-          p('If the design needs a different requirement, `/write-design` proposes a spec change for approval. When the spec and the design disagree, the spec wins.')],
         ['Enforced by',
           ul([
             '`check.py` fails when the code imports across a module boundary that the design does not permit.',
@@ -562,22 +684,53 @@
           ])]
       ]
     },
+    designreview: {
+      eyebrow: 'Once per version · human approves',
+      title: 'Design review',
+      actors: [['script', 'the dashboard shows the review'], ['human', 'reads and approves once']],
+      sections: [
+        ['What happens',
+          ol([
+            'When no design question is open, `/write-design` commits the design and starts the dashboard.',
+            'It gives the link of the design review and asks one question: does the human approve the whole design?',
+            'The human approves one time, in the chat.',
+            'The AI sets each `Proposed` decision to `Decided` and commits, with no second question.'
+          ])],
+        ['The review page',
+          p('The dashboard copies parts of `design.md`, with no summary:'),
+          ul([
+            'The libraries: why and how each is used',
+            'The directory structure',
+            'The layers and the components',
+            'The data model, if any',
+            'The UI, if any',
+            'The external services, if any: the data that each gets and its cost'
+          ])],
+        ['Gate',
+          p('The design is approved when both conditions are true:'),
+          ul([
+            'No decision is `Proposed`.',
+            'No design question is open.'
+          ]),
+          p('If the design needs a different requirement, `/write-design` proposes a spec change as one question. When the spec and the design disagree, the spec wins.')]
+      ]
+    },
     plan: {
-      eyebrow: 'Once per change · human approves',
+      eyebrow: 'Once per version · no approval',
       title: 'Plan',
-      actors: [['ai', 'cuts the milestones'], ['human', 'approves the table']],
+      actors: [['ai', 'cuts the milestones and commits the plan'], ['human', 'starts the runner']],
       sections: [
         ['What happens',
           p('`/write-plan` does these steps:'),
           ol([
             'Stops unless the spec and the design are approved.',
             'Cuts thin milestones.',
-            'Proposes a model and an effort for each milestone.',
+            'Chooses a model and an effort for each milestone.',
             'Gives a milestone a human test only when it completes a user scenario that no tool can prove. It keeps the human tests few.',
-            'Shows the milestone table in chat.',
-            'After the human approves, writes the table and one block for each milestone.'
+            'Writes the table and one block for each milestone, and commits.',
+            'Gives the link of the plan on the dashboard.'
           ]),
-          p('A fix, however small, is one milestone.')],
+          p('The plan has no approval. Before the run, the human can change a model, an effort or a milestone in `plan.md`. The start of the runner is the go. A fix, however small, is one milestone.')],
         ['Output',
           p('`docs/plan.md`, with these parts:'),
           ul([
@@ -789,14 +942,6 @@
           ]),
           p('A table of the run, redrawn each second, shows the finished milestones, the one that runs now, and the planned ones in dark grey. A Total row gives the total time, and the last row a progress bar of the milestones done.'),
           p('Thus the base branch holds only commits that passed each check.')],
-        ['Dashboard',
-          p('`python scripts/dashboard.py --background` serves the state on a local page. `/project-init` starts it. It reads the files and git, and writes only `dashboard.html`, which git ignores.'),
-          ul([
-            'A left panel that folds: the project, Refresh, and the stages of the version, with the stage of the user marked',
-            'Each stage opens its page: the spec review and the design review (the text of the docs, copied with no summary), the plan, the build (blocked milestones, decisions and findings) and the release',
-            'Links: the unapproved ideas, the project (the trace of each requirement and a map of the code), the older versions, and the spec, the design and the plan in a new tab'
-          ]),
-          p('A review stage opens with a second panel that lists its parts. Refresh reads the files again and puts the new content in place. Outside the reviews, the page names an ID with its kind and its file, such as "requirement PAY-001 in spec.md".')],
         ['Human test',
           p('Some milestones have a Human test entry in the plan. For such a milestone, the runner does these steps after the merge:'),
           ol([

@@ -2,8 +2,10 @@
 name: write-spec
 description: >-
   Interview users to build or revise a software requirements specification from
-  their business goals and tasks. Use for vague app ideas, requirements
-  discovery, user interviews, specification gaps, or requests to build a spec.
+  their business goals and tasks. Starts each version with its block in section 1
+  (name, UI design, scope), writes the whole draft, then hands it to one review on the
+  dashboard and one approval. Use for vague app ideas, requirements discovery, user
+  interviews, specification gaps, the next version, or requests to build a spec.
   Use usage-centered elicitation, one question at a time, EARS syntax, stable
   requirement IDs, and concrete acceptance examples. Preserve existing approved
   requirements. Do not use for implementation, architecture, or a fix of behavior the
@@ -26,7 +28,8 @@ project has no existing spec format.
 
 1. Read the request, prior answers, and relevant supplied documents.
 2. Read project instructions and the existing spec, workflow, and glossary.
-3. Identify whether this is a new spec, a resumed interview, or a proposed amendment.
+3. Identify whether this is a new spec, a resumed draft, the next version, or a fault in an
+   approved spec (see "Start from the version").
    Read `docs/unapproved-ideas.md` when it exists. An idea there is evidence of intent, not a
    requirement: take one up only when the user asks, and interview it like any other request.
 4. Use the existing spec path. Otherwise, use `docs/spec.md` in the stated project.
@@ -36,25 +39,48 @@ Use files and observation to establish facts. Reserve user questions for intent,
 priorities, domain rules, trade-offs, and facts the available evidence cannot establish.
 Do not inspect unrelated user data. Request a relevant, redacted example when needed.
 
-Preserve the project's ID convention, EARS syntax, and approval rules. For an
-approved spec, propose a requirement change before applying it. Do not treat
+Preserve the project's ID convention, EARS syntax, and approval rules. Do not treat
 permission to draft a spec as approval of its requirements. When the user approves in
 the chat, edit `docs/spec.md` at once. Do not ask again: no settings rule asks before
 that edit.
 
+## Start from the version
+
+Section 1 of `docs/spec.md` defines the version that the spec builds: its Name, UI design (`yes`,
+or `no` for an app that is command-line only), In scope and Out of scope. It comes first, before
+any scenario. The stages of a version run in order (`docs/workflow.md`), and each stage gets all
+its input from the user before the next one starts.
+
+- **A new spec:** ask for the entries of section 1, one question at a time. Propose `v1` as the
+  Name.
+- **An approved spec whose version has a release** (its Name has a row in `docs/releases.md`):
+  the next version starts. Write a new block in section 1, with the next name (such as `v2`) and
+  the scope of the user's request, and set `Status` to `Draft`. Keep the requirements of the
+  earlier versions: the draft adds, changes or withdraws them by the rules below.
+- **An approved spec whose version has no release:** there is no going back. Do not open the
+  approved spec again for a new wish. Write the wish in `docs/unapproved-ideas.md`, in the user's
+  words, tell the user that it goes into the next version, which starts after the release of this
+  one, and stop.
+- **A real fault in an approved spec:** a requirement that makes the work wrong or impossible,
+  such as two requirements that disagree, or a result that no build can give. Put it to the user
+  as one question: the requirement in full, the fault, and the change that you propose. After the
+  approval, edit the spec and keep `Status` as `Approved`.
+
 ## Put decisions to the user
 
-These rules hold in every run: an interview, a draft, and a review. An open item is anything
-that needs the user's answer: a question, a decision, an inferred requirement to confirm, or an
-acceptance example to review.
+These rules hold in every run. An open item is a question or a decision that needs the user's
+answer. The requirements that you infer and the acceptance examples are not open items: write
+them into the draft (an inferred requirement has the Status `Proposed`). The user reviews the
+requirements with the whole spec on the dashboard, and the review leaves the examples out. Do not
+list them in the chat for review.
 
 While open items remain, each message puts one of them to the user, then waits. The message takes
 the form that `CLAUDE.md` gives a message with a question (Communication and reporting):
 
-- One item is one question or decision, or at most 5 inferred requirements or examples of one
-  topic. Ask one question about it.
+- One item is one question or decision. Ask one question about it.
 - When the items are a known list, give the item its place ("Item 3 of 14").
-- After a draft, the line on what changed gives counts. The other items stay in the spec.
+- The line on what you recorded gives counts, such as "Added 4 requirements and 9 examples to the
+  draft".
 
 ## Run an adaptive interview
 
@@ -119,7 +145,9 @@ List the cases of each user scenario as acceptance examples: a concrete input or
 its expected result. Start with the most likely cases and cover them in full: each usual path
 of the scenario. Then add the edge cases: boundaries, invalid or missing input, duplicates, and
 failures. Write one case in one example, because each example gets its own test. Do not invent
-an expected result. When a case has no answer yet, ask the user.
+an expected result: it follows from a requirement. An example decides nothing that its
+requirement does not say. When no requirement gives the result of a case, ask the user that one
+decision, and write the answer as a requirement.
 
 The requirements and the acceptance examples are the tests designed from the spec:
 `/write-tests` later turns them into code without reading the code. So write each
@@ -130,9 +158,6 @@ add an example with invented data and link the requirement to it. Avoid words a 
 cannot check, such as "clear", "fast", or "easy". Name no routes, modules, or screen
 internals; those belong to the design.
 
-Ask the user or appropriate domain owner to review the expected results.
-
-Restate a small, coherent part when enough evidence exists. Ask what is wrong or missing.
 Record corrections and continue from unresolved concerns. Do not restart settled discussion.
 
 ## Build the spec incrementally
@@ -173,7 +198,7 @@ Review substance before wording:
 - Check that scenarios cover the agreed scope, including relevant roles and failure paths.
 - Check terminology, consistency, unique IDs, and unresolved conflicts. Each domain term has a
   glossary row, and the spec uses no word of an Avoid column.
-- Check that acceptance examples have domain-reviewed expected results.
+- Check that the expected result of each acceptance example follows from a requirement.
 - Check that each user scenario has examples for its most likely cases and for its edge cases.
 - Check that every requirement states a result a test can observe.
 - Identify material unknowns that would change scope, behavior, or acceptance.
@@ -187,11 +212,18 @@ Stop the interview when the next stage has enough confirmed information and no
 unresolved decision would materially change it. Do not use a numerical confidence
 score, fixed question quota, or the presence of template headings as the completion test.
 
-Present the spec for human review, with its main decisions. Close what is still open by the rules
-of "Put decisions to the user". Record approval only when the user gives it for the actual
-contents. Do not repeat confirmation requests for decisions already approved. Report a draft
-honestly if approval is absent. Do not start architecture, planning, coding, or dependency
-installation. For an app with a user interface (UI design `yes`), the screens come before
-the approval: when the draft has no open question, the next step is `/write-ui`, and the
-user approves the spec with its screens. After approval, tell the user the next step is
-`/write-design`.
+Then finish in this order. Do not start architecture, planning, coding, or dependency
+installation.
+
+1. **UI design.** For an app with a user interface (UI design `yes`) with no
+   `docs/reference/ui/ui.md` for this version, the screens come before the review: tell the user
+   that the next step is `/write-ui`, and stop. It hands the draft back to the review.
+2. **Spec review.** When `docs/spec.md` changed, commit it with the message
+   `Spec draft of <version name>`. Run `python scripts/dashboard.py --background`: it starts the
+   dashboard, or finds the one that runs, and prints its link. Give the user the link with `#spec-review` at its end, and ask one
+   question: does the user approve the whole spec as the review shows it?
+3. **Approval.** When the user approves, set `Status` to `Approved` and commit `docs/spec.md`
+   with the message `Spec of <version name> approved`, with no second question. A change that
+   the user asks for instead goes into the draft: make it, commit it, and ask again. Never treat
+   silence as approval, and never set `Approved` for a spec that the user did not approve.
+4. Tell the user the next step: `/write-design`.

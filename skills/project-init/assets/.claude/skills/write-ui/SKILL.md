@@ -100,5 +100,8 @@ Canvas: <the link of the canvas, or "none">.
    runs, and prints its link.
 3. Tell the user, in three lines: the screens and the requirements that the step added or changed;
    the link of the spec review, which is the printed link with `#spec-review` at its end; and the
-   next step: read the spec review with its screens, and approve the whole spec once. Never set `Status` to `Approved` yourself. Do not start the
-design, the plan or the code.
+   next step: read the spec review with its screens, and approve the whole spec once.
+
+Never set `Status` to `Approved` yourself. When the user approves or asks for a change in this
+session, start `/write-spec`: it records the approval, or puts the change into the draft. Do not
+start the design, the plan or the code.
