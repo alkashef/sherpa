@@ -110,12 +110,12 @@ Never mark a test, benchmark, compatibility check, or prototype as successful un
 
 ## Match the modules to the design
 
-When the user approves the design, compare its languages, components and folders with the modules of the project: the files in `.claude/rules/` and the `paths:` globs at their top.
+Before the design review, compare the languages, components and folders of the design with the modules of the project: the files in `.claude/rules/` and the `paths:` globs at their top. The user approves the modules with the design, in one approval, so do not ask about them on their own.
 
 1. Find the builder of the `project-init` skill: `build_instance.py` in the `scripts/` folder of that skill (for example `~/.claude/skills/project-init/scripts/`). The skill is installed for the user, not in the project. If you cannot find it, ask the user for its folder.
-2. Run `python <builder> --list-modules` and show its table as it is: `No. | Module | Section | Details`. Mark the modules that the project has.
-3. Propose, by number, each module that the design needs and the project lacks, and the globs of each rules file that do not match the folders of the design. The user approves.
-4. Run `python <builder> . --add <module> ...`. It adds the rules file, the config files and the folders of each module, and keeps every existing file. Then edit the `paths:` globs to the real folders.
+2. Run `python <builder> --list-modules`. It prints the table of the modules: `No. | Module | Section | Details`.
+3. Write the table "Rules modules" of `docs/design.md`: one row for each module that the design needs, the ones that the project has and the ones that it lacks, with its rules file and the globs that match the folders of the design. Add a module only for a language, a component or a folder that the design names. The design review shows this table.
+4. After the user approves the design, run `python <builder> . --add <module> ...` for each row whose rules file the project does not have. It adds the rules file, the config files and the folders of each module, and keeps every existing file. Then set the `paths:` globs of each rules file to its row, and commit with the design, with no second question.
 
 ## Finish at the design boundary
 

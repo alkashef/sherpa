@@ -41,6 +41,7 @@ DECISIONS = "| DEC-002 | Proposed | Store payments in SQLite | PAY-001 needs a s
 TEST_DESIGN = "| PAY-001, PAY-002 | unit | pytest | a database file in a temporary folder |\n"
 BOUNDARIES = "| `src/pay.py` | none |\n| `src/clock.py` | none |\n"
 LIBRARIES = "| Flask | A small web server. | Serves the pages. |\n"
+MODULES = "| `python` | `.claude/rules/python.md` | `src/**/*.py`, `tests/**/*.py` |\n"
 COMPONENTS = "```mermaid\nflowchart LR\n  Browser --> web\n```\n\n- **web** shows the pages.\n"
 PLAN_ROWS = (
     "| **M1** Pay | Records a payment | sonnet | low | no | blocked |\n"
@@ -125,6 +126,7 @@ def write_design(design: Path) -> None:
     insert_after(design, "| Requirement | Level |", TEST_DESIGN)
     insert_after(design, "| Module | May import |", BOUNDARIES)
     insert_after(design, "| Library | Why |", LIBRARIES)
+    insert_after(design, "| Module | Rules file |", MODULES)
     owns = "what it does and what it owns.\n\n"
     replace_in(design, f"{owns}TBD", owns + COMPONENTS)
 
@@ -286,10 +288,15 @@ def test_the_spec_review_copies_the_scenarios_requirements_and_screens(project: 
     assert "Trigger" not in text
 
 
-def test_the_design_review_shows_libraries_folders_components_and_ui(project: Sandbox) -> None:
+def test_the_design_review_shows_libraries_folders_modules_components_and_ui(
+    project: Sandbox,
+) -> None:
     review = view_of(page_html(project), "design-review")
     text = visible(review)
-    assert "Libraries Directory structure Layers and components UI Design review: v1" in text
+    parts = "Libraries Directory structure Rules modules Layers and components UI"
+    assert f"{parts} Design review: v1" in text
+    # The user approves the rules modules with the design: there is no second approval.
+    assert "Module Rules file Paths python .claude/rules/python.md src/**/*.py" in text
     assert "Library Why How it is used Flask A small web server. Serves the pages." in text
     assert "<td><code>src/</code></td><td>All source code.</td>" in review
     assert "<pre class='md-source'>```mermaid\nflowchart LR\n  Browser --&gt; web\n```" in review

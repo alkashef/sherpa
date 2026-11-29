@@ -603,6 +603,12 @@ def test_the_skills_show_the_module_table_of_the_builder() -> None:
     # One owner for the table of the modules: build_instance.py --list-modules (USER-19).
     assert "--list-modules" in skill_text("write-design")
     assert "--add <module>" in skill_text("write-design")
+    # The user approves the modules with the design, in one approval, on the design review.
+    assert "The user approves the modules with the design, in one approval" in (
+        skill_text("write-design")
+    )
+    design = (bi.assets_dir() / "docs" / "design.md").read_text(encoding="utf-8")
+    assert "| Module | Rules file | Paths |" in design
     project_init = (bi.assets_dir().parent / "SKILL.md").read_text(encoding="utf-8")
     assert "--list-modules" in project_init
     assert "| `python` |" not in project_init

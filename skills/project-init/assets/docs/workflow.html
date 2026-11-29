@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="24087479ce366eb5539894e475c4c7e819e6d46c7640fef1c952790c5d8e3603">
+<meta name="workflow-md-sha256" content="f369880673d2227583666191b9987c39b255891f1ac89dc907171770d31de112">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -667,7 +667,7 @@
           p('`docs/design.md`, with these sections:'),
           ul([
             'Decisions (`DEC-NNN`)',
-            'Architecture, with the diagram, the module boundaries, the libraries and the external services',
+            'Architecture, with the diagram, the module boundaries, the libraries, the external services and the rules modules',
             'Data model, with the `erDiagram`',
             'Interfaces',
             'Test design',
@@ -694,13 +694,14 @@
             'When no design question is open, `/write-design` commits the design and starts the dashboard.',
             'It gives the link of the design review and asks one question: does the human approve the whole design?',
             'The human approves one time, in the chat.',
-            'The AI sets each `Proposed` decision to `Decided` and commits, with no second question.'
+            'The AI sets each `Proposed` decision to `Decided`, adds the rules modules that the project lacks, and commits, with no second question.'
           ])],
         ['The review page',
           p('The dashboard copies parts of `design.md`, with no summary:'),
           ul([
             'The libraries: why and how each is used',
             'The directory structure',
+            'The rules modules that the project needs: the rules file of each and the folders that it covers',
             'The layers and the components',
             'The data model, if any',
             'The UI, if any',

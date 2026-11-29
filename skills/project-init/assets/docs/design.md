@@ -62,6 +62,16 @@ external service.
 | Service | Data it gets | Cost |
 | --- | --- | --- |
 
+### 2.7 Rules modules
+
+The modules of `/project-init` that the project needs (`build_instance.py --list-modules`): for
+each, its rules file in `.claude/rules/` and the folders that the file covers (the `paths:` globs
+at its top). The user approves this table with the design. Then `/write-design` adds each module
+that the project does not have yet, and sets the globs.
+
+| Module | Rules file | Paths |
+| --- | --- | --- |
+
 ## 3. Data model
 
 One Mermaid `erDiagram`: each entity, with its typed attributes, and the relationships between
