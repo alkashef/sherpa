@@ -81,7 +81,7 @@ Fewer stops of a run, so that the user is not asked when the answer is clear (th
 
 ### 12. RUN-21
 
-Fewer stops of a run (the same objective). In unison M8, a build session blocked for a test whose expected order went against DEC-055, and the user approved the change of the test. meas3 M34 stopped for a fault of a test too. Proposal in Part 2, section E, of `unapproved-ideas.md`: a build session that finds a test that goes against the spec or a `Decided` decision writes a `TESTFAULT:` line; the runner gives it to a test session, which does not see the code and may change only that test; then the build goes on. The runner blocks only when the test session does not agree. Waits for the user's approval. With RUN-20, for the same reasons.
+Fewer stops of a run (the same objective). In unison M8, a build session blocked for a test whose expected order went against DEC-055, and the user approved the change of the test. meas3 M34 stopped for a fault of a test too. Proposal in Part 2, section E, of `unapproved-ideas.md`: a build session that finds a test that goes against the spec or a `Decided` decision writes a `TESTFAULT:` line; the runner gives it to a test session, which does not see the code and may change only that test; then the build goes on. The runner blocks only when the test session does not agree. Approved by the user on November 29, 2026, as proposed (Part 1 of `unapproved-ideas.md`). With RUN-20, for the same reasons.
 
 ### 13. E1
 

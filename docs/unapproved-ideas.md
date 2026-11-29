@@ -112,6 +112,13 @@ Step 6, the last step of that build, ended on November 29, 2026.
    blocks only for a finding that is left. It changes the runner, `docs/workflow.md`, its page
    and the README, with tests. Built after the unison run (B3), before E1 (row 11 of
    `docs/status.md`).
+2. **RUN-21: a test fault goes to a test session, not to the user.** Approved by the user on
+   November 29, 2026, as proposed in Part 2, section E. A build session that finds a test that
+   goes against the spec or a `Decided` decision writes a `TESTFAULT:` line (the test, the rule
+   that it breaks). The runner gives it to a test session, which does not see the code and may
+   change only that test; then the build goes on. The runner blocks only when the test session
+   does not agree. It changes the runner, the build prompt, `docs/workflow.md`, its page and the
+   README, with tests. Built with RUN-20 (row 12 of `docs/status.md`).
 
 ### Decided with no work
 
@@ -381,7 +388,8 @@ RUN-21 of `docs/status.md`.
   that is left. The first block of M6 changed the words of DEC-053, so it still blocks. Cost: up to
   two sessions more for such a milestone, against hours of waiting. Risk: a repair that the user
   would not have chosen; the git history and the review record it.
-- **RUN-21: a test that goes against the spec or a decision stops the run.** In unison M8, the
+- **RUN-21: a test that goes against the spec or a decision stops the run.** Approved on
+  November 29, 2026, as proposed (Part 1). In unison M8, the
   build session found a test whose expected order went against DEC-055 and blocked, as it must; the
   run waited 9 hours, and the user approved the change of the test. RUN-12 runs a test session only
   after the approval. Proposal: the build session writes a `TESTFAULT:` line (the test, the rule
