@@ -129,6 +129,12 @@ Step 6, the last step of that build, ended on November 29, 2026.
    replaced by the test above"), and the test session changes those tests. It changes
    `/write-plan`, `/write-tests`, `docs/workflow.md` and its page if they name the entry, with
    tests. Built with RUN-20 and RUN-21 (row 13 of `docs/status.md`).
+4. **RUN-23: an older test that failed before the milestone is not the milestone's fault.**
+   Approved by the user on November 29, 2026, as proposed in Part 2, section E. When an older
+   test fails, the runner runs it again on the base commit. If it fails there too, the runner
+   stops with "a failure from before: plan a fix milestone", and blames neither the test writer
+   nor the build session. It changes the runner, `docs/workflow.md`, its page and the README,
+   with tests. Built with RUN-20 to RUN-22 (row 14 of `docs/status.md`).
 
 ### Decided with no work
 
@@ -428,7 +434,8 @@ review found are repairs of C1 (`docs/status.md`).
   line "Changed because its requirement changed (...): `test_...` is replaced by the test above"
   to M34 to M37, and those ran with no block. Proposal: `/write-plan` adds such a line for each
   older test whose requirement or decision the milestone changes.
-- **RUN-23: an older test that failed before the milestone is not the milestone's fault.** In M30
+- **RUN-23: an older test that failed before the milestone is not the milestone's fault.**
+  Approved on November 29, 2026, as proposed (Part 1). In M30
   an older browser test failed 3 of 3 times on the commit of M29; in M27 one passed alone and
   failed under the load of the whole suite. Proposal: when an older test fails, the runner runs it
   again on the base commit; if it fails there too, the runner stops with "a failure from before:
