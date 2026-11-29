@@ -34,7 +34,7 @@ Last update: November 29, 2026. The section after the table says what each step 
 | 15 | RUN-24 | `opus`, medium | done |
 | 16 | RUN-25 | `opus`, high | - |
 | 17 | RUN-26 | `opus`, high | - |
-| 18 | RUN-27 | `opus`, medium | - |
+| 18 | RUN-27 | `opus`, medium | done |
 | 19 | Run metrics | `opus`, high | done |
 | 20 | E1 | `opus`, high | - |
 | 21 | E2 | `opus`, medium | - |
@@ -112,7 +112,7 @@ Shorter runs. In meas3 M27 the whole suite ran four times for one commit (the wr
 
 ### 18. RUN-27
 
-Fewer stops of a run. In meas3 M30, the first build session got "Connection error" for 50 minutes and ended with `API Error: Connection refused`, which used up the one retry. When the last line of a session's output starts with `API Error:`, the runner waits and runs the try again without counting it: at most 3 times, after 1, 5 and 15 minutes; a longer outage still stops the run. Approved by the user on November 29, 2026, with that limit (Part 1 of `unapproved-ideas.md`). Built with RUN-20 to RUN-26, after B3 and before E1.
+Fewer stops of a run. In meas3 M30, the first build session got "Connection error" for 50 minutes and ended with `API Error: Connection refused`, which used up the one retry. When the last line of a session's output starts with `API Error:`, the runner waits and runs the try again without counting it: at most 3 times, after 1, 5 and 15 minutes; a longer outage still stops the run. Approved by the user on November 29, 2026, with that limit. Built on November 29, 2026, in the runner, with a test.
 
 ### 19. Run metrics
 

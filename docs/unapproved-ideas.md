@@ -91,6 +91,7 @@ The approved changes are built. Their first text is in the git history of this f
 | 58 | The rules modules in the one approval of the design: `/write-design` writes the table "Rules modules" of `design.md` (module, rules file, paths) before the design review, the review shows it, and after the approval `/write-design` adds the missing modules with `--add` and sets the globs, with no second question | The user's answer on November 29, 2026 |
 | 59 | The plan names the older tests that a changed requirement replaces (RUN-22): `/write-plan` adds a line "Changed because its requirement changed (<ID>, <date>): <older test> is replaced by <new test>" to Tests first, and `/write-tests` changes those tests | RUN-22, approved on November 29, 2026 |
 | 60 | Rules of Playwright in `/write-tests` (RUN-24): `expect(...)`, which waits; a locator scoped to its region; one browser context for each profile; no `networkidle` or `wait_for_timeout`; only the argument types of the docs | RUN-24, approved on November 29, 2026 |
+| 61 | A network outage does not use up the retry (RUN-27): a try whose last line starts with `API Error:` runs again without counting, after 1, 5 and 15 minutes | RUN-27, approved on November 29, 2026 |
 
 One real run followed on November 21, 2026 (README, "Checked in real Claude Code sessions"). It
 proved the condition of the user's decision on rank 3: a `claude -p` session runs the built-in
@@ -142,12 +143,6 @@ Step 6, the last step of that build, ended on November 29, 2026.
    when the staged tree and the installed versions give the same hash. It changes `check.py`,
    the hook, `docs/workflow.md`, its page and the README, with tests. Built with RUN-20 to
    RUN-25 (row 17 of `docs/status.md`).
-6. **RUN-27: a network outage does not use up the retry.** Approved by the user on November 29,
-   2026, with the recommended limit. When the last line of a session's output starts with `API
-   Error:`, the runner waits and runs the try again without counting it: at most 3 times, after
-   1, 5 and 15 minutes. A longer outage still stops the run. It changes the runner,
-   `docs/workflow.md`, its page and the README, with tests. Built with RUN-20 to RUN-26 (row 18
-   of `docs/status.md`).
 
 ### Decided with no work
 

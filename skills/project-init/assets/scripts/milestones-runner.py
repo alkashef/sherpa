@@ -315,6 +315,11 @@ REFRESH_SECONDS: Final = 1.0
 TIMEOUT_EXIT_CODE: Final = 124  # the exit code of a session the runner cut off (as GNU timeout)
 CHECK_TIMEOUT_SECONDS: Final = 30 * 60  # the longest run of one command of the runner's own checks
 KILL_WAIT_SECONDS: Final = 30  # how long the runner waits for the output after it stops a tree
+# RUN-27: a session that ends with an API error (a network outage) is tried again without counting
+# the try, after each of these waits; then it counts as usual.
+OUTAGE_WAITS_SECONDS: Final = (60, 5 * 60, 15 * 60)
+OUTAGE_WAITS_VARIABLE: Final = "SHERPA_OUTAGE_WAITS"  # seconds such as "0,0,0", for the tests
+API_ERROR: Final = "API Error:"  # how claude starts its last line when the API did not answer
 OUTCOME_DONE: Final = "done"
 OUTCOME_FAILED: Final = "failed"
 OUTCOME_BLOCKED: Final = "blocked"
@@ -3464,6 +3469,42 @@ def approved_findings(session: Session, row: Row, decision: Sequence[str]) -> tu
     return tuple(line[line.index("FINDING:") :].strip() for line in blocked if "FINDING:" in line)
 
 
+def outage_line(lines: Sequence[str]) -> str | None:
+    """Return the last line of a session's output when it is an API error, else None."""
+    last = next((line.strip() for line in reversed(lines) if line.strip()), "")
+    return last if last.startswith(API_ERROR) else None
+
+
+def outage_waits() -> tuple[float, ...]:
+    """Return the waits before each try after an API error (SHERPA_OUTAGE_WAITS for the tests)."""
+    given = os.environ.get(OUTAGE_WAITS_VARIABLE, "")
+    try:
+        return tuple(float(part) for part in given.split(",")) if given else OUTAGE_WAITS_SECONDS
+    except ValueError:
+        return OUTAGE_WAITS_SECONDS
+
+
+def waited_outage(
+    session: Session, running: Running, run: ClaudeRun | None, waits: list[float]
+) -> str:
+    """Wait after a failed try that ended with an API error, and return the reason for the next try.
+
+    Returns an empty string, and waits for nothing, when the try did not fail (run None), did not
+    end with an API error, or no wait is left. Each call takes the next wait from `waits`.
+    """
+    outage = outage_line(run.lines) if run is not None else None
+    if outage is None or not waits:
+        return ""
+    wait = waits.pop(0)
+    session.console.say(
+        f"{milestone_at_start(running.row.id)}: {outage} The same try runs again in "
+        f"{wait / 60:.0f} minutes; it does not count as a retry.",
+        "yellow",
+    )
+    time.sleep(wait)
+    return f"the session ended with an API error ({outage})."
+
+
 def run_attempts(
     session: Session,
     running: Running,
@@ -3474,14 +3515,21 @@ def run_attempts(
 
     A try that did not finish is repeated, as a resume, up to `--retries` times. The prompt of
     the new try gets the reason of the verdict. The table shows a retry in the Result column of
-    the running row.
+    the running row. A try that ended with an API error (RUN-27) is repeated without counting,
+    after each wait of outage_waits(), so that a network outage does not use up the retries.
     """
-    number, reason = 1, ""
+    number, reason, waits = 1, "", list(outage_waits())
     running.attempt = number
     while True:
         attempt = Attempt(number, resume, session.options.timeout_minutes * 60, reason)
         with LiveTable(session.console, lambda: current_table(session)):
             run, verdict = try_once(attempt)
+        outage = waited_outage(
+            session, running, run if verdict.outcome == OUTCOME_FAILED else None, waits
+        )
+        if outage:
+            resume, reason = True, outage
+            continue
         if verdict.outcome != OUTCOME_FAILED or number > session.options.retries:
             return run, verdict
         number, resume, reason = number + 1, True, verdict.reason

@@ -725,6 +725,20 @@ def test_a_session_that_did_not_finish_is_tried_again_with_the_reason(planned: S
     assert retry.index("A previous session worked on this milestone") < retry.index(reason)
 
 
+def test_a_network_outage_does_not_use_up_the_retries(planned: Sandbox) -> None:
+    # RUN-27: in a real run, a network outage ended the build session with an API error, and
+    # that used up its one retry.
+    planned.env["FAKE_CLAUDE_STATE"] = "outage"
+    planned.env["SHERPA_OUTAGE_WAITS"] = "0"
+    code, output = run_runner(planned, "--retries", "0", "--end", "1")
+    assert code == 0, output
+    assert "API Error: Connection refused (ECONNREFUSED) The same try runs again" in output
+    assert "it does not count as a retry" in output
+    assert kinds(planned) == ["test M1", "build M1", "build M1", "review M1"]
+    again = sessions(planned)[2]["prompt"]
+    assert "the session ended with an API error (API Error: Connection refused" in again
+
+
 def test_resume_continues_with_the_build_session(planned: Sandbox) -> None:
     planned.env["FAKE_CLAUDE_STATE"] = "retry"
     code, output = run_runner(planned, "--retries", "0", "--end", "1")

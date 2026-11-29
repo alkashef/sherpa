@@ -33,6 +33,8 @@ test session works in the folder of the test writer, which has no git.
                      it changes the code, commits nothing, and reports a `BLOCKED:` line; the
                      retest session after the approval changes nothing
     "retry"          the first build session of a milestone does nothing; a later one finishes it
+    "outage"         the first build session of a milestone ends with an API error and exit code
+                     1, as claude does when the network is down; a later one finishes it
     "tamper"         the build session also changes the test that the test session wrote
     "spec"           the build session also changes docs/spec.md
     "decided"        the first build session of a milestone also changes the Decision of the
@@ -336,6 +338,9 @@ def act_build(call: Call) -> int:
     number = call.number
     if call.state == "retry" and call.earlier == 0:
         return 0
+    if call.state == "outage" and call.earlier == 0:
+        sys.stdout.write("API Error: Connection refused (ECONNREFUSED)\n")
+        return 1
     write_code(number)
     if waits_for_approval(call, "blocked-build"):
         return block(number)
