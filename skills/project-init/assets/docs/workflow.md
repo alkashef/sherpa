@@ -93,6 +93,8 @@ gives the total time, and the last row a progress bar of the milestones done.
 Logs and timings go to `.claude/logs/`: `timings.csv` has a row for each run of a milestone, and `sessions.csv` a row for each session, with its kind, its time and its tokens (input, cache write, cache read and output, with its subagents). The Build page of the dashboard turns them into a table of each milestone: its sessions, its tokens, and the share of its time in the order of a run (tests, build, reviews, repairs), the runner's own checks, and the wait for your approval. A list under the table says what each column means. It needs a clean git tree (except with `--resume`) and a
 branch that pushes to a remote.
 
+Do not edit the project in a chat while the runner works. The edit goes into the tree of a running session. The runner writes its process ID to `.claude/logs/runner.lock`. A hook before each edit refuses the edit while that process runs. The sessions of the runner can edit.
+
 Each session starts with permission prompts off. Its guard rails are the rules in
 `.claude/settings.json`: a `deny` rule always refuses, and an `ask` rule refuses when nobody can
 answer. The runner also denies each session the edit of `docs/spec.md`. Deny rules also block the usual commands that read `config/.env`, which holds the real

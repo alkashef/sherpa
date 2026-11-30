@@ -95,6 +95,7 @@ The approved changes are built. Their first text is in the git history of this f
 | 62 | One more repair before the last review blocks (RUN-20): the first time that the last review finds a blocking finding, the finding goes to one more repair session and one more last review; when the repair rejects it, or that review still finds it, the milestone is blocked. Not after an approval (RUN-08) | RUN-20, approved on November 29, 2026 |
 | 63 | A test fault goes to a test session, not to the user (RUN-21, wider): a build session that finds a test that goes against the spec or a `Decided` decision, or that no right code can pass, undoes each change made only to fit it and reports a `TESTFAULT:` line; the runner gives it to a test session (`test-fault`), which changes the test only when it agrees, and runs the build again; the milestone is blocked only when the test session disagrees or the second build finds a test fault again | RUN-21, approved and widened on November 29, 2026 |
 | 64 | A failure from before is not the milestone's fault (RUN-23): when an older test fails after a test session, the runner runs the older tests again in a worktree of the commit before the session; when one fails there too, the run stops and asks for a fix milestone, and the writer gets no round of repair for it | RUN-23, approved on November 29, 2026 |
+| 65 | No edit of the project while the runner works (RUN-25): the runner writes its process ID to `.claude/logs/runner.lock` and deletes it when it stops; a Claude Code hook before each edit runs `check.py --before-edit`, which refuses the edit while that process lives, except for the runner's own sessions (`SHERPA_RUNNER`); `/sherpa` runs `check.py --runner` first | RUN-25, approved on November 29, 2026 |
 
 One real run followed on November 21, 2026 (README, "Checked in real Claude Code sessions"). It
 proved the condition of the user's decision on rank 3: a `claude -p` session runs the built-in
@@ -111,12 +112,7 @@ dashboard is on a design canvas of the user's claude.ai account ("sherpa dashboa
 
 Step 6, the last step of that build, ended on November 29, 2026.
 
-1. **RUN-25: no edit of the project while the runner works.** Approved by the user on November
-   29, 2026, as proposed in Part 2, section E. The runner writes `.claude/logs/runner.lock` with
-   its process ID, and `/sherpa` and the skills refuse to edit while that process lives. It
-   changes the runner, the project skills, `docs/workflow.md`, its page and the README, with
-   tests. Built with RUN-20 to RUN-24 (row 16 of `docs/status.md`).
-2. **RUN-26: the hook does not run the whole suite again on the same files.** Approved by the
+1. **RUN-26: the hook does not run the whole suite again on the same files.** Approved by the
    user on November 29, 2026, with the recommended guard. After a full pass, `check.py` saves one
    hash of the tree that it tested (`git write-tree`) and of the installed versions (`pip
    freeze`, and `npm ls --all` when the project has `package.json`). The hook skips pytest only

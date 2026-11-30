@@ -6,6 +6,13 @@
 root=$(cd "$(dirname "$0")/.." && pwd)
 name="{{PROJECT_NAME}}"
 
+# Before an edit, start no Python when the runner does not work, or for a session of the runner.
+if [ "$1" = "--before-edit" ]; then
+  lock="$root/.claude/logs/runner.lock"
+  [ -f "$lock" ] || exit 0
+  [ -n "$SHERPA_RUNNER" ] && [ "$SHERPA_RUNNER" = "$(tr -d '\r\n' < "$lock")" ] && exit 0
+fi
+
 # Print a path in this shell's form (Git Bash on Windows turns C:\x into /c/x).
 shell_path() {
   if command -v cygpath >/dev/null 2>&1; then cygpath -u "$1"; else printf '%s\n' "$1"; fi
@@ -39,8 +46,8 @@ if [ -z "$python" ]; then
   done
 fi
 if [ -z "$python" ]; then
-  # After an edit, say nothing: the pre-commit hook reports it.
-  [ "$1" = "--edited" ] && exit 0
+  # Around an edit, say nothing: the pre-commit hook reports it.
+  [ "$1" = "--edited" ] || [ "$1" = "--before-edit" ] && exit 0
   echo "No Python found for the checks. Create the conda environment $name (README, Setup)." >&2
   exit 2
 fi

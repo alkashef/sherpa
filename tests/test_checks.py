@@ -5,8 +5,12 @@ These run the real ruff and mypy from this repository's environment against a bu
 
 import importlib.util
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
 
@@ -62,6 +66,70 @@ def load_check() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.fixture
+def runner_pid() -> Iterator[int]:
+    """Give the process ID of a process that stands in for a runner that works."""
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    yield child.pid
+    child.kill()
+    child.wait()
+
+
+def write_lock(folder: Path, pid: int) -> None:
+    """Write the runner's lock of a project, as the runner does while it runs."""
+    lock = folder / ".claude" / "logs" / "runner.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text(f"{pid}\n", encoding="utf-8")
+
+
+def ended_pid() -> int:
+    """Return the process ID of a process that ended."""
+    child = subprocess.Popen([sys.executable, "-c", ""])
+    child.wait()
+    return child.pid
+
+
+def check_only(folder: Path) -> Path:
+    """Give a folder only the project's scripts/check.py, as for the checks of the runner's lock."""
+    (folder / "scripts").mkdir()
+    shutil.copy(bi.assets_dir() / "scripts" / "check.py", folder / "scripts" / "check.py")
+    return folder
+
+
+def test_an_edit_is_refused_while_the_runner_works(tmp_path: Path, runner_pid: int) -> None:
+    # RUN-25: in a real run, the user's chat edits went into the tree of a running session, and
+    # the milestone counted as failed although it was pushed.
+    folder = check_only(tmp_path)
+    write_lock(folder, runner_pid)
+    code, output = check(folder, "--before-edit", stdin=edited(folder / "notes.md"))
+    assert code == 0  # PowerShell would turn a refusal by exit code into 1, so it is JSON
+    decision = json.loads(output)["hookSpecificOutput"]
+    assert decision["permissionDecision"] == "deny"
+    reason = decision["permissionDecisionReason"]
+    assert f"The milestone runner works in this project (process {runner_pid})" in reason
+    code, output = check(folder, "--runner")
+    assert code == 2
+    assert "Wait for the run to end, or stop it with Ctrl+C" in output
+
+
+def test_an_edit_is_let_through_with_no_working_runner_or_by_its_session(
+    tmp_path: Path, runner_pid: int
+) -> None:
+    folder = check_only(tmp_path)
+    hook_input = edited(folder / "notes.md")
+    assert check(folder, "--before-edit", stdin=hook_input) == (0, "")
+    # A session of the runner carries its process ID, and may edit.
+    write_lock(folder, runner_pid)
+    session = {**os.environ, "SHERPA_RUNNER": str(runner_pid)}
+    command = [sys.executable, str(folder / "scripts" / "check.py"), "--before-edit"]
+    done = run(command, folder, session, stdin=hook_input)
+    assert (done.returncode, done.stdout) == (0, "")
+    # A lock whose process ended counts as no lock.
+    write_lock(folder, ended_pid())
+    assert check(folder, "--before-edit", stdin=hook_input) == (0, "")
+    assert check(folder, "--runner") == (0, "No milestone runner works in this project.\n")
 
 
 def test_init_turns_on_the_pre_commit_hook(project: Sandbox) -> None:

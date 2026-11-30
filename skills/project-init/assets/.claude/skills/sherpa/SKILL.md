@@ -28,6 +28,9 @@ Read the files, not memory:
 - **Git:** `git status --short`, whether the branch is ahead of its remote, whether a branch
   `milestone/M<n>` exists (`git branch --list "milestone/*"`): a milestone that did not finish, and
   whether a milestone commit follows the last release tag (`git describe --tags --abbrev=0`).
+- **Runner:** `python scripts/check.py --runner`. When it exits 2, the milestone runner works in
+  this project: tell the user, and start no step that edits a file until the run ends. A hook
+  refuses each edit until then.
 
 Run `python scripts/dashboard.py --background` too. It starts the dashboard, or finds the one that
 runs, and prints its link. The dashboard reads the same files and marks the same stage.

@@ -604,12 +604,24 @@ def test_approved_milestone_runs_again_and_the_run_goes_on(planned: Sandbox) -> 
     assert kinds(planned) == ["test M1", *M1_SESSIONS, *M2_SESSIONS]
 
 
+def assert_lock_was_held(planned: Sandbox) -> None:
+    """Check RUN-25 after a run that stopped at a blocked build.
+
+    The build session ran while the lock held the runner's process ID, which the session got too,
+    so that it may edit; the run deleted the lock when it stopped.
+    """
+    [build] = [session for session in sessions(planned) if session["kind"] == "build"]
+    assert build["lock"] == build["runner"] != ""
+    assert not (planned.folder / ".claude" / "logs" / "runner.lock").exists()
+
+
 def test_a_blocked_milestone_keeps_its_work_in_its_branch(planned: Sandbox) -> None:
     planned.env["FAKE_CLAUDE_STATE"] = "blocked-build"
     code, output = run_runner(planned)
     assert code == 1
     assert "Milestone M1 in docs/plan.md waits for your approval." in output
     assert kinds(planned) == ["test M1", "build M1"]
+    assert_lock_was_held(planned)
     # The base branch got the blocked plan alone, and it is pushed.
     assert planned.git("rev-parse", "--abbrev-ref", "HEAD") == "main"
     assert subjects(planned, "-2") == ["M1: blocked", "Plan M1 and M2"]

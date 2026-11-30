@@ -119,6 +119,11 @@ start without that file. Each Claude session loads only the settings of the proj
 out of a run (RUN-15). It loads no MCP server of the user's account either (`--strict-mcp-config`):
 only the servers of the project's .mcp.json, when its folder holds one (RUN-16).
 
+While it runs the milestones, the runner writes its process ID to .claude/logs/runner.lock, and
+deletes the file when it stops (RUN-25). The Claude Code hook before an edit refuses an edit of
+the project while that process lives, because an edit from a chat goes into the tree of the
+running session. Each session gets the process ID in SHERPA_RUNNER, so that it may edit.
+
 One step of a milestone in chat (docs/workflow.md, Execute) uses the same guards:
 `--tests-only M<n>` runs the test session in the current branch and commits nothing, and
 `--review-only M<n>` runs the review in a worktree of HEAD and prints its findings. With
@@ -326,6 +331,7 @@ KILL_WAIT_SECONDS: Final = 30  # how long the runner waits for the output after 
 # RUN-27: a session that ends with an API error (a network outage) is tried again without counting
 # the try, after each of these waits; then it counts as usual.
 OUTAGE_WAITS_SECONDS: Final = (60, 5 * 60, 15 * 60)
+RUNNER_VARIABLE: Final = "SHERPA_RUNNER"  # the runner's process ID, for its sessions (RUN-25)
 OUTAGE_WAITS_VARIABLE: Final = "SHERPA_OUTAGE_WAITS"  # seconds such as "0,0,0", for the tests
 API_ERROR: Final = "API Error:"  # how claude starts its last line when the API did not answer
 OUTCOME_DONE: Final = "done"
@@ -494,6 +500,11 @@ class Paths:
     def timings(self) -> Path:
         """.claude/logs/timings.csv."""
         return self.log_dir / "timings.csv"
+
+    @property
+    def lock(self) -> Path:
+        """.claude/logs/runner.lock: the runner's process ID, while it runs the milestones."""
+        return self.log_dir / "runner.lock"
 
     @property
     def sessions(self) -> Path:
@@ -2383,7 +2394,7 @@ def session_environment() -> dict[str, str]:
     """
     folders = [str(folder) for folder in environment_folders(Path(sys.prefix))]
     path = os.pathsep.join([*folders, os.environ.get("PATH", "")])
-    return {**os.environ, "PATH": path}
+    return {**os.environ, "PATH": path, RUNNER_VARIABLE: str(os.getpid())}
 
 
 def check_session_python(environment: dict[str, str]) -> None:
@@ -4121,15 +4132,37 @@ def run_all(options: Options, console: Console, paths: Paths, state: RunState) -
         RunStoppedError: At the first problem that a retry did not solve.
     """
     session = open_session(options, console, paths, state)
-    while True:
-        row = next_open_row(_range_rows(session))
-        if row is None:
-            done = f"Milestones M{session.first} to M{session.last} in {PLAN_PATH} are done."
-            console.say(done, "green")
-            run_live_checks(session)
-            return
-        prepare_milestone(session, row)
-        run_milestone(session, row)
+    write_lock(paths)
+    try:
+        while True:
+            row = next_open_row(_range_rows(session))
+            if row is None:
+                done = f"Milestones M{session.first} to M{session.last} in {PLAN_PATH} are done."
+                console.say(done, "green")
+                run_live_checks(session)
+                return
+            prepare_milestone(session, row)
+            run_milestone(session, row)
+    finally:
+        remove_lock(paths)
+
+
+def write_lock(paths: Paths) -> None:
+    """Write the runner's process ID to .claude/logs/runner.lock (RUN-25).
+
+    The hook before an edit refuses an edit of the project from a chat while this process lives.
+    """
+    paths.log_dir.mkdir(parents=True, exist_ok=True)
+    paths.lock.write_text(f"{os.getpid()}\n", encoding="utf-8")
+
+
+def remove_lock(paths: Paths) -> None:
+    """Delete .claude/logs/runner.lock when it holds this process ID, and not another run's."""
+    try:
+        if paths.lock.read_text(encoding="utf-8").strip() == str(os.getpid()):
+            paths.lock.unlink()
+    except OSError:
+        return
 
 
 def run_guarded(options: Options, console: Console, paths: Paths, state: RunState) -> int:

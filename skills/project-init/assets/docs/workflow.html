@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="c826776690cbb50ba3a2ff1a8231752a07539aa2a133489dffba11fc2ed96acd">
+<meta name="workflow-md-sha256" content="21c9c5541064725b20ae283c6115e985a5a541bb7854443a0974f304609032c2">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -796,7 +796,8 @@
             'The branch has an upstream.',
             '`python scripts/spec_coverage.py --consistency` passes: the spec, the design and the plan agree on each ID, no milestone names a `Proposed` decision in its Refs, and an approved spec has no open question.'
           ]),
-          p('Sessions run with `bypassPermissions`. Their guard rails are the deny and ask rules of `settings.json`, and the runner denies each session the edit of `spec.md`. Deny rules also block the usual commands that read `config/.env`, which holds the real secrets. A session loads only the settings of the project (`--setting-sources project,local`): the plugins and hooks of the user stay out. It loads no MCP server of the account of the user (`--strict-mcp-config`), only those of the `.mcp.json` of the project.')],
+          p('Sessions run with `bypassPermissions`. Their guard rails are the deny and ask rules of `settings.json`, and the runner denies each session the edit of `spec.md`. Deny rules also block the usual commands that read `config/.env`, which holds the real secrets. A session loads only the settings of the project (`--setting-sources project,local`): the plugins and hooks of the user stay out. It loads no MCP server of the account of the user (`--strict-mcp-config`), only those of the `.mcp.json` of the project.'),
+          p('While the runner works, it writes its process ID to `.claude/logs/runner.lock`. A hook before each edit refuses an edit from a chat while that process runs, because the edit goes into the tree of a running session. The sessions of the runner can edit.')],
         ['In chat',
           p('When `/sherpa` builds one milestone in chat, `python scripts/milestones-runner.py --tests-only M&lt;n&gt;` is the test session, with the same folder, checks and round of repair.')]
       ]

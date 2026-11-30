@@ -151,9 +151,11 @@ def log_session(call: Call) -> None:
     """Append the kind, the milestone, the prompt and the folder of this call to the sessions file.
 
     The folder facts show where the session ran: its path, and whether it holds src/, .git and
-    AGENTS.md.
+    AGENTS.md. The runner facts show the process ID that the session got in SHERPA_RUNNER, and
+    the one in the runner's lock of its folder (RUN-25).
     """
     here = Path.cwd()
+    lock = here / ".claude" / "logs" / "runner.lock"
     record = {
         "kind": call.kind,
         "milestone": call.number,
@@ -162,6 +164,8 @@ def log_session(call: Call) -> None:
         "src": (here / "src").exists(),
         "git": (here / ".git").exists(),
         "agents": (here / "AGENTS.md").exists(),
+        "runner": os.environ.get("SHERPA_RUNNER", ""),
+        "lock": lock.read_text("utf-8").strip() if lock.is_file() else "",
     }
     with sessions_path().open("a", encoding="utf-8") as log:
         log.write(json.dumps(record) + "\n")

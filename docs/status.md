@@ -32,7 +32,7 @@ Last update: November 29, 2026. The section after the table says what each step 
 | 13 | RUN-22 | `opus`, medium | done |
 | 14 | RUN-23 | `opus`, high | done |
 | 15 | RUN-24 | `opus`, medium | done |
-| 16 | RUN-25 | `opus`, high | - |
+| 16 | RUN-25 | `opus`, high | done |
 | 17 | RUN-26 | `opus`, high | - |
 | 18 | RUN-27 | `opus`, medium | done |
 | 19 | Run metrics | `opus`, high | done |
@@ -104,7 +104,7 @@ Fewer stops of a run. In meas3, 3 of the 6 stops were mistakes of Playwright in 
 
 ### 16. RUN-25
 
-Fewer stops of a run. In meas3 M4, the user's chat edits appeared in the tree of a running session; M4 counted as failed although it was pushed, and its retry was lost. The runner writes `.claude/logs/runner.lock` with its process ID, and `/sherpa` and the skills refuse to edit while that process lives. Approved by the user on November 29, 2026, as proposed (Part 1 of `unapproved-ideas.md`). Built with RUN-20 to RUN-24, after B3 and before E1.
+Fewer stops of a run. In meas3 M4, the user's chat edits appeared in the tree of a running session; M4 counted as failed although it was pushed, and its retry was lost. The runner writes `.claude/logs/runner.lock` with its process ID, and `/sherpa` and the skills refuse to edit while that process lives. Approved by the user on November 29, 2026, as proposed. Built on November 30, 2026: the lock in the runner, a hook before each edit (`check.py --before-edit`) in `settings.json`, the lock check of `/sherpa` (`check.py --runner`), `workflow.md`, its page and the README, with tests. A skill other than `/sherpa` does not check the lock first: the hook refuses its edit.
 
 ### 17. RUN-26
 

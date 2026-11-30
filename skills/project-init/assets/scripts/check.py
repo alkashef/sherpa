@@ -6,6 +6,8 @@ Python: ruff, mypy, one class per file, pytest. Web: ESLint, tsc, Prettier, Styl
 Two hooks run it, and so can you:
     python scripts/check.py            # everything. The git pre-commit hook runs this.
     python scripts/check.py --edited   # one edited file, with a Claude Code hook's JSON on stdin
+    python scripts/check.py --before-edit  # before an edit: refused while the runner works
+    python scripts/check.py --runner   # tells whether the milestone runner works (exit 2 if so)
 
 The full run prints one line for each check of the project's stack, with its result: `passed`,
 `failed` or `skipped`. A skipped line gives the reason, such as `skipped  mypy (no Python in
@@ -56,10 +58,17 @@ of one class per file also runs, for an edited Python file under `src/`. The res
 Claude as a JSON `block` decision on stdout (exit 0). Claude Code may run hooks in PowerShell,
 which turns every failing exit code into 1, so an exit code alone would not reach Claude. A tool
 that is not installed fails the full run, but is skipped after an edit.
+
+The runner's lock: while `scripts/milestones-runner.py` runs the milestones, it writes its
+process ID to `.claude/logs/runner.lock`. Before each edit, the Claude Code hook runs
+--before-edit, which refuses the edit with a JSON `deny` decision while that process lives,
+because an edit from a chat goes into the tree of the runner's session. The sessions of the runner
+carry its process ID in SHERPA_RUNNER, and may edit. A lock whose process ended counts as no lock.
 """
 
 import argparse
 import ast
+import ctypes
 import json
 import os
 import re
@@ -104,6 +113,10 @@ SCRIPT_IMPORT = re.compile(
 )
 COMMENT_STARTS = ("//", "/*", "*")
 ROOT_PREFIXES = ("/src/", "src/")  # an import path from the project root
+RUNNER_LOCK = Path(".claude") / "logs" / "runner.lock"  # the runner's process ID, while it runs
+RUNNER_VARIABLE = "SHERPA_RUNNER"  # the runner's process ID, in the environment of its sessions
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+STILL_ACTIVE = 259  # the exit code of a Windows process that still runs
 
 
 class Result(NamedTuple):
@@ -588,19 +601,106 @@ def check_edited(hook_input: str) -> int:
     return 0
 
 
+def process_lives(pid: int) -> bool:
+    """Tell whether a process with this ID runs. Signal 0 would stop it on Windows."""
+    if sys.platform != "win32":
+        return posix_process_lives(pid)
+    kernel = ctypes.windll.kernel32
+    handle = kernel.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        found = bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code)))
+        return found and code.value == STILL_ACTIVE
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def posix_process_lives(pid: int) -> bool:
+    """Tell whether a process with this ID runs, by signal 0, outside Windows."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def working_runner() -> int | None:
+    """Return the process ID of the runner that works in this project, for this process.
+
+    None when there is no lock, when its process ended, or when this process is one of the
+    runner's own sessions.
+    """
+    try:
+        text = (ROOT / RUNNER_LOCK).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not text.isdigit() or os.environ.get(RUNNER_VARIABLE) == text:
+        return None
+    return int(text) if process_lives(int(text)) else None
+
+
+def runner_message(pid: int) -> str:
+    """Return what to tell the user while the runner works."""
+    return (
+        f"The milestone runner works in this project (process {pid}). Do not edit a file of "
+        "the project until the run ends: an edit now goes into the tree of its session. Wait "
+        "for the run to end, or stop it with Ctrl+C in its terminal. If no run works, delete "
+        f"{RUNNER_LOCK.as_posix()}."
+    )
+
+
+def check_before_edit() -> int:
+    """Print a JSON `deny` decision for the edit while the runner works. Always exit 0."""
+    pid = working_runner()
+    if pid is not None:
+        decision = {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": runner_message(pid),
+        }
+        print(json.dumps({"hookSpecificOutput": decision}))
+    return 0
+
+
+def check_runner() -> int:
+    """Tell whether the runner works. Exit 2 while it works, so that a skill stops."""
+    pid = working_runner()
+    if pid is None:
+        print("No milestone runner works in this project.")
+        return 0
+    print(runner_message(pid))
+    return FAILED
+
+
 def parse_args() -> argparse.Namespace:
     """Read the command-line options."""
     parser = argparse.ArgumentParser(description="Run the project's checks.")
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
         "--edited", action="store_true", help="check one file named by a hook's JSON on stdin"
+    )
+    group.add_argument(
+        "--before-edit", action="store_true", help="refuse an edit while the runner works"
+    )
+    group.add_argument(
+        "--runner", action="store_true", help="tell whether the milestone runner works"
     )
     return parser.parse_args()
 
 
 def main() -> int:
-    """Run the full checks, or the checks for one edited file."""
-    if parse_args().edited:
+    """Run the full checks, the checks for one edited file, or a check of the runner's lock."""
+    options = parse_args()
+    if options.edited:
         return check_edited(sys.stdin.buffer.read().decode("utf-8"))
+    if options.before_edit:
+        return check_before_edit()
+    if options.runner:
+        return check_runner()
     return check_all()
 
 
