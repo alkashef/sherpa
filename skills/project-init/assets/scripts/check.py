@@ -31,6 +31,15 @@ count as a test, because the normal test runs skip that folder. When every stage
 `docs/`, the tests are skipped (the other checks still run): a commit of the plan or the spec
 alone cannot change a test result.
 
+Tests that passed on the same files are not run again. After a full run in which every check
+passed and a test ran, the script saves one hash to `.claude/logs/tested.txt`: the tree of the
+files that the tests saw (`git add -A` into a copy of the index, then `git write-tree`), the
+Python version, `pip freeze` and, with `package.json`, `npm ls --all`. A later full run skips
+pytest and `node --test` when the hash is the same, with the reason `passed on these files and
+versions`. A change of a file, or a package installed or removed, gives another hash, and the
+tests run. A file that git ignores is not in the hash. In a meas3 milestone, the whole suite ran
+four times for one commit, once for 482 seconds.
+
 One class per file: a Python file under `src/` defines at most one class at the top level.
 
 Plain docs: `scripts/ste_lint.py` lints README.md, CLAUDE.md and docs/*.md for Simplified Technical
@@ -69,13 +78,16 @@ carry its process ID in SHERPA_RUNNER, and may edit. A lock whose process ended 
 import argparse
 import ast
 import ctypes
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Iterable
+from functools import cache
 from importlib.util import find_spec
 from pathlib import Path
 from typing import NamedTuple
@@ -113,6 +125,9 @@ SCRIPT_IMPORT = re.compile(
 )
 COMMENT_STARTS = ("//", "/*", "*")
 ROOT_PREFIXES = ("/src/", "src/")  # an import path from the project root
+TESTED = Path(".claude") / "logs" / "tested.txt"  # the hash of the last full pass with tests
+TESTED_SKIP = "passed on these files and versions"
+TEST_CHECKS = ("pytest", "node --test")
 RUNNER_LOCK = Path(".claude") / "logs" / "runner.lock"  # the runner's process ID, while it runs
 RUNNER_VARIABLE = "SHERPA_RUNNER"  # the runner's process ID, in the environment of its sessions
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -127,12 +142,15 @@ class Result(NamedTuple):
     detail: str = ""
 
 
-def run(command: list[str]) -> tuple[int, str]:
-    """Run a command in the project root. Return its exit code and its output, without colors."""
+def run(command: list[str], extra: dict[str, str] | None = None) -> tuple[int, str]:
+    """Run a command in the project root. Return its exit code and its output, without colors.
+
+    `extra` holds more environment variables for the command.
+    """
     result = subprocess.run(
         command,
         cwd=ROOT,
-        env={**os.environ, "NO_COLOR": "1", "FORCE_COLOR": "0"},
+        env={**os.environ, "NO_COLOR": "1", "FORCE_COLOR": "0", **(extra or {})},
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -271,6 +289,8 @@ def tests_result(name: str, command: list[str], pattern: str, code: str) -> Resu
     if only_docs_staged():
         return Result(name, SKIP, f"only files under {DOCS_PREFIX} are staged")
     if has_tests(pattern):
+        if tested_before():
+            return Result(name, SKIP, TESTED_SKIP)
         return command_result(name, command)
     if code:
         problem = f"`src/` holds {code} code, and `tests/` holds no `{pattern}` file. Write a test."
@@ -458,6 +478,66 @@ def boundaries_result() -> Result:
     return problems_result(BOUNDARIES, problems)
 
 
+def files_tree() -> str:
+    """Return the git tree of the files that the tests see, or '' when git cannot tell.
+
+    It adds every file that git does not ignore to a copy of the index, so the real index (what
+    the next commit holds) does not change.
+    """
+    git = shutil.which("git")
+    if git is None:
+        return ""
+    code, index = run([git, "rev-parse", "--git-path", "index"])
+    if code:
+        return ""
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder) / "index"
+        if (ROOT / index).is_file():
+            shutil.copyfile(ROOT / index, copy)
+        extra = {"GIT_INDEX_FILE": str(copy)}
+        if run([git, "add", "-A"], extra)[0]:
+            return ""
+        code, tree = run([git, "write-tree"], extra)
+    return tree if code == 0 else ""
+
+
+def tested_hash() -> str:
+    """Return the hash of the files that the tests see and of the installed versions, or ''."""
+    tree = files_tree()
+    if not tree:
+        return ""
+    parts = [tree, sys.version, run(python_tool("pip", "freeze", "--all"))[1]]
+    if (ROOT / "package.json").is_file():
+        parts.append(run([shutil.which("npm") or "npm", "ls", "--all"])[1])
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
+@cache
+def hash_before_tests() -> str:
+    """Return the hash of tested_hash() as it was before the first test check of this run."""
+    return tested_hash()
+
+
+def tested_before() -> bool:
+    """Tell whether the tests passed before on the same files and the same installed versions."""
+    try:
+        saved = (ROOT / TESTED).read_text(encoding="utf-8").strip()
+    except OSError:
+        return False
+    return saved != "" and saved == hash_before_tests()
+
+
+def save_tested(results: list[Result]) -> None:
+    """Save the hash after a full pass in which a test ran, if no file changed during the run."""
+    ran = any(result.name in TEST_CHECKS and result.state == PASS for result in results)
+    if not ran or any(result.state == FAIL for result in results):
+        return
+    before = hash_before_tests()
+    if before and tested_hash() == before:
+        (ROOT / TESTED).parent.mkdir(parents=True, exist_ok=True)
+        (ROOT / TESTED).write_text(before + "\n", encoding="utf-8")
+
+
 def python_results() -> list[Result]:
     """Return the result of each Python check, or no result for a project with no `ruff.toml`."""
     if not (ROOT / "ruff.toml").is_file():
@@ -530,6 +610,7 @@ def check_all() -> int:
         sys.stdout.flush()
         print("\n\n".join(failures), file=sys.stderr)
         return FAILED
+    save_tested(results)
     print("All checks passed." if results else "No check applied.")
     return 0
 

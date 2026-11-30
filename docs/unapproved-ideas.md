@@ -96,6 +96,7 @@ The approved changes are built. Their first text is in the git history of this f
 | 63 | A test fault goes to a test session, not to the user (RUN-21, wider): a build session that finds a test that goes against the spec or a `Decided` decision, or that no right code can pass, undoes each change made only to fit it and reports a `TESTFAULT:` line; the runner gives it to a test session (`test-fault`), which changes the test only when it agrees, and runs the build again; the milestone is blocked only when the test session disagrees or the second build finds a test fault again | RUN-21, approved and widened on November 29, 2026 |
 | 64 | A failure from before is not the milestone's fault (RUN-23): when an older test fails after a test session, the runner runs the older tests again in a worktree of the commit before the session; when one fails there too, the run stops and asks for a fix milestone, and the writer gets no round of repair for it | RUN-23, approved on November 29, 2026 |
 | 65 | No edit of the project while the runner works (RUN-25): the runner writes its process ID to `.claude/logs/runner.lock` and deletes it when it stops; a Claude Code hook before each edit runs `check.py --before-edit`, which refuses the edit while that process lives, except for the runner's own sessions (`SHERPA_RUNNER`); `/sherpa` runs `check.py --runner` first | RUN-25, approved on November 29, 2026 |
+| 66 | The checks do not run the suite again on the same files (RUN-26): after a full pass with a test, `check.py` saves a hash of the tree that the tests saw (`git add -A` into a copy of the index, `git write-tree`), the Python version, `pip freeze` and `npm ls --all`; a later full run, such as the pre-commit hook, skips pytest and `node --test` when the hash is the same | RUN-26, approved on November 29, 2026, with the guard of the installed versions |
 
 One real run followed on November 21, 2026 (README, "Checked in real Claude Code sessions"). It
 proved the condition of the user's decision on rank 3: a `claude -p` session runs the built-in
@@ -112,13 +113,7 @@ dashboard is on a design canvas of the user's claude.ai account ("sherpa dashboa
 
 Step 6, the last step of that build, ended on November 29, 2026.
 
-1. **RUN-26: the hook does not run the whole suite again on the same files.** Approved by the
-   user on November 29, 2026, with the recommended guard. After a full pass, `check.py` saves one
-   hash of the tree that it tested (`git write-tree`) and of the installed versions (`pip
-   freeze`, and `npm ls --all` when the project has `package.json`). The hook skips pytest only
-   when the staged tree and the installed versions give the same hash. It changes `check.py`,
-   the hook, `docs/workflow.md`, its page and the README, with tests. Built with RUN-20 to
-   RUN-25 (row 17 of `docs/status.md`).
+No approved workflow change is left to build.
 
 ### Decided with no work
 

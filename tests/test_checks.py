@@ -291,6 +291,36 @@ def test_checks_run_the_tests_once_there_are_some(project: Sandbox) -> None:
     assert "test_add" in output
 
 
+def test_tests_that_passed_on_the_same_files_do_not_run_again(project: Sandbox) -> None:
+    # RUN-26: in a real run, the whole suite ran four times for one commit, once for 482 s.
+    write_tested_module(project.folder, 3)
+    code, output = check(project.folder)
+    assert code == 0, output
+    assert "passed   pytest" in output
+    code, output = check(project.folder)
+    assert code == 0, output
+    assert "skipped  pytest (passed on these files and versions)" in output
+    # A changed file runs the tests again, staged or not.
+    write_tested_module(project.folder, 4)
+    code, output = check(project.folder)
+    assert code == 2
+    assert "test_add" in output
+
+
+def test_the_tested_hash_holds_the_installed_versions(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A package installed after a pass gives another hash, so the tests run again.
+    module = load_check()
+    freeze = ["pytest==8.0.0"]
+    monkeypatch.setattr(module, "files_tree", lambda: "a tree")
+    monkeypatch.setattr(module, "run", lambda command, extra=None: (0, "\n".join(freeze)))
+    before = module.tested_hash()
+    assert before == module.tested_hash()
+    freeze.append("requests==2.32.0")
+    assert module.tested_hash() != before
+    monkeypatch.setattr(module, "files_tree", lambda: "")
+    assert module.tested_hash() == ""  # with no tree, nothing is skipped
+
+
 def test_a_test_may_run_a_process(project: Sandbox) -> None:
     write_tested_module(project.folder, 3)
     test = project.folder / "tests" / "e2e" / "test_process.py"

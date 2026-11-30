@@ -33,7 +33,7 @@ Last update: November 29, 2026. The section after the table says what each step 
 | 14 | RUN-23 | `opus`, high | done |
 | 15 | RUN-24 | `opus`, medium | done |
 | 16 | RUN-25 | `opus`, high | done |
-| 17 | RUN-26 | `opus`, high | - |
+| 17 | RUN-26 | `opus`, high | done |
 | 18 | RUN-27 | `opus`, medium | done |
 | 19 | Run metrics | `opus`, high | done |
 | 20 | E1 | `opus`, high | - |
@@ -108,7 +108,7 @@ Fewer stops of a run. In meas3 M4, the user's chat edits appeared in the tree of
 
 ### 17. RUN-26
 
-Shorter runs. In meas3 M27 the whole suite ran four times for one commit (the writer, the runner, the build session, the hook; one run took 482 s). After a full pass, `check.py` saves one hash of the tree that it tested (`git write-tree`) and of the installed versions (`pip freeze`, and `npm ls --all` when the project has `package.json`); the hook skips pytest only when both give the same hash. The versions are in the hash so that a package installed after the pass makes the hook run the tests again. Approved by the user on November 29, 2026, with that guard (Part 1 of `unapproved-ideas.md`). Built with RUN-20 to RUN-25, after B3 and before E1.
+Shorter runs. In meas3 M27 the whole suite ran four times for one commit (the writer, the runner, the build session, the hook; one run took 482 s). After a full pass, `check.py` saves one hash of the tree that it tested (`git write-tree`) and of the installed versions (`pip freeze`, and `npm ls --all` when the project has `package.json`); the hook skips pytest only when both give the same hash. The versions are in the hash so that a package installed after the pass makes the hook run the tests again. Approved by the user on November 29, 2026, with that guard. Built on November 30, 2026, in `check.py`, with tests: the hash covers the files that the tests see (staged or not, as `git add -A` into a copy of the index gives them, so the real index does not change), the Python version and the installed packages; it skips `node --test` too. A file that git ignores is not in the hash.
 
 ### 18. RUN-27
 
