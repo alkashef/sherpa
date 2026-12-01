@@ -62,9 +62,10 @@ project.
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 23 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
-| 24 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
-| 25 | RUN-41 | Limit the last review to the repairs | Speed | Can miss faults |
+| 23 | USER-30 | Fix a bug now or log it, by a threshold | Stops | Can leave a known bug |
+| 24 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
+| 25 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
+| 26 | RUN-41 | Limit the last review to the repairs | Speed | Can miss faults |
 
 The details of RUN-29 and RUN-30 are in Part 1, "Open work". The details of the other ideas are in
 Part 2, "Details of the open ideas", in the same order. When an idea is new, approved, built or
@@ -93,6 +94,7 @@ Dates of this file:
 - Added the approved RUN-29 and RUN-30 (Part 1) and the ideas RUN-31 to RUN-53 (Part 2):
   December 1, 2026
 - Put the objective and the ordered list of the open ideas on top: December 1, 2026
+- Added the user's idea of a bug threshold (USER-30): December 1, 2026
 
 All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
@@ -379,6 +381,15 @@ Later:
 
 Last, only if lower quality is acceptable:
 
+- **USER-30: fix a bug now or log it for later, by a threshold.** The user's idea of December 1,
+  2026: "when a bug is found, classify it and solve it only if it is below threshold and log it
+  for later fix if it is above threshold". Today a finding of the last review that blocks, and a
+  failure from before (RUN-23), stop the run. With this idea, sherpa logs a bug above the
+  threshold and goes on. Open: what the threshold measures (the size of the fix, or the severity
+  of the bug), its value, and the place of the log. If it measures severity, the rule defers the
+  worst bugs. A deferred bug with a failing test cannot pass the commit hook, so the design must
+  say what happens to that test. It overlaps RUN-40. Recommendation: measure the size of the fix,
+  and always fix wrong behavior against a requirement.
 - **RUN-40: each finding starts a repair, also a `low` one.** A review with only `low` findings
   leads to a repair session and a last review. Proposal: send no `low` finding to a repair, and
   list them for the user. Cost: more small faults stay in the code.
@@ -713,7 +724,9 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
 - The review of the zuno and pinkman runs, December 1, 2026 -> RUN-29 to RUN-53, no rank. RUN-29
   and RUN-30 are approved (Part 1). The others are open (Part 2,
   "Details of the open ideas").
+- The user's idea of a bug threshold, December 1, 2026 -> USER-30, no rank. It is open (Part 2,
+  "Details of the open ideas").
 
 The user decided ranks 1 to 12 on November 20, 2026, and ranks 13 to 21 on November 22, 2026
 (Part 1). The user decided USER-25 to USER-29 on November 28, 2026. The open ideas of Part 2 are
-RUN-31 to RUN-53 ("Details of the open ideas").
+RUN-31 to RUN-53 and USER-30 ("Details of the open ideas").
