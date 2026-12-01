@@ -13,7 +13,7 @@ does the step, by the rule of `/write-plan`: the smallest that fit. `opus` is fo
 judges or repairs the framework, or writes much text that must agree with the code. `sonnet` is
 for a step that follows written steps. The aliases mean the latest model of each family.
 
-Last update: November 29, 2026. The section after the table says what each step is.
+Last update: December 1, 2026. The section after the table says what each step is.
 
 | # | Step | Model and effort | Status |
 | --- | --- | --- | --- |
@@ -36,9 +36,11 @@ Last update: November 29, 2026. The section after the table says what each step 
 | 17 | RUN-26 | `opus`, high | done |
 | 18 | RUN-27 | `opus`, medium | done |
 | 19 | Run metrics | `opus`, high | done |
-| 20 | E1 | `opus`, high | - |
-| 21 | E2 | `opus`, medium | - |
-| 22 | E3 | `sonnet`, low | - |
+| 20 | RUN-29 | `opus`, medium | - |
+| 21 | RUN-30 | `opus`, high | - |
+| 22 | E1 | `opus`, high | - |
+| 23 | E2 | `opus`, medium | - |
+| 24 | E3 | `sonnet`, low | - |
 
 ## What each step is, and why it is in its place
 
@@ -118,14 +120,22 @@ Fewer stops of a run. In meas3 M30, the first build session got "Connection erro
 
 The user's request of November 29, 2026: for each milestone, the tokens, the number of sessions, and the time of tests, build, repairs, reviews, the runner's own checks and the wait for the user, as a share with the time in brackets, in a table of the dashboard. The runner now calls claude with `--output-format json`, writes the report to the log, and adds a row for each session to `.claude/logs/sessions.csv`; the Build page of the dashboard shows the table, with a Total row. One real call checked the JSON form. A backfill from the session transcripts (read only, in the scratchpad) gave the numbers of the runs so far. unison, M1 to M9: 83 sessions, 86.1M tokens (with the subagents of the reviews), 24 h 48 m in all: waiting 55%, repairs 18%, build 14%, the runner's checks 7%, reviews 3%, tests 2%. meas3, M1 to M37 (an old runner with no review): 72 sessions, 177.2M tokens, 51 h 26 m: waiting 67% (M27 and M28 alone 34 h), build 26%, tests 6%. The tokens count input, cache write, cache read and output; the cache reads are most of them. On the same day the user asked for the columns in the order of the runner's table and of a run, and for the meaning of each column on the page: done. The tokens come from `modelUsage` of the JSON result, because its `usage` leaves out the subagents (one real call: 36,823 cache reads in `usage`, 103,843 in `modelUsage`).
 
-### 20. E1
+### 20. RUN-29
+
+Shorter runs. At the commit of a build session, the hook runs the whole suite again: the session deletes its milestone from `docs/plan.md` after the checks pass, and that edit changes the hash of RUN-26. Found on December 1, 2026, by a reading of the code and a probe of the hash, in the review of the zuno and pinkman runs. Approved by the user the same day. The change is in Part 1, "Open work", of `unapproved-ideas.md`. Before E1 and E2, because those describe the workflow.
+
+### 21. RUN-30
+
+Fewer stops of a run, and tests that are checked in each project. The runner checks the tests of a test session only for Python, so a broken JavaScript test can reach the build session. Found and approved with row 20. The change is in Part 1, "Open work", of `unapproved-ideas.md`. After RUN-29, which is smaller. Before E1 and E2, for the same reason.
+
+### 22. E1
 
 `docs/v5/`: report, presentation and demo. After parts B to D, so it is written one time. On November 25, 2026, the user decided that it waits until B3 is done. Row 8 is done.
 
-### 21. E2
+### 23. E2
 
 Last README pass. After E1, and after every row of the paths table is closed.
 
-### 22. E3
+### 24. E3
 
 Release tag. Last.
