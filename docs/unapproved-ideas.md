@@ -62,7 +62,7 @@ project.
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 23 | USER-30 | Fix a bug now or log it, by a threshold | Stops | Can leave a known bug |
+| 23 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
 | 24 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
 | 25 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
 | 26 | RUN-41 | Limit the last review to the repairs | Speed | Can miss faults |
@@ -381,15 +381,17 @@ Later:
 
 Last, only if lower quality is acceptable:
 
-- **USER-30: fix a bug now or log it for later, by a threshold.** The user's idea of December 1,
+- **USER-30: fix a severe bug now, and log a minor bug for later.** The user's idea of December 1,
   2026: "when a bug is found, classify it and solve it only if it is below threshold and log it
-  for later fix if it is above threshold". Today a finding of the last review that blocks, and a
-  failure from before (RUN-23), stop the run. With this idea, sherpa logs a bug above the
-  threshold and goes on. Open: what the threshold measures (the size of the fix, or the severity
-  of the bug), its value, and the place of the log. If it measures severity, the rule defers the
-  worst bugs. A deferred bug with a failing test cannot pass the commit hook, so the design must
-  say what happens to that test. It overlaps RUN-40. Recommendation: measure the size of the fix,
-  and always fix wrong behavior against a requirement.
+  for later fix if it is above threshold". The same day the user said that the threshold measures
+  the severity of the bug, and that the intention is the reverse of these words: sherpa fixes a bug
+  above the threshold at once, and logs a bug below it for later. Today a finding of the last
+  review that blocks, and a failure from before (RUN-23), stop the run. Open: the value of the
+  threshold, the place of the log, and whether a `medium` finding with a requirement ID still
+  blocks (RUN-09). A deferred bug with a failing test cannot pass the commit hook, so the design
+  must say what happens to that test. RUN-40 is the same rule for review findings only, so decide
+  the two together. Risk: the merged code holds known minor bugs. A review rates wrong behavior
+  against a requirement `high` (RUN-10), so a threshold below `high` always fixes it.
 - **RUN-40: each finding starts a repair, also a `low` one.** A review with only `low` findings
   leads to a repair session and a last review. Proposal: send no `low` finding to a repair, and
   list them for the user. Cost: more small faults stay in the code.

@@ -100,7 +100,9 @@ checks on a clean Windows machine of GitHub.
   `workflow-md-sha256` stamp, and a test fails when that file changes. Read the page and correct
   it first; only then write the hash that the test prints into the stamp.
 - Do not edit `assets/CLAUDE_GOLDEN.md.646`. It is a reference copy that nothing reads.
-- Run the test suite before every commit.
+- Run the test suite before every commit. There is one exception: a commit that only adds ideas
+  to `docs/unapproved-ideas.md`. For that commit, do not run the suite, and put `[skip ci]` in
+  its message, so that GitHub does not run it. No test reads that file.
 
 ## Git
 
