@@ -21,6 +21,13 @@ The software a developer builds with sherpa must be:
 - Production-level: no prototype or demo software.
 - High-quality: correct, readable, tested, maintainable.
 
+sherpa builds the planned milestones without interrupting the developer, as fast as possible, with
+no loss of quality:
+
+- Smoother: a run stops only for a decision that is the developer's to make.
+- Faster: a run spends less time on tests, repairs and its own checks.
+- Measures: stops per run, and run time per milestone.
+
 ## Approach
 
 Build a Spec-Driven Development (SDD) framework for building software: approved spec, then design,
@@ -51,9 +58,12 @@ support for Linux or macOS unless asked. But keep `check.py` and what it runs po
   the kits, the scorer and the results. The suite does not collect it.
 - `docs/`: the SDD report, presentation and demo, one folder per version (`v4/` is current, `v3/`
   is the workflow before the test folder and the blocking review, `v2/` before the review session
-  and the milestone branches, `v1/` before the test session). `unapproved-ideas.md` has two parts. Part 1 holds what is left of the approved
-  workflow changes, in the order of the work: delete an item in the commit that finishes it.
-  Part 2 holds proposed workflow changes. Never implement one without the user's approval.
+  and the milestone branches, `v1/` before the test session). `unapproved-ideas.md` starts with
+  the objective and the list of the open ideas, in the order of that objective: change the list in
+  the commit that adds, approves, builds or rejects an idea. Then it has two parts. Part 1 holds
+  what is left of the approved workflow changes, in the order of the work: delete an item in the
+  commit that finishes it. Part 2 holds proposed workflow changes. Never implement one without
+  the user's approval.
   `audit-claude-golden.md` is the audit table of rank 17, approved and applied on November 23, 2026.
   `completion-plan.md` is the plan to finish sherpa, written on November 23, 2026: mark a step
   `[x]` and fill in its record in the commit that finishes it. Never delete a finished step.

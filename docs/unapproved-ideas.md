@@ -1,6 +1,78 @@
 # Unapproved ideas
 
-This file has two parts.
+## Objective
+
+sherpa builds the planned milestones without interrupting the developer, as fast as possible, with
+no loss of quality.
+
+- **Smoother:** a run stops only for a decision that is the developer's to make.
+- **Faster:** a run spends less time on tests, repairs and its own checks.
+- **Measures:** stops per run, and run time per milestone.
+
+## Open ideas, in order
+
+The order follows the objective. Approved changes come first, in the order of the work. In each
+other group, an idea against stops comes before an idea for speed. Ideas that can lower quality
+come last. The evidence from zuno and pinkman is from older runners. No gain is measured in a
+project.
+
+### Approved: build these first
+
+| # | ID | Idea | Helps | Why here |
+| --- | --- | --- | --- | --- |
+| 1 | RUN-29 | Leave `docs/` out of the test hash | Speed | A probe: a plan edit changes the hash |
+| 2 | RUN-30 | Check JavaScript tests in the runner | Stops | The runner checks only Python tests |
+
+### First: the strongest cases
+
+| # | ID | Idea | Helps | Why here |
+| --- | --- | --- | --- | --- |
+| 3 | RUN-53 | Log the time of each `check.py` run | Measures | Shows the gain of each later idea |
+| 4 | RUN-47 | Check the installs before the first milestone | Stops | Installs: 5 of 6 blocks in zuno |
+| 5 | RUN-49 | Give each test a time limit | Stops | zuno: one test hung for 27 minutes |
+| 6 | RUN-31 | Run the tests in parallel | Speed | sherpa suite: 20 minutes to under 5 |
+| 7 | RUN-32 | Run only the failing tests during the work | Speed | About 3 full runs in each session |
+| 8 | RUN-35 | Raise the command time limit to 10 minutes | Speed | 22 of 75 sessions reached 2 minutes |
+
+### Next: gain not proven, or a larger change
+
+| # | ID | Idea | Helps | Why here |
+| --- | --- | --- | --- | --- |
+| 9 | RUN-48 | Let the skills install the approved libraries | Stops | The same installs as RUN-47 |
+| 10 | RUN-50 | Run a failed older test one more time | Stops | One case. Can hide a random fault |
+| 11 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison |
+| 12 | RUN-39 | Use one session for both kinds of findings | Speed | Removes a session from the repairs |
+| 13 | RUN-33 | Skip older tests after a session that only adds tests | Speed | Runner checks: about 15% in unison |
+| 14 | RUN-42 | Resume a session for a retry or a repair | Speed | Risk: it keeps a wrong idea |
+
+### Later: weak evidence, small gain or large change
+
+| # | ID | Idea | Helps | Why here |
+| --- | --- | --- | --- | --- |
+| 15 | RUN-52 | Compare the built screens with the approved ones | Rework | One case. Makes a run slower |
+| 16 | RUN-51 | Let the runner delete the finished milestone | Stops | No run showed this fault |
+| 17 | RUN-36 | Add speed rules to `/write-tests` | Speed | Small change, gain unknown |
+| 18 | RUN-45 | Keep unused imports during edits | Speed | Seen in a probe only |
+| 19 | RUN-34 | Skip the tests after a failed static check | Speed | Test results come one run later |
+| 20 | RUN-43 | Put the rows of the milestone into the prompt | Speed | Risk: a session reads too little |
+| 21 | RUN-37 | Report slow tests against a time budget | Speed | The budget is not set |
+| 22 | RUN-46 | Run independent milestones in parallel | Speed | Large change |
+
+### Last: only if lower quality is acceptable
+
+| # | ID | Idea | Helps | Why here |
+| --- | --- | --- | --- | --- |
+| 23 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
+| 24 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
+| 25 | RUN-41 | Limit the last review to the repairs | Speed | Can miss faults |
+
+The details of RUN-29 and RUN-30 are in Part 1, "Open work". The details of the other ideas are in
+Part 2, "Details of the open ideas", in the same order. When an idea is new, approved, built or
+rejected, change this list in the same commit.
+
+## About this file
+
+Below the list, this file has two parts.
 
 - **Part 1** holds what is left of the changes that the user approved. An item of Part 1 is work:
   build it without a new approval, and delete it in the commit that finishes it.
@@ -18,18 +90,45 @@ Dates of this file:
 - Added the user's list (USER-12 to USER-24, section G of Part 2): November 21, 2026
 - Walked through section G with the user, and decided each item: November 21, 2026
 - Added the user's notes of B3 (USER-25 to USER-29, section H of Part 2): November 28, 2026
-- Added the approved RUN-29 and RUN-30 (Part 1) and the ideas RUN-31 to RUN-53 (section I of
-  Part 2): December 1, 2026
+- Added the approved RUN-29 and RUN-30 (Part 1) and the ideas RUN-31 to RUN-53 (Part 2):
+  December 1, 2026
+- Put the objective and the ordered list of the open ideas on top: December 1, 2026
 
 All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
 ## Part 1: approved changes
 
+### Open work
+
+The user approved two changes on December 1, 2026. They are not built. Build them in this order
+(`docs/status.md`, rows 20 and 21).
+
+- **RUN-29: the whole suite runs again at the commit of a build session.** The hash of RUN-26
+  covers `docs/`. The build rules tell the session to delete its row and block from
+  `docs/plan.md` after the checks pass. So the hash differs at the commit, and the hook runs the
+  tests again. A probe on December 1, 2026 showed that an edit of `docs/plan.md` changes the
+  hash. Approved change: leave `docs/` out of the hash. `check.py` already holds that a commit of
+  docs alone cannot change a test result. An edit of a file outside `docs/` after the checks,
+  such as `README.md`, still runs the tests again.
+- **RUN-30: the runner checks only Python tests.** After a test session it runs ruff and mypy,
+  checks the reason of each new failure and runs the older tests, all for Python only. In a
+  project with JavaScript only, it checks just that `tests/` changed. Approved change: the runner
+  checks the JavaScript tests too. Each new test fails for a valid reason, and each older test
+  passes, also on the commit before the session (RUN-23). The build settles whether ESLint checks
+  the new tests there, as ruff does for Python.
+
+The user approved the build plan of USER-25 to USER-29 on November 28, 2026, and decided its
+open points the same day, one at a time. Their text and decisions are in the git history of this
+file (the items USER-25, USER-27 and USER-29, deleted on November 29, 2026). A mockup of the
+dashboard is on a design canvas of the user's claude.ai account ("sherpa dashboard").
+
+Step 6, the last step of that build, ended on November 29, 2026.
+
+### Built
+
 On November 20, 2026 the user decided ranks 1 to 12 of the first list of ideas and added two
 ideas (USER-10: date-based versions and light releases; USER-11: a branch for each milestone).
 The approved changes are built. Their first text is in the git history of this file.
-
-### Built
 
 | Stage | What | Ideas |
 | --- | --- | --- |
@@ -106,32 +205,6 @@ proved the condition of the user's decision on rank 3: a `claude -p` session run
 `assets/ruff.toml` permits `subprocess` (S603) in `tests/**`. `docs/v3/` shows the workflow with
 these changes.
 
-### Open work
-
-The user approved the build plan of USER-25 to USER-29 on November 28, 2026, and decided its
-open points the same day, one at a time. Their text and decisions are in the git history of this
-file (the items USER-25, USER-27 and USER-29, deleted on November 29, 2026). A mockup of the
-dashboard is on a design canvas of the user's claude.ai account ("sherpa dashboard").
-
-Step 6, the last step of that build, ended on November 29, 2026.
-
-The user approved two changes on December 1, 2026. They are not built. Build them in this order
-(`docs/status.md`, rows 20 and 21).
-
-- **RUN-29: the whole suite runs again at the commit of a build session.** The hash of RUN-26
-  covers `docs/`. The build rules tell the session to delete its row and block from
-  `docs/plan.md` after the checks pass. So the hash differs at the commit, and the hook runs the
-  tests again. A probe on December 1, 2026 showed that an edit of `docs/plan.md` changes the
-  hash. Approved change: leave `docs/` out of the hash. `check.py` already holds that a commit of
-  docs alone cannot change a test result. An edit of a file outside `docs/` after the checks,
-  such as `README.md`, still runs the tests again.
-- **RUN-30: the runner checks only Python tests.** After a test session it runs ruff and mypy,
-  checks the reason of each new failure and runs the older tests, all for Python only. In a
-  project with JavaScript only, it checks just that `tests/` changed. Approved change: the runner
-  checks the JavaScript tests too. Each new test fails for a valid reason, and each older test
-  passes, also on the commit before the session (RUN-23). The build settles whether ESLint checks
-  the new tests there, as ruff does for Python.
-
 ### Decided with no work
 
 The user also decided these points on November 20, 2026. They need no change.
@@ -200,10 +273,123 @@ The user decided this point of the meas3 run on November 29, 2026. It needs no c
 
 ## Part 2: ideas that nobody approved
 
-On November 22, 2026 the user decided each idea of Part 2, and Part 1 holds the result. The
-sections below keep the context of the ideas. A new idea goes here, with its own entry. The user
+First come the details of the open ideas. A new idea goes there, with its own entry and a row in
+the list at the top. Sections A to H keep the context of the decided ideas. A line there that says
+that nobody approved an idea is from before the decision. On November 22, 2026 the user decided
+each idea that Part 2 then held, and Part 1 holds the result. The user
 decided RUN-08 to RUN-16 on November 23, 2026, RUN-17 and RUN-18 on November 24, 2026, and
 RUN-19 on November 25, 2026 (Part 1).
+
+### Details of the open ideas
+
+Sources: the logs, the transcripts and the git history of the runs of zuno (55 sessions) and
+pinkman (20 sessions, from milestone M283), and a reading of the present code. Both projects ran
+older runners, with one session for each milestone. In both, the tests of the sessions, the commit
+hook and the waits for background commands took 59% of the runner time with the machine awake. In
+unison M1 to M9, with a runner that reviews and repairs, repairs took about 40% of the time
+without the waits for the user, the build about 30%, and the runner's own checks about 15%
+(`docs/status.md`, Run metrics). Each idea waits for the user's approval. No gain of speed below
+is measured. The two faults of the same review are approved: RUN-29 and RUN-30 (Part 1, "Open
+work").
+
+First:
+
+- **RUN-53: the time of the checks is not measured.** `sessions.csv` holds the time of each
+  session, not of the tests in it. Proposal: `check.py` writes the duration and the result of each
+  run to `.claude/logs/`. Recommendation: build it before the other ideas of speed, to show what
+  each one gains.
+- **RUN-47: a run starts although a library or a browser is missing.** The start checks look at
+  the tools, git and the documents. Installs caused 5 of the 6 blocks of zuno. Proposal: before
+  the first milestone, check that each approved library and each browser of Playwright is
+  installed, and that `check.py` passes on the base branch. Cost: one full check at each start.
+- **RUN-49: a test that hangs stops the work.** No test has a time limit (`pytest.ini`, the
+  `test` script of `package.json`). In zuno, a commit hook ran about 27 minutes on a test, and
+  the user stepped in. Proposal: `pytest-timeout`, and `--test-timeout` of `node --test`. Open:
+  the limit.
+- **RUN-31: the tests run in one process.** `check.py` and the runner run pytest without
+  `pytest-xdist`, and `requirements.txt` of a new project does not name it. The suite of sherpa
+  takes about 20 minutes in one process (`README.md`). With 12 processes, it took
+  4 minutes 37 seconds on December 1, 2026. Proposal: add `pytest-xdist`, and
+  run the tests in parallel in `check.py` and in the runner. Risk: tests that share a port or a
+  file fail in parallel. Check it with the coverage settings and with `pytest-socket`.
+- **RUN-32: a session runs the whole suite many times.** In zuno and pinkman, a session ran it
+  about 3 times, and up to 8, and the commit hook ran it too. The prompts hold no rule about
+  this. Proposal: the build, rebuild and repair prompts say to run the failing tests while the
+  session works, and `check.py` one time at the end. With RUN-29, the hook can then skip the
+  tests.
+- **RUN-35: a test run passes the time limit of a command.** The default is 2 minutes. Claude
+  Code then moves the command to the background, and the session waits for it or runs it again.
+  22 of the 75 sessions of zuno and pinkman reached the limit. Proposal: set
+  `BASH_DEFAULT_TIMEOUT_MS` to 600000 in `env` of `settings.json` (it covers Bash and
+  PowerShell). Check in a real session that the setting applies.
+
+Next:
+
+- **RUN-48: the user installs the dependencies by hand.** `/write-plan` tells the user to install
+  each one before the run. Proposal: `/write-design` or `/write-plan` installs the approved
+  libraries and browsers in the chat, with the user's OK.
+- **RUN-50: a test that fails by chance counts against the milestone.** When an older test fails
+  after a test session and passes on the commit before (RUN-23), the test writer gets it. In
+  meas3 M27, a test passed alone and failed under the load of the whole suite. Proposal: run the
+  failed older tests one more time before that, and report each one that then passes.
+- **RUN-38: the build session does not use the review checklist.** Proposal: before its commit,
+  the build session checks its diff against the checklist of `/code-review-sherpa`, so that fewer
+  findings come back. Cost: a longer build session, which has the blind spots of its own code.
+- **RUN-39: findings about tests and about code start two sessions that change the code.** After
+  the test session, a rebuild session makes the changed tests pass, then a repair session gets
+  the findings about the code. Proposal: one session does both.
+- **RUN-33: the runner runs the older tests when nothing that they use changed.** After a test
+  session it runs each older test file. Proposal: skip that run when the session only added test
+  files, and changed no file that existed, no `conftest.py` and no helper. Cost: a failure from
+  before (RUN-23) then shows only in the build session.
+- **RUN-42: each retry and each repair starts a new session, which reads the project again.**
+  Proposal: a retry resumes the session that failed, and a repair of the code resumes the build
+  session (`claude -p --resume`). A review stays new, and a test session never resumes a session
+  that saw the code. Risk: a resumed session keeps a wrong idea of its first try.
+
+Later:
+
+- **RUN-52: no step compares the built screens with the approved ones.** zuno passed its
+  milestones M1 to M19, then the user found the UI wrong and repaired it in a long chat (with an
+  older sherpa, before `/write-ui`). Proposal: the review takes screenshots and compares them with
+  `docs/reference/ui/`. Cost: a slower run.
+- **RUN-51: a session must remove its milestone from the plan.** The build rules tell it to
+  delete the row and the block, and a milestone whose row stays did not finish. Proposal: the
+  runner removes them in a commit of its own. The loop in chat and `workflow.md` change with it.
+  No run showed this fault in the review.
+- **RUN-36: `/write-tests` says little about slow tests.** It forbids only `networkidle` and
+  `wait_for_timeout`. Proposal: one server and one browser for a run of the tests, no real sleep,
+  and a call in the same process in place of a new program where the requirement permits it.
+- **RUN-45: the edit hook removes an import that no line uses yet.** It runs `ruff check --fix`,
+  so an import that a session adds one edit before its use goes away (a probe on December 1, 2026
+  showed the removal). Proposal: the edit hook neither repairs nor reports F401, and the full
+  check still reports it. No log of a run was searched for this cost.
+- **RUN-34: `check.py` runs the tests after a failed static check.** Proposal: skip pytest and
+  `node --test` when ruff, mypy, ESLint or tsc failed. Cost: the session learns of a failed test
+  one run later.
+- **RUN-43: each session searches for the same rows.** Proposal: the runner puts the block of the
+  milestone, and the rows of the spec and the sections of the design that its Refs name, into the
+  prompt. Risk: the session reads less of the design than it needs.
+- **RUN-37: nobody sees that the suite grows slow.** A full run of the pinkman tests took 2 to
+  5.5 minutes. Proposal: `check.py` names the slowest tests, and a suite over a time budget leads
+  to a fix milestone. Open: the budget.
+- **RUN-46: the milestones run one at a time.** Proposal: the plan marks the milestones that do
+  not depend on each other, and the runner runs them at the same time in worktrees. A large
+  change, with conflicts at the merge and ports that two runs share.
+
+Last, only if lower quality is acceptable:
+
+- **RUN-40: each finding starts a repair, also a `low` one.** A review with only `low` findings
+  leads to a repair session and a last review. Proposal: send no `low` finding to a repair, and
+  list them for the user. Cost: more small faults stay in the code.
+- **RUN-44: one model and one effort for each session of a milestone.** The runner uses the pair
+  of the plan's row for the test, build, review and repair sessions (a test writer can name its
+  own). Proposal: set them for each kind of session, for example a lower effort for a small
+  repair. Cost: quality.
+- **RUN-41: the last review reads the whole milestone again.** Proposal: it reviews the diff of
+  the repairs and checks the earlier findings. Cost: it can miss a fault. In unison, the last
+  review found real faults in M5 and M6, so first check whether they were in the diff of a
+  repair.
 
 ### A. Open decisions of the approved changes
 
@@ -504,116 +690,6 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
 - **USER-29: the flow starts from the next version, and the dashboard shows where the user is.**
   Approved on November 28, 2026 (Part 1).
 
-### I. From the zuno and pinkman runs, December 1, 2026
-
-Sources: the logs, the transcripts and the git history of the runs of zuno (55 sessions) and
-pinkman (20 sessions, from milestone M283), and a reading of the present code. Both projects ran
-older runners, with one session for each milestone. In both, the tests of the sessions, the commit
-hook and the waits for background commands took 59% of the runner time with the machine awake. In
-unison M1 to M9, with a runner that reviews and repairs, repairs took about 40% of the time
-without the waits for the user, the build about 30%, and the runner's own checks about 15%
-(`docs/status.md`, Run metrics). Each idea waits for the user's approval. No gain of speed below
-is measured. The two faults of the same review are approved: RUN-29 and RUN-30 (Part 1, "Open
-work").
-
-Faster test runs:
-
-- **RUN-31: the tests run in one process.** `check.py` and the runner run pytest without
-  `pytest-xdist`, and `requirements.txt` of a new project does not name it. The suite of sherpa
-  went from about 20 minutes to about 2.5 with 12 processes. Proposal: add `pytest-xdist`, and
-  run the tests in parallel in `check.py` and in the runner. Risk: tests that share a port or a
-  file fail in parallel. Check it with the coverage settings and with `pytest-socket`.
-- **RUN-32: a session runs the whole suite many times.** In zuno and pinkman, a session ran it
-  about 3 times, and up to 8, and the commit hook ran it too. The prompts hold no rule about
-  this. Proposal: the build, rebuild and repair prompts say to run the failing tests while the
-  session works, and `check.py` one time at the end. With RUN-29, the hook can then skip the
-  tests.
-- **RUN-33: the runner runs the older tests when nothing that they use changed.** After a test
-  session it runs each older test file. Proposal: skip that run when the session only added test
-  files, and changed no file that existed, no `conftest.py` and no helper. Cost: a failure from
-  before (RUN-23) then shows only in the build session.
-- **RUN-34: `check.py` runs the tests after a failed static check.** Proposal: skip pytest and
-  `node --test` when ruff, mypy, ESLint or tsc failed. Cost: the session learns of a failed test
-  one run later.
-- **RUN-35: a test run passes the time limit of a command.** The default is 2 minutes. Claude
-  Code then moves the command to the background, and the session waits for it or runs it again.
-  22 of the 75 sessions of zuno and pinkman reached the limit. Proposal: set
-  `BASH_DEFAULT_TIMEOUT_MS` to 600000 in `env` of `settings.json` (it covers Bash and
-  PowerShell). Check in a real session that the setting applies.
-- **RUN-36: `/write-tests` says little about slow tests.** It forbids only `networkidle` and
-  `wait_for_timeout`. Proposal: one server and one browser for a run of the tests, no real sleep,
-  and a call in the same process in place of a new program where the requirement permits it.
-- **RUN-37: nobody sees that the suite grows slow.** A full run of the pinkman tests took 2 to
-  5.5 minutes. Proposal: `check.py` names the slowest tests, and a suite over a time budget leads
-  to a fix milestone. Open: the budget.
-
-Fewer and cheaper sessions:
-
-- **RUN-38: the build session does not use the review checklist.** Proposal: before its commit,
-  the build session checks its diff against the checklist of `/code-review-sherpa`, so that fewer
-  findings come back. Cost: a longer build session, which has the blind spots of its own code.
-- **RUN-39: findings about tests and about code start two sessions that change the code.** After
-  the test session, a rebuild session makes the changed tests pass, then a repair session gets
-  the findings about the code. Proposal: one session does both.
-- **RUN-40: each finding starts a repair, also a `low` one.** A review with only `low` findings
-  leads to a repair session and a last review. Proposal: send no `low` finding to a repair, and
-  list them for the user. Cost: more small faults stay in the code.
-- **RUN-41: the last review reads the whole milestone again.** Proposal: it reviews the diff of
-  the repairs and checks the earlier findings. Cost: it can miss a fault. In unison, the last
-  review found real faults in M5 and M6, so first check whether they were in the diff of a
-  repair.
-- **RUN-42: each retry and each repair starts a new session, which reads the project again.**
-  Proposal: a retry resumes the session that failed, and a repair of the code resumes the build
-  session (`claude -p --resume`). A review stays new, and a test session never resumes a session
-  that saw the code. Risk: a resumed session keeps a wrong idea of its first try.
-- **RUN-43: each session searches for the same rows.** Proposal: the runner puts the block of the
-  milestone, and the rows of the spec and the sections of the design that its Refs name, into the
-  prompt. Risk: the session reads less of the design than it needs.
-- **RUN-44: one model and one effort for each session of a milestone.** The runner uses the pair
-  of the plan's row for the test, build, review and repair sessions (a test writer can name its
-  own). Proposal: set them for each kind of session, for example a lower effort for a small
-  repair. Cost: quality.
-- **RUN-45: the edit hook removes an import that no line uses yet.** It runs `ruff check --fix`,
-  so an import that a session adds one edit before its use goes away (a probe on December 1, 2026
-  showed the removal). Proposal: the edit hook neither repairs nor reports F401, and the full
-  check still reports it. No log of a run was searched for this cost.
-- **RUN-46: the milestones run one at a time.** Proposal: the plan marks the milestones that do
-  not depend on each other, and the runner runs them at the same time in worktrees. A large
-  change, with conflicts at the merge and ports that two runs share.
-
-Fewer stops and less rework:
-
-- **RUN-47: a run starts although a library or a browser is missing.** The start checks look at
-  the tools, git and the documents. Installs caused 5 of the 6 blocks of zuno. Proposal: before
-  the first milestone, check that each approved library and each browser of Playwright is
-  installed, and that `check.py` passes on the base branch. Cost: one full check at each start.
-- **RUN-48: the user installs the dependencies by hand.** `/write-plan` tells the user to install
-  each one before the run. Proposal: `/write-design` or `/write-plan` installs the approved
-  libraries and browsers in the chat, with the user's OK.
-- **RUN-49: a test that hangs stops the work.** No test has a time limit (`pytest.ini`, the
-  `test` script of `package.json`). In zuno, a commit hook ran about 27 minutes on a test, and
-  the user stepped in. Proposal: `pytest-timeout`, and `--test-timeout` of `node --test`. Open:
-  the limit.
-- **RUN-50: a test that fails by chance counts against the milestone.** When an older test fails
-  after a test session and passes on the commit before (RUN-23), the test writer gets it. In
-  meas3 M27, a test passed alone and failed under the load of the whole suite. Proposal: run the
-  failed older tests one more time before that, and report each one that then passes.
-- **RUN-51: a session must remove its milestone from the plan.** The build rules tell it to
-  delete the row and the block, and a milestone whose row stays did not finish. Proposal: the
-  runner removes them in a commit of its own. The loop in chat and `workflow.md` change with it.
-  No run showed this fault in the review.
-- **RUN-52: no step compares the built screens with the approved ones.** zuno passed its
-  milestones M1 to M19, then the user found the UI wrong and repaired it in a long chat (with an
-  older sherpa, before `/write-ui`). Proposal: the review takes screenshots and compares them with
-  `docs/reference/ui/`. Cost: a slower run.
-
-Measurement:
-
-- **RUN-53: the time of the checks is not measured.** `sessions.csv` holds the time of each
-  session, not of the tests in it. Proposal: `check.py` writes the duration and the result of each
-  run to `.claude/logs/`. Recommendation: build it before the other ideas of speed, to show what
-  each one gains.
-
 ---
 
 ### F. Source map
@@ -635,8 +711,9 @@ Measurement:
 - The user's notes of B3, November 28, 2026 -> USER-25 to USER-29, no rank (section H).
   All five are approved (Part 1).
 - The review of the zuno and pinkman runs, December 1, 2026 -> RUN-29 to RUN-53, no rank. RUN-29
-  and RUN-30 are approved (Part 1). The others are open (section I).
+  and RUN-30 are approved (Part 1). The others are open (Part 2,
+  "Details of the open ideas").
 
 The user decided ranks 1 to 12 on November 20, 2026, and ranks 13 to 21 on November 22, 2026
 (Part 1). The user decided USER-25 to USER-29 on November 28, 2026. The open ideas of Part 2 are
-RUN-31 to RUN-53 (section I).
+RUN-31 to RUN-53 ("Details of the open ideas").

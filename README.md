@@ -43,6 +43,13 @@ The software a developer builds with sherpa must be:
 - **Production-level.** No prototype or demo software.
 - **High-quality.** Correct, readable, tested, maintainable.
 
+sherpa builds the planned milestones without interrupting the developer, as fast as possible, with
+no loss of quality:
+
+- **Smoother.** A run stops only for a decision that is the developer's to make.
+- **Faster.** A run spends less time on tests, repairs and its own checks.
+- **Measures.** Stops per run, and run time per milestone.
+
 ## Approach
 
 Spec-Driven Development (SDD): the developer approves a spec, then a design, and Claude cuts a
@@ -64,6 +71,7 @@ the `check.yml` workflow of a new project runs `check.py` on a clean Linux machi
 | Zero lines of code | `/sherpa` names the next step and starts its skill. `/write-spec`, `/write-design` and `/write-plan` turn an interview into the documents Claude builds from; `milestones-runner.py` runs the plan unattended. |
 | Production-level | Approved requirements with stable IDs, acceptance examples, thin milestones, scope controls and permissions that block destructive commands. Ideas that nobody approved stay in `docs/unapproved-ideas.md`, and nothing is built from them. A release is a cut point on a branch where every commit passed the checks, with the date as its version (`release.py`). |
 | High-quality | Ruff, mypy, ESLint, Prettier, Stylelint and an 80% branch-coverage floor, run by an edit hook and a pre-commit hook on every change. The tests of a milestone are written from the spec and the design by a session that may not read the code, and the session that writes the code may not change them. `spec_coverage.py` checks that each requirement and each acceptance example of a milestone has a test. A third session reviews the change against a checklist, and a repair must pass every check again. `check.py` also enforces one class per file and the module boundaries of the design. |
+| Smooth and fast runs | The runner tries a session again when it did not finish, waits out an API error, gives a test fault to a test session, and repairs a blocking finding one time before it blocks. `check.py` does not run the tests again on the same files and packages. The open ideas are in `docs/unapproved-ideas.md`. |
 
 ## What it does
 
@@ -161,8 +169,8 @@ docs/
   completion-plan.md            the plan to finish sherpa, with a record line for each step
   status.md                     the status of each step, and of each other open item
   audit-claude-golden.md        the audit table of the master (rank 17), applied
-  unapproved-ideas.md           Part 1: what is left of the approved changes. Part 2: proposed
-                                changes, not approved
+  unapproved-ideas.md           the objective and the open ideas in order. Part 1: approved
+                                changes that are left. Part 2: details and decided ideas
   v1/ to v4/                    SDD report, presentation and demo; v4 is the current workflow
 skills/project-init/            the skill. Install by copying this folder.
   SKILL.md                      what Claude reads: steps, questions, failure handling
