@@ -314,6 +314,10 @@ MISSING_FIXTURE: Final = re.compile(r"fixture '(\w+)' not found")
 # JavaScript tests (RUN-30): the `*.test.js` files that `node --test` runs, as check.py does.
 JS_TEST_SUFFIX: Final = ".test.js"
 JS_FILE_SUFFIXES: Final = (".js", ".mjs", ".cjs")  # the files under tests/ that ESLint checks
+# A line of `tsc --pretty false`: `tests/a.test.js(12,5): error TS2345: ...` (RUN-68).
+TSC_ERROR: Final = re.compile(r"^(?P<file>[^(]+)\(\d+,\d+\): error (?P<code>TS\d+):")
+# The tsc errors of a missing module or export: the code of a new test does not exist yet.
+TSC_MISSING_CODE: Final = frozenset({"TS2307", "TS2305", "TS2724", "TS2614"})
 NODE_LOAD_FAILED: Final = "test failed"  # node's message for a test file that could not load
 # `AssertionError [ERR_ASSERTION]: Expected ...`, also after `cause: ` in a JUnit report of node.
 JS_ERROR_LINE: Final = re.compile(
@@ -1970,16 +1974,44 @@ def js_lint_problems(root: Path, changed: Sequence[str]) -> list[str]:
 
     They run in the project, after the copy back, for a project with eslint.config.js. Neither
     one reads the code that a test imports, so the missing code is not an error, as mypy without
-    the code is not. tsc is left to check.py: it would report each import of the missing code.
+    the code is not. tsc runs in js_type_problems, which drops the errors of the missing code.
     """
-    files = [name for name in changed if name.endswith(JS_FILE_SUFFIXES)]
-    files = [name for name in files if (root / name).is_file()]
+    files = changed_js_files(root, changed)
     if not files or not (root / "eslint.config.js").is_file():
         return []
     return [
         *_tool_problem([node_tool(root, "eslint"), *files], root, "eslint tests"),
         *_tool_problem([node_tool(root, "prettier"), "--check", *files], root, "prettier"),
     ]
+
+
+def changed_js_files(root: Path, changed: Sequence[str]) -> list[str]:
+    """Return the JavaScript files of a list of changed files that still exist."""
+    return [n for n in changed if n.endswith(JS_FILE_SUFFIXES) and (root / n).is_file()]
+
+
+def js_type_problems(root: Path, changed: Sequence[str]) -> list[str]:
+    """Run tsc in the project; return its errors in the changed JavaScript files (RUN-68).
+
+    tsc checks the whole project with tsconfig.json, after the copy back. The code that a new
+    test imports does not exist yet, so an error of a missing module or export does not count
+    (TSC_MISSING_CODE), and neither does an error in another file.
+    """
+    files = set(changed_js_files(root, changed))
+    if not files or not (root / "tsconfig.json").is_file():
+        return []
+    done = _run([node_tool(root, "tsc"), "--noEmit", "--pretty", "false"], root)
+    kept = [line.strip() for line in _all_output(done) if tsc_error_counts(line, files)]
+    return ["tsc failed on the tests:", *kept] if kept else []
+
+
+def tsc_error_counts(line: str, files: set[str]) -> bool:
+    """Tell whether a line of tsc is an error in one of the files, and not of the missing code."""
+    match = TSC_ERROR.match(line.strip())
+    if match is None:
+        return False
+    in_files = match["file"].replace("\\", "/") in files
+    return in_files and match["code"] not in TSC_MISSING_CODE
 
 
 def _tool_problem(command: Sequence[str], cwd: Path, title: str) -> list[str]:
@@ -2112,9 +2144,10 @@ def written_tests_problems(check: TestsCheck) -> list[str]:
     """Return the problems of the tests that a writer session left, after the copy back.
 
     The runner judges a test session only by these checks, never by the exit code of the
-    writer: ruff and mypy on tests/ in the folder, ESLint and Prettier on the JavaScript files
-    of tests/ that changed, then in the project each new test file with the reason of each
-    failure, and each older test file, which must pass (RUN-30: Python and JavaScript).
+    writer: ruff and mypy on tests/ in the folder, ESLint, Prettier and tsc on the JavaScript
+    files of tests/ that changed (RUN-68), then in the project each new test file with the
+    reason of each failure, and each older test file, which must pass (RUN-30: Python and
+    JavaScript).
     """
     root = check.root
     changed = changed_test_files(root, check.reference)
@@ -2126,6 +2159,7 @@ def written_tests_problems(check: TestsCheck) -> list[str]:
     return [
         *lint_problems(check.folder),
         *js_lint_problems(root, there),
+        *js_type_problems(root, there),
         *new_test_problems(root, new, check.owners),
         *js_new_test_problems(root, new_js, check.owners),
         *old_test_problems(root, [*new, *new_js], check.reference),

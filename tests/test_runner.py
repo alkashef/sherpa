@@ -2040,6 +2040,43 @@ def test_eslint_and_prettier_check_the_javascript_files_of_tests(
     assert problems == ["eslint tests failed:", "linted tests/unit/m1.test.js"]
 
 
+TSC_OUTPUT = [  # what tsc printed: errors in the changed test, in another file, and in the code
+    "tests/unit/m1.test.js(4,20): error TS2345: Argument of type 'unknown' is not assignable.",
+    "tests/unit/m1.test.js(1,23): error TS2307: Cannot find module '../../src/m1.js'.",
+    "tests/unit/m1.test.js(2,10): error TS2305: Module '../../src/a.js' has no exported member.",
+    "tests/unit/m1.test.js(2,14): error TS2724: '../../src/a.js' has no exported member 'b'.",
+    "tests/unit/m1.test.js(2,18): error TS2614: Module '../../src/a.js' has no exported member.",
+    "tests/unit/old.test.js(9,1): error TS2322: Type 'string' is not assignable.",
+    "src/web/app.js(3,7): error TS2322: Type 'string' is not assignable.",
+]
+
+
+def test_tsc_errors_of_a_changed_javascript_test_go_back_to_the_writer(
+    built: Path, tmp_path: Path
+) -> None:
+    # RUN-68: in unison M15 a TS2345 in a written test stopped the build: 97 minutes and an
+    # approval. The errors of the missing code (a module or an export) do not count.
+    runner = load_runner(built)
+    write_linted(built)
+    assert runner.js_type_problems(built, LINTED) == []  # no tsconfig.json: no type check
+    (built / "tsconfig.json").write_text("{}\n", encoding="utf-8")
+    fake = tmp_path / "fake_tsc.py"
+    fake.write_text(
+        f"import sys\nprint({chr(10).join(TSC_OUTPUT)!r})\nsys.exit(2)\n", encoding="utf-8"
+    )
+    (built / "node_modules" / ".bin").mkdir(parents=True)
+    shim(built / "node_modules" / ".bin", "tsc", fake)
+    problems = runner.js_type_problems(built, LINTED)
+    assert problems == ["tsc failed on the tests:", TSC_OUTPUT[0]]
+    row = runner.Row(1, "First", "sonnet", "low", "open")
+    assert TSC_OUTPUT[0] in runner.fix_tests_prompt(row, problems)
+    # Only the dropped codes in the changed test: nothing goes back to the writer.
+    fake.write_text(
+        f"import sys\nprint({chr(10).join(TSC_OUTPUT[1:5])!r})\nsys.exit(2)\n", encoding="utf-8"
+    )
+    assert runner.js_type_problems(built, LINTED) == []
+
+
 @needs_node
 def test_an_older_javascript_test_that_fails_before_the_milestone_stops_the_run(
     planned: Sandbox,
