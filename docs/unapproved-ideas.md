@@ -66,15 +66,16 @@ RUN-31 in unison (M24).
 | 33 | RUN-43 | Put the rows of the milestone into the prompt | Speed | Risk: a session reads too little |
 | 34 | RUN-37 | Report slow tests against a time budget | Speed | The budget is not set |
 | 35 | RUN-46 | Run independent milestones in parallel | Speed | Large change |
+| 36 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Large change, scope not set |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 36 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 37 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
-| 38 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
-| 39 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
+| 37 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 38 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
+| 39 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
+| 40 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
 
 The details of the ideas are in Part 2, "Details of the open ideas", in the same order. When an
 idea is new, approved, built or rejected, change this list in the same commit.
@@ -106,6 +107,7 @@ Dates of this file:
 - Added the ideas RUN-54 to RUN-67 and new evidence from the unison run (M9 to M14) and the
   pinkman chats of November 30 and December 2, 2026: December 2, 2026
 - Added the user's question about CI on GitHub (USER-31): December 2, 2026
+- Added the user's idea of a lighter version of sherpa (USER-32): December 2, 2026
 
 All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
@@ -500,6 +502,12 @@ Later:
 - **RUN-46: the milestones run one at a time.** Proposal: the plan marks the milestones that do
   not depend on each other, and the runner runs them at the same time in worktrees. A large
   change, with conflicts at the merge and ports that two runs share.
+- **USER-32: a lighter version of sherpa.** The user's idea of December 2, 2026: "to make a
+  lighter version of the sherpa". To review with the other ideas. Open: what is lighter (fewer
+  sessions for each milestone, fewer files in a new project, fewer rules, fewer checks, or a
+  shorter workflow for a small project), whether it is a second form of `/project-init` or a
+  setting of a project, and which checks it keeps, so that it does not lose quality. RUN-38,
+  RUN-39, RUN-40, RUN-41 and RUN-44 each make one part of a run lighter.
 
 Last, only if lower quality is acceptable:
 
@@ -859,7 +867,9 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
 - The review of the unison run (M9 to M14) and of the pinkman chats, December 2, 2026 -> RUN-54 to
   RUN-67, no rank. They are open (Part 2, "Details of the open ideas").
 - The user's question about CI on GitHub, December 2, 2026 -> USER-31, no rank. It is open.
+- The user's idea of a lighter version of sherpa, December 2, 2026 -> USER-32, no rank. It is
+  open.
 
 The user decided ranks 1 to 12 on November 20, 2026, and ranks 13 to 21 on November 22, 2026
 (Part 1). The user decided USER-25 to USER-29 on November 28, 2026. The open ideas of Part 2 are
-RUN-31 to RUN-67, USER-30 and USER-31 ("Details of the open ideas").
+RUN-31 to RUN-67 and USER-30 to USER-32 ("Details of the open ideas").
