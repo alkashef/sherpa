@@ -17,7 +17,9 @@ no loss of quality.
 ## Open ideas, in order
 
 The order follows the objective and the principle Simplicity of `CLAUDE.md`: an idea with one
-case, or with none, waits in Later for a second case. A case counts in unison, the present runner,
+case, or with none, waits in Later for a second case. A fault, where the runner breaks its own
+workflow, comes first: it is not a new rule, so C1 of `plan.md` repairs it with no wait for a
+second case. A case counts in unison, the present runner,
 before a case of an older runner. In each group, an idea against stops comes first, then an idea
 for quality, then an idea for speed. In Later, the ideas with one case in unison come first, then
 the ideas with one case of an older runner, then the ideas with no case. Ideas that can lower
@@ -29,55 +31,59 @@ which is now approved.
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 1 | USER-34 | Choose which kinds of tests run at each step | Speed | The user's question. The checks took 87% of the build sessions. Measure first (row 10 of `plan.md`) |
-| 2 | RUN-60 | Send missing tests of the last review to a test session | Quality | unison M10, M11 and M13: 7 missing tests dropped |
-| 3 | RUN-33 | Skip older tests after a session that only adds tests | Speed | unison M11 to M14: 11 to 21 minutes each time |
-| 4 | RUN-39 | Use one session for both kinds of findings | Speed | 3 of 5 unison milestones had both |
-| 5 | RUN-45 | Keep unused imports during edits | Speed | Seen in 4 unison sessions |
+| 1 | RUN-69 | Give the approval of a block to a test session also when the build commit exists | Stops | A fault: the runner breaks step 4.9 of `workflow.md`. unison M16: one more run and one more approval |
+| 2 | USER-34 | Choose which kinds of tests run at each step | Speed | The user's question. The checks took 87% of the build sessions. Measure first (row 10 of `plan.md`) |
+| 3 | RUN-60 | Send missing tests of the last review to a test session | Quality | unison M10, M11 and M13: 7 missing tests dropped |
+| 4 | RUN-33 | Skip older tests after a session that only adds tests | Speed | unison M11 to M14: 11 to 21 minutes each time |
+| 5 | RUN-39 | Use one session for both kinds of findings | Speed | 3 of 5 unison milestones had both |
+| 6 | RUN-45 | Keep unused imports during edits | Speed | Seen in 4 unison sessions |
 
 ### Next: the user's questions, and cases with no cost or gain shown
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 6 | RUN-59 | Give the last review the findings that the repair rejected | Stops | unison M9, M10 and M15. No stop yet |
-| 7 | USER-33 | Compare the plugin skills that pinkman used with sherpa's | Quality | The user's question. Decide before RUN-57 |
-| 8 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
-| 9 | USER-31 | CI on GitHub: is it necessary? | Quality | The user's question. Decide before RUN-61 |
-| 10 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison. Gain unknown |
-| 11 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Large change, scope not set |
+| 7 | RUN-59 | Give the last review the findings that the repair rejected | Stops | unison M9, M10 and M15. No stop yet |
+| 8 | USER-33 | Compare the plugin skills that pinkman used with sherpa's | Quality | The user's question. Decide before RUN-57 |
+| 9 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
+| 10 | USER-31 | CI on GitHub: is it necessary? | Quality | The user's question. Decide before RUN-61 |
+| 11 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison. Gain unknown |
+| 12 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Large change, scope not set |
 
 ### Later: one case or none, so wait for a second case
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 12 | RUN-65 | Delete probe files in `tests/` before a retry | Stops | One case: unison M13 |
-| 13 | RUN-68 | Check the types of the written tests | Stops | One case: unison M15 stopped |
-| 14 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. Can hide a random fault |
-| 15 | RUN-61 | Read the CI result of the last push | Quality | One case: unison M12. Decide USER-31 first |
-| 16 | RUN-62 | Fail a UI test fast when a control is missing | Speed | One case: unison M14, about 5 minutes |
-| 17 | RUN-34 | Skip the tests after a failed static check | Speed | One case: unison M12, 17.1 minutes |
-| 18 | RUN-63 | Treat Markdown outside `docs/` like `docs/` | Speed | One case: unison, 16 minutes |
-| 19 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
-| 20 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
-| 21 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
-| 22 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
-| 23 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
-| 24 | RUN-51 | Let the runner delete the finished milestone | Stops | No case |
-| 25 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet |
-| 26 | RUN-42 | Resume a session for a retry or a repair | Speed | No case. Risk: it keeps a wrong idea |
-| 27 | RUN-36 | Add speed rules to `/write-tests` | Speed | No case. Gain unknown |
-| 28 | RUN-43 | Put the rows of the milestone into the prompt | Speed | No case. Risk: a session reads too little |
-| 29 | RUN-37 | Report slow tests against a time budget | Speed | No budget. RUN-53 (approved) logs the times |
-| 30 | RUN-46 | Run independent milestones in parallel | Speed | No case. Large change |
+| 13 | RUN-65 | Delete probe files in `tests/` before a retry | Stops | One case: unison M13 |
+| 14 | RUN-68 | Check the types of the written tests | Stops | One case: unison M15 stopped |
+| 15 | RUN-70 | Treat an older test against a new requirement as a test fault | Stops | One case: unison M16, three blocks |
+| 16 | RUN-71 | Wait for the answer of a Save before the next step of a UI test | Stops | One case: unison M16, the third block |
+| 17 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
+| 18 | RUN-61 | Read the CI result of the last push | Quality | One case: unison M12. Decide USER-31 first |
+| 19 | RUN-62 | Fail a UI test fast when a control is missing | Speed | One case: unison M14, about 5 minutes |
+| 20 | RUN-34 | Skip the tests after a failed static check | Speed | One case: unison M12, 17.1 minutes |
+| 21 | RUN-63 | Treat Markdown outside `docs/` like `docs/` | Speed | One case: unison, 16 minutes |
+| 22 | RUN-72 | Keep the log of each run of a milestone | Measures | unison M16 lost the logs of its first run. No cost to a run |
+| 23 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
+| 24 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
+| 25 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
+| 26 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
+| 27 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
+| 28 | RUN-51 | Let the runner delete the finished milestone | Stops | No case |
+| 29 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet |
+| 30 | RUN-42 | Resume a session for a retry or a repair | Speed | No case. Risk: it keeps a wrong idea |
+| 31 | RUN-36 | Add speed rules to `/write-tests` | Speed | No case. Gain unknown |
+| 32 | RUN-43 | Put the rows of the milestone into the prompt | Speed | No case. Risk: a session reads too little |
+| 33 | RUN-37 | Report slow tests against a time budget | Speed | No budget. RUN-53 (approved) logs the times |
+| 34 | RUN-46 | Run independent milestones in parallel | Speed | No case. Large change |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 31 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 32 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
-| 33 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
-| 34 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
+| 35 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 36 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
+| 37 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
+| 38 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
 
 The details of the ideas are in "Details of the open ideas", below, in the same order.
 
@@ -88,7 +94,7 @@ The details of the ideas are in "Details of the open ideas", below, in the same 
   built in the same commit.
 - When an idea is new, approved, built or rejected, change the list in the same commit. A
   rejected idea leaves the file.
-- The next IDs are RUN-69 and USER-35.
+- The next IDs are RUN-73 and USER-35.
 - All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
 ## Details of the open ideas
@@ -109,8 +115,27 @@ waits for the user), the build took 39%, the rebuild and the repairs 36%, the ch
 19%, the test sessions 3% and the reviews 2.5%. In the build, rebuild and repair sessions,
 `check.py` and the commit hook took about 87% of the time. meas3 has no run after November 29, 2026.
 
+More sources, December 2, 2026, evening: the logs, the commits and the chat of unison M16, which
+blocked three times in three runs (about 150 minutes of the runner, and three approvals). The
+sherpa suite ran with 12 processes on the same machine during that time, so a time or a failure
+under load in M16 is not clean evidence.
+
 First:
 
+- **RUN-69: the approval of a block by a session does not reach a test session.** A build,
+  rebuild or repair session that finds a wrong test reports `BLOCKED:`. After the approval, a
+  test session must get the decision before the build goes on (RUN-12, step 4.9 of
+  `workflow.md`). In unison M16, the rebuild blocked with a clean tree, so the branch held the
+  build commit and no `partial work` commit. After the approval, the runner entered the branch
+  as `built`. For `built`, `run_sessions` returns before `tests_before_build`, so the test
+  session of the decision did not run. A new review and a repair session got the decision. The
+  repair may change no test, so it changed only the code of a `medium` finding. The last review
+  then blocked with three `high` findings: the work that the user approved before. Cost: a run
+  of 19 minutes and a second approval with the same decision. The chat of unison found the
+  cause. The present runner has the same early return. Proposal: for `built`, run the test
+  session of the decision when the approved block came from a session, then go on as after any
+  such test session. A test with the fake: a rebuild that blocks with a clean tree, an approval,
+  and the test session in the next run.
 - **USER-34: which tests run at each step?** The user's question of December 2, 2026: "which tests
   to run? unit? e2e? UI?" To review with the other ideas. Facts: a project holds unit tests, e2e
   tests and UI tests (Playwright), in folders such as `tests/unit/` and `tests/e2e/ui/`. Each full
@@ -214,6 +239,24 @@ Later:
   is not a missing module or export (TS2307, TS2305, TS2724). Such an error goes back to the writer
   for its one round of repair. Risk: the imports of a missing module are `any`, so a type fault in
   their use still shows only in the build.
+- **RUN-70: a build session keeps an older test against a new requirement with a decision.** In
+  unison M16, two older tests failed under the new EMP-024 (ask before the user leaves an unsaved
+  change). One of them, from M15, closed the panel with no question while a Save was pending. The
+  build session added DEC-069 (`Proposed`), "a pending Save counts as saved", so that the older
+  tests pass. That decision goes against the spec, and the rules call such a test a test fault
+  (`TESTFAULT:`). In the second run, the first review dropped the same fault because "DEC-069
+  records it", and the last review raised it as `high`. Cost: the three blocks of M16, which
+  RUN-69 and RUN-71 share. Proposal: the build rules say that an older test that fails because of
+  a new requirement is a test fault, never a reason for a decision. The review rules say that a
+  `Proposed` decision of the milestone against a requirement is a finding, not a reason to drop
+  one. Risk: more rounds of test faults.
+- **RUN-71: a UI test does its next step before the Save ends.** In unison, the shared `save()`
+  helper of the UI tests only clicks Save, and some tests then open another employee at once. In
+  M16, the new rule (a pending Save asks before the user leaves) made
+  `test_emp_009_ex_061_panel_keeps_the_manager_after_a_new_id` race the Save, and the rebuild
+  blocked: the third block of M16. The helper cannot wait, because the tests that hold a Save use
+  it. Proposal: `/write-tests` says that a UI test waits for the answer of a request (for example
+  `expect_response`) before a step that needs its result. RUN-62 is a rule of the same kind.
 - **RUN-50: a test that fails by chance counts against the milestone.** When an older test fails
   after a test session and passes on the commit before (RUN-23), the test writer gets it. In meas3
   M27, a test passed alone and failed under the load of the whole suite. Proposal: run the failed
@@ -221,7 +264,11 @@ Later:
   timed test failed under load and passed when it ran again. In M9, a Hypothesis health check failed
   under load and then passed 36 times. With RUN-23 as built, the run on the commit before, under the
   same load, can fail too and stop the run. RUN-54 (approved) puts the timed tests in a pass of
-  their own, so the M23 case goes away, and one case of unison stays.
+  their own, so the M23 case goes away, and one case of unison stays. In unison M16, a repair
+  session called a failure of `test_emp_009_ex_061_panel_keeps_the_manager_after_a_new_id` a
+  flake under load, because it passed alone, and the sherpa suite ran on the same machine. After
+  the next change of the code, the same test failed from a real race (RUN-71). A second run of
+  the failed test would have hidden that race.
 - **RUN-61: nobody reads the result of CI.** In unison, `check.yml` failed after the push of M12, on
   NFR-003, and nobody saw it. The same failure stopped M13 later. Proposal: at the start of each
   milestone, the runner reads `gh run list` for the last push, and reports a failure in its log and
@@ -240,6 +287,11 @@ Later:
   that changed one line of `CLAUDE.md` ran the full check for 16 minutes. Proposal: the hash of
   RUN-26 and RUN-29 also leaves out each `*.md` file outside `src/` and `tests/` (the README,
   `CLAUDE.md`, `.claude/rules/`). Risk: a test that reads one of those files.
+- **RUN-72: a new run of a milestone writes over the logs of the earlier run.** `write_log`
+  writes `M<n>-<kind>.log` again at each run. M14, M15 and M16 ran again after an approval. M16
+  lost the log of the rebuild that made its first block, and the log of its first review. The
+  transcripts of the sessions still hold the text. Proposal: add the number of the run to the name
+  of the log. No cost to a run: it helps only the analysis.
 - **RUN-58: a requirement that stays can lose its last test.** In pinkman, R28 withdrew 155
   requirements, found by one word. VIE-130 used another word, so it stayed, and M301 deleted its
   last test. The review saw it, and the user got one more question and a spec commit. Proposal:
