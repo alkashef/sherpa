@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="19cf8d5e486f355784e8f5454053c4d927c11973d446db99622a18c6df855c4f">
+<meta name="workflow-md-sha256" content="6f7895efdffbcb5bfd2b4280ccbd33df13b1f78cb2293082d32d9a2048227d04">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -826,7 +826,7 @@
             'It does not change a file in `tests/`.',
             'It runs `check.py` and `git commit` in the background and waits for their end, because a command in the foreground stops at 10 minutes. It never kills them.',
             'While it works, it runs only the test files of the milestone and the tests that failed. It runs `check.py` one time, before the commit.',
-            'A test that goes against the spec or a decision, or that no right code can pass, is a test fault. It reports a TESTFAULT line and commits nothing.',
+            'A test that goes against the spec or a decision, or that no right code can pass, is a test fault. So is an older test that fails because of a new requirement. A decision never makes a test pass against the spec. For a test fault, the session reports a TESTFAULT line and commits nothing.',
             'The runner gives the line to a test session, which changes the test only when it agrees. Then the build runs again. If the test session disagrees, the milestone is blocked.'
           ])],
         ['Decisions',
@@ -905,7 +905,7 @@
         ['What happens',
           ol([
             'A fresh session reviews the diff of the branch in a temporary git worktree. It runs the built-in `/code-review` first, if Claude Code has it, then `/code-review-sherpa`.',
-            'It writes one `FINDING:` line for each finding: severity, the file where the fix goes and its line, rule or smell, remedy.',
+            'It writes one `FINDING:` line for each finding: severity, the file where the fix goes and its line, rule or smell, remedy. A `Proposed` decision of the milestone against a requirement is a finding, not a reason to drop one.',
             'A finding about `tests/` goes to a test session in the folder without the code. If that session changes a test, a build session makes the tests pass and commits as `M&lt;n&gt;: test repairs`.',
             'Any other finding goes to a repair session, which commits as `M&lt;n&gt;: review repairs`.',
             'Then a last review runs.'

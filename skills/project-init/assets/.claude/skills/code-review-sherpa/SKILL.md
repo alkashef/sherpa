@@ -27,7 +27,8 @@ code must read. Report the findings only: another session repairs them.
 2. Go through the checklist, one part at a time.
 3. Try to refute each finding before you keep it. Read the code around it. Look for the test that
    covers it. Read the design decision that explains it. Keep a finding only when you are sure:
-   you can name the line, the rule, and what goes wrong for a reader or a user.
+   you can name the line, the rule, and what goes wrong for a reader or a user. A `Proposed`
+   decision of this milestone against a requirement is a finding, not a reason to drop one.
 4. Drop a matter of taste. Drop what a tool already checks: ruff, mypy, ESLint and
    `scripts/check.py` pass on every commit.
 5. Give each finding a severity:

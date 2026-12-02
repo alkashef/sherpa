@@ -1075,7 +1075,8 @@ TEST_FAULT_RULE: Final = (
     "A test in tests/ that goes against docs/spec.md or a Decided decision of docs/design.md, "
     "or that no right code can pass (it fails on an error of its own, such as a wrong locator, "
     "a missing fixture or a file it reads before it exists), is a test fault: do not change "
-    "the test and do not stop the milestone. Undo each change that you made only to fit that "
+    "the test and do not stop the milestone. An older test that fails because of a new "
+    "requirement is a test fault too. Undo each change that you made only to fit that "
     "test, commit nothing, and end the report with one line for each such test: "
     "`TESTFAULT: <the test> | <the requirement, decision or error that it breaks> | <the "
     "evidence: the expected value against the spec, or the error type and message>`. The "
@@ -1134,7 +1135,8 @@ BUILD_RULES: Final = (
     "(i) everything else may change without a question: a design decision (also a Decided",
     "one), a module, an interface, a setting. Decide the most conservative option and",
     "carry on. If docs/spec.md and docs/design.md disagree, the spec wins: fix the",
-    "design. When the decision changes the design, add a DEC-NNN (the next free number)",
+    "design. A decision never makes a test pass against docs/spec.md: that test is a test",
+    "fault. When the decision changes the design, add a DEC-NNN (the next free number)",
     "to docs/design.md with the Status Proposed, and write 'auto-decided in M<n>, review'",
     "in its Why. When it replaces a Decided decision, set that one to Superseded. Never",
     "renumber an ID;",

@@ -404,6 +404,13 @@ def test_the_review_rates_wrong_behavior_against_a_requirement_high() -> None:
     review = skill_text("code-review-sherpa")
     assert "Wrong behavior against a requirement is `high` also when you report it" in review
     assert "Wrong behavior is never `low`." in review
+    # RUN-70: in unison M16 the first review dropped a fault because a Proposed decision of the
+    # milestone recorded it.
+    one_line = " ".join(review.split())
+    assert (
+        "A `Proposed` decision of this milestone against a requirement is a finding, not a "
+        "reason to drop one." in one_line
+    )
 
 
 def test_the_plan_skill_never_changes_the_status_of_a_decision() -> None:

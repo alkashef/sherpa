@@ -234,6 +234,15 @@ def test_the_build_session_does_not_push_and_keeps_the_work_of_a_blocked_milesto
         assert old not in prompt, old
 
 
+def test_a_decision_never_keeps_an_older_test_against_a_new_requirement(built: Path) -> None:
+    # RUN-70: in unison M16 a build session added a Proposed decision so that an older test
+    # passed against a new requirement, and the review then dropped the fault because of it.
+    runner = load_runner(built)
+    prompt = runner.build_prompt(runner.Row(3, "Login", "sonnet", "low", "open"))
+    assert "An older test that fails because of a new requirement is a test fault too." in prompt
+    assert "A decision never makes a test pass against docs/spec.md: that test is a test" in prompt
+
+
 def test_test_prompt_starts_the_test_skill_and_keeps_out_of_the_code(built: Path) -> None:
     runner = load_runner(built)
     prompt = runner.build_test_prompt(runner.Row(3, "Login", "sonnet", "low", "open"))
