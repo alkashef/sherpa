@@ -41,39 +41,40 @@ RUN-31 in unison (M24).
 | 13 | RUN-65 | Delete probe files in `tests/` before a retry | Stops | unison M13: the prompt rule can fail |
 | 14 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
 | 15 | RUN-60 | Send missing tests of the last review to a test session | Quality | unison: 7 missing tests dropped |
-| 16 | RUN-61 | Read the CI result of the last push | Quality | unison: CI failed on M12, nobody saw it |
-| 17 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | pinkman: the user deleted 62 rows by hand |
-| 18 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison |
-| 19 | RUN-39 | Use one session for both kinds of findings | Speed | 3 of 5 unison milestones had both |
-| 20 | RUN-33 | Skip older tests after a session that only adds tests | Speed | unison: 11 to 21 minutes each time |
-| 21 | RUN-45 | Keep unused imports during edits | Speed | Seen in 4 unison sessions |
-| 22 | RUN-42 | Resume a session for a retry or a repair | Speed | Risk: it keeps a wrong idea |
+| 16 | USER-31 | CI on GitHub: is it necessary? | Quality | The user's question. Decide before RUN-61 |
+| 17 | RUN-61 | Read the CI result of the last push | Quality | unison: CI failed on M12, nobody saw it |
+| 18 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | pinkman: the user deleted 62 rows by hand |
+| 19 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison |
+| 20 | RUN-39 | Use one session for both kinds of findings | Speed | 3 of 5 unison milestones had both |
+| 21 | RUN-33 | Skip older tests after a session that only adds tests | Speed | unison: 11 to 21 minutes each time |
+| 22 | RUN-45 | Keep unused imports during edits | Speed | Seen in 4 unison sessions |
+| 23 | RUN-42 | Resume a session for a retry or a repair | Speed | Risk: it keeps a wrong idea |
 
 ### Later: weak evidence, small gain or large change
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 23 | RUN-52 | Compare the built screens with the approved ones | Rework | One case. Makes a run slower |
-| 24 | RUN-51 | Let the runner delete the finished milestone | Stops | No run showed this fault |
-| 25 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Seen 2 times, no stop yet |
-| 26 | RUN-64 | Check the end of the sign-in before a run | Stops | A warning only, no stop yet |
-| 27 | RUN-67 | Check the real form of external data in the spec | Quality | One case. Rules for user data apply |
-| 28 | RUN-62 | Fail a UI test fast when a control is missing | Speed | unison M14: about 5 minutes and a test fix |
-| 29 | RUN-36 | Add speed rules to `/write-tests` | Speed | Small change, gain unknown |
-| 30 | RUN-34 | Skip the tests after a failed static check | Speed | Test results come one run later |
-| 31 | RUN-63 | Treat Markdown outside `docs/` like `docs/` | Speed | unison: one line of CLAUDE.md, 16 minutes |
-| 32 | RUN-43 | Put the rows of the milestone into the prompt | Speed | Risk: a session reads too little |
-| 33 | RUN-37 | Report slow tests against a time budget | Speed | The budget is not set |
-| 34 | RUN-46 | Run independent milestones in parallel | Speed | Large change |
+| 24 | RUN-52 | Compare the built screens with the approved ones | Rework | One case. Makes a run slower |
+| 25 | RUN-51 | Let the runner delete the finished milestone | Stops | No run showed this fault |
+| 26 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Seen 2 times, no stop yet |
+| 27 | RUN-64 | Check the end of the sign-in before a run | Stops | A warning only, no stop yet |
+| 28 | RUN-67 | Check the real form of external data in the spec | Quality | One case. Rules for user data apply |
+| 29 | RUN-62 | Fail a UI test fast when a control is missing | Speed | unison M14: about 5 minutes and a test fix |
+| 30 | RUN-36 | Add speed rules to `/write-tests` | Speed | Small change, gain unknown |
+| 31 | RUN-34 | Skip the tests after a failed static check | Speed | Test results come one run later |
+| 32 | RUN-63 | Treat Markdown outside `docs/` like `docs/` | Speed | unison: one line of CLAUDE.md, 16 minutes |
+| 33 | RUN-43 | Put the rows of the milestone into the prompt | Speed | Risk: a session reads too little |
+| 34 | RUN-37 | Report slow tests against a time budget | Speed | The budget is not set |
+| 35 | RUN-46 | Run independent milestones in parallel | Speed | Large change |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 35 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 36 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
-| 37 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
-| 38 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
+| 36 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 37 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
+| 38 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
+| 39 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
 
 The details of the ideas are in Part 2, "Details of the open ideas", in the same order. When an
 idea is new, approved, built or rejected, change this list in the same commit.
@@ -104,6 +105,7 @@ Dates of this file:
 - Added the user's idea of a bug threshold (USER-30): December 1, 2026
 - Added the ideas RUN-54 to RUN-67 and new evidence from the unison run (M9 to M14) and the
   pinkman chats of November 30 and December 2, 2026: December 2, 2026
+- Added the user's question about CI on GitHub (USER-31): December 2, 2026
 
 All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
@@ -407,6 +409,13 @@ Next:
   NFR-003, and nobody saw it. The same failure stopped M13 later. Proposal: at the start of each
   milestone, the runner reads `gh run list` for the last push, and reports a failure in its log and
   on the dashboard. Open: whether a failure blocks.
+- **USER-31: CI on GitHub.** The user's note of December 2, 2026: "Is it necessary? local test
+  runs only?" To review with the other ideas. Facts: each new project gets `check.yml` (at each
+  push, a clean Linux machine installs and runs `check.py`) and `mutation.yml` (manual). sherpa has
+  `suite.yml` (the suite on a clean Windows machine at each push). The commit hook already runs
+  `check.py` locally. `check.yml` is the reason that `check.py` must stay portable, although sherpa
+  supports Windows only. In unison, CI took 11.6 to 14.4 minutes for each push, and its failure
+  after M12 went unseen (RUN-61). Decide this idea before RUN-61.
 - **RUN-66: the spec leaves the data of a removed behavior to the user.** In pinkman, R26 removed a
   behavior that added people, and its note said that nothing removes them. On November 30, 2026, the
   user deleted 62 people one at a time in the app (about 124 requests in 7 minutes). On December 2,
@@ -847,7 +856,10 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
   "Details of the open ideas").
 - The user's idea of a bug threshold, December 1, 2026 -> USER-30, no rank. It is open (Part 2,
   "Details of the open ideas").
+- The review of the unison run (M9 to M14) and of the pinkman chats, December 2, 2026 -> RUN-54 to
+  RUN-67, no rank. They are open (Part 2, "Details of the open ideas").
+- The user's question about CI on GitHub, December 2, 2026 -> USER-31, no rank. It is open.
 
 The user decided ranks 1 to 12 on November 20, 2026, and ranks 13 to 21 on November 22, 2026
 (Part 1). The user decided USER-25 to USER-29 on November 28, 2026. The open ideas of Part 2 are
-RUN-31 to RUN-53 and USER-30 ("Details of the open ideas").
+RUN-31 to RUN-67, USER-30 and USER-31 ("Details of the open ideas").
