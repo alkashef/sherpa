@@ -1666,8 +1666,9 @@ def test_another_test_writer_gets_agents_md_and_its_own_command(planned: Sandbox
 
 def test_the_writer_recorded_in_the_config_is_used(planned: Sandbox) -> None:
     shim(planned.fake_bin, "agy", FAKE_CLAUDE)
-    config = {"writer": "antigravity", "model": "gemini-4-neon-high", "effort": "high"}
-    commit_file(planned, "config/test-writer.json", json.dumps(config), "Choose Antigravity")
+    writer = {"writer": "antigravity", "model": "gemini-4-neon-high", "effort": "high"}
+    config = {"test_writer": writer, "test_processes": 4}
+    commit_file(planned, "config/sherpa.json", json.dumps(config), "Choose Antigravity")
     planned.git("push")
     code, output = run_runner(planned, "--end", "1")
     assert code == 0, output
@@ -2066,7 +2067,8 @@ def test_agents_md_holds_the_rules_of_the_project(built: Path) -> None:
 def test_an_unknown_test_writer_is_refused(built: Path) -> None:
     runner = load_runner(built)
     assert runner.load_writer(built, "") == runner.Writer("claude", "", "")
-    (built / "config" / "test-writer.json").write_text('{"writer": "gpt"}', encoding="utf-8")
+    config = built / "config" / "sherpa.json"
+    config.write_text('{"test_writer": {"writer": "gpt"}}', encoding="utf-8")
     with pytest.raises(runner.RunStoppedError, match="not one of"):
         runner.load_writer(built, "")
     assert runner.load_writer(built, "codex") == runner.Writer("codex")

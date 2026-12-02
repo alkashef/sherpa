@@ -178,6 +178,7 @@ def python_tools() -> list[str]:
         "pytest",
         "pytest-cov",
         "pytest-socket",
+        "pytest-xdist",
         "hypothesis",
         "mypy",
         "ruff",

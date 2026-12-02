@@ -301,7 +301,7 @@ def test_checks_run_the_tests_once_there_are_some(project: Sandbox) -> None:
     code, output = check(project.folder)
     assert code == 2
     for expected in (
-        "`pytest -q --cov=src --cov-branch --cov-fail-under=80 -m not timed` failed",
+        "`pytest -q --cov=src --cov-branch --cov-fail-under=80 -m not timed -n 4` failed",
         "test_add",
         "skipped  pytest timed (the untimed tests failed)",
     ):
@@ -314,6 +314,40 @@ def test_checks_run_the_tests_once_there_are_some(project: Sandbox) -> None:
     assert float(passed["pytest"]) > 0
     assert float(passed["seconds"]) >= float(passed["ruff"]) + float(passed["pytest"])
     assert passed["eslint"] == ""  # a check that did not run has no seconds
+
+
+def test_the_untimed_tests_run_in_the_processes_of_the_config(project: Sandbox) -> None:
+    # RUN-31: with 4 processes, a full check of a real project went from 16 to 9 minutes.
+    config = project.folder / "config" / "sherpa.json"
+    settings = json.loads(config.read_text(encoding="utf-8"))
+    config.write_text(json.dumps({**settings, "test_processes": 2}), encoding="utf-8")
+    write_tested_module(project.folder, 4)
+    code, output = check(project.folder)
+    assert code == 2
+    assert (
+        "`pytest -q --cov=src --cov-branch --cov-fail-under=80 -m not timed -n 2` failed" in output
+    )
+
+
+@pytest.mark.parametrize(
+    ("settings", "processes"),
+    [
+        (None, 4),
+        ("{}", 4),
+        ('{"test_processes": 0}', 4),
+        ("not json", 4),
+        ('{"test_processes": 6}', 6),
+    ],
+)
+def test_the_processes_are_4_when_the_config_gives_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, settings: str | None, processes: int
+) -> None:
+    checker = load_check()
+    monkeypatch.setattr(checker, "ROOT", tmp_path)
+    if settings is not None:
+        (tmp_path / "config").mkdir()
+        (tmp_path / "config" / "sherpa.json").write_text(settings, encoding="utf-8")
+    assert checker.untimed_pass() == ("-m", "not timed", "-n", str(processes))
 
 
 def test_only_a_full_run_logs_its_time(project: Sandbox) -> None:

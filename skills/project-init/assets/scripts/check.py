@@ -54,6 +54,10 @@ passes from this script. The check `timed marker` fails a test that reads the cl
 (`perf_counter`, `monotonic`, `time.time`, or their `_ns` forms) in its body and has no `timed`
 marker on the test, its class or its module (`pytestmark`).
 
+Parallel tests (RUN-31): the untimed pass runs in `test_processes` processes of pytest-xdist
+(`-n`), from config/sherpa.json, or 4 when the file or the key is missing. The timed pass runs
+in one process, so that the load of the other tests does not change its times.
+
 One class per file: a Python file under `src/` defines at most one class at the top level.
 
 Plain docs: `scripts/ste_lint.py` lints README.md, CLAUDE.md and docs/*.md for Simplified Technical
@@ -158,6 +162,8 @@ TIMED_MARKER = "timed"
 UNTIMED_PASS = ("-m", f"not {TIMED_MARKER}")
 TIMED_PASS = ("-m", TIMED_MARKER)
 TIMED_CHECK = "pytest timed"
+SHERPA_CONFIG = Path("config") / "sherpa.json"  # the settings of sherpa (RUN-31)
+DEFAULT_PROCESSES = 4  # the processes of the untimed pass when the config gives none
 MARKER_CHECK = "timed marker"
 PYTEST_NO_TESTS = 5  # the exit code of pytest when it collected no test
 TIMED_LOG = LOGS / "timed.csv"  # the slow tests, for the runner (RUN-54)
@@ -307,8 +313,10 @@ def only_docs_staged() -> bool:
 def why_not_runnable(command: list[str]) -> str:
     """Return why a check cannot run (its tool is not installed), or '' if it can."""
     if command[1:2] == ["-m"]:
-        modules = [command[2], *(["pytest_cov"] if "--cov=src" in command else [])]
-        missing = [m.replace("_", "-") for m in modules if find_spec(m) is None]
+        plugins = {"pytest_cov": "--cov=src" in command, "xdist": "-n" in command}
+        modules = [command[2], *(module for module, used in plugins.items() if used)]
+        names = {"xdist": "pytest-xdist"}
+        missing = [names.get(m, m.replace("_", "-")) for m in modules if find_spec(m) is None]
         if missing:
             return f"`{'`, `'.join(missing)}` not installed in this environment. See the README."
         return ""
@@ -365,6 +373,21 @@ def tests_result(name: str, command: list[str], pattern: str, code: str) -> Resu
         problem = f"`src/` holds {code} code, and `tests/` holds no `{pattern}` file. Write a test."
         return failure(name, name, problem)
     return Result(name, SKIP, f"no {pattern} in tests/")
+
+
+def process_count() -> int:
+    """Return `test_processes` of config/sherpa.json, or 4 when the file or the key is missing."""
+    try:
+        settings = json.loads((ROOT / SHERPA_CONFIG).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return DEFAULT_PROCESSES
+    value = settings.get("test_processes") if isinstance(settings, dict) else None
+    return value if isinstance(value, int) and value > 0 else DEFAULT_PROCESSES
+
+
+def untimed_pass() -> tuple[str, ...]:
+    """Return the options of the untimed pass: no timed test, in parallel processes (RUN-31)."""
+    return (*UNTIMED_PASS, "-n", str(process_count()))
 
 
 def power_source() -> str:
@@ -791,7 +814,7 @@ def python_results() -> list[Result]:
     files = source_files()
     coverage = ["--cov=src", "--cov-branch", "--cov-fail-under=80"]
     code = "Python" if any(is_code(path) for path in files) else ""
-    untimed = python_tool("pytest", "-q", *coverage, *UNTIMED_PASS)
+    untimed = python_tool("pytest", "-q", *coverage, *untimed_pass())
     tests = tests_result("pytest", untimed, "test_*.py", code)
     return [
         command_result("ruff check", python_tool("ruff", "check", ".")),

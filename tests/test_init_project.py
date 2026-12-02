@@ -6,7 +6,16 @@ from pathlib import Path
 import pytest
 from helpers import Sandbox
 
-TOOLS = ["pytest", "pytest-cov", "pytest-socket", "hypothesis", "mypy", "ruff", "python-dotenv"]
+TOOLS = [
+    "pytest",
+    "pytest-cov",
+    "pytest-socket",
+    "pytest-xdist",
+    "hypothesis",
+    "mypy",
+    "ruff",
+    "python-dotenv",
+]
 
 
 def test_new_project_is_committed_and_pushed(sandbox: Sandbox) -> None:
@@ -223,6 +232,6 @@ def test_refusal_changes_nothing(
 def test_the_chosen_test_writer_reaches_the_project(sandbox: Sandbox) -> None:
     result = sandbox.init("--with", "python", "--no-github", "--test-writer", "antigravity")
     assert result.returncode == 0, result.stderr
-    config = (sandbox.folder / "config" / "test-writer.json").read_text(encoding="utf-8")
+    config = (sandbox.folder / "config" / "sherpa.json").read_text(encoding="utf-8")
     assert '"writer": "antigravity"' in config
-    assert "config/test-writer.json" in sandbox.git("show", "--name-only", "--format=", "HEAD")
+    assert "config/sherpa.json" in sandbox.git("show", "--name-only", "--format=", "HEAD")

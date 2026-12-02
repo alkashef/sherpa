@@ -107,7 +107,7 @@ unapproved ideas, and the next command.
   says, in this order:
   1. Make the branch: `git switch -c milestone/M<n>`.
   2. Run `python scripts/milestones-runner.py --tests-only M<n>`. It runs the test session in a
-     folder without the code, with the test writer of `config/test-writer.json`, and checks the
+     folder without the code, with the test writer of `config/sherpa.json`, and checks the
      tests. If it reports a problem or a block, stop and show it to the user.
   3. Build in this session without changing any file in `tests/`, run the checks, and commit. Do
      not push.

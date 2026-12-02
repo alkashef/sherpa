@@ -6,8 +6,9 @@ the skill's `assets/` folder. `.vscode/extensions.json` is built from the module
 NOT edit the master. Never overwrites an existing file unless --force is given. The project name
 is the name of the TARGET folder unless --name is given.
 
-`config/test-writer.json` names the AI that writes the tests (--test-writer, default claude), with
-the model and effort recommended for it.
+`config/sherpa.json` holds the settings of sherpa (RUN-31): `test_writer`, the AI that writes the
+tests (--test-writer, default claude) with the model and effort recommended for it, and
+`test_processes`, the processes of pytest-xdist that run the untimed tests (4).
 
 --list-modules prints the modules as a numbered table, for /project-init and /write-design.
 --add adds modules to a project that exists: the rules file of each module (a file of its own when
@@ -173,10 +174,18 @@ def test_writers() -> dict[str, tuple[str, str]]:
     }
 
 
-def writer_config(writer: str) -> str:
-    """Render `config/test-writer.json`: the test writer, its model and its effort."""
+def sherpa_config(writer: str) -> str:
+    """Render `config/sherpa.json`: the test writer with its model and effort, and the processes.
+
+    `test_processes` is 4, the only value measured in a project: with 4 processes of pytest-xdist,
+    a full check went from 16 to 17 minutes to 8.6 to 10.4 minutes (RUN-31).
+    """
     model, effort = test_writers()[writer]
-    return json.dumps({"writer": writer, "model": model, "effort": effort}, indent=2) + "\n"
+    settings = {
+        "test_writer": {"writer": writer, "model": model, "effort": effort},
+        "test_processes": 4,
+    }
+    return json.dumps(settings, indent=2) + "\n"
 
 
 def skill_files() -> list[str]:
@@ -272,9 +281,10 @@ def always_folders() -> dict[str, str]:
     return {
         "src/": "All source code.",
         "tests/": "`unit/` and `e2e/` tests, and `live/` checks that no milestone runs.",
-        "docs/": "Workflow (text and diagram), spec, design, plan, unapproved ideas, and releases.",
-        "config/": "`.env` (never committed), `.env.example`, and `test-writer.json` (the AI "
-        "that writes the tests).",
+        "docs/": "Workflow (text and diagram), spec, design, plan, unapproved ideas, known bugs, "
+        "and releases.",
+        "config/": "`.env` (never committed), `.env.example`, and `sherpa.json` (the AI that "
+        "writes the tests, and the processes that run them).",
         "scripts/": "`check.py`, `spec_coverage.py` and `ste_lint.py` (the checks), "
         "`milestones-runner.py`, `dashboard.py`, `live_checks.py`, `release.py`, `cleanup.py`, "
         "setup scripts.",
@@ -578,7 +588,7 @@ def build_project(args: argparse.Namespace, sections: list[Section]) -> None:
     assets = assets_dir()
     outputs = plan_outputs(assets, args.target, sections, fills_from(args))
     outputs[args.target / ".vscode" / "extensions.json"] = extensions_json(args.flags)
-    outputs[args.target / "config" / "test-writer.json"] = writer_config(args.test_writer)
+    outputs[args.target / "config" / "sherpa.json"] = sherpa_config(args.test_writer)
     copies = plan_copies(assets, args.target, args.flags)
     for path, text in outputs.items():
         print(f"{write_text(path, text, args.force, args.dry_run):18} {path}")

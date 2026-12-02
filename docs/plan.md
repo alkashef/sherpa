@@ -12,7 +12,6 @@ Delete a row in the commit that finishes it.
 | --- | --- | --- | --- |
 | 1 | B3: the real run of the unison project | doing | The runner merges each milestone |
 | 2 | C1: repair each fault of sherpa that a real run finds | doing | The B3 run ended, and each fault it found is repaired |
-| 7 | RUN-31: run the tests in parallel, with `config/sherpa.json` | - | The untimed pass runs with the processes of the config, with tests |
 | 8 | RUN-56: run long commands in the background, and wait | - | The probe passed, and the three prompts hold the rule, with tests |
 | 9 | RUN-32: run only the failing tests during the work | - | The three prompts hold the rule, with tests |
 | 10 | USER-34: measure the check time of each test level in unison | - | The seconds of each level are in USER-34 of `unapproved-ideas.md` |
@@ -30,23 +29,6 @@ Delete a row in the commit that finishes it.
   changes the workflow goes into `unapproved-ideas.md` first, as an idea. Nothing is copied into the
   unison project before its run ends, because the run uses the runner of November 28, 2026: the
   changes after it (RUN-20 to RUN-30) ran only in the suite, and the user accepted that.
-- **RUN-31.** Approved on December 2, 2026. Measured in two projects: in unison M24, the user ran
-  the untimed tests with `pytest-xdist` and 4 processes, and a full check went from 16 to 17
-  minutes to 8.6 and 10.4 minutes, with the same coverage. The sherpa suite went from about 20
-  minutes to 4 minutes 37 seconds with 12 processes. CI in unison got slower (14.4 minutes
-  against 11.6 to 12.3), and that is accepted. The change:
-  1. `pytest-xdist` joins the tools of each new project, and the approved check tools that the
-     prompts of the runner name.
-  2. A new file in each project, `config/sherpa.json`, holds each setting of sherpa:
-     `test_writer` (the writer, its model and its effort, from `config/test-writer.json`, which
-     goes away) and `test_processes`, 4 by default. 4 is the only value measured in a project.
-     RUN-53 logs the time of each check, so the value can change later from data.
-  3. The untimed pass of `check.py` (RUN-54) runs with `-n <test_processes>`, 4 when the file or
-     the key is missing. The timed pass stays in one process. The runner takes the same passes.
-  4. The runner reads the test writer from `config/sherpa.json`. `--test-writer` still overrides
-     it for one run. An old project keeps its old runner, so no fallback to the old file.
-  `build_instance.py`, `workflow.md`, `workflow.html`, the README and their tests change with it.
-  No rule for tests that share a port or a file: unison had no such failure.
 - **RUN-56.** Approved on December 2, 2026. In unison M9 to M13, each `check.py` in the
   foreground reached the limit of 10 minutes and went to the background. The sessions then polled
   it more than 20 times, and about 54 minutes were lost: a wait loop that found its own process

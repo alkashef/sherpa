@@ -184,7 +184,7 @@ refuses the commit. `.claude/settings.json` denies a way around the hooks.
 
 - Prefer the standard library. Ask before adding any dependency, and say why the standard library is
   not enough. One that the table Libraries of `docs/design.md` names is approved, and so are the
-  check and test tools of the project (pytest, pytest-cov, pytest-socket, hypothesis, Playwright). Install only into
+  check and test tools of the project (pytest, pytest-cov, pytest-socket, pytest-xdist, hypothesis, Playwright). Install only into
   the project's isolated environment, never into the global interpreter or a base environment.
   The language sections say how to list a dependency.
 

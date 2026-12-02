@@ -52,6 +52,7 @@ def pip(args: list[str]) -> int:
         "pytest",
         "pytest_cov",
         "pytest_socket",
+        "pytest_xdist",
         "hypothesis",
         "mypy",
         "ruff",

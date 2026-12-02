@@ -200,11 +200,16 @@ def test_a_new_design_starts_with_a_proposed_stack_decision(tmp_path: Path) -> N
 
 def test_the_test_writer_is_recorded_with_its_model(tmp_path: Path) -> None:
     build(tmp_path / "a", "--with", "python")
-    default = json.loads((tmp_path / "a" / "config" / "test-writer.json").read_text("utf-8"))
-    assert default == {"writer": "claude", "model": "", "effort": ""}
+    # RUN-31: config/sherpa.json holds each setting of sherpa.
+    default = json.loads((tmp_path / "a" / "config" / "sherpa.json").read_text("utf-8"))
+    assert default == {
+        "test_writer": {"writer": "claude", "model": "", "effort": ""},
+        "test_processes": 4,
+    }
+    assert not (tmp_path / "a" / "config" / "test-writer.json").exists()
     build(tmp_path / "b", "--with", "python", "--test-writer", "codex")
-    codex = json.loads((tmp_path / "b" / "config" / "test-writer.json").read_text("utf-8"))
-    assert codex == {"writer": "codex", "model": "gpt-6.2-astra", "effort": "high"}
+    codex = json.loads((tmp_path / "b" / "config" / "sherpa.json").read_text("utf-8"))
+    assert codex["test_writer"] == {"writer": "codex", "model": "gpt-6.2-astra", "effort": "high"}
     assert build(tmp_path / "c", "--test-writer", "gpt").returncode != 0
 
 

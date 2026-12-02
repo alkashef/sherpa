@@ -7,16 +7,16 @@ starts is the base branch. The runner reads the table from the plan of that bran
 base branch, and records the base branch in the git setting `branch.milestone/M<n>.base`.
 
 1. The test session writes the milestone's tests in a temporary folder outside the project: the
-   docs, the rules, the tool configs and tests/, but no src/ and no .git. The AI that
-   config/test-writer.json names writes them (--test-writer overrides it): claude (the default,
-   with the row's model and effort, through /write-tests), codex, antigravity or copilot (they
-   read one AGENTS.md made from CLAUDE.md, the rules files and /write-tests). The runner copies
-   tests/ back, with docs/plan.md and docs/design.md when they changed, and runs its own checks:
-   ruff and mypy on tests/ in the folder, ESLint and Prettier on the JavaScript files of tests/
-   that changed, each new test file with a JUnit report, by pytest or `node --test` (a failure is
-   valid when it is a wrong value, an error that src/ raised, or a missing module that the Owner
-   entry names), and each older test file, Python and JavaScript, which must pass. It never
-   judges a writer by its exit code.
+   docs, the rules, the tool configs and tests/, but no src/ and no .git. The AI that `test_writer`
+   of config/sherpa.json names writes them (--test-writer overrides it): claude (the default, with
+   the row's model and effort, through /write-tests), codex, antigravity or copilot (they read one
+   AGENTS.md made from CLAUDE.md, the rules files and /write-tests). The runner copies tests/ back,
+   with docs/plan.md and docs/design.md when they changed, and runs its own checks: ruff and mypy
+   on tests/ in the folder, ESLint and Prettier on the JavaScript files of tests/ that changed,
+   each new test file with a JUnit report, by pytest or `node --test` (a failure is valid when it
+   is a wrong value, an error that src/ raised, or a missing module that the Owner entry names),
+   and each older test file, Python and JavaScript, which must pass. It never judges a writer by
+   its exit code.
    With problems, the writer gets one round of repair in the same folder, with the type and the
    message of each problem. Then the runner writes the milestone's block and the SHA-256 of every
    file under tests/ (not __pycache__, and with CRLF line ends read as LF) to
@@ -262,7 +262,8 @@ WRITER_SIGN_IN: Final = {  # what the user does once, so that the writer runs wi
     WRITER_ANTIGRAVITY: "one interactive agy session, or set GEMINI_API_KEY",
     WRITER_COPILOT: "set COPILOT_GITHUB_TOKEN to a fine-grained token",
 }
-WRITER_FILE: Final = "config/test-writer.json"  # the writer that /project-init recorded
+WRITER_FILE: Final = "config/sherpa.json"  # the settings of sherpa (RUN-31)
+WRITER_KEY: Final = "test_writer"  # the writer that /project-init recorded
 SETTING_SOURCES: Final = "project,local"  # a Claude session loads no settings of the user
 STRICT_MCP: Final = "--strict-mcp-config"  # and no MCP server of the user's account (RUN-16)
 MCP_CONFIG_FILE: Final = ".mcp.json"  # the project's own MCP servers, which a session may load
@@ -497,7 +498,7 @@ class Options:
     """The command-line arguments. A start or end of None means the whole table.
 
     tests_only and review_only name the one milestone of a chat step (docs/workflow.md), or are
-    None for a whole run. test_writer overrides config/test-writer.json when it is not empty.
+    None for a whole run. test_writer overrides config/sherpa.json when it is not empty.
     """
 
     start: int | None
@@ -513,7 +514,7 @@ class Options:
 
 @dataclass(frozen=True)
 class Writer:
-    """The AI that writes the tests: its name, model and effort (config/test-writer.json).
+    """The AI that writes the tests: its name, model and effort (config/sherpa.json).
 
     An empty model or effort means the CLI's own default, or, for Claude, the value of the row.
     """
@@ -1106,7 +1107,7 @@ BUILD_RULES: Final = (
     "not name, real user data, a secret in a committed file, a library that the table",
     "Libraries of docs/design.md does not name (use the",
     "standard library first; the check and test tools of the project, such as pytest,",
-    "pytest-cov and hypothesis, are approved), and no",
+    "pytest-cov, pytest-xdist and hypothesis, are approved), and no",
     "Approval entry in the block permits it. To stop: set",
     "its Status in the table to `blocked`, add a Blocked entry with the reason and the",
     "exact question to its block (template in docs/workflow.md), change nothing else and",
@@ -1164,8 +1165,8 @@ TEST_RULES: Final = (
     "(d) stop the milestone only if its tests need a new or changed requirement in",
     "docs/spec.md, an action that CLAUDE.md 'Git and destructive actions' forbids, real",
     "user data, or a library that the table Libraries of docs/design.md does not name (the",
-    "check and test tools of the project, such as pytest, pytest-cov, hypothesis and",
-    "Playwright, are approved), and",
+    "check and test tools of the project, such as pytest, pytest-cov, pytest-xdist,",
+    "hypothesis and Playwright, are approved), and",
     "no Approval entry in the block permits it. To stop: set its Status in the table to",
     "`blocked`, add a Blocked entry with the reason and the exact question to its block",
     "(template in docs/workflow.md), change nothing else and commit nothing. Do not undo",
@@ -1578,7 +1579,7 @@ def tests_problem(paths: Paths, row: Row, saved: SavedTests, kind: str) -> str |
 
 
 def load_writer(root: Path, override: str) -> Writer:
-    """Return the test writer: config/test-writer.json, or Claude when the file is missing.
+    """Return the test writer of config/sherpa.json, or Claude when the file or the key is missing.
 
     Args:
         root: The repository root.
@@ -1589,7 +1590,8 @@ def load_writer(root: Path, override: str) -> Writer:
         RunStoppedError: If the name is not a known writer.
     """
     path = root / WRITER_FILE
-    data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    settings = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    data = settings.get(WRITER_KEY, {})
     recorded = Writer(
         str(data.get("writer", WRITER_CLAUDE)),
         str(data.get("model", "")),
@@ -2009,7 +2011,7 @@ def old_test_problems(root: Path, new: Sequence[str], reference: str) -> list[st
     check = check_module(root)
     untimed = pytest_command()
     groups = (
-        (replace(untimed, args=(*untimed.args, *check.UNTIMED_PASS)), python),
+        (replace(untimed, args=(*untimed.args, *check.untimed_pass())), python),
         (node_test_command(), [name for name in old if _is_js_test_file(name)]),
     )
     problems: list[str] = []
@@ -2024,7 +2026,8 @@ def old_test_problems(root: Path, new: Sequence[str], reference: str) -> list[st
 def check_module(root: Path) -> ModuleType:
     """Import the project's scripts/check.py: the runner takes the passes of pytest from it.
 
-    So the two passes of RUN-54 (`-m "not timed"`, then `-m timed`) stay the same in both.
+    So the two passes of RUN-54 (`-m "not timed"`, then `-m timed`) stay the same in both, and
+    so do the processes of the untimed pass (RUN-31).
     """
     spec = importlib.util.spec_from_file_location("sherpa_check", root / "scripts" / "check.py")
     if spec is None or spec.loader is None:
