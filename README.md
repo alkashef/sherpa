@@ -1018,10 +1018,11 @@ with a person who answers. In a real interview, the user ran `/write-spec`, `/wr
 `/write-plan`, and approved the spec, the design and the plan of a web project with 21
 milestones. The interview found three faults, now repaired: the questions came all at once, the
 replies were long, and the final report had empty sections. The runner of that day then built the
-milestones. Up to December 2, 2026, 16 of 24 milestones merged; the user added three fix
-milestones. The blocks were right: real faults that the last review found, and tests that went
-against a decision of the design. The open work (B3 and C1) is in `docs/plan.md`, and the open ideas
-(RUN-31 to RUN-67) are in `docs/unapproved-ideas.md`. The logs of
+milestones. On December 2, 2026, the user stopped the run: 18 of 24 milestones merged (M1 to M15,
+and M22 to M24, three fix milestones that the user added), M16 blocked three times, and M17 to
+M21 were not built. The blocks were right: real faults that the last review found, and tests
+that went against a decision of the design. The faults and lessons of the run (RUN-68 to RUN-72)
+are in `docs/unapproved-ideas.md`, and the open work (C1) is in `docs/plan.md`. The logs of
 two other projects of the user, built with older versions of sherpa, gave more faults (C1) and
 ideas. The run uses the runner of November 28, 2026, so the changes of November 29 to December 2,
 2026 (RUN-20 to RUN-30) ran only in the suite. The user accepted them as suite-only on December 2,
