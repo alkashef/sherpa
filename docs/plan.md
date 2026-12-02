@@ -12,7 +12,6 @@ Delete a row in the commit that finishes it.
 | --- | --- | --- | --- |
 | 1 | B3: the real run of the unison project | doing | The runner merges each milestone |
 | 2 | C1: repair each fault of sherpa that a real run finds | doing | The B3 run ended, and each fault it found is repaired |
-| 3 | RUN-53: log the time of each full check | - | `check.py` writes the row, with a test |
 | 4 | RUN-47: check the installs before the first milestone | - | The three start checks stop a run, with tests |
 | 5 | RUN-54: run the timed tests in their own pass, as a warning | - | The two passes, the clock check and `docs/bugs.md` work, with tests |
 | 6 | RUN-55: keep the machine awake during a run | - | The flag is set for the whole run, and the battery warning shows, with tests |
@@ -34,13 +33,6 @@ Delete a row in the commit that finishes it.
   changes the workflow goes into `unapproved-ideas.md` first, as an idea. Nothing is copied into the
   unison project before its run ends, because the run uses the runner of November 28, 2026: the
   changes after it (RUN-20 to RUN-30) ran only in the suite, and the user accepted that.
-- **RUN-53.** Approved on December 2, 2026. Today nothing measures the time of the checks:
-  `sessions.csv` holds the time of each session only. At the end of a full check, `check.py` adds
-  one row to `.claude/logs/checks.csv`: the start time, the total seconds, the result, the caller
-  (commit hook, runner or session, from an environment variable that the hook and the runner
-  set), and the seconds of each check (ruff, mypy, pytest, ESLint, tsc, node tests). `--edited`,
-  `--before-edit` and `--runner` write no row. No dashboard panel: the file is read by hand to
-  compare runs. Build it before the other ideas of speed, to show what each one gains.
 - **RUN-47.** Approved on December 2, 2026. Installs caused 5 of the 6 blocks of zuno (an older
   runner). Today `preflight()` checks no library. Three start checks, before the first milestone:
   1. Libraries: for each row of the table Libraries of `design.md`, the runner checks that the

@@ -1,4 +1,7 @@
 #!/bin/sh
 # Refuses the commit unless the project's checks pass (scripts/check.py).
 # Turned on by `git config core.hooksPath .githooks`, which project-init runs.
+# SHERPA_CALLER names the caller in .claude/logs/checks.csv (RUN-53).
+SHERPA_CALLER=hook
+export SHERPA_CALLER
 exec sh scripts/run-check.sh

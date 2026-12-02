@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="fe613785b57a9483b1817fcb0d9cd8661f1bd1df77319045106700a24d31d17c">
+<meta name="workflow-md-sha256" content="722065d0b2fd05f387cf0b803aa098f866967287e597c7f13f33b2749cecb992">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -867,7 +867,8 @@
             'Plain docs: `README.md`, `CLAUDE.md` and `docs/*.md` are in Simplified Technical English (at most 2.5 marks for each 100 words), and no sentence of 12 words or more is in two of them. That last check leaves out `CLAUDE.md`, which repeats the purpose of `README.md` on purpose.'
           ]),
           p('`check.py` prints one line for each check: passed, failed or skipped, with the reason for a skip. Code in `src/` with no test fails.'),
-          p('After a full pass with tests, `check.py` saves a hash of the files that the tests saw and of the installed packages. The files under `docs/` are not in the hash. A later run skips the tests when the hash is the same, so a commit does not run the suite again on the same files.')],
+          p('After a full pass with tests, `check.py` saves a hash of the files that the tests saw and of the installed packages. The files under `docs/` are not in the hash. A later run skips the tests when the hash is the same, so a commit does not run the suite again on the same files.'),
+          p('Each full run adds a row to `.claude/logs/checks.csv`: its start, its seconds, its result, its caller (the commit hook, the runner or a session) and the seconds of each check that takes time. The human reads it to compare runs.')],
         ['Enforced by',
           ul([
             'The pre-commit hook runs the same full check on every commit. It refuses the commit if a check fails.',

@@ -1866,6 +1866,9 @@ def test_the_sessions_get_the_folders_of_the_environment_first(built: Path) -> N
     first = environment["PATH"].split(os.pathsep)[0]
     assert Path(first) == runner.environment_folders(Path(sys.prefix))[0]
     runner.check_session_python(environment)
+    # RUN-53: check.py names the runner as the caller in .claude/logs/checks.csv.
+    assert environment["SHERPA_CALLER"] == "runner"
+    assert environment["SHERPA_RUNNER"] == str(os.getpid())
 
 
 # --- one step in chat (C2) ------------------------------------------------------------------------

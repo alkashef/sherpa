@@ -75,10 +75,18 @@ process ID to `.claude/logs/runner.lock`. Before each edit, the Claude Code hook
 --before-edit, which refuses the edit with a JSON `deny` decision while that process lives,
 because an edit from a chat goes into the tree of the runner's session. The sessions of the runner
 carry its process ID in SHERPA_RUNNER, and may edit. A lock whose process ended counts as no lock.
+
+The time of the checks (RUN-53): at the end of a full run, the script adds one row to
+`.claude/logs/checks.csv`: the start time, the total seconds, the result (`passed` or `failed`),
+the caller and the seconds of each check that takes time (ruff, mypy, pytest, ESLint, tsc and
+`node --test`, empty when the check did not run). The caller comes from SHERPA_CALLER: the git
+pre-commit hook sets `hook`, the runner sets `runner` for its sessions and its own checks, and a
+run with no such variable is a `session`. --edited, --before-edit and --runner write no row.
 """
 
 import argparse
 import ast
+import csv
 import ctypes
 import hashlib
 import json
@@ -88,6 +96,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Iterable
 from functools import cache
 from importlib.util import find_spec
@@ -134,14 +143,31 @@ RUNNER_LOCK = Path(".claude") / "logs" / "runner.lock"  # the runner's process I
 RUNNER_VARIABLE = "SHERPA_RUNNER"  # the runner's process ID, in the environment of its sessions
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 STILL_ACTIVE = 259  # the exit code of a Windows process that still runs
+CHECKS_LOG = Path(".claude") / "logs" / "checks.csv"  # one row for each full run (RUN-53)
+CALLER_VARIABLE = "SHERPA_CALLER"  # who runs the checks: hook, runner, or session when not set
+CALLER_SESSION = "session"
+# The columns of checks.csv after the caller, with the checks whose seconds each one adds up.
+TIMED_COLUMNS = {
+    "ruff": ("ruff check", "ruff format"),
+    "mypy": ("mypy",),
+    "pytest": ("pytest",),
+    "eslint": ("eslint",),
+    "tsc": ("tsc",),
+    "node_test": ("node --test",),
+}
+CHECKS_HEADER = ("start", "seconds", "result", "caller", *TIMED_COLUMNS)
 
 
 class Result(NamedTuple):
-    """The result of one check. `detail` is the reason of a skip, or the report of a failure."""
+    """The result of one check. `detail` is the reason of a skip, or the report of a failure.
+
+    `seconds` is the time of the command of the check, or 0 when no command ran.
+    """
 
     name: str
     state: str
     detail: str = ""
+    seconds: float = 0.0
 
 
 def run(command: list[str], extra: dict[str, str] | None = None) -> tuple[int, str]:
@@ -268,10 +294,12 @@ def failure(name: str, title: str, problem: str) -> Result:
 def command_result(name: str, command: list[str]) -> Result:
     """Run the command of a check and return its result. A tool that is not installed fails."""
     problem = why_not_runnable(command)
+    started = time.monotonic()
     if not problem:
         code, output = run(command)
         problem = output if code else ""
-    return failure(name, label(command), problem) if problem else Result(name, PASS)
+    result = failure(name, label(command), problem) if problem else Result(name, PASS)
+    return result._replace(seconds=time.monotonic() - started)
 
 
 def problems_result(name: str, problems: list[str]) -> Result:
@@ -604,8 +632,33 @@ def inventory_line(result: Result) -> str:
     return f"{result.state:<9}{result.name}{reason}"
 
 
+def column_seconds(results: list[Result], names: tuple[str, ...]) -> str:
+    """Return the seconds of the checks with these names, or '' when none of them ran."""
+    ran = [result.seconds for result in results if result.name in names and result.state != SKIP]
+    return f"{sum(ran):.1f}" if ran else ""
+
+
+def log_checks(started: str, seconds: float, results: list[Result]) -> None:
+    """Add the row of this full run to .claude/logs/checks.csv; a new file gets the header first."""
+    path = ROOT / CHECKS_LOG
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new = not path.is_file()
+    state = FAIL if any(result.state == FAIL for result in results) else PASS
+    caller = os.environ.get(CALLER_VARIABLE) or CALLER_SESSION
+    columns = [column_seconds(results, names) for names in TIMED_COLUMNS.values()]
+    with path.open("a", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        if new:
+            writer.writerow(CHECKS_HEADER)
+        writer.writerow([started, f"{seconds:.1f}", state, caller, *columns])
+
+
 def check_all() -> int:
-    """Run every check, print the line of each one, then each failure. Return 0 or FAILED."""
+    """Run every check, print the line of each one, then each failure. Return 0 or FAILED.
+
+    A run with at least one check adds its row to .claude/logs/checks.csv (RUN-53).
+    """
+    started, clock = time.strftime("%Y-%m-%d %H:%M:%S"), time.monotonic()
     results = python_results() + web_results()
     if results:
         results = [encoding_result(), docs_result(), *results]
@@ -615,8 +668,11 @@ def check_all() -> int:
     if failures:
         sys.stdout.flush()
         print("\n\n".join(failures), file=sys.stderr)
+        log_checks(started, time.monotonic() - clock, results)
         return FAILED
     save_tested(results)
+    if results:
+        log_checks(started, time.monotonic() - clock, results)
     print("All checks passed." if results else "No check applied.")
     return 0
 

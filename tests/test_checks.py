@@ -3,6 +3,7 @@
 These run the real ruff and mypy from this repository's environment against a built project.
 """
 
+import csv
 import importlib.util
 import json
 import os
@@ -280,6 +281,12 @@ def write_tested_module(folder: Path, expected: int) -> None:
     (folder / "tests" / "unit" / "test_calc.py").write_text(test, encoding="utf-8")
 
 
+def checks_log(folder: Path) -> list[dict[str, str]]:
+    """Return the rows of the project's .claude/logs/checks.csv (RUN-53)."""
+    text = (folder / ".claude" / "logs" / "checks.csv").read_text(encoding="utf-8")
+    return list(csv.DictReader(text.splitlines()))
+
+
 def test_checks_run_the_tests_once_there_are_some(project: Sandbox) -> None:
     write_tested_module(project.folder, 3)
     code, output = check(project.folder)
@@ -289,6 +296,25 @@ def test_checks_run_the_tests_once_there_are_some(project: Sandbox) -> None:
     assert code == 2
     assert "`pytest -q --cov=src --cov-branch --cov-fail-under=80` failed" in output
     assert "test_add" in output
+    # RUN-53: each full run adds a row with its time, its result, its caller and each check.
+    passed, failed = checks_log(project.folder)
+    assert list(passed) == list(load_check().CHECKS_HEADER)
+    assert (passed["result"], failed["result"]) == ("passed", "failed")
+    assert passed["caller"] == "session"
+    assert float(passed["pytest"]) > 0
+    assert float(passed["seconds"]) >= float(passed["ruff"]) + float(passed["pytest"])
+    assert passed["eslint"] == ""  # a check that did not run has no seconds
+
+
+def test_only_a_full_run_logs_its_time(project: Sandbox) -> None:
+    hook_input = edited(project.folder / "README.md")
+    assert check(project.folder, "--edited", stdin=hook_input)[0] == 0
+    assert check(project.folder, "--runner")[0] == 0
+    assert not (project.folder / ".claude" / "logs" / "checks.csv").exists()
+    env = {**os.environ, "SHERPA_CALLER": "runner"}
+    done = run([sys.executable, str(project.folder / "scripts" / "check.py")], project.folder, env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert [row["caller"] for row in checks_log(project.folder)] == ["runner"]
 
 
 def test_tests_that_passed_on_the_same_files_do_not_run_again(project: Sandbox) -> None:
@@ -677,6 +703,8 @@ def test_pre_commit_hook_refuses_a_failing_commit(project: Sandbox) -> None:
     project.git("add", "-A")
     accepted = run([git_path(), "commit", "-m", "good"], project.folder, env)
     assert accepted.returncode == 0, accepted.stderr
+    # RUN-53: the hook names itself as the caller of the checks.
+    assert [row["caller"] for row in checks_log(project.folder)] == ["hook", "hook"]
 
 
 HARD_TEXT = (  # semicolons, passive voice and long sentences: far over 2.5 for 100 words

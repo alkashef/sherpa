@@ -349,6 +349,8 @@ KILL_WAIT_SECONDS: Final = 30  # how long the runner waits for the output after 
 # the try, after each of these waits; then it counts as usual.
 OUTAGE_WAITS_SECONDS: Final = (60, 5 * 60, 15 * 60)
 RUNNER_VARIABLE: Final = "SHERPA_RUNNER"  # the runner's process ID, for its sessions (RUN-25)
+CALLER_VARIABLE: Final = "SHERPA_CALLER"  # the caller in .claude/logs/checks.csv (RUN-53)
+CALLER_RUNNER: Final = "runner"
 OUTAGE_WAITS_VARIABLE: Final = "SHERPA_OUTAGE_WAITS"  # seconds such as "0,0,0", for the tests
 API_ERROR: Final = "API Error:"  # how claude starts its last line when the API did not answer
 OUTCOME_DONE: Final = "done"
@@ -2586,11 +2588,12 @@ def session_environment() -> dict[str, str]:
 
     So a session, and the shells of a test writer, find the Python, the tools and the packages
     of the project's environment, also when the terminal that started the runner did not
-    activate it.
+    activate it. SHERPA_CALLER tells check.py that the runner called it (RUN-53).
     """
     folders = [str(folder) for folder in environment_folders(Path(sys.prefix))]
     path = os.pathsep.join([*folders, os.environ.get("PATH", "")])
-    return {**os.environ, "PATH": path, RUNNER_VARIABLE: str(os.getpid())}
+    runner = {RUNNER_VARIABLE: str(os.getpid()), CALLER_VARIABLE: CALLER_RUNNER}
+    return {**os.environ, "PATH": path, **runner}
 
 
 def check_session_python(environment: dict[str, str]) -> None:
