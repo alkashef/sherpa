@@ -196,6 +196,7 @@ def template_files() -> dict[str, list[str]]:
             ".github/workflows/check.yml",
             ".gitignore",
             "config/.env.example",
+            "docs/bugs.md",
             "docs/releases.md",
             "docs/unapproved-ideas.md",
             "docs/workflow.html",
@@ -336,7 +337,6 @@ def python_fills(name: str) -> dict[str, str]:
     )
     return {
         "{{STACK}}": f"Python 3.12, conda environment `{name}`, pytest, ruff, mypy",
-        "{{TEST_COMMAND}}": "python -m pytest --cov=src --cov-branch --cov-fail-under=80",
         "{{RUN_COMMAND}}": "python main.py",
         "{{SETUP}}": setup,
     }
@@ -348,7 +348,7 @@ def default_fills(name: str, flags: list[str]) -> dict[str, str]:
         "{{PROJECT_NAME}}": name,
         "{{PURPOSE}}": "TBD",
         "{{STACK}}": "TBD",
-        "{{TEST_COMMAND}}": "TBD",
+        "{{TEST_COMMAND}}": "python scripts/check.py",
         "{{RUN_COMMAND}}": "TBD",
         "{{SETUP}}": "TBD",
         "{{PROJECT_RULES}}": "none yet",

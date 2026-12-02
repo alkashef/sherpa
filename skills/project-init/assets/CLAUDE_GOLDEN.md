@@ -369,6 +369,9 @@ refuses the commit. `.claude/settings.json` denies a way around the hooks.
   `pip freeze`, and use only APIs that exist in the pinned version.
 - Checks: `python scripts/check.py` runs mypy, ruff, the format check, and pytest with the coverage
   floor. Fix every failure.
+- A test that asserts an elapsed time has `@pytest.mark.timed`. `check.py` runs it without
+  coverage, and its failure is a `WARN:` line. In a chat, add or update its row in
+  `docs/bugs.md` in the same commit. In a run, the runner does it.
 
 ## JavaScript and TypeScript
 <!-- B2. Applies when: the project has JavaScript or TypeScript. Needs package.json, tsconfig.json, and eslint.config.js (see assets/). -->

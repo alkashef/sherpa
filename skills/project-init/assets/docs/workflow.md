@@ -11,6 +11,7 @@ The same in every project. Project-specific rules are in `CLAUDE.md`.
 | `docs/design.md` | How to build it: architecture, data, interfaces, settings, test design, decisions | AI, with `/write-design` |
 | `docs/plan.md` | What is left: only unfinished milestones, with their questions and approvals | AI, with `/write-plan`. The user adds approvals |
 | `docs/unapproved-ideas.md` | What may come later: ideas that nobody approved | The user, and the AI when the user asks it to note an idea |
+| `docs/bugs.md` | What fails now: known bugs, such as a timed test that failed | The runner, or the AI in a chat. `/write-plan` turns each row into a fix milestone and deletes the row |
 | `docs/releases.md` | What was released: one row for each release | `scripts/release.py`, when the user starts it |
 
 Each fact lives in one file. Finished work is recorded by git history, not by the docs. `python scripts/dashboard.py --background` shows these facts on a local page in the browser. A left panel shows the stages of the version and marks the stage of the user. Each stage opens its page: the spec review and the design review (the text of the docs, copied with no summary), the plan, the build (blocked milestones, decisions and findings) and the release. The panel also opens the unapproved ideas, the project (the trace of each requirement to its design, milestone, tests and code, and a map of the code), the older versions, and the spec, the design and the plan. `/project-init` starts it, and so do `/sherpa` and each skill that ends at a review. It reads the files and git, and writes only `dashboard.html`, which git ignores. Refresh reads the files again and puts the new content in place.
@@ -56,6 +57,7 @@ Each version runs its stages in this order: version, spec draft, UI design (only
 - Every fix, however small, is a milestone. A fix that changes no requirement and no design decision goes straight to `/write-plan`: one milestone whose Tests first holds a test that fails while the fault is there.
 - At each push, the GitHub Actions workflow "Checks" installs the project on a clean machine from its dependency files and runs `python scripts/check.py`.
 - Before a release, the user can run `/find-bugs`. It changes no code: it compares the code changed since the last release with the spec and the design, with most attention on the lines that no test runs, and reads the dependency audit and the surviving mutants of the workflow "Mutation tests" of GitHub Actions. Each bug becomes a fix milestone that the user approves. A finding that no requirement covers is a question about the spec.
+- A test that asserts an elapsed time has the marker `@pytest.mark.timed`. `python scripts/check.py` runs the tests in two passes: first the tests without the marker, with coverage, then the timed tests. A timed test that fails is a warning, not a failure: it goes to `docs/bugs.md`, for a fix milestone. In a chat, the AI adds its row in the same commit. In a run, the runner adds it. The checks fail on a test that reads the clock and has no marker.
 - A test of a rule for all inputs is also a property test (Hypothesis, at most 50 examples). Mutation tests run only on demand, on Linux, in GitHub Actions.
 - A release is a cut point. The user runs `python scripts/release.py M<n>`: the release holds every milestone up to M<n>, its version is the date (`YYYY.MM.DD`), and the script builds it into `dist/` with the installed versions (`pip freeze`, `npm ls --all`), tags the commit and adds a row to `docs/releases.md` with the name of the version (section 1 of `spec.md`). One release ends a version: the script refuses a second release of a name, and a fix after the release goes into the next version. After the first release, a change that breaks the data or an interface of a released version needs a decision in `design.md` that records the transition.
 
@@ -83,6 +85,8 @@ that runs over `--timeout-minutes` (default 90) counts as not finished: the runn
 runner stops. `--resume` starts the next run on that dirty tree and continues from it. After you
 approve and commit, run it again: it continues with the approved milestone, from the work that its
 branch kept.
+
+Before the merge, the runner adds the timed tests that failed in the milestone to `docs/bugs.md`, commits them as `M<n>: known bugs`, and prints a warning. The run goes on.
 
 When the milestones of the run are done, the runner runs `python scripts/live_checks.py` and
 prints its result: passed, failed or not run. The runner shows a table of the run, redrawn each

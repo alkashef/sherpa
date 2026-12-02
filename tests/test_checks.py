@@ -3,6 +3,7 @@
 These run the real ruff and mypy from this repository's environment against a built project.
 """
 
+import ast
 import csv
 import importlib.util
 import json
@@ -160,7 +161,12 @@ def test_checks_pass_on_a_new_project(project: Sandbox) -> None:
         "skipped  one class per file (no Python in src/)",
     ]
     assert lines[6].startswith("skipped  module boundaries (")
-    assert lines[7:] == ["skipped  pytest (no test_*.py in tests/)", "All checks passed."]
+    assert lines[7:] == [
+        "skipped  timed marker (no test_*.py in tests/)",
+        "skipped  pytest (no test_*.py in tests/)",
+        "skipped  pytest timed (no test_*.py in tests/)",
+        "All checks passed.",
+    ]
 
 
 def test_a_staged_file_that_is_not_utf8_fails(project: Sandbox) -> None:
@@ -294,8 +300,12 @@ def test_checks_run_the_tests_once_there_are_some(project: Sandbox) -> None:
     write_tested_module(project.folder, 4)
     code, output = check(project.folder)
     assert code == 2
-    assert "`pytest -q --cov=src --cov-branch --cov-fail-under=80` failed" in output
-    assert "test_add" in output
+    for expected in (
+        "`pytest -q --cov=src --cov-branch --cov-fail-under=80 -m not timed` failed",
+        "test_add",
+        "skipped  pytest timed (the untimed tests failed)",
+    ):
+        assert expected in output
     # RUN-53: each full run adds a row with its time, its result, its caller and each check.
     passed, failed = checks_log(project.folder)
     assert list(passed) == list(load_check().CHECKS_HEADER)
@@ -315,6 +325,89 @@ def test_only_a_full_run_logs_its_time(project: Sandbox) -> None:
     done = run([sys.executable, str(project.folder / "scripts" / "check.py")], project.folder, env)
     assert done.returncode == 0, done.stdout + done.stderr
     assert [row["caller"] for row in checks_log(project.folder)] == ["runner"]
+
+
+def write_timed_test(folder: Path, limit: str, marker: str = "@pytest.mark.timed\n") -> None:
+    """Write a test of src/calc.py that asserts its elapsed time is under `limit` seconds."""
+    test = (
+        "import time\n\nimport pytest\n\nfrom src.calc import add\n\n\n"
+        f"{marker}def test_nfr_003_add_is_fast() -> None:\n"
+        "    started = time.perf_counter()\n"
+        "    assert add(1, 2) == 3\n"
+        f"    assert time.perf_counter() - started < {limit}\n"
+    )
+    (folder / "tests" / "unit" / "test_speed.py").write_text(test, encoding="utf-8")
+
+
+def test_a_timed_test_runs_in_its_own_pass_and_its_failure_is_a_warning(project: Sandbox) -> None:
+    # RUN-54: a time limit fails on a slow or busy machine. It must not stop a milestone.
+    write_tested_module(project.folder, 3)
+    write_timed_test(project.folder, "0")
+    code, output = check(project.folder)
+    assert code == 0, output
+    assert "passed   pytest\n" in output  # the untimed pass does not run the timed test
+    assert "warning  pytest timed" in output
+    assert "test_nfr_003_add_is_fast (NFR-003) failed after" in output
+    assert "Add its row to docs/bugs.md in this commit." in output
+    assert output.rstrip().endswith("All checks passed.")
+    text = (project.folder / ".claude" / "logs" / "timed.csv").read_text(encoding="utf-8")
+    (row,) = csv.DictReader(text.splitlines())
+    assert row["test"].endswith("::test_nfr_003_add_is_fast")
+    assert row["requirement"] == "NFR-003"
+    assert row["power"] in {"battery", "mains", "unknown"}
+    assert float(checks_log(project.folder)[-1]["pytest_timed"]) > 0
+
+
+def test_a_test_that_reads_the_clock_needs_the_timed_marker(project: Sandbox) -> None:
+    write_tested_module(project.folder, 3)
+    write_timed_test(project.folder, "60", marker="")
+    code, output = check(project.folder)
+    assert code == 2
+    assert (
+        "tests/unit/test_speed.py:8 test_nfr_003_add_is_fast reads the clock "
+        "(time.perf_counter) and has no `timed` marker."
+    ) in output
+    speed = project.folder / "tests" / "unit" / "test_speed.py"
+    module_mark = "\n\npytestmark = pytest.mark.timed\n\n\ndef test_nfr"
+    text = speed.read_text(encoding="utf-8").replace("\n\n\ndef test_nfr", module_mark)
+    speed.write_text(text, encoding="utf-8")
+    code, output = check(project.folder)
+    assert code == 0, output
+    assert "passed   timed marker" in output
+    assert "passed   pytest timed" in output
+
+
+def test_the_clock_check_reads_the_markers_of_a_class() -> None:
+    checker = load_check()
+    tree = ast.parse(
+        "import time\n\nimport pytest\n\n\n"
+        "@pytest.mark.timed\nclass TestMarked:\n"
+        "    def test_a(self) -> None:\n        time.monotonic()\n\n\n"
+        "class TestPlain:\n    def test_b(self) -> None:\n        time.time()\n\n"
+        "    def test_c(self) -> None:\n        assert True\n"
+    )
+    found = {
+        function.name: (checker.clock_read(function), checker.is_marked(around))
+        for function, around in checker.test_functions(tree)
+    }
+    assert found == {
+        "test_a": ("time.monotonic", True),
+        "test_b": ("time.time", False),
+        "test_c": ("", False),
+    }
+
+
+@pytest.mark.parametrize(
+    ("test", "requirement"),
+    [
+        ("test_nfr_003_search_is_fast", "NFR-003"),
+        ("test_search_is_fast_fr_012[large]", "FR-012"),
+        ("test_ex_001_then_nfr_004", "NFR-004"),
+        ("test_search_is_fast", ""),
+    ],
+)
+def test_the_requirement_of_a_timed_test_comes_from_its_name(test: str, requirement: str) -> None:
+    assert load_check().requirement_of(test) == requirement
 
 
 def test_tests_that_passed_on_the_same_files_do_not_run_again(project: Sandbox) -> None:

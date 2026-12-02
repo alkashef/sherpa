@@ -26,7 +26,10 @@ once, because the code is right, and it kills the mutant.
 2. **The dependency audit.** Run `pip-audit -r requirements.txt` for Python and
    `npm audit --omit=dev` for JavaScript. If a tool is not installed, say so in the report. Do not
    install it without the user's approval.
-3. **The surviving mutants.** When the user ran the workflow "Mutation tests" of GitHub Actions
+3. **The known bugs.** Read the rows of `docs/bugs.md`, then run the timed tests again:
+   `python -m pytest -q -m timed`. A test of a time limit that still fails gets a `BUG:` line
+   (section 3), with the evidence of its row and of this run.
+4. **The surviving mutants.** When the user ran the workflow "Mutation tests" of GitHub Actions
    (`.github/workflows/mutation.yml`) and gives you its artifact, read the list of surviving
    mutants. A surviving mutant in the scope is a change of the code that no test notices.
 

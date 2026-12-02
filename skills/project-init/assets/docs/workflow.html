@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="fb48b9b22aa5217372051bb79cc87b2c22474708a28b0764748e33bbbe8641da">
+<meta name="workflow-md-sha256" content="cefd5737d836f5660788cb0fb378d0e7bb9c6eeb386cd3d3026917b4de910e97">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -430,6 +430,7 @@
             'The decisions and open questions of `design.md`',
             'The rows of `plan.md`',
             'The ideas in `unapproved-ideas.md`',
+            'The known bugs in `bugs.md`, such as a timed test that failed',
             'Git: a branch `milestone/M&lt;n&gt;` that an earlier run left, and the milestone commits since the last release tag'
           ]),
           p('Then `/sherpa` does these steps:'),
@@ -461,6 +462,7 @@
             'Design review',
             'Plan',
             'Build: a blocked milestone and uncommitted docs come first',
+            'Known bugs: `/write-plan` turns each row of `bugs.md` into a fix milestone',
             'Release'
           ]),
           ul([
@@ -510,7 +512,7 @@
             'The skills `/sherpa`, `/write-spec`, `/write-ui`, `/write-design`, `/write-plan`, `/write-tests`, `/code-review-sherpa` and `/find-bugs`',
             '`.githooks/pre-commit`',
             '`scripts/`: the checks, the runner, the live checks and the release script',
-            '`docs/`: the workflow and this page, spec, design, plan, unapproved ideas, releases',
+            '`docs/`: the workflow and this page, spec, design, plan, unapproved ideas, known bugs, releases',
             'Tool configs, and `config/test-writer.json`: the test writer with its model and effort'
           ])],
         ['Enforced by',
@@ -865,6 +867,7 @@
         ['Checks',
           ul([
             'Python: ruff check and format, mypy (when `src/` has Python), pytest with an 80% branch-coverage floor',
+            'Timed tests: a test that reads the clock has the marker `@pytest.mark.timed`',
             'Web: ESLint, tsc, Prettier, Stylelint, `node --test`',
             'One class per file, and every import at the top of the file',
             'Module boundaries: no import that the design does not permit',
@@ -874,6 +877,7 @@
           ]),
           p('`check.py` prints one line for each check: passed, failed or skipped, with the reason for a skip. Code in `src/` with no test fails.'),
           p('After a full pass with tests, `check.py` saves a hash of the files that the tests saw and of the installed packages. The files under `docs/` are not in the hash. A later run skips the tests when the hash is the same, so a commit does not run the suite again on the same files.'),
+          p('pytest runs in two passes: first the tests without the marker `timed`, with coverage, then the timed tests. A timed test that fails is a WARN line, not a failure: it is a known bug in `docs/bugs.md`, for a fix milestone. In a chat, the AI adds its row in the same commit. In a run, the runner adds it.'),
           p('Each full run adds a row to `.claude/logs/checks.csv`: its start, its seconds, its result, its caller (the commit hook, the runner or a session) and the seconds of each check that takes time. The human reads it to compare runs.')],
         ['Enforced by',
           ul([
@@ -950,6 +954,7 @@
           p('The runner, not a session, does these steps:'),
           ol([
             'Makes sure that the row left the plan, git is clean, and `tests/` and `spec.md` did not change.',
+            'Adds the timed tests that failed to `docs/bugs.md`, commits them as `M&lt;n&gt;: known bugs`, and prints a warning.',
             'Switches to the base branch and moves it to the milestone branch with `git merge --ff-only`.',
             'Pushes the base branch.',
             'Deletes the milestone branch.',

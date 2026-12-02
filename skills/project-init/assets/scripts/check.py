@@ -42,6 +42,18 @@ session deletes its milestone from the plan after the checks, and its commit mus
 suite again. In a meas3 milestone, the whole suite ran four times for one commit, once for 482
 seconds.
 
+Timed tests (RUN-54): a test that asserts an elapsed time carries the marker `timed`
+(`@pytest.mark.timed`, registered in pytest.ini). Coverage and load make such a test fail at
+random, so pytest runs in two passes: `-m "not timed"` with the coverage floor, then `-m timed`
+without coverage. A failure of the timed pass is a warning, not a failure: its line says
+`warning`, a `WARN:` line names each slow test, and the checks still pass. Each slow test adds
+a row to `.claude/logs/timed.csv` (the date, the test, its requirement ID, its seconds, and
+`battery` or `mains`), which the runner turns into rows of `docs/bugs.md`. In a chat, the session
+adds the row to `docs/bugs.md` in the same commit (CLAUDE.md). The milestone runner takes the two
+passes from this script. The check `timed marker` fails a test that reads the clock
+(`perf_counter`, `monotonic`, `time.time`, or their `_ns` forms) in its body and has no `timed`
+marker on the test, its class or its module (`pytestmark`).
+
 One class per file: a Python file under `src/` defines at most one class at the top level.
 
 Plain docs: `scripts/ste_lint.py` lints README.md, CLAUDE.md and docs/*.md for Simplified Technical
@@ -102,6 +114,7 @@ from functools import cache
 from importlib.util import find_spec
 from pathlib import Path
 from typing import NamedTuple
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parent.parent
 FAILED = 2
@@ -109,7 +122,7 @@ JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts"}
 WEB_SUFFIXES = JS_SUFFIXES | {".css", ".html"}
 DOCS_PREFIX = "docs/"
 LIVE = "live"  # tests/live/ holds the live checks, and scripts/live_checks.py runs them
-PASS, FAIL, SKIP = "passed", "failed", "skipped"
+PASS, FAIL, SKIP, WARN = "passed", "failed", "skipped", "warning"
 NO_PYTHON = "no Python in src/"
 NO_WEB = "no JavaScript, CSS or HTML in src/ or tests/"
 ONE_CLASS = "one class per file"
@@ -136,14 +149,31 @@ SCRIPT_IMPORT = re.compile(
 )
 COMMENT_STARTS = ("//", "/*", "*")
 ROOT_PREFIXES = ("/src/", "src/")  # an import path from the project root
-TESTED = Path(".claude") / "logs" / "tested.txt"  # the hash of the last full pass with tests
+LOGS = Path(".claude") / "logs"  # the folder of the logs, which git ignores
+TESTED = LOGS / "tested.txt"  # the hash of the last full pass with tests
 TESTED_SKIP = "passed on these files and versions"
 TEST_CHECKS = ("pytest", "node --test")
-RUNNER_LOCK = Path(".claude") / "logs" / "runner.lock"  # the runner's process ID, while it runs
+# RUN-54: the two passes of pytest. The runner takes them from here, so that the two stay the same.
+TIMED_MARKER = "timed"
+UNTIMED_PASS = ("-m", f"not {TIMED_MARKER}")
+TIMED_PASS = ("-m", TIMED_MARKER)
+TIMED_CHECK = "pytest timed"
+MARKER_CHECK = "timed marker"
+PYTEST_NO_TESTS = 5  # the exit code of pytest when it collected no test
+TIMED_LOG = LOGS / "timed.csv"  # the slow tests, for the runner (RUN-54)
+TIMED_HEADER = ("date", "test", "requirement", "seconds", "power")
+CLOCK_NAMES = frozenset({"perf_counter", "perf_counter_ns", "monotonic", "monotonic_ns"})
+TIME_NAMES = frozenset({"time", "time_ns"})  # time.time() and time.time_ns()
+# A requirement ID in a test name: test_nfr_003_search_is_fast names NFR-003.
+NAMED_ID = re.compile(r"(?:^|_)([A-Za-z][A-Za-z0-9]*)_(\d{3,})(?=_|$|\[)")
+NOT_REQUIREMENTS = frozenset({"EX", "SCN", "DEC", "TEST"})
+TIMED_MARK = re.compile(rf"\bmark\.{TIMED_MARKER}\b")  # @pytest.mark.timed, or in pytestmark
+AC_LINE_STATUS = {0: "battery", 1: "mains"}  # the field ACLineStatus of SYSTEM_POWER_STATUS
+RUNNER_LOCK = LOGS / "runner.lock"  # the runner's process ID, while it runs
 RUNNER_VARIABLE = "SHERPA_RUNNER"  # the runner's process ID, in the environment of its sessions
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 STILL_ACTIVE = 259  # the exit code of a Windows process that still runs
-CHECKS_LOG = Path(".claude") / "logs" / "checks.csv"  # one row for each full run (RUN-53)
+CHECKS_LOG = LOGS / "checks.csv"  # one row for each full run (RUN-53)
 CALLER_VARIABLE = "SHERPA_CALLER"  # who runs the checks: hook, runner, or session when not set
 CALLER_SESSION = "session"
 # The columns of checks.csv after the caller, with the checks whose seconds each one adds up.
@@ -151,6 +181,7 @@ TIMED_COLUMNS = {
     "ruff": ("ruff check", "ruff format"),
     "mypy": ("mypy",),
     "pytest": ("pytest",),
+    "pytest_timed": (TIMED_CHECK,),
     "eslint": ("eslint",),
     "tsc": ("tsc",),
     "node_test": ("node --test",),
@@ -168,6 +199,14 @@ class Result(NamedTuple):
     state: str
     detail: str = ""
     seconds: float = 0.0
+
+
+class Slow(NamedTuple):
+    """A timed test that failed: its name, the requirement ID that its name holds, its seconds."""
+
+    test: str
+    requirement: str
+    seconds: float
 
 
 def run(command: list[str], extra: dict[str, str] | None = None) -> tuple[int, str]:
@@ -326,6 +365,179 @@ def tests_result(name: str, command: list[str], pattern: str, code: str) -> Resu
         problem = f"`src/` holds {code} code, and `tests/` holds no `{pattern}` file. Write a test."
         return failure(name, name, problem)
     return Result(name, SKIP, f"no {pattern} in tests/")
+
+
+def power_source() -> str:
+    """Return `battery` or `mains`, from GetSystemPowerStatus on Windows, else `unknown`."""
+    if sys.platform != "win32":
+        return "unknown"
+    status = (ctypes.c_ubyte * 12)()  # SYSTEM_POWER_STATUS: 4 bytes, then 2 DWORDs
+    if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status)):
+        return "unknown"
+    return AC_LINE_STATUS.get(status[0], "unknown")
+
+
+def requirement_of(test: str) -> str:
+    """Return the requirement ID that a test name holds (test_nfr_003_x gives NFR-003), or ''."""
+    for found in NAMED_ID.finditer(test):
+        if found[1].upper() not in NOT_REQUIREMENTS:
+            return f"{found[1].upper()}-{found[2]}"
+    return ""
+
+
+def slow_tests(report: Path) -> list[Slow]:
+    """Return each test that failed in a JUnit report of pytest, with its seconds."""
+    slow: list[Slow] = []
+    for case in ElementTree.parse(report).getroot().iter("testcase"):
+        if case.find("failure") is not None or case.find("error") is not None:
+            name = case.get("name", "")
+            test = f"{case.get('classname', '')}::{name}"
+            slow.append(Slow(test, requirement_of(name), float(case.get("time", "0") or 0)))
+    return slow
+
+
+def record_slow(slow: list[Slow]) -> None:
+    """Add one row for each slow test to .claude/logs/timed.csv, for the runner (RUN-54)."""
+    if not slow:
+        return
+    path = ROOT / TIMED_LOG
+    path.parent.mkdir(parents=True, exist_ok=True)
+    new, date, power = not path.is_file(), time.strftime("%Y-%m-%d"), power_source()
+    with path.open("a", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        if new:
+            writer.writerow(TIMED_HEADER)
+        for test in slow:
+            writer.writerow([date, test.test, test.requirement, f"{test.seconds:.2f}", power])
+
+
+def run_timed(paths: Iterable[str] = ()) -> tuple[int, str, list[Slow]]:
+    """Run the timed pass of pytest, without coverage, and record each slow test (RUN-54).
+
+    The milestone runner calls it too, with the older test files, so that its pass is the same.
+
+    Returns:
+        The exit code of pytest, its output, and the tests that failed.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        report = Path(folder) / "timed.xml"
+        code, output = run(python_tool("pytest", "-q", *TIMED_PASS, f"--junitxml={report}", *paths))
+        slow = slow_tests(report) if report.is_file() else []
+    record_slow(slow)
+    return code, output, slow
+
+
+def warn_lines(slow: list[Slow], output: str) -> str:
+    """Return the WARN line of each slow test, or of the timed pass when it names no test."""
+    if not slow:
+        return f"WARN: the timed tests failed, and a timed test is not a failure:\n{output}"
+    power = power_source()
+    return "\n".join(
+        f"WARN: the timed test {test.test} ({test.requirement or 'no requirement ID'}) failed "
+        f"after {test.seconds:.2f} s on {power}. Add its row to docs/bugs.md in this commit."
+        for test in slow
+    )
+
+
+def timed_result(untimed: Result) -> Result:
+    """Return the result of the timed pass, which runs after the untimed pass passed (RUN-54).
+
+    A failure is a warning: the checks still pass.
+    """
+    if untimed.state == SKIP:
+        return Result(TIMED_CHECK, SKIP, untimed.detail)
+    if untimed.state == FAIL:
+        return Result(TIMED_CHECK, SKIP, "the untimed tests failed")
+    started = time.monotonic()
+    code, output, slow = run_timed()
+    seconds = time.monotonic() - started
+    if code == PYTEST_NO_TESTS:
+        return Result(TIMED_CHECK, SKIP, "no timed test", seconds)
+    if code == 0:
+        return Result(TIMED_CHECK, PASS, seconds=seconds)
+    return Result(TIMED_CHECK, WARN, warn_lines(slow, output), seconds)
+
+
+def test_files() -> list[Path]:
+    """Return the `test_*.py` files of `tests/`, outside `tests/live/`, in a fixed order."""
+    tests = ROOT / "tests"
+    return sorted(p for p in tests.rglob("test_*.py") if p.relative_to(tests).parts[0] != LIVE)
+
+
+def is_marked(nodes: Iterable[ast.expr]) -> bool:
+    """Tell whether one of these decorators or `pytestmark` values holds the `timed` marker."""
+    return any(TIMED_MARK.search(ast.unparse(node)) for node in nodes)
+
+
+def pytestmark_values(body: list[ast.stmt]) -> list[ast.expr]:
+    """Return the values given to `pytestmark` in a module or a class."""
+    return [
+        node.value
+        for node in body
+        if isinstance(node, ast.Assign)
+        and any(
+            isinstance(target, ast.Name) and target.id == "pytestmark" for target in node.targets
+        )
+    ]
+
+
+def test_functions(
+    tree: ast.Module,
+) -> list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, list[ast.expr]]]:
+    """Return each test function of a module, with the markers of its module and its class."""
+    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+    module = pytestmark_values(tree.body)
+    found: list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, list[ast.expr]]] = []
+    for node in tree.body:
+        if isinstance(node, functions) and node.name.startswith("test"):
+            found.append((node, module))
+        elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+            around = [*module, *node.decorator_list, *pytestmark_values(node.body)]
+            found += [
+                (item, around)
+                for item in node.body
+                if isinstance(item, functions) and item.name.startswith("test")
+            ]
+    return found
+
+
+def clock_read(function: ast.AST) -> str:
+    """Return the first read of the clock in a test, such as `time.perf_counter`, or ''."""
+    for node in ast.walk(function):
+        if isinstance(node, ast.Attribute) and (
+            node.attr in CLOCK_NAMES
+            or (
+                node.attr in TIME_NAMES
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "time"
+            )
+        ):
+            return ast.unparse(node)
+        if isinstance(node, ast.Name) and node.id in CLOCK_NAMES:
+            return node.id
+    return ""
+
+
+def clock_problems(path: Path) -> list[str]:
+    """Return one message for each test of a file that reads the clock with no `timed` marker."""
+    tree = parse(path)
+    problems: list[str] = []
+    for function, around in test_functions(tree) if tree else []:
+        read = clock_read(function)
+        if read and not is_marked([*around, *function.decorator_list]):
+            problems.append(
+                f"{relative(path)}:{function.lineno} {function.name} reads the clock ({read}) "
+                "and has no `timed` marker. Mark it with @pytest.mark.timed, or take the clock out."
+            )
+    return problems
+
+
+def marker_result() -> Result:
+    """Return the result of the check that each test that reads the clock is marked `timed`."""
+    files = test_files()
+    if not files:
+        return Result(MARKER_CHECK, SKIP, "no test_*.py in tests/")
+    return problems_result(MARKER_CHECK, [p for path in files for p in clock_problems(path)])
 
 
 def relative(path: Path) -> str:
@@ -579,13 +791,17 @@ def python_results() -> list[Result]:
     files = source_files()
     coverage = ["--cov=src", "--cov-branch", "--cov-fail-under=80"]
     code = "Python" if any(is_code(path) for path in files) else ""
+    untimed = python_tool("pytest", "-q", *coverage, *UNTIMED_PASS)
+    tests = tests_result("pytest", untimed, "test_*.py", code)
     return [
         command_result("ruff check", python_tool("ruff", "check", ".")),
         command_result("ruff format", python_tool("ruff", "format", "--check", ".")),
         command_result("mypy", python_tool("mypy")) if files else Result("mypy", SKIP, NO_PYTHON),
         one_class_result(),
         boundaries_result(),
-        tests_result("pytest", python_tool("pytest", "-q", *coverage), "test_*.py", code),
+        marker_result(),
+        tests,
+        timed_result(tests),
     ]
 
 
@@ -653,6 +869,15 @@ def log_checks(started: str, seconds: float, results: list[Result]) -> None:
         writer.writerow([started, f"{seconds:.1f}", state, caller, *columns])
 
 
+def print_lines(results: list[Result]) -> None:
+    """Print the line of each check, then the WARN lines of a warning (RUN-54)."""
+    for result in results:
+        print(inventory_line(result))
+    for result in results:
+        if result.state == WARN:
+            print(result.detail)
+
+
 def check_all() -> int:
     """Run every check, print the line of each one, then each failure. Return 0 or FAILED.
 
@@ -662,8 +887,7 @@ def check_all() -> int:
     results = python_results() + web_results()
     if results:
         results = [encoding_result(), docs_result(), *results]
-    for result in results:
-        print(inventory_line(result))
+    print_lines(results)
     failures = [result.detail for result in results if result.state == FAIL]
     if failures:
         sys.stdout.flush()

@@ -12,7 +12,6 @@ Delete a row in the commit that finishes it.
 | --- | --- | --- | --- |
 | 1 | B3: the real run of the unison project | doing | The runner merges each milestone |
 | 2 | C1: repair each fault of sherpa that a real run finds | doing | The B3 run ended, and each fault it found is repaired |
-| 5 | RUN-54: run the timed tests in their own pass, as a warning | - | The two passes, the clock check and `docs/bugs.md` work, with tests |
 | 6 | RUN-55: keep the machine awake during a run | - | The flag is set for the whole run, and the battery warning shows, with tests |
 | 7 | RUN-31: run the tests in parallel, with `config/sherpa.json` | - | The untimed pass runs with the processes of the config, with tests |
 | 8 | RUN-56: run long commands in the background, and wait | - | The probe passed, and the three prompts hold the rule, with tests |
@@ -32,36 +31,6 @@ Delete a row in the commit that finishes it.
   changes the workflow goes into `unapproved-ideas.md` first, as an idea. Nothing is copied into the
   unison project before its run ends, because the run uses the runner of November 28, 2026: the
   changes after it (RUN-20 to RUN-30) ran only in the suite, and the user accepted that.
-- **RUN-54.** Approved on December 2, 2026. A test that asserts an elapsed time failed at random
-  in unison: NFR-003 (a limit of 2.0 s) took 0.88 s alone, 2.36 s with coverage, and 3.65 s under
-  load on battery. It failed in M13 (build and commit hook), in CI after M12, and in M23. Cost:
-  the stop of M13, 151 minutes of build tries and 85 minutes of the user. Only a requirement with
-  a time limit makes such a test. The change:
-  1. A `timed` marker in `pytest.ini`. `/write-tests` puts it on each test that asserts a time.
-  2. `check.py` runs `-m "not timed"` with coverage, then `-m timed` without coverage.
-  3. The runner takes the two passes from `check.py`, so that the two stay the same.
-  4. The test command in the built `CLAUDE.md` becomes `python scripts/check.py`.
-  5. Clock check: `check.py` fails a test that reads the clock (`perf_counter`, `monotonic`,
-     `time.time`) and has no `timed` marker.
-  6. A failed timed pass gives `WARN`, not `FAIL`: the commit and the checks pass.
-  7. `check.py` adds one row to `.claude/logs/timed.csv`: the date, the test, the requirement ID,
-     the seconds, and battery or mains. This file only passes the failures to the runner. Git
-     ignores the folder, so the commit hook leaves the tree clean.
-  8. A new document in each project, `docs/bugs.md`, is the record: one row for each known bug,
-     with the ID, the requirement, what fails, the evidence, the first and the last date seen.
-  9. At the end of each milestone, the runner writes the new rows of the log into `docs/bugs.md`,
-     in a commit of its own before the merge, and writes the warning in its log. One row for each
-     test: a second failure updates the last date, and adds no row.
-  10. In a chat, `check.py` prints the `WARN` line, and a rule in `CLAUDE.md` says to add the row
-      to `docs/bugs.md` in the same commit.
-  11. When the plan has no open milestone and `docs/bugs.md` has rows, `/sherpa` starts
-      `/write-plan`. It turns each row into a fix milestone and removes the row.
-  12. `/find-bugs` reads `docs/bugs.md` and runs `pytest -m timed` again. A limit that still fails
-      gets a `BUG:` line, and thus a fix milestone.
-  The dashboard, `workflow.md`, `workflow.html` and the tests of the built files change with it.
-  CI on Linux records nothing: its warning stays in the CI log. A real slow-down reaches the end of
-  the plan before somebody acts. USER-30 stays open for the other kinds of faults, and can use the
-  same file.
 - **RUN-55.** Approved on December 2, 2026. Nothing keeps the machine awake. In unison M23, it
   slept about 102 of 210 minutes. In pinkman M303, the claude CLI stopped for 50.7 minutes between
   two retries planned 39 seconds apart, and the session failed. The waits of RUN-27 also stop while

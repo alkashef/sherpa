@@ -71,6 +71,10 @@ reason, each older test passes. A problem comes back to you once, with its error
    network API), and no test reads the user's data. `pytest.ini` refuses a connection to any
    host but this machine. A test keeps its files in a temporary folder. Fix the clock and any random value, so
    the test gives the same result on every run.
+   Only a requirement with a time limit (such as "within 2 seconds") gets a test that reads the
+   real clock (`time.perf_counter`). Put `@pytest.mark.timed` on each test that asserts an elapsed
+   time: `check.py` runs these tests in their own pass, without coverage, and their failure is a
+   warning. `check.py` fails a test that reads the clock without the marker.
 5. Do not change an existing test, unless its requirement changed in `spec.md`. Then name the test
    and the spec change in the report. Change each older test that **Tests first** names as
    replaced ("Changed because its requirement changed"), so that it states the new requirement.

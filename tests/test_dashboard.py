@@ -330,6 +330,7 @@ def test_the_other_pages_show_the_plan_the_build_and_the_release(project: Sandbo
         "design decision DEC-002 in design.md?" in build
     )
     assert "Decisions in the runner logs M1.log: keep the payments in a list" in build
+    assert "Known bugs in docs/bugs.md No known bug." in build
     release = visible(view_of(page, "release"))
     assert "python scripts/release.py M2" in release
     assert "Milestones done since the last release milestone M2 in plan.md: Limit" in release

@@ -25,6 +25,7 @@ Read the files, not memory:
 - **Plan:** the rows of "Milestones at a glance" in `docs/plan.md`, and the Status of each (`open`,
   `blocked`, `approved`).
 - **Ideas:** the lines under "Ideas" in `docs/unapproved-ideas.md`. They are not requirements.
+- **Bugs:** the rows of the table in `docs/bugs.md`: known bugs, such as a timed test that failed.
 - **Git:** `git status --short`, whether the branch is ahead of its remote, whether a branch
   `milestone/M<n>` exists (`git branch --list "milestone/*"`): a milestone that did not finish, and
   whether a milestone commit follows the last release tag (`git describe --tags --abbrev=0`).
@@ -81,7 +82,9 @@ the stage of the user, and its skill comes next:
    **Blocked** entry, and ask the user to approve or change it (`docs/workflow.md`, Approval). Do
    not edit its entries. Uncommitted changes to `docs/` come before a run: name them, and ask the
    user to commit them. Then see 4.
-9. **Release:** no milestone row, and milestone commits since the last release tag: see 4.
+9. **Known bugs:** no milestone row, and rows in `docs/bugs.md`: `/write-plan`. It turns each
+   row into a fix milestone and deletes the row.
+10. **Release:** no milestone row, and milestone commits since the last release tag: see 4.
 
 If the request skips a stage (for example, "build X" when X is not in the spec), say which stage
 comes first and why, and route there.

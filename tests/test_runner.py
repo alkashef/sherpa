@@ -802,6 +802,80 @@ def test_an_older_test_that_fails_before_the_milestone_stops_the_run(planned: Sa
     assert "a failure from before. Plan a fix milestone for it with /write-plan" in message
 
 
+SLOW_TEST = (
+    "import time\n\nimport pytest\n\n\n"
+    "@pytest.mark.timed\ndef test_nfr_003_search_is_fast() -> None:\n"
+    "    assert time.perf_counter() < 0\n"
+)
+BASE_CODE = '"""Base."""\n\n\ndef one() -> int:\n    """Return 1."""\n    return 1\n'
+BASE_TEST = "from src.base import one\n\n\ndef test_one() -> None:\n    assert one() == 1\n"
+
+
+def commit_slow_test(planned: Sandbox) -> None:
+    """Commit and push a timed test that always fails, beside covered code that passes."""
+    (planned.folder / "src" / "__init__.py").write_text('"""Source."""\n', encoding="utf-8")
+    (planned.folder / "src" / "base.py").write_text(BASE_CODE, encoding="utf-8")
+    unit = planned.folder / "tests" / "unit"
+    (unit / "test_base.py").write_text(BASE_TEST, encoding="utf-8")
+    (unit / "test_slow.py").write_text(SLOW_TEST, encoding="utf-8")
+    planned.git("add", "-A")
+    planned.git("commit", "--no-verify", "-m", "A timed test that fails")
+    planned.git("push", "--no-verify")
+
+
+def test_a_timed_test_that_fails_is_a_known_bug_and_not_a_stop(planned: Sandbox) -> None:
+    # RUN-54: a time limit fails on a slow or busy machine. The run goes on, and the runner
+    # writes the failure into docs/bugs.md, for a fix milestone.
+    commit_slow_test(planned)
+    code, output = run_runner(planned, "--end", "1")
+    assert code == 0, output
+    assert "WARNING: the timed test tests.unit.test_slow::test_nfr_003_search_is_fast" in output
+    assert "It is a known bug in docs/bugs.md now." in output
+    assert "M1: known bugs" in subjects(planned)
+    rows = [
+        line
+        for line in (planned.folder / "docs" / "bugs.md").read_text(encoding="utf-8").splitlines()
+        if line.startswith("| B")
+    ]
+    assert len(rows) == 1  # the base branch and the milestone found it: it is one bug
+    assert rows[0].startswith(
+        "| B1 | NFR-003 | `tests.unit.test_slow::test_nfr_003_search_is_fast`"
+    )
+    logs = planned.folder / ".claude" / "logs"
+    assert not (logs / "timed.csv").exists()
+    assert "WARNING: the timed test" in (logs / "M1-bugs.log").read_text(encoding="utf-8")
+
+
+def test_a_known_bug_gets_a_new_date_and_a_new_bug_the_next_id(planned: Sandbox) -> None:
+    runner = load_runner(planned.folder)
+    lines = [
+        *runner.EMPTY_BUGS,
+        "| B1 | FR-001 | `a::test_a` | 2.10 s on mains | 2026-11-01 | 2026-11-02 |",
+    ]
+    found = [
+        {
+            "date": "2026-12-01",
+            "test": "a::test_a",
+            "requirement": "FR-001",
+            "seconds": "3.00",
+            "power": "battery",
+        },
+        {
+            "date": "2026-12-01",
+            "test": "b::test_b",
+            "requirement": "",
+            "seconds": "1.50",
+            "power": "mains",
+        },
+    ]
+    assert runner.bugs_with(lines, found)[2:] == [
+        "| ID | Requirement | What fails | Evidence | First seen | Last seen |",
+        "| --- | --- | --- | --- | --- | --- |",
+        "| B1 | FR-001 | `a::test_a` | 2.10 s on mains | 2026-11-01 | 2026-12-01 |",
+        "| B2 | none | `b::test_b` | 1.50 s on mains, a timed test | 2026-12-01 | 2026-12-01 |",
+    ]
+
+
 def test_a_network_outage_does_not_use_up_the_retries(planned: Sandbox) -> None:
     # RUN-27: in a real run, a network outage ended the build session with an API error, and
     # that used up its one retry.

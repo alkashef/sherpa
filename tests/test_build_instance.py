@@ -15,6 +15,7 @@ PYTHON_FILES = [
     ".claude/rules/python.md",
     ".claude/settings.json",
     "README.md",
+    "docs/bugs.md",
     "docs/spec.md",
     "docs/unapproved-ideas.md",
     "docs/workflow.html",

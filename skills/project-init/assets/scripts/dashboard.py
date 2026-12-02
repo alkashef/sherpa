@@ -33,6 +33,8 @@ The decisions and findings of the runner come from the logs of the machine that 
 So does the table of the time and the tokens of each milestone on the Build page: from
 .claude/logs/timings.csv (one row for each run of a milestone) and .claude/logs/sessions.csv (one
 row for each session). Each time is its share of the milestone's total, with the time in brackets.
+The Build page also shows the table of docs/bugs.md: the known bugs, such as a timed test that
+failed (RUN-54).
 Under the table, a list says what each column means.
 
 Run:
@@ -518,6 +520,11 @@ def plan_rows() -> list[list[str]]:
             row = cells(line)
             rows.append([f"{named('M' + match[1])}: {match[2].strip()}", *map(with_names, row[1:])])
     return rows
+
+
+def known_bugs() -> tuple[list[str], list[list[str]]]:
+    """Return the header and the rows of the table of docs/bugs.md (RUN-54)."""
+    return first_table(read("docs/bugs.md"))
 
 
 def blocked_milestones() -> list[str]:
@@ -1161,6 +1168,8 @@ def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
                 + items((f"{term}: {meaning}" for term, meaning in TIME_TERMS), "")
                 + "<h3>Blocked milestones</h3>"
                 + items(blocked_milestones(), "No milestone is blocked.")
+                + "<h3>Known bugs in docs/bugs.md</h3>"
+                + table(*known_bugs(), "No known bug.")
                 + "<h3>Decisions in the runner logs</h3>"
                 + items(decisions, "None.")
                 + "<h3>Findings of the last reviews in the runner logs</h3>"

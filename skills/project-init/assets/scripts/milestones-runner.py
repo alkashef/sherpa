@@ -48,6 +48,13 @@ coverage check, a changed spec, a changed `Decided` row or a changed row of thos
 that the session did not finish. A review that ended with an error did not finish either. The
 same holds for a session that left its branch.
 
+Timed tests (RUN-54): the runner runs the older test files in the two passes of check.py, which it
+imports. `-m "not timed"` must pass, and a failure of `-m timed` is a warning. check.py writes
+each timed test that failed to .claude/logs/timed.csv. Before the merge, the runner adds those
+tests to docs/bugs.md (a second failure of a test changes only its Last seen date), commits
+`M<n>: known bugs`, deletes the file, and prints the warning, which also goes to
+.claude/logs/M<n>-bugs.log.
+
 Then the runner merges: `git checkout <base>`, `git merge --ff-only milestone/M<n>`, `git push`
 and `git branch -d milestone/M<n>`. If the fast-forward or the push fails, the run stops and the
 branch stays. After the push, when the saved block has a Human test entry, the runner prints it
@@ -148,6 +155,7 @@ import argparse
 import csv
 import ctypes
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -161,10 +169,10 @@ import time
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from functools import partial
+from functools import cache, partial
 from importlib import metadata
 from pathlib import Path
-from types import TracebackType
+from types import ModuleType, TracebackType
 from typing import Final, NoReturn, Self
 from urllib.parse import urlparse
 from urllib.request import url2pathname
@@ -326,6 +334,15 @@ ENTRY_FRESH: Final = "fresh"  # the milestone runs from its start
 ENTRY_RESUME: Final = "resume"  # the sessions continue from the work an earlier run left
 ENTRY_BUILT: Final = "built"  # the build commit exists: only the checks, the review, the merge
 PLAN_PATH: Final = "docs/plan.md"  # the plan, as git names it
+BUGS_PATH: Final = "docs/bugs.md"  # the known bugs, such as a timed test that failed (RUN-54)
+BUGS_HEADER: Final = ("ID", "Requirement", "What fails", "Evidence", "First seen", "Last seen")
+BUG_ID: Final = re.compile(r"B\d+")
+EMPTY_BUGS: Final = (
+    "# Known bugs",
+    "",
+    f"| {' | '.join(BUGS_HEADER)} |",
+    f"|{' --- |' * len(BUGS_HEADER)}",
+)
 DESIGN_PATH: Final = "docs/design.md"  # the design, as git names it
 DECISION_ROW: Final = re.compile(r"^\|\s*(DEC-\d{3,})\s*\|")  # | DEC-004 | Decided | ... |
 # The tables of the design whose rows are the user's approval of a library or a service (USER-25).
@@ -561,6 +578,11 @@ class Paths:
     def lock(self) -> Path:
         """.claude/logs/runner.lock: the runner's process ID, while it runs the milestones."""
         return self.log_dir / "runner.lock"
+
+    @property
+    def timed(self) -> Path:
+        """.claude/logs/timed.csv: the timed tests that failed, from check.py (RUN-54)."""
+        return self.log_dir / "timed.csv"
 
     @property
     def sessions(self) -> Path:
@@ -1048,6 +1070,11 @@ PROBE_RULE: Final = (
     "Put a file that you only try something with (a probe, a script) in the temp folder of the "
     "system, never in the project;"
 )
+# RUN-54: the runner writes the rows of docs/bugs.md for a run, so a session leaves the file alone.
+TIMED_WARNING_RULE: Final = (
+    "A `WARN:` line of check.py for a timed test is not a failure and not yours: the runner "
+    "writes it into docs/bugs.md, so do not edit that file;"
+)
 BUILD_RULES: Final = (
     "Rules:",
     "(a) never edit docs/spec.md: the runner denies that edit to each session;",
@@ -1092,6 +1119,7 @@ BUILD_RULES: Final = (
     "(k) write and change files with the Edit and Write tools, not through the shell: a shell",
     "can write a file in another encoding than UTF-8.",
     PROBE_RULE,
+    TIMED_WARNING_RULE,
     "(l) end with the report in CLAUDE.md 'Communication and reporting'. In it, write each",
     "decision of (i) as its own line: `DECISION: <what> | <why> | <DEC-NNN or none>`.",
 )
@@ -1227,6 +1255,7 @@ REBUILD_RULES: Final = (
     DECIDED_RULE,
     "(e) write and change files with the Edit and Write tools, not through the shell.",
     PROBE_RULE,
+    TIMED_WARNING_RULE,
     WRONG_TEST_RULE.replace("<x>", "f"),
 )
 REVIEW_INTRO: Final = (
@@ -1270,6 +1299,7 @@ REPAIR_RULES: Final = (
     DECIDED_RULE,
     "(j) write and change files with the Edit and Write tools, not through the shell.",
     PROBE_RULE,
+    TIMED_WARNING_RULE,
     WRONG_TEST_RULE.replace("<x>", "k"),
 )
 
@@ -1960,14 +1990,33 @@ def old_test_problems(root: Path, new: Sequence[str], reference: str) -> list[st
     """
     every = [path.relative_to(root).as_posix() for path in (root / "tests").rglob("*")]
     old = sorted(name for name in every if name not in new)
+    python = [name for name in old if _is_test_file(name)]
+    check = check_module(root)
+    untimed = pytest_command()
     groups = (
-        (pytest_command(), [name for name in old if _is_test_file(name)]),
+        (replace(untimed, args=(*untimed.args, *check.UNTIMED_PASS)), python),
         (node_test_command(), [name for name in old if _is_js_test_file(name)]),
     )
     problems: list[str] = []
     for command, files in groups:
         problems += _old_files_problems(root, command, files, reference)
+    if python and not problems:
+        check.run_timed(python)  # a timed test that fails is a warning, for docs/bugs.md (RUN-54)
     return problems
+
+
+@cache
+def check_module(root: Path) -> ModuleType:
+    """Import the project's scripts/check.py: the runner takes the passes of pytest from it.
+
+    So the two passes of RUN-54 (`-m "not timed"`, then `-m timed`) stay the same in both.
+    """
+    spec = importlib.util.spec_from_file_location("sherpa_check", root / "scripts" / "check.py")
+    if spec is None or spec.loader is None:
+        raise _error("scripts/check.py is missing. The runner takes the passes of pytest from it.")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _old_files_problems(
@@ -3645,6 +3694,63 @@ def push_refused(
     return RunStoppedError(f"ERROR: {milestone(row.id)} is merged, but git push failed.", details)
 
 
+def bug_cells(line: str) -> list[str]:
+    """Return the cells of a row of docs/bugs.md (`| B1 | ... |`), or none for another line."""
+    cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+    return cells if len(cells) == len(BUGS_HEADER) and BUG_ID.fullmatch(cells[0]) else []
+
+
+def bugs_with(lines: Sequence[str], slow: Sequence[dict[str, str]]) -> list[str]:
+    """Return docs/bugs.md with one row for each slow test of timed.csv (RUN-54).
+
+    A test that has a row gets a new Last seen date. Another test gets a new row, with the next
+    ID (B1, B2...). The rows stay at the end of the file, under the header of the table.
+    """
+    rows = {cells[2]: cells for line in lines if (cells := bug_cells(line))}
+    for test in slow:
+        name = f"`{test['test'].replace('|', '/')}`"
+        if name in rows:
+            rows[name][5] = max(rows[name][5], test["date"])
+            continue
+        number = 1 + max((int(cells[0][1:]) for cells in rows.values()), default=0)
+        evidence = f"{test['seconds']} s on {test['power']}, a timed test"
+        requirement = test["requirement"] or "none"
+        rows[name] = [f"B{number}", requirement, name, evidence, test["date"], test["date"]]
+    text = "\n".join(line for line in lines if not bug_cells(line)).rstrip()
+    return [*text.split("\n"), *(f"| {' | '.join(cells)} |" for cells in rows.values())]
+
+
+def record_bugs(session: Session, row: Row) -> None:
+    """Write the timed tests that failed into docs/bugs.md, in a commit of its own (RUN-54).
+
+    check.py writes a row to .claude/logs/timed.csv for each timed test that failed. Before the
+    merge, the runner adds those rows to docs/bugs.md, commits `M<n>: known bugs`, deletes the
+    file, and writes the warning to the terminal and to .claude/logs/M<n>-bugs.log.
+
+    Raises:
+        RunStoppedError: If the commit fails.
+    """
+    paths = session.paths
+    if not paths.timed.is_file():
+        return
+    with paths.timed.open(encoding="utf-8", newline="") as file:
+        slow = list(csv.DictReader(file))
+    bugs = paths.root / BUGS_PATH
+    lines = _read_lines(bugs) if bugs.is_file() else list(EMPTY_BUGS)
+    bugs.write_text("\n".join(bugs_with(lines, slow)) + "\n", encoding="utf-8")
+    _git_must(paths.root, "add", BUGS_PATH)
+    _git_must(paths.root, "commit", "-m", f"M{row.id}: known bugs")
+    paths.timed.unlink()
+    warnings = [
+        f"WARNING: the timed test {test['test']} failed after {test['seconds']} s on "
+        f"{test['power']}. It is a known bug in {BUGS_PATH} now."
+        for test in slow
+    ]
+    write_log(paths, f"M{row.id}-bugs.log", warnings)
+    for line in warnings:
+        session.console.say(line, "yellow")
+
+
 def merge_milestone(session: Session, running: Running) -> None:
     """Move the base branch to the milestone branch, push it, and delete the milestone branch.
 
@@ -3654,6 +3760,7 @@ def merge_milestone(session: Session, running: Running) -> None:
     """
     root, base, row = session.paths.root, session.base, running.row
     branch = branch_name(row.id)
+    record_bugs(session, row)
     _git_must(root, "checkout", base)
     merged = _git(root, "merge", "--ff-only", branch)
     if merged.returncode != 0:
