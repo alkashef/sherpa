@@ -68,7 +68,7 @@ the `check.yml` workflow of a new project runs `check.py` on a clean Linux machi
 
 | Objective | How a new project gets it |
 | --- | --- |
-| Zero lines of code | `/sherpa` names the next step and starts its skill. `/write-spec`, `/write-design` and `/write-plan` turn an interview into the documents Claude builds from; `milestones-runner.py` runs the plan unattended. |
+| Zero lines of code | `/sherpa` names the next step and starts its skill. `/write-spec`, `/write-ui`, `/write-design` and `/write-plan` turn an interview into the documents Claude builds from; `milestones-runner.py` runs the plan unattended. |
 | Production-level | Approved requirements with stable IDs, acceptance examples, thin milestones, scope controls and permissions that block destructive commands. Ideas that nobody approved stay in `docs/unapproved-ideas.md`, and nothing is built from them. A release is a cut point on a branch where every commit passed the checks, with the date as its version (`release.py`). |
 | High-quality | Ruff, mypy, ESLint, Prettier, Stylelint and an 80% branch-coverage floor, run by an edit hook and a pre-commit hook on every change. The tests of a milestone are written from the spec and the design by a session that may not read the code, and the session that writes the code may not change them. `spec_coverage.py` checks that each requirement and each acceptance example of a milestone has a test. A third session reviews the change against a checklist, and a repair must pass every check again. `check.py` also enforces one class per file and the module boundaries of the design. |
 | Smooth and fast runs | The runner tries a session again when it did not finish, waits out an API error, gives a test fault to a test session, and repairs a blocking finding one time before it blocks. `check.py` does not run the tests again on the same files and packages. The open ideas are in `docs/unapproved-ideas.md`. |
@@ -80,7 +80,7 @@ the `check.yml` workflow of a new project runs `check.py` on a clean Linux machi
    project's name (Python 3.12) and, for a Python project, installs the Python tools into it and
    pins them, then commits, turns on the pre-commit hook, runs `gh repo create`, and pushes.
 2. `scripts/build_instance.py` splits the master `assets/CLAUDE_GOLDEN.md` into a `CLAUDE.md` of about
-   140 lines that always loads, plus `.claude/rules/*.md` files that load only when Claude touches
+   150 lines that always loads, plus `.claude/rules/*.md` files that load only when Claude touches
    matching files. It copies or fills in the other files from `assets/`. Rules a tool can enforce
    (ruff, mypy, ESLint, `tsc`, permissions) are in the configs, not in prose.
 3. `SKILL.md` tells Claude how to run it: what to ask, the command, how to handle failures.
@@ -89,7 +89,7 @@ the `check.yml` workflow of a new project runs `check.py` on a clean Linux machi
 
 The skill writes files, sets up git and GitHub, and creates a conda environment named after the
 project (Python 3.12). For a project with the `python` module it also installs the Python tools
-(pytest, pytest-cov, hypothesis, mypy, ruff, python-dotenv) into that environment and pins the versions pip
+(pytest, pytest-cov, pytest-socket, hypothesis, mypy, ruff, python-dotenv) into that environment and pins the versions pip
 actually installed in `requirements.txt`, so the hooks work from the first commit. It installs
 nothing else: the JavaScript tools are installed with `npm install` afterwards, from the pinned
 `package.json`.
@@ -102,7 +102,7 @@ tool's config, where it is enforced on every run, and `CLAUDE.md` keeps only wha
 
 | File | What it is | Why |
 | --- | --- | --- |
-| `CLAUDE.md` | The rules Claude always loads: workflow, project facts, how to work. About 140 lines. | Claude Code reads it at the start of every session. Anthropic advises keeping it under 200 lines: a longer file uses more context and is followed less reliably. |
+| `CLAUDE.md` | The rules Claude always loads: workflow, project facts, how to work. About 150 lines. | Claude Code reads it at the start of every session. Anthropic advises keeping it under 200 lines: a longer file uses more context and is followed less reliably. |
 | `.claude/rules/*.md` | The other rules, one file per topic, each with `paths:` globs. `code-quality.md` (code smells, architecture, naming, configuration, test code, errors) loads for `src/`, `tests/`, `scripts/` and `main.py`, and `readme.md` for `README.md`. The other files depend on the modules. `llm.md` loads for `prompts/` and every file of `src/`, because the design may give the client of the model any name. | A rule file loads only when Claude touches a matching file, so the Python rules cost nothing while Claude edits CSS. |
 | `.claude/settings.json` | Claude Code permissions. Allowed without asking: git status, diff, log, add, commit, push, `check.py`, `spec_coverage.py`, `cleanup.py` and `dashboard.py --background`, and the steps of a milestone in chat: `git switch -c milestone/*`, `git switch main`, `git merge --ff-only milestone/*`, `git branch -d milestone/*`, and `milestones-runner.py --tests-only` and `--review-only`. Asks first: editing `CLAUDE.md`, the workflow and this file; editing the check configs (`ruff.toml`, `mypy.ini`, `pytest.ini`, `.coveragerc`, `package.json`, `tsconfig.json`, `eslint.config.js`, `.prettierrc.json`, `.stylelintrc.json`) and the hook files (`.githooks/`, `scripts/check.py`, `scripts/spec_coverage.py`, `scripts/run-check.sh`), so a check cannot be loosened to make it pass; installing packages; deleting folders; killing processes. Denied: force push, `git reset --hard`, `git clean`, `git restore`, deleting Docker volumes, skipping the git hooks (`--no-verify`, `commit -n`, `core.hooksPath`), and the PowerShell cmdlets `Set-Content`, `Out-File` and `Add-Content`, which write in the ANSI code page on Windows PowerShell 5.1. Also denied: reading a `.env` file with the Read tool, `cat`, `type`, `more`, `head`, `tail` or `grep`, and in PowerShell also `Get-Content`, `gc` or `Select-String`, because what a session reads goes to the AI provider (RUN-19). Each `Bash(...)` rule has a `PowerShell(...)` twin. Also the edit hook: after every `Edit` or `Write`, it runs `scripts/check.py --edited` on that file. Before every edit, a second hook runs `check.py --before-edit`: while the milestone runner works, it refuses an edit from a chat (RUN-25). | Routine steps run without prompts, and commands that destroy work cannot run at all, even in bypass mode. A rule here is enforced; a rule in `CLAUDE.md` is only advice. An `ask` rule refuses when nobody can answer, so an unattended milestone cannot edit the workflow. The spec has no `ask` rule: your approval in the chat is enough, and the runner denies each of its sessions the edit of the spec. On Windows, Claude Code may run commands with its PowerShell tool, which `Bash(...)` rules do not cover. The edit hook makes Claude fix lint errors as it writes, not at the end. An edit from a chat during a run goes into the tree of the running session: in a real run, it made a pushed milestone count as failed. |
 | `scripts/check.py`, `scripts/run-check.sh` | The checks: `ruff check`, `ruff format --check` and `mypy` (with `ruff.toml`); `npm run lint`, `typecheck`, `format:check` (Prettier) and `lint:css` (Stylelint) with `package.json`, each once there are files for it to check; four checks that the script does itself: each staged text file is UTF-8, the docs a person reads (`README.md`, `CLAUDE.md`, `docs/*.md`) are plain English by `scripts/ste_lint.py` (at most 2.5 marks for each 100 words, and no sentence of 12 words or more in two docs; `CLAUDE.md` is left out of that last check, because its Project section repeats the purpose and the stack of `README.md` on purpose), one class per file in `src/`, and the module boundaries of `docs/design.md` (the imports of the Python and the JavaScript files in `src/`); and the tests: pytest with the 80% branch-coverage floor, and `npm test`. It prints one line for each check (`passed`, `failed`, or `skipped` with the reason), and `No check applied.` when the project has none. Code in `src/` with no test fails, and a test under `tests/live/` does not count as a test. When every staged file is under `docs/`, the tests are skipped and the other checks still run: a commit of the plan alone (a blocked milestone, an approval) cannot change a test result. After a full pass in which a test ran, it saves a hash to `.claude/logs/tested.txt`: the tree of the files that the tests saw (`git add -A` into a copy of the index, then `git write-tree`), the Python version, `pip freeze`, and `npm ls --all` with `package.json`. The next run skips pytest and `node --test` when the hash is the same (`passed on these files and versions`), so the commit of a session that just ran the checks does not run the suite again (RUN-26). A changed file or package gives another hash; a file that git ignores is not in it, and neither is `docs/`, so a session that deletes its milestone from the plan after the checks does not run the suite again at its commit (RUN-29). With `--edited` it checks one file: ruff, ESLint, Stylelint and Prettier fix what they can, and the rest goes back to Claude, also a second class in the file. With `--before-edit` it refuses the edit, as a JSON `deny` decision, while the process of `.claude/logs/runner.lock` runs and the edit does not come from one of the runner's sessions (they carry its process ID in `SHERPA_RUNNER`); `--runner` says whether the runner works, and exits 2 when it does (`/sherpa` runs it first). A lock whose process ended counts as no lock. `run-check.sh` finds the project's conda Python (the active environment, or `envs/<name>` under conda's folder) and runs `check.py` with it. | One command runs every check the extensions show in the editor, and both hooks use it. The line for each check shows which checks ran, so a check that did not run never counts as a pass. `python` alone is not reliable in hooks: on Windows it can be the Microsoft Store stub, and Claude Code's shell may not have the environment active. |
@@ -136,7 +136,7 @@ tool's config, where it is enforced on every run, and `CLAUDE.md` keeps only wha
 | `mypy.ini` | Type checker config: `strict = True` on `src/`. | Strict typing finds wrong types and missing `None` checks before the code runs, and typed code is easier for Claude to change safely. |
 | `pytest.ini` | Test config: tests live in `tests/`, async tests run without decorators, a normal run skips `tests/live/`, and pytest-socket refuses a connection to any host but this machine (`live_checks.py` lifts it for `tests/live/`). The test command requires 80% branch coverage. | Tests prove a change works. The coverage floor stops untested code from growing. A test cannot reach the network or a real service by mistake: a test of a real run downloaded a book for 15 milestones before it failed. |
 | `.coveragerc` | Coverage config: `patch = subprocess` also measures the Python processes that a test starts, when they end by themselves. | An end-to-end test that runs `main.py` as a process counts for the coverage floor. Without it, a correct project with such tests failed the floor in the trial of the test writers. A server that a test stops writes no data, so the Testing rules ask for a test of its code in the test process too. |
-| `requirements.txt` | pytest, pytest-cov, hypothesis, mypy, ruff and python-dotenv, each pinned with `==`. With `--no-conda`, or if the install fails, only a comment naming them. | The skill installs the latest versions into the new environment and pins what pip installed, so it never guesses a version, and a clone gets the same tools. |
+| `requirements.txt` | pytest, pytest-cov, pytest-socket, hypothesis, mypy, ruff and python-dotenv, each pinned with `==`. With `--no-conda`, or if the install fails, only a comment naming them. | The skill installs the latest versions into the new environment and pins what pip installed, so it never guesses a version, and a clone gets the same tools. |
 
 ### With the `javascript` module
 
@@ -386,10 +386,16 @@ next, starts the skill of that step, and stops. You can also type the skill of a
    python scripts/milestones-runner.py
    ```
 
-2. It stops at the first milestone that fails or needs a decision, and prints why. To continue
-   a milestone that did not finish, run it again with `--resume`.
-3. After the run, read the `DECISION:` lines in `.claude/logs/` and the `Proposed` decisions in
-   `docs/design.md`: confirm or revert each. Then do the "Human checks" at the end of the plan.
+2. It stops at the first milestone that fails or needs a decision, and prints why. For a blocked
+   milestone, add an **Approval** entry to its block in `docs/plan.md`, set its Status to
+   `approved`, commit, and run it again. To continue a milestone that did not finish, run it
+   again with `--resume`.
+3. A milestone with a human test stops the run after its merge. The runner says what to test, and
+   goes on when you answer `yes`.
+4. While it runs, do not edit the project in a chat: a hook refuses the edit until the run ends.
+5. After the run, read the `DECISION:` lines and the findings that stayed, on the Build page of the
+   dashboard or in `.claude/logs/`, and the `Proposed` decisions in `docs/design.md`: confirm or
+   revert each.
 
 Before a run, `docs/workflow.md` ("Running milestones unattended") lists what to check so that
 it does not stop for something known in advance.
@@ -426,7 +432,7 @@ own environment, not a new project's.
    pip install -r requirements-dev.txt
    ```
 
-   The file pins ruff, mypy, pytest, pytest-cov and pytest-xdist. The GitHub workflow of the suite
+   The file pins coverage, ruff, mypy, pytest, pytest-cov, pytest-socket and pytest-xdist. The GitHub workflow of the suite
    installs the same versions.
 
 3. After that, each time you work here, only activate it:
@@ -466,7 +472,7 @@ config files in `assets/`. Add one only when a project needs it.
 ### The line budget
 
 The built `CLAUDE.md` must have fewer than 200 lines, counting every line, blank lines included. It
-is about 140 now, after the audit of its rules (`docs/audit-claude-golden.md`). The test suite checks this on a build with every module.
+is about 150 now, after the audit of its rules (`docs/audit-claude-golden.md`). The test suite checks this on a build with every module.
 
 - *Why every line:* Anthropic's advice to keep `CLAUDE.md` under 200 lines counts the file as it
   is. Skipping blank lines would let the file pass the test at well over 200 real lines.
@@ -487,7 +493,8 @@ conda run -n sherpa python -m pytest
 ```
 
 It runs in about 20 minutes and needs only git. With `pytest-xdist` in the environment,
-`python -m pytest -n 12` runs it in about 3 minutes. Each test works in its own temporary folder, with
+`python -m pytest -n 12` runs it in about 4 to 5 minutes (451 tests in 4 minutes 19 seconds on
+December 2, 2026). Each test works in its own temporary folder, with
 its own git config, a fake `gh` (`tests/fake_gh.py`) that answers the three calls the skill makes
 and adds a local bare repository as `origin`, so every push is a real git push, and a fake conda
 (`tests/fake_conda.py`) that lists and "creates" environments without touching conda. Your own git
@@ -528,7 +535,10 @@ system that sherpa supports (Approach, "Which system").
   scripts have LF endings; `check.py` passes on a new project and fails on a lint error; after an
   edit it fixes the file and sends the rest back as a `block` decision, and ignores other files; a
   missing tool is named; the tests run once there are some, and a failing one fails the check; a
-  commit of files under `docs/` alone skips the tests but not the other checks; each check has
+  commit of files under `docs/` alone skips the tests but not the other checks; tests that passed
+  on the same files and the same installed packages do not run again, and an edit of the docs
+  does not change that; an edit is refused while the runner works, and let through for its own
+  sessions; each check has
   its line (`passed`, `failed` or `skipped`), and a project with no check says so; code with no
   test fails, and a live test does not count as a test; a second class in a file fails, in the
   full run and after an edit; an import inside a function fails; an import that the table of
@@ -542,18 +552,19 @@ system that sherpa supports (Approach, "Which system").
   that is not in the spec; a test name must carry the whole ID; a web test carries it in its
   title; an acceptance example is listed and checked as a requirement is; and `--consistency`
   finds an ID that is not a row of its document, a `Proposed` decision in the Refs of a
-  milestone, a requirement without a test level and an approved spec with an open question,
+  milestone, a requirement without a test level, a requirement ID that no table row defines, and
+  an approved spec with an open question,
   and ignores text such as "SHA-256" outside the fixed places.
 - `test_live_checks.py`: no test in `tests/live/`, or no approval with a budget ceiling in the
   plan, means not run; a placeholder is not an approval; a ceiling that is not an amount and a
   currency means not run; the tests get the amount in `LIVE_BUDGET_CEILING` and the currency in
   `LIVE_BUDGET_CURRENCY`, without the list of live tests under the ceiling; the result is passed or failed; a normal pytest or `npm test` run
-  skips `tests/live/`; and the script changes no file.
+  skips `tests/live/`; a normal test cannot reach the network, and a live test can; and the script changes no file.
 - `test_dashboard.py`: each stage rule, and no UI design stage for an app that is command-line
   only; the panel (stages done, current and future, the links, the files); the spec review (each
   scenario with its requirements, the other requirements, no examples and no withdrawn rows, the
-  screens); the design review (libraries, folders, components, and no empty part); the Build and
-  Release pages; the trace and the code map; the next version after a release; no bare ID outside
+  screens); the design review (libraries, folders, components, and no empty part); the Build page with the
+  time and the tokens of each milestone, and the Release page; a taken port; the trace and the code map; the next version after a release; no bare ID outside
   the copied text; Refresh reads the files again and writes only the ignored page; the server
   serves the docs and the screens and nothing else; and `--background` starts one server that
   outlives the command.
@@ -591,7 +602,13 @@ system that sherpa supports (Approach, "Which system").
   the start; a session that did not finish is tried again with the reason, and after the last
   try the run stops and `--resume` continues with the build session; a build session that
   changed a test, a milestone that changed the spec, and a session that changed a `Decided`
-  decision of the design, do not count; a refused fast-forward
+  decision of the design, do not count; a blocking finding of the last review gets one more repair and one more last
+  review first; a test fault of the build goes to a test session and then to the build, and one
+  that the test session rejects blocks the milestone; an older test, Python or JavaScript, that
+  also fails on the commit before the milestone stops the run; a network outage does not use up
+  the retries; a command over its time limit is stopped with its child processes; the tokens of a
+  session come from its JSON result; a new JavaScript test may fail only because the behavior is
+  missing, and ESLint and Prettier check it; a refused fast-forward
   and a failed push say what to do; the live checks run at the end; a dirty tree is refused.
 - The built `.vscode/settings.json` makes cmd the default terminal with `conda activate <name>`.
 
@@ -995,3 +1012,18 @@ DEC-010 for the flow of data and the key). The runner built one milestone, M8.
   build session added DEC-011 (the setting of the key) as `Proposed`, and the user confirmed it.
 - RUN-19 came from the plan of this run: no rule stops a session from reading `config/.env`. The
   run kept the key out of the project, so it did not meet that gap.
+
+A real project from November 28, 2026 (step B3 of `docs/completion-plan.md`) checked the skills
+with a person who answers. In a real interview, the user ran `/write-spec`, `/write-design` and
+`/write-plan`, and approved the spec, the design and the plan of a web project with 21
+milestones. The interview found three faults, now repaired: the questions came all at once, the
+replies were long, and the final report had empty sections. The runner of that day then built the
+milestones. Up to December 2, 2026, 16 of 24 milestones merged; the user added three fix
+milestones. The blocks were right: real faults that the last review found, and tests that went
+against a decision of the design. What the run taught is in `docs/status.md` (B3 and C1) and in
+`docs/unapproved-ideas.md` (RUN-20 to RUN-30 are built, RUN-31 to RUN-67 are open). The logs of
+two other projects of the user, built with older versions of sherpa, gave more faults (C1) and
+ideas. The run uses the runner of November 28, 2026, so the changes of November 29 to December 2,
+2026 (RUN-20 to RUN-30) ran only in the suite. The user accepted them as suite-only on December 2,
+2026. One real call checked the JSON form that the
+runner reads for the time and the tokens of a session.

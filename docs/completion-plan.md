@@ -47,7 +47,7 @@ the suite.
 
 | Path | Why no real run | Step |
 | --- | --- | --- |
-| `/write-spec`, `/write-design` and `/write-plan` with a person who answers | Runs 1 to 4 started from written docs (a kit) | B3 |
+| `/write-spec`, `/write-design` and `/write-plan` with a person who answers | Ran in the real interview of B3, November 28, 2026 | B3 |
 | A build session that blocks with partial work | Ran in the fifth real run: B1 is done | B1 |
 | A repair or rebuild session that reports `BLOCKED:` for a wrong test | Accepted as suite-only by the user on November 23, 2026 | B1 |
 | The modules `javascript`, `html-css`, `ui-design` and `http-apis`, and `ui` tests in Playwright | Ran in the sixth real run: B2 is done | B2 |
@@ -55,6 +55,7 @@ the suite.
 | `check.yml` and `mutation.yml` on GitHub Actions | Ran in the GitHub run: B4 is done | B4 |
 | `/find-bugs` and `release.py` | Ran in the GitHub run: B4 is done | B4 |
 | The modules `data`, `llm`, `logging`, `long-running`, `validation`, `static-site`, `mcp` and `docker`, and `live_checks.py` with an approved budget | `llm`, `validation`, `logging` and `live_checks.py` ran in the eighth real run. The others were accepted as suite-only on November 24, 2026 | B5 |
+| RUN-20 to RUN-30 in a long run of a real project | They came after the runner of the B3 run, and nothing is copied into that project before its run ends (`docs/status.md`, C1). Accepted as suite-only by the user on December 2, 2026 | E2 |
 
 ## A. Decide and build the open ideas
 
@@ -367,6 +368,13 @@ effort `medium` unless the step says otherwise.
   this file has no open row.
   - Done when: the user read the README and accepted it.
   - Estimate: 1 hour.
+  - Record: on December 2, 2026, Claude checked the README against the code and corrected it:
+    the size of `CLAUDE.md` (about 150 lines), pytest-socket in the tools of a new project and
+    in `requirements-dev.txt`, `/write-ui` in the objectives table, the steps after a run (the
+    approval, the human test, no edit during a run; the old "Human checks" are gone), the time of
+    the suite, the tests of the newer checks and runner paths, and the real run of B3. The paths
+    table has a new row, RUN-20 to RUN-30 in a long real run, which the user accepted as
+    suite-only the same day. Waits for the user's reading.
   - Done in commit: ____
 - [ ] **E3. Release sherpa.** Needs approval of the version scheme. Recommendation: the date as
   the version, as `release.py` does for a project (USER-10). Tag the commit, write release notes

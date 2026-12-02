@@ -39,7 +39,7 @@ Last update: December 2, 2026. The section after the table says what each step i
 | 20 | RUN-29 | `opus`, medium | done |
 | 21 | RUN-30 | `opus`, high | done |
 | 22 | E1 | `opus`, high | done |
-| 23 | E2 | `opus`, medium | - |
+| 23 | E2 | `opus`, medium | doing |
 | 24 | E3 | `sonnet`, low | - |
 
 ## What each step is, and why it is in its place
