@@ -1636,12 +1636,16 @@ def running_url() -> str | None:
 
 
 def spawn(port: int | None) -> None:
-    """Start this script as a server in its own process, which outlives this one."""
+    """Start this script as a server in its own process, which outlives this one.
+
+    On Windows the server gets a hidden console of its own. With no console (DETACHED_PROCESS),
+    each git command of the page opens a new one, and the server takes about 6 s more to start.
+    """
     command = [sys.executable, str(Path(__file__).resolve()), "--no-browser"]
     command += ["--port", str(port)] if port is not None else []
     flags = 0
     if sys.platform == "win32":
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     subprocess.Popen(
         command,
         cwd=ROOT,

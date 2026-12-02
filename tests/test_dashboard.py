@@ -565,3 +565,18 @@ def test_background_starts_one_server_that_outlives_the_command(
     second = run([sys.executable, "scripts/dashboard.py", "--background"], project.folder)
     assert second.stdout == first.stdout
     assert json.loads(state.read_text(encoding="utf-8"))["pid"] == pid
+
+
+def test_background_server_gets_a_hidden_console(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A server with no console opens a new one for each git command: 7.7 s to start, not 1.3 s.
+
+    Under the load of the suite, that start passed the 15 s of START_SECONDS (December 2, 2026).
+    """
+    dashboard = load_dashboard()
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(dashboard.subprocess, "Popen", lambda *_, **options: calls.append(options))
+    dashboard.spawn(None)
+    flags = calls[0]["creationflags"]
+    assert isinstance(flags, int)
+    assert flags & subprocess.CREATE_NO_WINDOW
+    assert not flags & subprocess.DETACHED_PROCESS
