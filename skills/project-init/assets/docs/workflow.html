@@ -778,6 +778,7 @@
         ['Output',
           ul([
             '`tests/unit/`, `tests/e2e/` and `tests/e2e/ui/`',
+            'Before each action, a `ui` test waits with `expect` for the state that the action needs: the control is visible, and the answer to an earlier request arrived.',
             '`tests/live/`: tests that call a live external service. The session writes them and does not run them.',
             'Each test is named after the requirement ID that it verifies, and after the example ID when it comes from an example.',
             'The report names each requirement without a test as `Manual:`.'

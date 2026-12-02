@@ -469,6 +469,17 @@ def test_the_test_session_tests_the_limits_and_the_defaults() -> None:
         assert case in text, case
 
 
+def test_a_ui_test_waits_for_the_state_that_each_action_needs() -> None:
+    # RUN-71 and RUN-62: in unison M16 a test opened another employee before the Save ended,
+    # and in M14 10 tests clicked a control that did not exist yet and waited 30 s each.
+    text = " ".join(skill_text("write-tests").split())
+    assert (
+        "Before each action, wait with `expect` for the state that the action needs: the control "
+        "is visible, and the answer to an earlier request arrived (for example, with "
+        "`expect_response`)." in text
+    )
+
+
 def test_find_bugs_changes_no_code_and_plans_each_bug() -> None:
     text = skill_text("find-bugs")
     for part in (

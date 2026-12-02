@@ -37,8 +37,10 @@ message.
    - `e2e:` in `tests/e2e/`: a user workflow, through the outermost non-browser entry point (HTTP
      API, CLI or service).
    - `ui:` in `tests/e2e/ui/`: the page, through Playwright, against a server that a fixture
-     starts on 127.0.0.1. Check with `expect(locator).to_have_...`, which waits by itself. Scope
-     a locator to the region it is in (a panel, a row), so that it finds one element. Use one new
+     starts on 127.0.0.1. Check with `expect(locator).to_have_...`, which waits by itself.
+     Before each action, wait with `expect` for the state that the action needs: the control is
+     visible, and the answer to an earlier request arrived (for example, with
+     `expect_response`). Scope a locator to the region it is in (a panel, a row), so that it finds one element. Use one new
      browser context for each user or profile. Never use `networkidle` or `wait_for_timeout`.
      Pass only the argument types that the Playwright docs give (a `label=` takes a string, not
      a regex).
