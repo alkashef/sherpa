@@ -566,7 +566,16 @@ def test_the_workflow_page_holds_the_philosophy() -> None:
     page = workflow_page()
     lead = "The human decides what to build. The AI builds it. The checks decide when it is done."
     assert lead in page
-    principles = ("Intent", "Method", "Proof", "Independence", "Autonomy", "Cost", "Scope")
+    principles = (
+        "Intent",
+        "Method",
+        "Proof",
+        "Independence",
+        "Autonomy",
+        "Cost",
+        "Scope",
+        "Simplicity",
+    )
     assert [name for name in principles if f"<dt>{name}</dt>" not in page] == []
 
 

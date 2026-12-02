@@ -41,6 +41,10 @@ and the milestone runner all use Claude Code features. Do not add support for an
 unless asked, but keep the method itself (spec, design, plan, checks) free of Claude-specific
 wording where it costs nothing.
 
+Do not over-engineer. When the evidence for a change is thin (one case, a case from an older
+runner, or no case), do not make a general rule or check for it. Repair the case, record it as an
+idea, and wait for a second case.
+
 sherpa supports Windows only (a scope limitation, decided on November 24, 2026). Do not add
 support for Linux or macOS unless asked. But keep `check.py` and what it runs portable: the
 `check.yml` workflow of a new project runs `check.py` on Linux.

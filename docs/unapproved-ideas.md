@@ -19,69 +19,61 @@ no loss of quality.
 The order follows the objective. In each group, an idea against stops comes first, then an idea
 for quality, then an idea for speed. Ideas that can lower quality come last. The evidence from zuno, pinkman and meas3 is from older
 runners. unison ran the runner of November 28, 2026. No gain is measured in a project, except
-RUN-31 in unison (M24).
+RUN-31 in unison (M24), which is now approved.
 
 ### First: the strongest cases
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 1 | RUN-53 | Log the time of each `check.py` run | Measures | Shows the gain of each later idea |
-| 2 | RUN-47 | Check the installs before the first milestone | Stops | Installs: 5 of 6 blocks in zuno |
-| 3 | RUN-54 | Run the timed tests in their own pass | Stops | unison M13 stopped; 85 minutes of the user |
-| 4 | RUN-55 | Keep the machine awake during a run | Stops | unison M23 slept 102 minutes; pinkman M303 failed |
-| 5 | RUN-49 | Give each test a time limit | Stops | zuno: one test hung for 27 minutes |
-| 6 | RUN-31 | Run the tests in parallel | Speed | unison M24: full check 17 minutes to 9 |
-| 7 | RUN-56 | Run long commands in the background, and wait | Speed | unison M9 to M13: about 54 minutes lost |
-| 8 | RUN-32 | Run only the failing tests during the work | Speed | About 3 full runs in each session |
-| 9 | RUN-35 | Raise the command time limit to 10 minutes | Speed | 22 of 75 sessions reached 2 minutes |
+| 1 | USER-34 | Choose which kinds of tests run at each step | Speed | The user's question. The checks took 87% of the build sessions |
 
 ### Next: gain not proven, or a larger change
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 10 | RUN-48 | Let the skills install the approved libraries | Stops | The same installs as RUN-47 |
-| 11 | RUN-50 | Run a failed older test one more time | Stops | Two cases now. Can hide a random fault |
-| 12 | RUN-58 | Block when a live requirement loses its last test | Stops | pinkman M301: one more question |
-| 13 | RUN-65 | Delete probe files in `tests/` before a retry | Stops | unison M13: the prompt rule can fail |
-| 14 | RUN-68 | Check the types of the written tests | Stops | unison M15 stopped: tsc ran only in the build |
-| 15 | USER-33 | Compare the plugin skills that pinkman used with sherpa's | Quality | The user's question. Decide before RUN-57 |
-| 16 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
-| 17 | RUN-60 | Send missing tests of the last review to a test session | Quality | unison: 7 missing tests dropped |
-| 18 | USER-31 | CI on GitHub: is it necessary? | Quality | The user's question. Decide before RUN-61 |
-| 19 | RUN-61 | Read the CI result of the last push | Quality | unison: CI failed on M12, nobody saw it |
-| 20 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | pinkman: the user deleted 62 rows by hand |
-| 21 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison |
-| 22 | RUN-39 | Use one session for both kinds of findings | Speed | 3 of 5 unison milestones had both |
-| 23 | RUN-33 | Skip older tests after a session that only adds tests | Speed | unison: 11 to 21 minutes each time |
-| 24 | RUN-45 | Keep unused imports during edits | Speed | Seen in 4 unison sessions |
-| 25 | RUN-42 | Resume a session for a retry or a repair | Speed | Risk: it keeps a wrong idea |
+| 2 | RUN-48 | Let the skills install the approved libraries | Stops | The same installs as RUN-47 |
+| 3 | RUN-50 | Run a failed older test one more time | Stops | Two cases now. Can hide a random fault |
+| 4 | RUN-58 | Block when a live requirement loses its last test | Stops | pinkman M301: one more question |
+| 5 | RUN-65 | Delete probe files in `tests/` before a retry | Stops | unison M13: the prompt rule can fail |
+| 6 | RUN-68 | Check the types of the written tests | Stops | unison M15 stopped: tsc ran only in the build |
+| 7 | USER-33 | Compare the plugin skills that pinkman used with sherpa's | Quality | The user's question. Decide before RUN-57 |
+| 8 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
+| 9 | RUN-60 | Send missing tests of the last review to a test session | Quality | unison: 7 missing tests dropped |
+| 10 | USER-31 | CI on GitHub: is it necessary? | Quality | The user's question. Decide before RUN-61 |
+| 11 | RUN-61 | Read the CI result of the last push | Quality | unison: CI failed on M12, nobody saw it |
+| 12 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | pinkman: the user deleted 62 rows by hand |
+| 13 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison |
+| 14 | RUN-39 | Use one session for both kinds of findings | Speed | 3 of 5 unison milestones had both |
+| 15 | RUN-33 | Skip older tests after a session that only adds tests | Speed | unison: 11 to 21 minutes each time |
+| 16 | RUN-45 | Keep unused imports during edits | Speed | Seen in 4 unison sessions |
+| 17 | RUN-42 | Resume a session for a retry or a repair | Speed | Risk: it keeps a wrong idea |
 
 ### Later: weak evidence, small gain or large change
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 26 | RUN-52 | Compare the built screens with the approved ones | Rework | One case. Makes a run slower |
-| 27 | RUN-51 | Let the runner delete the finished milestone | Stops | No run showed this fault |
-| 28 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Seen in 3 milestones, no stop yet |
-| 29 | RUN-64 | Check the end of the sign-in before a run | Stops | A warning only, no stop yet |
-| 30 | RUN-67 | Check the real form of external data in the spec | Quality | One case. Rules for user data apply |
-| 31 | RUN-62 | Fail a UI test fast when a control is missing | Speed | unison M14: about 5 minutes and a test fix |
-| 32 | RUN-36 | Add speed rules to `/write-tests` | Speed | Small change, gain unknown |
-| 33 | RUN-34 | Skip the tests after a failed static check | Speed | Test results come one run later |
-| 34 | RUN-63 | Treat Markdown outside `docs/` like `docs/` | Speed | unison: one line of CLAUDE.md, 16 minutes |
-| 35 | RUN-43 | Put the rows of the milestone into the prompt | Speed | Risk: a session reads too little |
-| 36 | RUN-37 | Report slow tests against a time budget | Speed | The budget is not set |
-| 37 | RUN-46 | Run independent milestones in parallel | Speed | Large change |
-| 38 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Large change, scope not set |
+| 18 | RUN-52 | Compare the built screens with the approved ones | Rework | One case. Makes a run slower |
+| 19 | RUN-51 | Let the runner delete the finished milestone | Stops | No run showed this fault |
+| 20 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Seen in 3 milestones, no stop yet |
+| 21 | RUN-64 | Check the end of the sign-in before a run | Stops | A warning only, no stop yet |
+| 22 | RUN-67 | Check the real form of external data in the spec | Quality | One case. Rules for user data apply |
+| 23 | RUN-62 | Fail a UI test fast when a control is missing | Speed | unison M14: about 5 minutes and a test fix |
+| 24 | RUN-36 | Add speed rules to `/write-tests` | Speed | Small change, gain unknown |
+| 25 | RUN-34 | Skip the tests after a failed static check | Speed | Test results come one run later |
+| 26 | RUN-63 | Treat Markdown outside `docs/` like `docs/` | Speed | unison: one line of CLAUDE.md, 16 minutes |
+| 27 | RUN-43 | Put the rows of the milestone into the prompt | Speed | Risk: a session reads too little |
+| 28 | RUN-37 | Report slow tests against a time budget | Speed | The budget is not set |
+| 29 | RUN-46 | Run independent milestones in parallel | Speed | Large change |
+| 30 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Large change, scope not set |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 39 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 40 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
-| 41 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
-| 42 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
+| 31 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 32 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
+| 33 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
+| 34 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
 
 The details of the ideas are in "Details of the open ideas", below, in the same order.
 
@@ -92,7 +84,7 @@ The details of the ideas are in "Details of the open ideas", below, in the same 
   built in the same commit.
 - When an idea is new, approved, built or rejected, change the list in the same commit. A
   rejected idea leaves the file.
-- The next IDs are RUN-69 and USER-34.
+- The next IDs are RUN-69 and USER-35.
 - All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
 ## Details of the open ideas
@@ -115,67 +107,16 @@ waits for the user), the build took 39%, the rebuild and the repairs 36%, the ch
 
 First:
 
-- **RUN-53: the time of the checks is not measured.** `sessions.csv` holds the time of each
-  session, not of the tests in it. Proposal: `check.py` writes the duration and the result of each
-  run to `.claude/logs/`. Recommendation: build it before the other ideas of speed, to show what
-  each one gains.
-- **RUN-47: a run starts although a library or a browser is missing.** The start checks look at
-  the tools, git and the documents. Installs caused 5 of the 6 blocks of zuno. Proposal: before
-  the first milestone, check that each approved library and each browser of Playwright is
-  installed, and that `check.py` passes on the base branch. Cost: one full check at each start.
-- **RUN-54: a timed test fails at random.** A test that asserts an elapsed time runs under coverage
-  and with the load of the other tests. In unison, NFR-003 (a limit of 2.0 s) took 2.36 s with
-  coverage and 0.88 s without it. It failed in the build of M13, at the commit hook of M13 and in CI
-  after M12, and at 3.65 s under load without coverage (M23). Cost: the stop of M13, 151 minutes of
-  build tries and 85 minutes of the user. The user then built a fix in unison (M23). Proposal: a
-  `timed` marker in `pytest.ini`; `/write-tests` puts it on each test that asserts a time;
-  `check.py` runs `-m "not timed"` with coverage, then `-m timed` without coverage in one process;
-  the runner takes its passes from `check.py`, so that the two stay the same (unison does this); and
-  the test command that `build_instance.py` writes into `CLAUDE.md` becomes `python
-  scripts/check.py`, not pytest with coverage. Risk: a timed test with no marker still runs under
-  coverage.
-- **RUN-55: the machine sleeps during a run.** Nothing keeps it awake. In unison M23, it slept about
-  102 of 210 minutes, and the chat asked the user 6 times to keep it awake and on power; the timed
-  tests that failed ran on battery. In pinkman M303, the claude CLI stopped for 50.7 minutes between
-  two retries planned 39 seconds apart, and the session failed after 3649 s; the user then finished
-  M303 in a chat of 38 minutes. The waits of RUN-27 also stop while the machine sleeps. Proposal:
-  while it works, the runner calls `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`,
-  and a start check warns when `GetSystemPowerStatus` says battery. About 15 lines, Windows only. A
-  closed lid still makes the machine sleep.
-- **RUN-49: a test that hangs stops the work.** No test has a time limit (`pytest.ini`, the `test`
-  script of `package.json`). In zuno, a commit hook ran about 27 minutes on a test, and the user
-  stepped in. Proposal: `pytest-timeout`, and `--test-timeout` of `node --test`. Open: the limit. No
-  test hung in unison from M9 on. Playwright already limits each action of a UI test to 30 s.
-- **RUN-31: the tests run in one process.** `check.py` and the runner run pytest without
-  `pytest-xdist`, and `requirements.txt` of a new project does not name it. The suite of sherpa
-  takes about 20 minutes in one process (`README.md`). With 12 processes, it took 4 minutes 37
-  seconds on December 1, 2026. Proposal: add `pytest-xdist`, and run the tests in parallel in
-  `check.py` and in the runner. Risk: tests that share a port or a file fail in parallel. Check it
-  with the coverage settings and with `pytest-socket`. In unison, the user built it as M24:
-  `pytest-xdist` with 4 processes, for the untimed tests only (RUN-54). A full check took 16 to 17
-  minutes before, and 8.6 and 10.4 minutes after, with the same coverage (98%, 482 tests). CI on
-  GitHub got slower (14.4 minutes against 11.6 to 12.3), so the number of processes must be small or
-  a setting.
-- **RUN-56: a session kills or polls a long command.** In unison M9 to M13, each `check.py` in the
-  foreground reached the limit of 10 minutes and went to the background. Then the sessions polled it
-  with sleep, `until`, `pgrep` and Monitor, more than 20 times. About 54 minutes were lost: a wait
-  loop that found its own process (12 minutes), `timeout 590` that killed a check at 9.8 minutes,
-  and three commits killed at 10 minutes. Proposal: the build, rebuild and repair prompts say to run
-  `check.py` and `git commit` with `run_in_background`, to wait for the notification, and never to
-  kill them or to wait on a process name. RUN-35 does not repair this, because the checks took 14 to
-  23 minutes. Decide the two together.
-- **RUN-32: a session runs the whole suite many times.** In zuno and pinkman, a session ran it about
-  3 times, and up to 8, and the commit hook ran it too. The prompts hold no rule about this.
-  Proposal: the build, rebuild and repair prompts say to run the failing tests while the session
-  works, and `check.py` one time at the end. With RUN-29, the hook can then skip the tests. In
-  unison M9 to M13, 14 build, rebuild and repair sessions ran 23 full checks, and the hook ran 17
-  times. `check.py` and the hook took about 524 of the 603 minutes of those sessions.
-- **RUN-35: a test run passes the time limit of a command.** The default is 2 minutes. Claude Code
-  then moves the command to the background, and the session waits for it or runs it again. 22 of the
-  75 sessions of zuno and pinkman reached the limit. Proposal: set `BASH_DEFAULT_TIMEOUT_MS` to
-  600000 in `env` of `settings.json` (it covers Bash and PowerShell). Check in a real session that
-  the setting applies. In unison the sessions already passed a limit of 10 minutes, and the checks
-  took 14 to 23 minutes, so they reached it anyway (RUN-56).
+- **USER-34: which tests run at each step?** The user's question of December 2, 2026: "which tests
+  to run? unit? e2e? UI?" To review with the other ideas. Facts: a project holds unit tests, e2e
+  tests and UI tests (Playwright), in folders such as `tests/unit/` and `tests/e2e/ui/`. Each full
+  check of `check.py` runs all of them, except `tests/live/`: in a session, at each commit hook, and
+  in CI. The runner runs the new test files and then each older test file after a test session. In
+  unison M9 to M13, `check.py` and the commit hook took about 87% of the build, rebuild and repair
+  sessions, and the full check grew to 17 to 23 minutes. Open: which kind runs where (for example,
+  the unit tests at each commit and all kinds one time for each milestone, before the merge), and
+  how a failure of a UI test that a commit did not run is found in time. RUN-32 (approved) covers
+  the runs during the work of a session. RUN-33 and RUN-37 also touch which tests run.
 
 Next:
 
@@ -358,7 +299,9 @@ Last, only if lower quality is acceptable:
   the place of the log, and whether a `medium` finding with a requirement ID still blocks (RUN-09).
   A deferred bug with a failing test cannot pass the commit hook, so the design must say what
   happens to that test. RUN-40 is the same rule for review findings only, so decide the two
-  together. Risk: the merged code holds known minor bugs. A review rates wrong behavior against a
+  together. RUN-54 (approved) already records a failed timed test for later, in the new
+  `docs/bugs.md`, and `/write-plan` turns each row into a fix milestone. USER-30 can use the same
+  file. Risk: the merged code holds known minor bugs. A review rates wrong behavior against a
   requirement `high` (RUN-10), so a threshold below `high` always fixes it. In unison M9 to M13, 14
   findings of the last review did not block and stay only in the logs. Real bugs are among them: an
   export that sorts IDs as text, and a fast double click that asks for a page after the last one.
