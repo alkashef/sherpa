@@ -307,6 +307,24 @@ def test_tests_that_passed_on_the_same_files_do_not_run_again(project: Sandbox) 
     assert "test_add" in output
 
 
+def test_an_edit_of_the_docs_does_not_run_the_tests_again(project: Sandbox) -> None:
+    # RUN-29: a build session deletes its milestone from the plan after the checks pass.
+    write_tested_module(project.folder, 3)
+    code, output = check(project.folder)
+    assert code == 0, output
+    with (project.folder / "docs" / "plan.md").open("a", encoding="utf-8") as plan:
+        plan.write("\n")
+    code, output = check(project.folder)
+    assert code == 0, output
+    assert "skipped  pytest (passed on these files and versions)" in output
+    # An edit outside docs/, such as README.md, still runs the tests again.
+    with (project.folder / "README.md").open("a", encoding="utf-8") as readme:
+        readme.write("\n")
+    code, output = check(project.folder)
+    assert code == 0, output
+    assert "passed   pytest" in output
+
+
 def test_the_tested_hash_holds_the_installed_versions(monkeypatch: pytest.MonkeyPatch) -> None:
     # A package installed after a pass gives another hash, so the tests run again.
     module = load_check()

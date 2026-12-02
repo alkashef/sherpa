@@ -13,7 +13,7 @@ does the step, by the rule of `/write-plan`: the smallest that fit. `opus` is fo
 judges or repairs the framework, or writes much text that must agree with the code. `sonnet` is
 for a step that follows written steps. The aliases mean the latest model of each family.
 
-Last update: December 1, 2026. The section after the table says what each step is.
+Last update: December 2, 2026. The section after the table says what each step is.
 
 | # | Step | Model and effort | Status |
 | --- | --- | --- | --- |
@@ -36,7 +36,7 @@ Last update: December 1, 2026. The section after the table says what each step i
 | 17 | RUN-26 | `opus`, high | done |
 | 18 | RUN-27 | `opus`, medium | done |
 | 19 | Run metrics | `opus`, high | done |
-| 20 | RUN-29 | `opus`, medium | - |
+| 20 | RUN-29 | `opus`, medium | done |
 | 21 | RUN-30 | `opus`, high | - |
 | 22 | E1 | `opus`, high | - |
 | 23 | E2 | `opus`, medium | - |
@@ -122,7 +122,7 @@ The user's request of November 29, 2026: for each milestone, the tokens, the num
 
 ### 20. RUN-29
 
-Shorter runs. At the commit of a build session, the hook runs the whole suite again: the session deletes its milestone from `docs/plan.md` after the checks pass, and that edit changes the hash of RUN-26. Found on December 1, 2026, by a reading of the code and a probe of the hash, in the review of the zuno and pinkman runs. Approved by the user the same day. The change is in Part 1, "Open work", of `unapproved-ideas.md`. Before E1 and E2, because those describe the workflow.
+Shorter runs. At the commit of a build session, the hook runs the whole suite again: the session deletes its milestone from `docs/plan.md` after the checks pass, and that edit changes the hash of RUN-26. Found on December 1, 2026, by a reading of the code and a probe of the hash, in the review of the zuno and pinkman runs. Approved by the user the same day. Built on December 2, 2026: `check.py` leaves `docs/` out of the hash, with a test; `workflow.md`, its page and the README say so. Before E1 and E2, because those describe the workflow.
 
 ### 21. RUN-30
 

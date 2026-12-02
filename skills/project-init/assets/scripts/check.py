@@ -37,8 +37,10 @@ files that the tests saw (`git add -A` into a copy of the index, then `git write
 Python version, `pip freeze` and, with `package.json`, `npm ls --all`. A later full run skips
 pytest and `node --test` when the hash is the same, with the reason `passed on these files and
 versions`. A change of a file, or a package installed or removed, gives another hash, and the
-tests run. A file that git ignores is not in the hash. In a meas3 milestone, the whole suite ran
-four times for one commit, once for 482 seconds.
+tests run. A file that git ignores is not in the hash, and neither is `docs/` (RUN-29): a build
+session deletes its milestone from the plan after the checks, and its commit must not run the
+suite again. In a meas3 milestone, the whole suite ran four times for one commit, once for 482
+seconds.
 
 One class per file: a Python file under `src/` defines at most one class at the top level.
 
@@ -482,7 +484,8 @@ def files_tree() -> str:
     """Return the git tree of the files that the tests see, or '' when git cannot tell.
 
     It adds every file that git does not ignore to a copy of the index, so the real index (what
-    the next commit holds) does not change.
+    the next commit holds) does not change. It then removes `docs/` from that copy: an edit of the
+    docs alone cannot change a test result.
     """
     git = shutil.which("git")
     if git is None:
@@ -496,6 +499,9 @@ def files_tree() -> str:
             shutil.copyfile(ROOT / index, copy)
         extra = {"GIT_INDEX_FILE": str(copy)}
         if run([git, "add", "-A"], extra)[0]:
+            return ""
+        docs = [git, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", DOCS_PREFIX]
+        if run(docs, extra)[0]:
             return ""
         code, tree = run([git, "write-tree"], extra)
     return tree if code == 0 else ""
