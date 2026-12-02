@@ -347,12 +347,21 @@ effort `medium` unless the step says otherwise.
 
 ## E. Write the final docs and release
 
-- [ ] **E1. `docs/v5/`: the report, the presentation and the demo of the final workflow.** It
+- [x] **E1. `docs/v5/`: the report, the presentation and the demo of the final workflow.** It
   comes after parts A to D, so that it is written one time. `docs/v4/` stays as the record of
   version 4, and sherpa's `CLAUDE.md` names `v5/` as current.
   - Done when: the three files show the workflow of `assets/docs/workflow.md` as built.
   - Estimate: 3 hours.
-  - Done in commit: ____
+  - Record: on December 2, 2026, the user decided to do E1 before B3 ends (the unison run was at
+    M14 of 24). `docs/v5/` starts as a copy of `docs/v4/`. The report: Appendix 4 has the eight
+    project skills, the rows of stages 01, 03 to 10 and 13 as built, a section "What changed from
+    version 4", and the real runs of version 5. The demo: the stages of a version (spec, UI
+    design with `/write-ui`, one approval of the spec, design with one approval, plan with no
+    approval, build, review, release, next version). The presentation: the slide "What is new in
+    version 5", `/write-ui`, the dashboard, and a `CLAUDE.md` of about 150 lines. The general
+    sections of the report did not change. Open ideas (RUN-31 to RUN-67, USER-30 to USER-32)
+    are not in it.
+  - Done in commit: "docs/v5: the report, the presentation and the demo of version 5 (E1)"
 - [ ] **E2. A last pass of the README.** The objectives table, "What a new project gets", and
   the record of the real runs agree with the code. The section "Paths that no real session ran" of
   this file has no open row.

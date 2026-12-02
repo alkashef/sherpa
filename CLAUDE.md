@@ -56,8 +56,9 @@ support for Linux or macOS unless asked. But keep `check.py` and what it runs po
 - `tests/`: the test suite. It is not installed with the skill.
 - `trials/test-writers/`: the two trials of the test writers (November 21 and 23, 2026), with
   the kits, the scorer and the results. The suite does not collect it.
-- `docs/`: the SDD report, presentation and demo, one folder per version (`v4/` is current, `v3/`
-  is the workflow before the test folder and the blocking review, `v2/` before the review session
+- `docs/`: the SDD report, presentation and demo, one folder per version (`v5/` is current, `v4/`
+  is the workflow before the version block, the one approval of each document and the dashboard
+  stages, `v3/` before the test folder and the blocking review, `v2/` before the review session
   and the milestone branches, `v1/` before the test session). `unapproved-ideas.md` starts with
   the objective and the list of the open ideas, in the order of that objective: change the list in
   the commit that adds, approves, builds or rejects an idea. Then it has two parts. Part 1 holds

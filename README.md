@@ -171,7 +171,7 @@ docs/
   audit-claude-golden.md        the audit table of the master (rank 17), applied
   unapproved-ideas.md           the objective and the open ideas in order. Part 1: approved
                                 changes that are left. Part 2: details and decided ideas
-  v1/ to v4/                    SDD report, presentation and demo; v4 is the current workflow
+  v1/ to v5/                    SDD report, presentation and demo; v5 is the current workflow
 skills/project-init/            the skill. Install by copying this folder.
   SKILL.md                      what Claude reads: steps, questions, failure handling
   scripts/

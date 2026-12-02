@@ -38,7 +38,7 @@ Last update: December 2, 2026. The section after the table says what each step i
 | 19 | Run metrics | `opus`, high | done |
 | 20 | RUN-29 | `opus`, medium | done |
 | 21 | RUN-30 | `opus`, high | done |
-| 22 | E1 | `opus`, high | - |
+| 22 | E1 | `opus`, high | done |
 | 23 | E2 | `opus`, medium | - |
 | 24 | E3 | `sonnet`, low | - |
 
@@ -62,7 +62,7 @@ No rule or deny rule stopped an unattended session from reading `config/.env`, s
 
 ### 5. B3
 
-Real interview, the only test of "zero lines of code" from the first step. 2 hours of the user's time. It can find faults, so it comes before C1. The interview ended on November 28, 2026: the user approved the spec, the design and the plan of the unison project (21 milestones). The runner started the same day. Its review blocked M1 two times: the user approved a repair, then the merge, and a milestone M22 was added to repair two findings. On November 29, 2026 at 15:45, M1 to M7 and M22 were merged (8 of 22), M8 was approved after a block, and 14 milestones were left (M8 to M21). The sessions took 9.2 hours, about 70 minutes for each milestone, and the waits for the user took more (M8 waited 9 hours). Six blocks so far, each one right: M1 two times; M5 and M6 two times by the last review, for real faults in the logic, repaired by the user's approval; M8 by a build session that found a test whose expected order went against DEC-055. No code was lost: it stayed in its milestone branch. The plan's estimate of 1 hour of runs is too low for 21 milestones. At 17:30, M8 was merged, and M9 blocked for the same fault as M8: a test sorted an accented word against the design (RUN-21 is for this). The logs also say that the sign-in of claude ends between December 6 and 9, 2026: if the run goes on after that, the user runs `claude auth login` before it. Done when the runner merges each milestone.
+Real interview, the only test of "zero lines of code" from the first step. 2 hours of the user's time. It can find faults, so it comes before C1. The interview ended on November 28, 2026: the user approved the spec, the design and the plan of the unison project (21 milestones). The runner started the same day. Its review blocked M1 two times: the user approved a repair, then the merge, and a milestone M22 was added to repair two findings. On November 29, 2026 at 15:45, M1 to M7 and M22 were merged (8 of 22), M8 was approved after a block, and 14 milestones were left (M8 to M21). The sessions took 9.2 hours, about 70 minutes for each milestone, and the waits for the user took more (M8 waited 9 hours). Six blocks so far, each one right: M1 two times; M5 and M6 two times by the last review, for real faults in the logic, repaired by the user's approval; M8 by a build session that found a test whose expected order went against DEC-055. No code was lost: it stayed in its milestone branch. The plan's estimate of 1 hour of runs is too low for 21 milestones. At 17:30, M8 was merged, and M9 blocked for the same fault as M8: a test sorted an accented word against the design (RUN-21 is for this). The logs also say that the sign-in of claude ends between December 6 and 9, 2026: if the run goes on after that, the user runs `claude auth login` before it. On December 2, 2026: M9 to M13, M23 and M24 were merged (16 of 24), and M14 ran. M23 and M24 came from the user, after a timed test failed under coverage (RUN-54 and RUN-31 in `unapproved-ideas.md`). Done when the runner merges each milestone.
 
 ### 6. B4
 
@@ -130,7 +130,7 @@ Fewer stops of a run, and tests that are checked in each project. The runner che
 
 ### 22. E1
 
-`docs/v5/`: report, presentation and demo. After parts B to D, so it is written one time. On November 25, 2026, the user decided that it waits until B3 is done. Row 8 is done.
+`docs/v5/`: report, presentation and demo. After parts B to D, so it is written one time. On November 25, 2026, the user decided that it waits until B3 is done. Row 8 is done. On December 2, 2026, the user decided to do it before B3 ends. Done the same day: `docs/v5/` shows the workflow as built (`completion-plan.md`, E1). The ideas that are open are not in it.
 
 ### 23. E2
 
