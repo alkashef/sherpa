@@ -12,7 +12,6 @@ Delete a row in the commit that finishes it.
 | --- | --- | --- | --- |
 | 1 | B3: the real run of the unison project | doing | The runner merges each milestone |
 | 2 | C1: repair each fault of sherpa that a real run finds | doing | The B3 run ended, and each fault it found is repaired |
-| 8 | RUN-56: run long commands in the background, and wait | - | The probe passed, and the three prompts hold the rule, with tests |
 | 9 | RUN-32: run only the failing tests during the work | - | The three prompts hold the rule, with tests |
 | 10 | USER-34: measure the check time of each test level in unison | - | The seconds of each level are in USER-34 of `unapproved-ideas.md` |
 
@@ -29,18 +28,6 @@ Delete a row in the commit that finishes it.
   changes the workflow goes into `unapproved-ideas.md` first, as an idea. Nothing is copied into the
   unison project before its run ends, because the run uses the runner of November 28, 2026: the
   changes after it (RUN-20 to RUN-30) ran only in the suite, and the user accepted that.
-- **RUN-56.** Approved on December 2, 2026. In unison M9 to M13, each `check.py` in the
-  foreground reached the limit of 10 minutes and went to the background. The sessions then polled
-  it more than 20 times, and about 54 minutes were lost: a wait loop that found its own process
-  (12 minutes), `timeout 590` that killed a check at 9.8 minutes, and three commits killed at 10
-  minutes. With RUN-31, the check still takes 8.6 to 10.4 minutes. The change:
-  1. Probe first: a `claude -p` session runs `sleep 60` with `run_in_background`, waits for the
-     notification, then writes a file. If the session exits before the file exists, stop and ask
-     the user before any build.
-  2. The build, rebuild and repair prompts say: run `check.py` and `git commit` with
-     `run_in_background`, wait for the notification, never kill them, and never wait on a process
-     name.
-  No rule for `timeout`: one case.
 - **RUN-32.** Approved on December 2, 2026. In zuno and pinkman, a session ran the whole suite
   about 3 times, and up to 8. In unison M9 to M13, 14 build, rebuild and repair sessions ran 23
   full checks. The build, rebuild and repair prompts say: while you work, run only the test files

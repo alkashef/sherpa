@@ -1086,6 +1086,14 @@ PROBE_RULE: Final = (
     "Put a file that you only try something with (a probe, a script) in the temp folder of the "
     "system, never in the project;"
 )
+# RUN-56: in a real run, a check in the foreground reached the 10-minute limit of a tool call and
+# went to the background. The waits, polls and kills that followed cost about 54 minutes in five
+# milestones. A probe showed that a `claude -p` session waits for a background notification.
+BACKGROUND_RULE: Final = (
+    "Run `python scripts/check.py` and `git commit` in the background (run_in_background), and "
+    "wait for the notification that each one ended: never kill them, and never wait on a "
+    "process name;"
+)
 # RUN-54: the runner writes the rows of docs/bugs.md for a run, so a session leaves the file alone.
 TIMED_WARNING_RULE: Final = (
     "A `WARN:` line of check.py for a timed test is not a failure and not yours: the runner "
@@ -1135,6 +1143,7 @@ BUILD_RULES: Final = (
     "(k) write and change files with the Edit and Write tools, not through the shell: a shell",
     "can write a file in another encoding than UTF-8.",
     PROBE_RULE,
+    BACKGROUND_RULE,
     TIMED_WARNING_RULE,
     "(l) end with the report in CLAUDE.md 'Communication and reporting'. In it, write each",
     "decision of (i) as its own line: `DECISION: <what> | <why> | <DEC-NNN or none>`.",
@@ -1271,6 +1280,7 @@ REBUILD_RULES: Final = (
     DECIDED_RULE,
     "(e) write and change files with the Edit and Write tools, not through the shell.",
     PROBE_RULE,
+    BACKGROUND_RULE,
     TIMED_WARNING_RULE,
     WRONG_TEST_RULE.replace("<x>", "f"),
 )
@@ -1315,6 +1325,7 @@ REPAIR_RULES: Final = (
     DECIDED_RULE,
     "(j) write and change files with the Edit and Write tools, not through the shell.",
     PROBE_RULE,
+    BACKGROUND_RULE,
     TIMED_WARNING_RULE,
     WRONG_TEST_RULE.replace("<x>", "k"),
 )

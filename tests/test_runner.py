@@ -275,6 +275,21 @@ def test_repair_prompt_gives_the_findings_and_the_rules(built: Path) -> None:
     assert "`M3: review repairs`; do not push" in prompt
 
 
+def test_the_sessions_that_commit_run_the_checks_in_the_background(built: Path) -> None:
+    # RUN-56: in a real run, a check in the foreground reached the 10-minute limit of a tool call,
+    # and the waits, polls and kills that followed cost about 54 minutes.
+    runner = load_runner(built)
+    row = runner.Row(3, "Login", "sonnet", "low", "open")
+    for prompt in (
+        runner.build_prompt(row),
+        runner.rebuild_prompt(row),
+        runner.repair_prompt(row, []),
+    ):
+        assert "`git commit` in the background (run_in_background)" in prompt
+        assert "never kill them, and never wait on a process name;" in prompt
+    assert "run_in_background" not in runner.review_prompt(row, "main")
+
+
 def test_a_retry_gets_the_reason_after_the_resume_note(built: Path) -> None:
     runner = load_runner(built)
     row = runner.Row(3, "Login", "sonnet", "low", "open")

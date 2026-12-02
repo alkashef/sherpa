@@ -74,7 +74,9 @@ build or repair session that changed a test file counts as not finished, and so 
 whose sessions changed `docs/spec.md`, or changed a `Decided` row of `docs/design.md` in another
 way than to set its Status to `Superseded`, or changed a row of its tables Libraries and External
 services. Each session gets the folders of the project's conda
-environment first on its PATH, and writes files with the Edit and Write tools.
+environment first on its PATH, and writes files with the Edit and Write tools. A build or repair
+session runs `python scripts/check.py` and `git commit` in the background and waits for their
+end, because a command in the foreground stops at 10 minutes.
 
 The runner stops at a `blocked` row, at a milestone that becomes blocked (and prints its
 question), at a human test that the user does not confirm, or at a milestone that did not finish
