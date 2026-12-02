@@ -1022,9 +1022,8 @@ milestones. On December 2, 2026, the user stopped the run: 18 of 24 milestones m
 and M22 to M24, three fix milestones that the user added), M16 blocked three times, and M17 to
 M21 were not built. The blocks were right: real faults that the last review found, and tests
 that went against a decision of the design. The faults and lessons of the run (RUN-68 to RUN-72)
-are in `docs/unapproved-ideas.md`, and the open work (C1) is in `docs/plan.md`. The logs of
-two other projects of the user, built with older versions of sherpa, gave more faults (C1) and
-ideas. The run uses the runner of November 28, 2026, so the changes of November 29 to December 2,
+are in `docs/unapproved-ideas.md`. The logs of two other projects of the user, built with older
+versions of sherpa, gave more faults and ideas, also in that file. The run uses the runner of November 28, 2026, so the changes of November 29 to December 2,
 2026 (RUN-20 to RUN-30) ran only in the suite. The user accepted them as suite-only on December 2,
 2026. One real call checked the JSON form that the
 runner reads for the time and the tokens of a session.
