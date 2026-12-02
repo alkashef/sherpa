@@ -56,20 +56,15 @@ support for Linux or macOS unless asked. But keep `check.py` and what it runs po
 - `tests/`: the test suite. It is not installed with the skill.
 - `trials/test-writers/`: the two trials of the test writers (November 21 and 23, 2026), with
   the kits, the scorer and the results. The suite does not collect it.
-- `docs/`: the SDD report, presentation and demo, one folder per version (`v5/` is current, `v4/`
-  is the workflow before the version block, the one approval of each document and the dashboard
-  stages, `v3/` before the test folder and the blocking review, `v2/` before the review session
-  and the milestone branches, `v1/` before the test session). `unapproved-ideas.md` starts with
-  the objective and the list of the open ideas, in the order of that objective: change the list in
-  the commit that adds, approves, builds or rejects an idea. Then it has two parts. Part 1 holds
-  what is left of the approved workflow changes, in the order of the work: delete an item in the
-  commit that finishes it. Part 2 holds proposed workflow changes. Never implement one without
-  the user's approval.
-  `audit-claude-golden.md` is the audit table of rank 17, approved and applied on November 23, 2026.
-  `completion-plan.md` is the plan to finish sherpa, written on November 23, 2026: mark a step
-  `[x]` and fill in its record in the commit that finishes it. Never delete a finished step.
-  `status.md` is the status table of the finish, in the order of the dependencies, with every
-  other open item: update it when a status changes.
+- `docs/`: `v1/` holds the SDD report, presentation and demo of the first workflow, before the
+  test session.
+  `plan.md` holds the approved work and its status: change it in the commit that changes a
+  status, and delete a row in the commit that finishes it. `unapproved-ideas.md` holds the
+  objective and the open ideas in its order, with their details: change it in the commit that
+  adds, approves, builds or rejects an idea. Never implement an idea without the user's approval.
+  What is finished, decided or rejected leaves both files; the git history keeps it (the
+  completion plan, the status table, the audit and `v2/` to `v5/` are there, up to the tag
+  `v2026.12.02`).
 - `README.md`: the full description, usage, contribution and test guide. Read it before changing
   what new projects get.
 

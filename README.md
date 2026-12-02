@@ -9,7 +9,8 @@ commits, creates a GitHub repository, and pushes.
 
 This repository is the skill's source. Everything the skill needs is inside `skills/project-init/`.
 
-**Version:** 2026.12.02, with version 5 of the workflow (`docs/v5/`). The release notes say what ran
+**Version:** 2026.12.02, with version 5 of the workflow. Its report, presentation and demo are in
+`docs/v5/` of the tag `v2026.12.02`. The release notes say what ran
 in real Claude Code sessions and what only the suite checks:
 [v2026.12.02](https://github.com/alkashef/sherpa/releases/tag/v2026.12.02).
 
@@ -170,12 +171,9 @@ CLAUDE.md                       instructions for working on this repository
 .github/workflows/suite.yml     runs the suite and the checks on a clean Windows machine
 requirements-dev.txt            the pinned tools for the suite and the checks
 docs/
-  completion-plan.md            the plan to finish sherpa, with a record line for each step
-  status.md                     the status of each step, and of each other open item
-  audit-claude-golden.md        the audit table of the master (rank 17), applied
-  unapproved-ideas.md           the objective and the open ideas in order. Part 1: approved
-                                changes that are left. Part 2: details and decided ideas
-  v1/ to v5/                    SDD report, presentation and demo; v5 is the current workflow
+  plan.md                       the approved work on sherpa and its status
+  unapproved-ideas.md           the objective and the open ideas in order, with their details
+  v1/                           SDD report, presentation and demo of the first workflow
 skills/project-init/            the skill. Install by copying this folder.
   SKILL.md                      what Claude reads: steps, questions, failure handling
   scripts/
@@ -476,7 +474,7 @@ config files in `assets/`. Add one only when a project needs it.
 ### The line budget
 
 The built `CLAUDE.md` must have fewer than 200 lines, counting every line, blank lines included. It
-is about 150 now, after the audit of its rules (`docs/audit-claude-golden.md`). The test suite checks this on a build with every module.
+is about 150 now, after the audit of its rules. The test suite checks this on a build with every module.
 
 - *Why every line:* Anthropic's advice to keep `CLAUDE.md` under 200 lines counts the file as it
   is. Skipping blank lines would let the file pass the test at well over 200 real lines.
@@ -676,9 +674,8 @@ the suite):
   nothing else, and said that the next version starts after the release. A status request named
   the stage Design, the link of the dashboard, and the next step `/write-design`.
 - D2, November 25, 2026: "Set up the machine" on a new user profile, with the skill from a fresh
-  clone, and two runs of `/project-init`. It found four faults, now repaired (`completion-plan.md`,
-  D2). After the repairs, the project got its conda environment from conda-forge, and
-  `python scripts/check.py` passed.
+  clone, and two runs of `/project-init`. It found four faults, now repaired. After the repairs, the
+  project got its conda environment from conda-forge, and `python scripts/check.py` passed.
 - The edit hook: Claude wrote `import os` / `x=1` to `src/sample.py`. The hook removed the import,
   formatted the rest, and Claude got "Missing docstring in public module" as hook feedback. The
   first version reported through exit code 2, and Claude saw nothing: Claude Code ran the hook in
@@ -717,8 +714,8 @@ review, repair (two tries) and last review.
   about a `Grep(...)`, `Glob(...)` or `Write(...)` rule with a path and about `MultiEdit`, so the
   runner does not use them.
 
-The same run showed five problems. The first one is solved, and the others are not
-(`docs/unapproved-ideas.md`, RUN-01 to RUN-04):
+The same run showed five problems. The first one was solved in the run. The others became the
+ideas RUN-01 to RUN-04, which the user approved on November 22, 2026, and which are built:
 
 - Ruff refused `subprocess` in `tests/` (S603). The design asked for a test that runs the program
   as a process, and the test session ran it in the test process instead. `ruff.toml` now permits
@@ -830,8 +827,8 @@ project's checks pass.
   So a milestone that a build session blocks with partial work is still checked only by the
   suite.
 
-A fifth real run on November 23, 2026 checked RUN-10, RUN-11 and a build session that blocks
-(step B1 of `docs/completion-plan.md`), with the same model, effort and test writer, on the
+A fifth real run on November 23, 2026 checked RUN-10, RUN-11 and a build session that blocks,
+with the same model, effort and test writer, on the
 project of the fourth run. DEC-004 was `Decided`, and a new requirement, SLUG-010, says what an
 unknown option does. Both milestones merged, and the project's checks pass.
 
@@ -857,9 +854,8 @@ unknown option does. Both milestones merged, and the project's checks pass.
   does not define two titles: a gap of the kit's spec, not of sherpa.
 - The runs took 195, 62 and 211 seconds for M1, and 188, 1032 and 434 seconds for M2.
 
-A sixth real run on November 23, 2026 checked a web project (step B2 of
-`docs/completion-plan.md`), with `sonnet` at effort `medium`. The skill built `notecount` with
-`python`, `javascript`, `html-css` and `ui-design`, and with its own conda environment. M1 is a
+A sixth real run on November 23, 2026 checked a web project, with `sonnet` at effort `medium`. The
+skill built `notecount` with `python`, `javascript`, `html-css` and `ui-design`, and with its own conda environment. M1 is a
 page that counts the words and characters of a note, and a server of the standard library serves
 it. Before M2, the part of the user added the module `http-apis` with
 `build_instance.py . --add http-apis`, and replaced the server with FastAPI (DEC-001 `Superseded`
@@ -898,7 +894,7 @@ for Python.
 - The runs took 172 and 318 seconds for M1, and 851, 600 and 275 seconds for M2.
 
 A seventh real run on November 24, 2026 was a second web project, to check the repair of the
-sixth run and RUN-13 to RUN-16 (step C1 of `docs/completion-plan.md`), with `sonnet` at effort
+sixth run and RUN-13 to RUN-16, with `sonnet` at effort
 `medium`. The skill built `billsplit` with `python`, `javascript`, `html-css`, `ui-design` and
 `http-apis` from the start, and with its own conda environment. M1 is a page that splits a bill
 with a tip, served by FastAPI. M2 saves the splits through an API. Both milestones merged. The
@@ -931,8 +927,7 @@ project's checks pass, with 41 tests and 100% coverage.
 - The runs took 294 and 220 seconds for M1, and 747 seconds for M2.
 
 An eighth real run on November 24, 2026 checked the modules `llm`, `validation` and `logging`,
-and `live_checks.py` with an approval and a budget ceiling (step B5 of
-`docs/completion-plan.md`), with `sonnet` at effort `medium`. The skill built `tagnote` with
+and `live_checks.py` with an approval and a budget ceiling, with `sonnet` at effort `medium`. The skill built `tagnote` with
 `python`, `cli`, `llm`, `validation` and `logging`. It is a CLI that gives a note a title and
 tags, with the model `qwen2.5:1.5b-instruct` on a local Ollama server. No API key was set on the
 machine, so the run sent no data to a hosted provider and made no paid call. The approval of the
@@ -1017,15 +1012,15 @@ DEC-010 for the flow of data and the key). The runner built one milestone, M8.
 - RUN-19 came from the plan of this run: no rule stops a session from reading `config/.env`. The
   run kept the key out of the project, so it did not meet that gap.
 
-A real project from November 28, 2026 (step B3 of `docs/completion-plan.md`) checked the skills
+A real project from November 28, 2026 (B3) checked the skills
 with a person who answers. In a real interview, the user ran `/write-spec`, `/write-design` and
 `/write-plan`, and approved the spec, the design and the plan of a web project with 21
 milestones. The interview found three faults, now repaired: the questions came all at once, the
 replies were long, and the final report had empty sections. The runner of that day then built the
 milestones. Up to December 2, 2026, 16 of 24 milestones merged; the user added three fix
 milestones. The blocks were right: real faults that the last review found, and tests that went
-against a decision of the design. What the run taught is in `docs/status.md` (B3 and C1) and in
-`docs/unapproved-ideas.md` (RUN-20 to RUN-30 are built, RUN-31 to RUN-67 are open). The logs of
+against a decision of the design. The open work (B3 and C1) is in `docs/plan.md`, and the open ideas
+(RUN-31 to RUN-67) are in `docs/unapproved-ideas.md`. The logs of
 two other projects of the user, built with older versions of sherpa, gave more faults (C1) and
 ideas. The run uses the runner of November 28, 2026, so the changes of November 29 to December 2,
 2026 (RUN-20 to RUN-30) ran only in the suite. The user accepted them as suite-only on December 2,

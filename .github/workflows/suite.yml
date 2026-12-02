@@ -1,6 +1,6 @@
 # The suite, the lint checks and the type checks of sherpa itself, at each push, on a clean
 # Windows machine. The commands are those of README, "How to test". Windows only: Linux and macOS
-# are out of the scope of sherpa (docs/completion-plan.md, definition of done).
+# are out of the scope of sherpa (CLAUDE.md, Approach).
 name: Suite
 
 on:
