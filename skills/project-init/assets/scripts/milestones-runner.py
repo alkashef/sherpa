@@ -139,6 +139,10 @@ deletes the file when it stops (RUN-25). The Claude Code hook before an edit ref
 the project while that process lives, because an edit from a chat goes into the tree of the
 running session. Each session gets the process ID in SHERPA_RUNNER, so that it may edit.
 
+While it runs the milestones, the runner also keeps the machine awake: Windows ends the flag
+when the runner ends, also after a crash (RUN-55). A closed lid still makes the machine sleep,
+and so the start message says to keep it open. On battery, the runner warns, and the run starts.
+
 One step of a milestone in chat (docs/workflow.md, Execute) uses the same guards:
 `--tests-only M<n>` runs the test session in the current branch and commits nothing, and
 `--review-only M<n>` runs the review in a worktree of HEAD and prints its findings. With
@@ -334,6 +338,17 @@ ENTRY_FRESH: Final = "fresh"  # the milestone runs from its start
 ENTRY_RESUME: Final = "resume"  # the sessions continue from the work an earlier run left
 ENTRY_BUILT: Final = "built"  # the build commit exists: only the checks, the review, the merge
 PLAN_PATH: Final = "docs/plan.md"  # the plan, as git names it
+# RUN-55: the flags of SetThreadExecutionState that keep the machine awake while the runner runs.
+ES_CONTINUOUS: Final = 0x80000000
+ES_SYSTEM_REQUIRED: Final = 0x00000001
+AWAKE_MESSAGE: Final = (
+    "The runner keeps the machine awake until the run ends. Keep the lid open: a closed lid "
+    "still makes the machine sleep."
+)
+BATTERY_WARNING: Final = (
+    "WARNING: the machine runs on battery. Connect the charger: a run takes hours, and the "
+    "machine sleeps when the battery is low."
+)
 BUGS_PATH: Final = "docs/bugs.md"  # the known bugs, such as a timed test that failed (RUN-54)
 BUGS_HEADER: Final = ("ID", "Requirement", "What fails", "Evidence", "First seen", "Last seen")
 BUG_ID: Final = re.compile(r"B\d+")
@@ -2907,7 +2922,22 @@ def preflight(paths: Paths, base: str, allow_dirty: bool) -> list[str]:
     check_tools(paths)
     check_git(paths, base, allow_dirty)
     check_consistency(paths.root)
-    return check_installs(paths, base)
+    return [*check_installs(paths, base), *power_warnings(paths.root)]
+
+
+def power_warnings(root: Path) -> list[str]:
+    """Return the warning of a machine on battery, from scripts/check.py (RUN-55), or none."""
+    return [BATTERY_WARNING] if check_module(root).power_source() == "battery" else []
+
+
+def keep_awake(on: bool) -> None:
+    """Keep the machine awake while the runner runs the milestones, on Windows (RUN-55).
+
+    The flag holds while this thread lives, so Windows ends it also after a crash.
+    """
+    if sys.platform == "win32":
+        flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0)
+        ctypes.windll.kernel32.SetThreadExecutionState(flags)
 
 
 # --- time and display ----------------------------------------------------------------------------
@@ -4628,7 +4658,7 @@ def run_all(options: Options, console: Console, paths: Paths, state: RunState) -
         RunStoppedError: At the first problem that a retry did not solve.
     """
     session = open_session(options, console, paths, state)
-    write_lock(paths)
+    hold_machine(paths, console)
     try:
         while True:
             row = next_open_row(_range_rows(session))
@@ -4640,7 +4670,20 @@ def run_all(options: Options, console: Console, paths: Paths, state: RunState) -
             prepare_milestone(session, row)
             run_milestone(session, row)
     finally:
-        remove_lock(paths)
+        release_machine(paths)
+
+
+def hold_machine(paths: Paths, console: Console) -> None:
+    """Write the lock of the run (RUN-25) and keep the machine awake (RUN-55)."""
+    write_lock(paths)
+    keep_awake(on=True)
+    console.say(AWAKE_MESSAGE)
+
+
+def release_machine(paths: Paths) -> None:
+    """Let the machine sleep again, and delete the lock of the run."""
+    keep_awake(on=False)
+    remove_lock(paths)
 
 
 def write_lock(paths: Paths) -> None:

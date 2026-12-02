@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -503,6 +503,7 @@ def test_runner_finishes_every_open_milestone(planned: Sandbox) -> None:
     code, output = run_runner(planned)
     assert code == 0, output
     assert "Milestones M1 to M2 in docs/plan.md are done." in output
+    assert "Keep the lid open: a closed lid still makes the machine sleep." in output  # RUN-55
     assert subjects(planned, "-2") == ["M2: Second", "M1: First"]
     calls = logged_calls(planned.folder.parent / "claude.log")
     models = [(call[call.index("--model") + 1], call[call.index("--effort") + 1]) for call in calls]
@@ -580,6 +581,25 @@ def test_blocked_milestone_is_committed_and_stops_the_run(planned: Sandbox) -> N
     # The test session blocked it, so no build session ran.
     assert kinds(planned) == ["test M1"]
     assert table_cells(output, "M1")[-1] == "blocked"
+
+
+def test_the_runner_keeps_the_machine_awake(
+    planned: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # RUN-55: in a real run, the machine slept about 102 of the 210 minutes of a milestone.
+    runner = load_runner(planned.folder)
+    flags: list[int] = []
+    kernel32 = SimpleNamespace(SetThreadExecutionState=flags.append)
+    monkeypatch.setattr(runner.ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False)
+    monkeypatch.setattr(runner.sys, "platform", "win32")
+    runner.keep_awake(on=True)
+    runner.keep_awake(on=False)
+    assert flags == [0x80000001, 0x80000000]  # ES_CONTINUOUS | ES_SYSTEM_REQUIRED, then the reset
+    check = runner.check_module(planned.folder)
+    monkeypatch.setattr(check, "power_source", lambda: "battery")
+    assert runner.power_warnings(planned.folder) == [runner.BATTERY_WARNING]
+    monkeypatch.setattr(check, "power_source", lambda: "mains")
+    assert runner.power_warnings(planned.folder) == []
 
 
 def test_runner_waits_at_a_blocked_row(planned: Sandbox) -> None:

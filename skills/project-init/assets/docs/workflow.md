@@ -126,9 +126,11 @@ Before a run, so that it does not stop for something known in advance:
 4. Make sure that `claude -p --permission-mode bypassPermissions "say ok"` works. An organisation
    policy can disable it.
 5. Make sure that `git push` works without a prompt. A session cannot answer a sign-in window.
-6. For live checks, write your approval and the budget ceiling (an amount and a currency, such as
+6. Keep the lid open and the charger connected. The runner keeps the machine awake until the
+   run ends, but a closed lid still makes it sleep. On battery, the runner warns.
+7. For live checks, write your approval and the budget ceiling (an amount and a currency, such as
    `5 USD`) under "## Live checks" in `plan.md`.
-7. For a test writer other than Claude, sign in to its command line once: `codex login`, one
+8. For a test writer other than Claude, sign in to its command line once: `codex login`, one
    interactive `agy` session, or `COPILOT_GITHUB_TOKEN`. `--test-writer` overrides
    `config/test-writer.json` for one run.
 

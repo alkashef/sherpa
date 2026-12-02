@@ -12,7 +12,6 @@ Delete a row in the commit that finishes it.
 | --- | --- | --- | --- |
 | 1 | B3: the real run of the unison project | doing | The runner merges each milestone |
 | 2 | C1: repair each fault of sherpa that a real run finds | doing | The B3 run ended, and each fault it found is repaired |
-| 6 | RUN-55: keep the machine awake during a run | - | The flag is set for the whole run, and the battery warning shows, with tests |
 | 7 | RUN-31: run the tests in parallel, with `config/sherpa.json` | - | The untimed pass runs with the processes of the config, with tests |
 | 8 | RUN-56: run long commands in the background, and wait | - | The probe passed, and the three prompts hold the rule, with tests |
 | 9 | RUN-32: run only the failing tests during the work | - | The three prompts hold the rule, with tests |
@@ -31,15 +30,6 @@ Delete a row in the commit that finishes it.
   changes the workflow goes into `unapproved-ideas.md` first, as an idea. Nothing is copied into the
   unison project before its run ends, because the run uses the runner of November 28, 2026: the
   changes after it (RUN-20 to RUN-30) ran only in the suite, and the user accepted that.
-- **RUN-55.** Approved on December 2, 2026. Nothing keeps the machine awake. In unison M23, it
-  slept about 102 of 210 minutes. In pinkman M303, the claude CLI stopped for 50.7 minutes between
-  two retries planned 39 seconds apart, and the session failed. The waits of RUN-27 also stop while
-  the machine sleeps. The change:
-  1. While it runs, the runner calls `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`
-     through `ctypes`. The flag ends when the runner ends, also after a crash.
-  2. A start check reads `GetSystemPowerStatus`. On battery, the runner warns, and the run starts.
-  3. The start message says to keep the lid open: a closed lid still makes the machine sleep.
-  About 15 lines, Windows only.
 - **RUN-31.** Approved on December 2, 2026. Measured in two projects: in unison M24, the user ran
   the untimed tests with `pytest-xdist` and 4 processes, and a full check went from 16 to 17
   minutes to 8.6 and 10.4 minutes, with the same coverage. The sherpa suite went from about 20

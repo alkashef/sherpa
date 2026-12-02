@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="cefd5737d836f5660788cb0fb378d0e7bb9c6eeb386cd3d3026917b4de910e97">
+<meta name="workflow-md-sha256" content="ad3761e1d1beaad02d70ab31c4921d8ce57229bbf8614cbcc19474840a0fc634">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -806,7 +806,8 @@
             'Base branch: `python scripts/check.py` passes on the base branch. The tests run only when they did not pass before on the same files.'
           ]),
           p('Sessions run with `bypassPermissions`. Their guard rails are the deny and ask rules of `settings.json`, and the runner denies each session the edit of `spec.md`. Deny rules also block the usual commands that read `config/.env`, which holds the real secrets. A session loads only the settings of the project (`--setting-sources project,local`): the plugins and hooks of the user stay out. It loads no MCP server of the account of the user (`--strict-mcp-config`), only those of the `.mcp.json` of the project.'),
-          p('While the runner works, it writes its process ID to `.claude/logs/runner.lock`. A hook before each edit refuses an edit from a chat while that process runs, because the edit goes into the tree of a running session. The sessions of the runner can edit.')],
+          p('While the runner works, it writes its process ID to `.claude/logs/runner.lock`. A hook before each edit refuses an edit from a chat while that process runs, because the edit goes into the tree of a running session. The sessions of the runner can edit.'),
+          p('The runner keeps the machine awake until the run ends. A closed lid still makes the machine sleep, so the start message says to keep it open. On battery, the runner warns, and the run starts.')],
         ['In chat',
           p('When `/sherpa` builds one milestone in chat, `python scripts/milestones-runner.py --tests-only M&lt;n&gt;` is the test session, with the same folder, checks and round of repair.')]
       ]
