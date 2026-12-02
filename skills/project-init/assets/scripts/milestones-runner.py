@@ -86,7 +86,13 @@ Before the first milestone, the runner checks the conda environment, the setting
 hook, a clean git tree, the upstream of the base branch, .gitignore,
 `python scripts/spec_coverage.py --consistency` (it also refuses a milestone whose Refs name a
 `Proposed` decision), that `python` on the PATH of a session is the
-project's environment, and that a test writer other than claude answers one short prompt. Each
+project's environment, and that a test writer other than claude answers one short prompt. Three
+start checks cover the installs (RUN-47): each library of the table Libraries of docs/design.md
+(its install name in backticks) is installed in the conda environment or in node_modules, each
+browser that the design names (Chromium when it names none) starts one time, headless, when
+Playwright is in that table, and `python scripts/check.py` passes on the base branch, when HEAD
+is on it and the tree is clean. A missing library or browser stops the run with its install
+command, and a row with no name in backticks gives a warning. Each
 session gets the folders of the conda environment first on its PATH. It stops at a row whose
 Status is `blocked`. A session that did not finish is tried again (--retries, default 1) in a new
 session that resumes from the changes the first one left; its prompt gets the reason why the
@@ -156,6 +162,7 @@ import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
+from importlib import metadata
 from pathlib import Path
 from types import TracebackType
 from typing import Final, NoReturn, Self
@@ -322,7 +329,25 @@ PLAN_PATH: Final = "docs/plan.md"  # the plan, as git names it
 DESIGN_PATH: Final = "docs/design.md"  # the design, as git names it
 DECISION_ROW: Final = re.compile(r"^\|\s*(DEC-\d{3,})\s*\|")  # | DEC-004 | Decided | ... |
 # The tables of the design whose rows are the user's approval of a library or a service (USER-25).
-APPROVED_TABLES: Final = ("Libraries", "External services")
+LIBRARIES_TABLE: Final = "Libraries"
+APPROVED_TABLES: Final = (LIBRARIES_TABLE, "External services")
+# RUN-47: the start checks of the installs. An install name is in backticks in the Library cell.
+BACKTICKED: Final = re.compile(r"`([^`]+)`")
+INSTALL_NAME_END: Final = re.compile(r"[\[=<>!~;\s]")  # where the extras or a version start
+PLAYWRIGHT_PYTHON: Final = ("playwright", "pytest-playwright")
+PLAYWRIGHT_NODE: Final = "@playwright/test"
+BROWSERS: Final = ("chromium", "firefox", "webkit")  # the first one is the default
+BROWSER_START_SECONDS: Final = 120
+PYTHON_BROWSER_START: Final = (
+    "import sys\n"
+    "from playwright.sync_api import sync_playwright\n"
+    "with sync_playwright() as p:\n"
+    "    getattr(p, sys.argv[1]).launch(headless=True).close()\n"
+)
+NODE_BROWSER_START: Final = (
+    "require('@playwright/test')[process.argv[1]].launch({ headless: true })"
+    ".then((browser) => browser.close())"
+)
 # A heading, with its number left out: "### 2.5 Libraries" gives "Libraries".
 HEADING: Final = re.compile(r"^#{1,6}\s+(?:[\d.]+\s+)?(.*?)\s*$")
 DECISION_STATUS_CELL: Final = 1  # the cells of a decision row: ID, Status, Decision, Why
@@ -2656,7 +2681,166 @@ def check_consistency(root: Path) -> None:
         )
 
 
-def preflight(paths: Paths, base: str, allow_dirty: bool) -> None:
+def base_lines(root: Path, base: str, path: str) -> list[str]:
+    """Return the lines of a file as the base branch has it committed, or none when it has none."""
+    done = _git(root, "show", f"{base}:{path}")
+    return _split_lines(done.stdout.removeprefix(BYTE_ORDER_MARK)) if done.returncode == 0 else []
+
+
+def library_names(rows: Sequence[str]) -> tuple[list[str], list[str]]:
+    """Return the install names of the table Libraries, and each row that names none.
+
+    An install name is in backticks in the first cell (`fastapi`), and a cell may hold more than
+    one. Extras and versions are cut: `uvicorn[standard]==0.30` gives uvicorn.
+    """
+    names: list[str] = []
+    unnamed: list[str] = []
+    for row in rows:
+        cell = row.strip("|").split("|")[0].strip()
+        found = [INSTALL_NAME_END.split(name.strip())[0] for name in BACKTICKED.findall(cell)]
+        names += [name for name in found if name]
+        if not any(found) and cell.strip("-: "):
+            unnamed.append(cell)
+    return names, unnamed
+
+
+def is_installed(root: Path, name: str) -> bool:
+    """Tell whether a package is installed in node_modules or in this conda environment."""
+    if (root / "node_modules" / name / "package.json").is_file():
+        return True
+    if name.startswith("@") or "/" in name:
+        return False  # a package of npm, not in node_modules
+    try:
+        metadata.distribution(name)
+    except metadata.PackageNotFoundError:
+        return False
+    return True
+
+
+def install_command(root: Path, name: str) -> str:
+    """Return the command that installs a missing package, by the stack of the project."""
+    python = f"`pip install {name}`, then pin it in requirements.txt"
+    npm = f"`npm install --save-dev --save-exact {name}`"
+    if name.startswith("@") or not (root / "ruff.toml").is_file():
+        return npm
+    return f"{python}, or {npm}" if (root / "package.json").is_file() else python
+
+
+def check_libraries(root: Path, design: Sequence[str]) -> list[str]:
+    """Check that each library of the table Libraries of the design is installed (RUN-47).
+
+    Returns:
+        A warning for each row that names no install name in backticks: it cannot be checked.
+
+    Raises:
+        RunStoppedError: If a library is not installed, with the command that installs it.
+    """
+    names, unnamed = library_names(table_rows(design, LIBRARIES_TABLE))
+    missing = [name for name in names if not is_installed(root, name)]
+    if missing:
+        raise RunStoppedError(
+            f"ERROR: the table Libraries of {DESIGN_PATH} names a library that is not installed. "
+            "A session cannot install it. Install each one, then run again:",
+            [f"{name}: {install_command(root, name)}" for name in missing],
+        )
+    return [
+        f"WARNING: the row '{cell}' of the table Libraries of {DESIGN_PATH} names no install name "
+        "in backticks, so the runner cannot make sure that it is installed."
+        for cell in unnamed
+    ]
+
+
+def browsers_to_start(design: Sequence[str]) -> list[str]:
+    """Return the browsers that the design names, or Chromium when it names none."""
+    text = "\n".join(design).lower()
+    named = [browser for browser in BROWSERS if re.search(rf"\b{browser}\b", text)]
+    return named or [BROWSERS[0]]
+
+
+def browser_problem(root: Path, command: Sequence[str], install: str) -> str | None:
+    """Start one browser headless with a command; return what to do when it does not start."""
+    try:
+        done = run_bounded(Launch(list(command), root, ""), BROWSER_START_SECONDS, merge=True)
+    except OSError as exc:
+        return f"{command[0]} could not run: {exc}"
+    if done.returncode == 0:
+        return None
+    lines = _output_lines(done.stdout)
+    why = "it did not start in time" if done.timed_out else (lines[-1] if lines else "no output")
+    return f"{why}. Install it: `{install}`"
+
+
+def check_browsers(root: Path, design: Sequence[str]) -> None:
+    """Start each browser of the design one time, headless, when Playwright is in the table.
+
+    In a real run, a missing WebKit made a test wait for 27 minutes (RUN-47).
+
+    Raises:
+        RunStoppedError: If a browser does not start, with its `playwright install` command.
+    """
+    names, _ = library_names(table_rows(design, LIBRARIES_TABLE))
+    python = any(name in PLAYWRIGHT_PYTHON for name in names)
+    node = PLAYWRIGHT_NODE in names
+    problems: list[str] = []
+    for browser in browsers_to_start(design) if python or node else []:
+        if python:
+            command = [sys.executable, "-c", PYTHON_BROWSER_START, browser]
+            problem = browser_problem(root, command, f"python -m playwright install {browser}")
+            problems += [f"{browser} (Python): {problem}"] if problem else []
+        if node:
+            command = [shutil.which("node") or "node", "-e", NODE_BROWSER_START, browser]
+            problem = browser_problem(root, command, f"npx playwright install {browser}")
+            problems += [f"{browser} (Node.js): {problem}"] if problem else []
+    if problems:
+        raise RunStoppedError(
+            "ERROR: a browser of the ui tests does not start. Install it, then run again:",
+            problems,
+        )
+
+
+def check_base_branch(paths: Paths, base: str) -> None:
+    """Run `python scripts/check.py` on the base branch: a failure there stops the run (RUN-47).
+
+    The tests run only when the hash of .claude/logs/tested.txt does not match, so the usual
+    cost is the static checks. The check runs only when HEAD is on the base branch and the tree is
+    clean: with --resume on a milestone branch or on a dirty tree, the tree is not the base branch.
+
+    Raises:
+        RunStoppedError: If a check fails. The stop shows the output of check.py.
+    """
+    root = paths.root
+    if git_branch(root) != base or not git_is_clean(root):
+        return
+    environment = {**os.environ, CALLER_VARIABLE: CALLER_RUNNER}
+    done = _run([sys.executable, str(root / "scripts" / "check.py")], root, environment)
+    if done.returncode != 0:
+        raise RunStoppedError(
+            f"ERROR: python scripts/check.py fails on the base branch {base}, before a milestone "
+            "changed anything. Plan a fix milestone with /write-plan, commit, then run again:",
+            [*_output_lines(done.stdout), *_output_lines(done.stderr)][-TAIL_LINES:],
+        )
+
+
+def check_installs(paths: Paths, base: str) -> list[str]:
+    """Run the three start checks of RUN-47: the libraries, the browsers and the base branch.
+
+    In a real run of an older runner, installs caused 5 of the 6 blocks.
+
+    Returns:
+        The warnings of the libraries check.
+
+    Raises:
+        RunStoppedError: If a library is missing, a browser does not start, or the checks fail on
+            the base branch.
+    """
+    design = base_lines(paths.root, base, DESIGN_PATH)
+    warnings = check_libraries(paths.root, design)
+    check_browsers(paths.root, design)
+    check_base_branch(paths, base)
+    return warnings
+
+
+def preflight(paths: Paths, base: str, allow_dirty: bool) -> list[str]:
     """Check the environment before the first milestone; allow_dirty (--resume) skips the git check.
 
     Args:
@@ -2664,12 +2848,17 @@ def preflight(paths: Paths, base: str, allow_dirty: bool) -> None:
         base: The base branch of the run. It must have an upstream.
         allow_dirty: True when the first milestone may start on a tree with uncommitted changes.
 
+    Returns:
+        The warnings to print. The run starts with them.
+
     Raises:
-        RunStoppedError: If a check of check_tools, check_git or check_consistency fails.
+        RunStoppedError: If a check of check_tools, check_git, check_consistency or
+            check_installs fails.
     """
     check_tools(paths)
     check_git(paths, base, allow_dirty)
     check_consistency(paths.root)
+    return check_installs(paths, base)
 
 
 # --- time and display ----------------------------------------------------------------------------
@@ -4300,7 +4489,8 @@ def open_session(options: Options, console: Console, paths: Paths, state: RunSta
     rows = parse_plan_rows(plan_lines)
     first, last = resolve_range(rows, options.start, options.end)
     check_range(first, last)
-    preflight(paths, base, options.resume)
+    for warning in preflight(paths, base, options.resume):
+        console.say(warning, "yellow")
     writer, environment = check_sessions(paths.root, options)
     state.planned = [row for row in rows_in_range(rows, first, last) if row.status != "done"]
     state.total = len(state.planned)

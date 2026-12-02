@@ -47,7 +47,8 @@ that it can import, or `none`. `scripts/check.py` fails when the code breaks a r
 Each third-party library that the code uses, and why and how. A row is the user's approval of the
 library: a milestone that needs a library that this table does not name stops (`docs/workflow.md`,
 Blocked), and no milestone session changes a row. The check and test tools of the project are
-approved without a row. The exact versions stay in the dependency files.
+approved without a row. The exact versions stay in the dependency files. The Library column gives
+the install name in backticks (`fastapi`): before a run, the runner checks that it is installed.
 
 | Library | Why | How it is used |
 | --- | --- | --- |

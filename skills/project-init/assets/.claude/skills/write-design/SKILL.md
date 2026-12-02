@@ -75,7 +75,8 @@ Cover these concerns where they apply:
 
 - Components, layers, responsibilities, import rules, and the directory structure.
 - Languages, runtime, frameworks, database, major libraries, and verification tools.
-- Each third-party library as a row of the table "Libraries" (Library, Why, How it is used), and each external service as a row of "External services" (Service, Data it gets, Cost). A row is the user's approval of that library or that flow of data: add or change one only with the user's answer in this session. No milestone session changes a row, and a milestone that needs a library or a service that the table does not name stops.
+- Each third-party library as a row of the table "Libraries" (Library, Why, How it is used), with its install name in backticks in the Library column (`fastapi`, `@playwright/test`): the runner checks before a run that each one is installed. Give Playwright its row too, when the tests use it, and name its browser.
+- Each external service as a row of "External services" (Service, Data it gets, Cost). A row is the user's approval of that library or that flow of data: add or change one only with the user's answer in this session. No milestone session changes a row, and a milestone that needs a library or a service that the table does not name stops.
 - Data types, identities, ownership, relationships, integrity, persistence, and migration boundaries.
 - Public contracts, authorization boundaries, validation, errors, and recovery behavior.
 - Deployment, external data flows, secrets, settings, and operational failure handling.

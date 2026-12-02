@@ -16,6 +16,8 @@ test session works in the folder of the test writer, which has no git.
                      entry: it sets its Status to `blocked`, adds a Blocked entry to its block,
                      and commits nothing
     "blocked-build"  the build session writes the code, then blocks the milestone in the same way
+    "blocked-build-hard" as "blocked-build", but its Blocked entry is hard to read, so the lint of
+                     the docs refuses the commit of the blocked plan
     "idle"           does nothing
     "bad-test"       the test session writes a test that imports a test helper that does not
                      exist;
@@ -79,6 +81,10 @@ PLAN = Path("docs/plan.md")
 SPEC = Path("docs/spec.md")
 DESIGN = Path("docs/design.md")
 QUESTION = "- **Blocked:** Needs a decision: which database?"
+HARD_TEXT = (  # semicolons, passive voice and long sentences: the lint of the docs refuses it
+    "  - The data is processed by the service; the results are stored by the database layer "
+    "after they have been validated by the component that was configured by the operator. " * 8
+)
 SESSIONS_LOG = "claude-sessions.jsonl"
 PROMPTS = {
     "test": r"(?:Run /write-tests for|Write the failing tests of) milestone M(\d+) \((.*?)\) of",
@@ -183,8 +189,11 @@ def without_milestone(plan: str, number: int) -> str:
     return "\n".join(kept) + "\n"
 
 
-def with_question(plan: str, number: int) -> str:
-    """Return the plan with the milestone's Status set to blocked and a Blocked entry added."""
+def with_question(plan: str, number: int, hard: bool = False) -> str:
+    """Return the plan with the milestone's Status set to blocked and a Blocked entry added.
+
+    With hard, the entry also holds a text that is hard to read.
+    """
     lines = plan.splitlines()
     for i, line in enumerate(lines):
         if line.startswith(f"| **M{number}**"):
@@ -193,7 +202,7 @@ def with_question(plan: str, number: int) -> str:
     end = next((i for i in range(heading + 1, len(lines)) if lines[i].startswith("#")), len(lines))
     while end > heading and not lines[end - 1].strip():
         end -= 1
-    lines.insert(end, QUESTION)
+    lines[end:end] = [QUESTION, HARD_TEXT.rstrip()] if hard else [QUESTION]
     return "\n".join(lines) + "\n"
 
 
@@ -216,9 +225,9 @@ def waits_for_approval(call: Call, blocking_state: str) -> bool:
     return call.state == blocking_state and "**Approval:**" not in PLAN.read_text("utf-8")
 
 
-def block(number: int) -> int:
+def block(number: int, hard: bool = False) -> int:
     """Block the milestone: write the question into the plan, and commit nothing."""
-    PLAN.write_text(with_question(PLAN.read_text("utf-8"), number), encoding="utf-8")
+    PLAN.write_text(with_question(PLAN.read_text("utf-8"), number, hard), encoding="utf-8")
     return 0
 
 
@@ -377,8 +386,8 @@ def act_build(call: Call) -> int:
         sys.stdout.write("API Error: Connection refused (ECONNREFUSED)\n")
         return 1
     write_code(number)
-    if waits_for_approval(call, "blocked-build"):
-        return block(number)
+    if waits_for_approval(call, "blocked-build") or waits_for_approval(call, "blocked-build-hard"):
+        return block(number, hard=call.state == "blocked-build-hard")
     break_rule(call)
     PLAN.write_text(without_milestone(PLAN.read_text("utf-8"), number), encoding="utf-8")
     code = commit(f"M{number}: {call.title}")

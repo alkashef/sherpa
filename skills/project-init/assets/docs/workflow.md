@@ -106,11 +106,18 @@ the project's `.mcp.json`, when its folder holds one. The runner does not start 
 do not agree on, a milestone whose Refs name a `Proposed` decision, or an approved spec with an open question, when `python` on the PATH of a session is not the project's environment, or when
 a test writer other than Claude does not answer one short prompt.
 
+Three start checks find a missing install before the first milestone:
+
+1. Libraries: each library of the table Libraries of `design.md` must be installed in the conda environment or in `node_modules`. The Library column gives its install name in backticks (`fastapi`). A missing library stops the run with its install command. A row with no name in backticks gives a warning, and the run starts.
+2. Browsers: when Playwright is in that table, the runner starts each browser that the design names (Chromium when it names none) one time, headless. A browser that does not start stops the run with its `playwright install` command.
+3. Base branch: `python scripts/check.py` must pass on the base branch. The tests run only when they did not pass before on the same files, so the usual cost is the static checks. With `--resume` on a milestone branch or on a dirty tree, this check does not run.
+
 Before a run, so that it does not stop for something known in advance:
 
 1. Commit every doc change.
-2. Approve and install the dependencies the plan needs. An `ask` rule denies `pip install` and
-   `npm install` in an unattended run.
+2. Approve and install the dependencies the plan needs, and the browsers of the `ui` tests. An
+   `ask` rule denies `pip install` and `npm install` in an unattended run. The start checks stop
+   the run when one is missing.
 3. After a fresh clone, turn the commit hook on: `git config core.hooksPath .githooks`.
 4. Make sure that `claude -p --permission-mode bypassPermissions "say ok"` works. An organisation
    policy can disable it.

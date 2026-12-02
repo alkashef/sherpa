@@ -12,7 +12,6 @@ Delete a row in the commit that finishes it.
 | --- | --- | --- | --- |
 | 1 | B3: the real run of the unison project | doing | The runner merges each milestone |
 | 2 | C1: repair each fault of sherpa that a real run finds | doing | The B3 run ended, and each fault it found is repaired |
-| 4 | RUN-47: check the installs before the first milestone | - | The three start checks stop a run, with tests |
 | 5 | RUN-54: run the timed tests in their own pass, as a warning | - | The two passes, the clock check and `docs/bugs.md` work, with tests |
 | 6 | RUN-55: keep the machine awake during a run | - | The flag is set for the whole run, and the battery warning shows, with tests |
 | 7 | RUN-31: run the tests in parallel, with `config/sherpa.json` | - | The untimed pass runs with the processes of the config, with tests |
@@ -33,20 +32,6 @@ Delete a row in the commit that finishes it.
   changes the workflow goes into `unapproved-ideas.md` first, as an idea. Nothing is copied into the
   unison project before its run ends, because the run uses the runner of November 28, 2026: the
   changes after it (RUN-20 to RUN-30) ran only in the suite, and the user accepted that.
-- **RUN-47.** Approved on December 2, 2026. Installs caused 5 of the 6 blocks of zuno (an older
-  runner). Today `preflight()` checks no library. Three start checks, before the first milestone:
-  1. Libraries: for each row of the table Libraries of `design.md`, the runner checks that the
-     package is installed in the conda environment or in `node_modules`. A missing one stops the
-     run, with the install command. `/write-design` writes the install name in backticks in the
-     Library column (`fastapi`). A row with no name in backticks gets a warning, not a stop.
-  2. Browsers: when Playwright is in the table, the runner starts each browser that the design
-     names (Chromium when it names none) one time, headless. A missing browser stops the run, with
-     its `playwright install` command. In zuno, a missing WebKit made a test hang for 27 minutes.
-     This check covers that case, so RUN-49 (a time limit for each test) was rejected.
-  3. Base branch: the runner runs `check.py` on the base branch, and a failure stops the run. The
-     tests run only when the hash of `tested.txt` does not match, so the usual cost is the static
-     checks.
-  The steps of `workflow.md`, `/write-plan` (the install note) and `workflow.html` change with it.
 - **RUN-54.** Approved on December 2, 2026. A test that asserts an elapsed time failed at random
   in unison: NFR-003 (a limit of 2.0 s) took 0.88 s alone, 2.36 s with coverage, and 3.65 s under
   load on battery. It failed in M13 (build and commit hook), in CI after M12, and in M23. Cost:

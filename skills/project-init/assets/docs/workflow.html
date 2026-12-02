@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="722065d0b2fd05f387cf0b803aa098f866967287e597c7f13f33b2749cecb992">
+<meta name="workflow-md-sha256" content="fb48b9b22aa5217372051bb79cc87b2c22474708a28b0764748e33bbbe8641da">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -747,7 +747,7 @@
             'Every requirement ID in the spec must belong to at least one milestone.',
             '`spec_coverage.py` lists each ID as tested, manual, planned or missing.',
             '`spec_coverage.py --consistency` fails when the plan names an ID that the spec or the design does not have, or names a `Proposed` decision in the Refs of a milestone.',
-            'The table Libraries of the design must name each dependency. The human installs it before the run.',
+            'The table Libraries of the design must name each dependency, with its install name in backticks. The human installs it before the run, and the runner checks the installs before the first milestone.',
             'The runner reads the table.'
           ])]
       ]
@@ -796,6 +796,12 @@
             'Git is clean.',
             'The branch has an upstream.',
             '`python scripts/spec_coverage.py --consistency` passes: the spec, the design and the plan agree on each ID, no milestone names a `Proposed` decision in its Refs, and an approved spec has no open question.'
+          ]),
+          p('Three start checks find a missing install. Each one stops the run with the command that repairs it:'),
+          ul([
+            'Libraries: each library of the table Libraries of `design.md` is installed in the conda environment or in `node_modules`. Its install name is in backticks. A row with no such name gives a warning only.',
+            'Browsers: when Playwright is in that table, each browser that the design names (Chromium when it names none) starts one time, headless.',
+            'Base branch: `python scripts/check.py` passes on the base branch. The tests run only when they did not pass before on the same files.'
           ]),
           p('Sessions run with `bypassPermissions`. Their guard rails are the deny and ask rules of `settings.json`, and the runner denies each session the edit of `spec.md`. Deny rules also block the usual commands that read `config/.env`, which holds the real secrets. A session loads only the settings of the project (`--setting-sources project,local`): the plugins and hooks of the user stay out. It loads no MCP server of the account of the user (`--strict-mcp-config`), only those of the `.mcp.json` of the project.'),
           p('While the runner works, it writes its process ID to `.claude/logs/runner.lock`. A hook before each edit refuses an edit from a chat while that process runs, because the edit goes into the tree of a running session. The sessions of the runner can edit.')],

@@ -637,12 +637,8 @@ def test_a_blocked_milestone_keeps_its_work_in_its_branch(planned: Sandbox) -> N
 
 
 def test_a_refused_commit_of_the_blocked_plan_says_how_to_finish(planned: Sandbox) -> None:
-    # A lint error on the base branch makes the pre-commit hook refuse each commit there.
-    (planned.folder / "src" / "bad.py").write_text("import os\n", encoding="utf-8")
-    planned.git("add", "-A")
-    planned.git("commit", "--no-verify", "-m", "A lint error")
-    planned.git("push")
-    planned.env["FAKE_CLAUDE_STATE"] = "blocked-build"
+    # A Blocked entry that is hard to read makes the pre-commit hook refuse the blocked plan.
+    planned.env["FAKE_CLAUDE_STATE"] = "blocked-build-hard"
     code, output = run_runner(planned)
     assert code == 1
     for line in [
@@ -650,12 +646,12 @@ def test_a_refused_commit_of_the_blocked_plan_says_how_to_finish(planned: Sandbo
         "The work of M1 is safe in the branch milestone/M1.",
         "docs/plan.md with the blocked row is staged and not committed on main.",
         'Then run: git commit -m "M1: blocked", and then: git push',
-        "failed   ruff check",  # the output of the hook
+        "failed   plain docs",  # the output of the hook
     ]:
         assert line in output
     # The plan waits on the base branch, and the work is in the milestone branch.
     assert planned.git("rev-parse", "--abbrev-ref", "HEAD") == "main"
-    assert subjects(planned, "-1") == ["A lint error"]
+    assert subjects(planned, "-1") == ["Plan M1 and M2"]
     assert planned.git("status", "--porcelain") == "M  docs/plan.md"
     assert subjects(planned, "-1", "milestone/M1") == ["M1: partial work"]
 
@@ -773,20 +769,37 @@ def test_a_test_fault_that_the_test_session_rejects_blocks_the_milestone(
     assert subjects(planned, "-1", "milestone/M1") == ["M1: partial work"]
 
 
-def test_an_older_test_that_fails_before_the_milestone_stops_the_run(planned: Sandbox) -> None:
-    # RUN-23: in a real run, an older test that already failed on the commit before the
-    # milestone was blamed on the milestone, which ran 3.6 hours and failed.
+def commit_failing_old_test(planned: Sandbox) -> None:
+    """Commit and push an older test that fails, past the pre-commit hook."""
     old = planned.folder / "tests" / "unit" / "test_old.py"
     old.write_text("def test_old() -> None:\n    assert 1 == 2\n", encoding="utf-8")
     planned.git("add", "-A")
     planned.git("commit", "--no-verify", "-m", "An older test that fails")
     planned.git("push", "--no-verify")
+
+
+def test_an_older_test_that_fails_on_the_base_branch_stops_the_run(planned: Sandbox) -> None:
+    # RUN-47: the checks of the base branch find it before the first session.
+    commit_failing_old_test(planned)
     code, output = run_runner(planned, "--end", "1")
     assert code == 1
-    assert "an older test fails on main too, before this milestone changed anything" in output
-    assert "a failure from before. Plan a fix milestone for it with /write-plan" in output
-    # The writer got no round of repair for it, and no build session ran.
-    assert kinds(planned) == ["test M1"]
+    assert "python scripts/check.py fails on the base branch main" in output
+    assert "test_old" in output
+    assert kinds(planned) == []
+
+
+def test_an_older_test_that_fails_before_the_milestone_stops_the_run(planned: Sandbox) -> None:
+    # RUN-23: in a real run, an older test that already failed on the commit before the
+    # milestone was blamed on the milestone, which ran 3.6 hours and failed. When the check of
+    # the base branch does not run (--resume on a dirty tree), the checks of the new tests find
+    # it on the commit before the session.
+    commit_failing_old_test(planned)
+    runner = load_runner(planned.folder)
+    with pytest.raises(runner.RunStoppedError) as stop:
+        runner.old_test_problems(planned.folder, [], "HEAD")
+    message = stop.value.message
+    assert "an older test fails on HEAD too, before this milestone changed anything" in message
+    assert "a failure from before. Plan a fix milestone for it with /write-plan" in message
 
 
 def test_a_network_outage_does_not_use_up_the_retries(planned: Sandbox) -> None:
@@ -1052,6 +1065,111 @@ def test_runner_refuses_a_milestone_whose_refs_name_a_proposed_decision(
     assert "names DEC-001 in the Refs of milestone M2, but DEC-001 is Proposed" in output
     assert "The user must confirm it as Decided with /write-design first." in output
     assert logged_calls(planned.folder.parent / "claude.log") == []
+
+
+def design_with_libraries(*rows: str, text: str = "") -> list[str]:
+    """Return the lines of a design with a table Libraries of these rows, then the text."""
+    header = ["### 2.5 Libraries", "", "| Library | Why | How it is used |", "| --- | --- | --- |"]
+    return [*header, *rows, "", "### 2.6 External services", "", text]
+
+
+def test_a_library_that_is_not_installed_stops_the_run(built: Path) -> None:
+    # RUN-47: installs caused 5 of the 6 blocks of a real run of an older runner.
+    runner = load_runner(built)
+    (built / "node_modules" / "left-pad").mkdir(parents=True)
+    (built / "node_modules" / "left-pad" / "package.json").write_text("{}", encoding="utf-8")
+    rows = [
+        "| `pytest`, `pytest-cov==7.1.0` | Tests | Runs them |",
+        "| `left-pad` | Padding | Pads |",
+        "| `no-such-package-of-sherpa[extra]` | Nothing | Nothing |",
+    ]
+    missing = "names a library that is not installed"
+    with pytest.raises(runner.RunStoppedError, match=missing) as stop:
+        runner.check_libraries(built, design_with_libraries(*rows))
+    assert stop.value.details == (
+        "no-such-package-of-sherpa: `pip install no-such-package-of-sherpa`, then pin it in "
+        "requirements.txt",
+    )
+    # A row with no install name in backticks gets a warning, and the run starts.
+    unnamed = design_with_libraries(*rows[:2], "| Requests | x | y |")
+    warnings = runner.check_libraries(built, unnamed)
+    assert warnings == [
+        "WARNING: the row 'Requests' of the table Libraries of docs/design.md names no install "
+        "name in backticks, so the runner cannot make sure that it is installed."
+    ]
+    assert runner.install_command(built, "@playwright/test").startswith("`npm install")
+
+
+FAKE_PLAYWRIGHT = '''"""A stand-in for Playwright: WebKit is not installed."""
+
+import contextlib
+from collections.abc import Iterator
+
+
+class Browser:
+    def close(self) -> None:
+        pass
+
+
+class BrowserType:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def launch(self, headless: bool = True) -> Browser:
+        if self.name == "webkit":
+            raise RuntimeError("Executable doesn't exist at webkit-2140/Playwright.exe")
+        return Browser()
+
+
+class Playwright:
+    def __getattr__(self, name: str) -> BrowserType:
+        return BrowserType(name)
+
+
+@contextlib.contextmanager
+def sync_playwright() -> Iterator[Playwright]:
+    yield Playwright()
+'''
+
+
+def test_a_browser_that_does_not_start_stops_the_run(
+    built: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # RUN-47: in a real run, a missing WebKit made a test wait for 27 minutes.
+    runner = load_runner(built)
+    fake = tmp_path / "fake" / "playwright"
+    fake.mkdir(parents=True)
+    (fake / "__init__.py").write_text("", encoding="utf-8")
+    (fake / "sync_api.py").write_text(FAKE_PLAYWRIGHT, encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(fake.parent))
+    row = "| `pytest-playwright` | Browser tests | Drives the page |"
+    design = design_with_libraries(row, text="The ui tests run in Chromium and in WebKit.")
+    refused = "a browser of the ui tests does not start"
+    with pytest.raises(runner.RunStoppedError, match=refused) as stop:
+        runner.check_browsers(built, design)
+    assert stop.value.details == (
+        "webkit (Python): RuntimeError: Executable doesn't exist at webkit-2140/Playwright.exe. "
+        "Install it: `python -m playwright install webkit`",
+    )
+    runner.check_browsers(built, design_with_libraries(row, text="The ui tests run in Firefox."))
+    assert runner.browsers_to_start(design_with_libraries(row)) == ["chromium"]
+    # With no Playwright in the table, no browser starts.
+    runner.check_browsers(built, design_with_libraries(text="WebKit"))
+
+
+def test_runner_refuses_a_base_branch_whose_checks_fail(planned: Sandbox) -> None:
+    # RUN-47: a failure from before the run must not count against the first milestone.
+    (planned.folder / "src" / "bad.py").write_text("import os\n", encoding="utf-8")
+    planned.git("add", "-A")
+    planned.git("commit", "--no-verify", "-m", "A lint error")
+    planned.git("push")
+    code, output = run_runner(planned)
+    assert code == 1
+    assert "python scripts/check.py fails on the base branch main" in output
+    assert "bad.py" in output
+    assert logged_calls(planned.folder.parent / "claude.log") == []
+    logs = planned.folder / ".claude" / "logs" / "checks.csv"
+    assert logs.read_text("utf-8").splitlines()[-1].split(",")[2:4] == ["failed", "runner"]
 
 
 def test_runner_refuses_a_dirty_tree(planned: Sandbox) -> None:

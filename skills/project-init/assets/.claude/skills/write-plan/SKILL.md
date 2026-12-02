@@ -69,9 +69,11 @@ plan only. Do not write code, install dependencies, or start a milestone.
    open, the milestone's session decides and records it (`docs/workflow.md`, Rules): do not turn it
    into a question.
 8. List the dependencies each milestone first imports. Check that the table Libraries of
-   `design.md` names each. Tell the user to install every one before the run: an unattended
-   session cannot install a dependency (`.claude/settings.json` asks first), and one that the
-   table does not name stops the milestone.
+   `design.md` names each, with its install name in backticks. Tell the user to install every
+   one before the run, and the browsers of the `ui` tests: an unattended session cannot install a
+   dependency (`.claude/settings.json` asks first), and one that the table does not name stops
+   the milestone. The runner checks the installs before the first milestone and stops at a
+   missing library or browser.
 
 ## Choose the model and effort
 
