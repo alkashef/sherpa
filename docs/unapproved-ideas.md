@@ -39,43 +39,44 @@ RUN-31 in unison (M24).
 | 11 | RUN-50 | Run a failed older test one more time | Stops | Two cases now. Can hide a random fault |
 | 12 | RUN-58 | Block when a live requirement loses its last test | Stops | pinkman M301: one more question |
 | 13 | RUN-65 | Delete probe files in `tests/` before a retry | Stops | unison M13: the prompt rule can fail |
-| 14 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
-| 15 | RUN-60 | Send missing tests of the last review to a test session | Quality | unison: 7 missing tests dropped |
-| 16 | USER-31 | CI on GitHub: is it necessary? | Quality | The user's question. Decide before RUN-61 |
-| 17 | RUN-61 | Read the CI result of the last push | Quality | unison: CI failed on M12, nobody saw it |
-| 18 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | pinkman: the user deleted 62 rows by hand |
-| 19 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison |
-| 20 | RUN-39 | Use one session for both kinds of findings | Speed | 3 of 5 unison milestones had both |
-| 21 | RUN-33 | Skip older tests after a session that only adds tests | Speed | unison: 11 to 21 minutes each time |
-| 22 | RUN-45 | Keep unused imports during edits | Speed | Seen in 4 unison sessions |
-| 23 | RUN-42 | Resume a session for a retry or a repair | Speed | Risk: it keeps a wrong idea |
+| 14 | USER-33 | Compare the plugin skills that pinkman used with sherpa's | Quality | The user's question. Decide before RUN-57 |
+| 15 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
+| 16 | RUN-60 | Send missing tests of the last review to a test session | Quality | unison: 7 missing tests dropped |
+| 17 | USER-31 | CI on GitHub: is it necessary? | Quality | The user's question. Decide before RUN-61 |
+| 18 | RUN-61 | Read the CI result of the last push | Quality | unison: CI failed on M12, nobody saw it |
+| 19 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | pinkman: the user deleted 62 rows by hand |
+| 20 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison |
+| 21 | RUN-39 | Use one session for both kinds of findings | Speed | 3 of 5 unison milestones had both |
+| 22 | RUN-33 | Skip older tests after a session that only adds tests | Speed | unison: 11 to 21 minutes each time |
+| 23 | RUN-45 | Keep unused imports during edits | Speed | Seen in 4 unison sessions |
+| 24 | RUN-42 | Resume a session for a retry or a repair | Speed | Risk: it keeps a wrong idea |
 
 ### Later: weak evidence, small gain or large change
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 24 | RUN-52 | Compare the built screens with the approved ones | Rework | One case. Makes a run slower |
-| 25 | RUN-51 | Let the runner delete the finished milestone | Stops | No run showed this fault |
-| 26 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Seen 2 times, no stop yet |
-| 27 | RUN-64 | Check the end of the sign-in before a run | Stops | A warning only, no stop yet |
-| 28 | RUN-67 | Check the real form of external data in the spec | Quality | One case. Rules for user data apply |
-| 29 | RUN-62 | Fail a UI test fast when a control is missing | Speed | unison M14: about 5 minutes and a test fix |
-| 30 | RUN-36 | Add speed rules to `/write-tests` | Speed | Small change, gain unknown |
-| 31 | RUN-34 | Skip the tests after a failed static check | Speed | Test results come one run later |
-| 32 | RUN-63 | Treat Markdown outside `docs/` like `docs/` | Speed | unison: one line of CLAUDE.md, 16 minutes |
-| 33 | RUN-43 | Put the rows of the milestone into the prompt | Speed | Risk: a session reads too little |
-| 34 | RUN-37 | Report slow tests against a time budget | Speed | The budget is not set |
-| 35 | RUN-46 | Run independent milestones in parallel | Speed | Large change |
-| 36 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Large change, scope not set |
+| 25 | RUN-52 | Compare the built screens with the approved ones | Rework | One case. Makes a run slower |
+| 26 | RUN-51 | Let the runner delete the finished milestone | Stops | No run showed this fault |
+| 27 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Seen 2 times, no stop yet |
+| 28 | RUN-64 | Check the end of the sign-in before a run | Stops | A warning only, no stop yet |
+| 29 | RUN-67 | Check the real form of external data in the spec | Quality | One case. Rules for user data apply |
+| 30 | RUN-62 | Fail a UI test fast when a control is missing | Speed | unison M14: about 5 minutes and a test fix |
+| 31 | RUN-36 | Add speed rules to `/write-tests` | Speed | Small change, gain unknown |
+| 32 | RUN-34 | Skip the tests after a failed static check | Speed | Test results come one run later |
+| 33 | RUN-63 | Treat Markdown outside `docs/` like `docs/` | Speed | unison: one line of CLAUDE.md, 16 minutes |
+| 34 | RUN-43 | Put the rows of the milestone into the prompt | Speed | Risk: a session reads too little |
+| 35 | RUN-37 | Report slow tests against a time budget | Speed | The budget is not set |
+| 36 | RUN-46 | Run independent milestones in parallel | Speed | Large change |
+| 37 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Large change, scope not set |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 37 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 38 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
-| 39 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
-| 40 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
+| 38 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 39 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
+| 40 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
+| 41 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
 
 The details of the ideas are in Part 2, "Details of the open ideas", in the same order. When an
 idea is new, approved, built or rejected, change this list in the same commit.
@@ -108,6 +109,7 @@ Dates of this file:
   pinkman chats of November 30 and December 2, 2026: December 2, 2026
 - Added the user's question about CI on GitHub (USER-31): December 2, 2026
 - Added the user's idea of a lighter version of sherpa (USER-32): December 2, 2026
+- Added the user's question about the plugin skills that pinkman used (USER-33): December 2, 2026
 
 All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
@@ -392,6 +394,17 @@ Next:
   2026) is prose only, and this probe needed the fixtures of `tests/conftest.py`, so a session can
   break it again. Proposal: before a retry, the runner deletes each file in `tests/` that git does
   not track and that its snapshot does not hold, and writes each one to the log.
+- **USER-33: are the plugin skills that pinkman used better?** The user's question of December 2,
+  2026: "the other skills that pinkman used, are they better? should we replace the skills in
+  sherpa with these?" In pinkman, skills of the superpowers plugin (brainstorming,
+  subagent-driven development) ran in place of `/write-spec`, `/write-design` and the runner
+  (RUN-57). To review with the other ideas. Proposal: compare the two on the same task, as the
+  trial of the test writers did (`trials/test-writers/`): the same change, once with each set of
+  skills, scored on the faults found, the user's time, the stops and the run time. Then keep
+  sherpa's skills, take parts of the others into them, or replace them. Open: the license of the
+  plugin, and whether its skills keep the checks of sherpa (the spec as the only source, the tests
+  from a folder with no code, the review by another session). Decide this before RUN-57, which
+  turns those plugins off in a project.
 - **RUN-57: a plugin skill runs in place of a project skill.** In pinkman, a skill of the
   superpowers plugin started 6 of the 7 chats since November 16, 2026. R28, R29 and R30 began with
   its brainstorming skill, not with `/write-spec`; one-off scripts wrote the rows of the spec;
@@ -869,7 +882,9 @@ the same day are not here: they are rows of C1 in `completion-plan.md`.
 - The user's question about CI on GitHub, December 2, 2026 -> USER-31, no rank. It is open.
 - The user's idea of a lighter version of sherpa, December 2, 2026 -> USER-32, no rank. It is
   open.
+- The user's question about the plugin skills that pinkman used, December 2, 2026 -> USER-33,
+  no rank. It is open.
 
 The user decided ranks 1 to 12 on November 20, 2026, and ranks 13 to 21 on November 22, 2026
 (Part 1). The user decided USER-25 to USER-29 on November 28, 2026. The open ideas of Part 2 are
-RUN-31 to RUN-67 and USER-30 to USER-32 ("Details of the open ideas").
+RUN-31 to RUN-67 and USER-30 to USER-33 ("Details of the open ideas").
