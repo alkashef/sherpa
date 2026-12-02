@@ -8,6 +8,7 @@ skips it, in a project set up by init_project.py, with the real git hooks.
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -55,6 +56,7 @@ PLAN = """# Plan — project-init
 HUMAN_TEST = "- **Human test:** Start the app and open the first page.\n  The page shows 1."
 NO_MILESTONES = PLAN[: PLAN.index("| **M1**")] + "\n## Milestones\n\nNone planned.\n"
 LIVE_APPROVAL = "\n## Live checks\n\n- **Approval:** Run them.\n- **Budget ceiling:** 1 USD\n"
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 
 
 def load_runner(project: Path) -> ModuleType:
@@ -1708,6 +1710,113 @@ def test_the_runner_reads_the_failures_of_a_junit_report(built: Path, tmp_path: 
         ("tests.unit.test_a::test_x", "AssertionError"),
         ("tests.unit.test_b", "NameError"),
     ]
+
+
+# --- RUN-30: the runner checks JavaScript tests too ----------------------------------------------
+
+JS_EXISTS = (
+    'export function boom() {\n  throw new RangeError("bad range");\n}\n\n'
+    "export function two() {\n  return 3;\n}\n"
+)
+JS_HEAD = 'import { test } from "node:test";\nimport assert from "node:assert/strict";\n'
+
+
+@needs_node
+@pytest.mark.parametrize(
+    ("body", "valid"),
+    [
+        # A wrong value, and an error that src/ raised.
+        (
+            'import { two } from "../../src/exists.js";\ntest("t", () => assert.equal(two(), 2));',
+            True,
+        ),
+        ('import { boom } from "../../src/exists.js";\ntest("t", () => boom());', True),
+        # A missing file or export of an Owner module: that code does not exist yet.
+        ('import { save } from "../../src/store.js";\ntest("t", () => save());', True),
+        ('import { gone } from "../../src/exists.js";\ntest("t", () => gone());', True),
+        ('test("t", async () => (await import("../../src/store.js")).save());', True),
+        # Faults of the test: a missing helper, another module, a typo, a syntax error.
+        ('import { h } from "../helpers/h.js";\ntest("t", () => h());', False),
+        ('import { o } from "../../src/other.js";\ntest("t", () => o());', False),
+        ('test("t", () => undefinedName());', False),
+        ('test("t", () => { let = ; });', False),
+    ],
+)
+def test_a_new_javascript_test_may_fail_only_because_the_behavior_is_missing(
+    built: Path, body: str, valid: bool
+) -> None:
+    runner = load_runner(built)
+    (built / "package.json").write_text('{"type": "module"}\n', encoding="utf-8")
+    (built / "src" / "exists.js").write_text(JS_EXISTS, encoding="utf-8")
+    test_file = built / "tests" / "unit" / "m1.test.js"
+    test_file.parent.mkdir(parents=True, exist_ok=True)
+    test_file.write_text(f"{JS_HEAD}{body}\n", encoding="utf-8")
+    owners = ["src.exists", "src.store"]
+    problems = runner.js_new_test_problems(built, ["tests/unit/m1.test.js"], owners)
+    assert (problems == []) is valid, problems
+
+
+LINTED = ["tests/unit/m1.test.js", "tests/unit/test_m1.py"]  # what a test session changed
+
+
+def write_linted(project: Path) -> None:
+    """Write the changed files of LINTED, empty."""
+    (project / "tests" / "unit").mkdir(parents=True, exist_ok=True)
+    for name in LINTED:
+        (project / name).write_text("\n", encoding="utf-8")
+
+
+def test_eslint_runs_only_on_changed_javascript_with_its_config(built: Path) -> None:
+    runner = load_runner(built)
+    write_linted(built)
+    # A project with no eslint.config.js, or no JavaScript file changed: no check runs.
+    assert runner.js_lint_problems(built, LINTED) == []
+    (built / "eslint.config.js").write_text("export default [];\n", encoding="utf-8")
+    assert runner.js_lint_problems(built, LINTED[1:]) == []
+    # The tools are missing: no session can install them, so the run stops.
+    with pytest.raises(runner.RunStoppedError, match="Run `npm install`"):
+        runner.js_lint_problems(built, LINTED)
+
+
+def test_eslint_and_prettier_check_the_javascript_files_of_tests(
+    built: Path, tmp_path: Path
+) -> None:
+    runner = load_runner(built)
+    write_linted(built)
+    (built / "eslint.config.js").write_text("export default [];\n", encoding="utf-8")
+    fake = tmp_path / "fake_linter.py"
+    fake.write_text(
+        "import sys\nprint('linted', *sys.argv[1:])\nsys.exit(sys.argv[1] != 'prettier')\n",
+        encoding="utf-8",
+    )
+    tools = built / "node_modules" / ".bin"
+    tools.mkdir(parents=True)
+    shim(tools, "eslint", fake)
+    (tools / "prettier.cmd").write_text(
+        f'@"{sys.executable}" "{fake}" prettier %*\n', encoding="utf-8"
+    )
+    problems = runner.js_lint_problems(built, LINTED)
+    # ESLint failed on the one JavaScript file; Prettier passed.
+    assert problems == ["eslint tests failed:", "linted tests/unit/m1.test.js"]
+
+
+@needs_node
+def test_an_older_javascript_test_that_fails_before_the_milestone_stops_the_run(
+    planned: Sandbox,
+) -> None:
+    # RUN-30: the runner ran only the older Python tests, so an older JavaScript test that
+    # failed reached the build session.
+    old = planned.folder / "tests" / "unit" / "old.test.js"
+    old.write_text(
+        f'{JS_HEAD}\ntest("old", () => {{\n  assert.equal(1, 2);\n}});\n', encoding="utf-8"
+    )
+    planned.git("add", "-A")
+    planned.git("commit", "--no-verify", "-m", "An older JavaScript test that fails")
+    planned.git("push", "--no-verify")
+    code, output = run_runner(planned, "--end", "1")
+    assert code == 1
+    assert "an older test fails on main too, before this milestone changed anything" in output
+    assert kinds(planned) == ["test M1"]
 
 
 @pytest.mark.parametrize("writer", ["claude", "codex", "antigravity", "copilot"])

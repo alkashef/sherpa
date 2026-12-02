@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="248393b7166856cc16b18ec9ee1fbda5713cc6d0fdaccc25f475fcbe75b02c29">
+<meta name="workflow-md-sha256" content="fe613785b57a9483b1817fcb0d9cd8661f1bd1df77319045106700a24d31d17c">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -767,9 +767,9 @@
           ])],
         ['The checks of the runner',
           ul([
-            'ruff and mypy pass on `tests/`.',
-            'Each new test fails for a valid reason: a wrong value, or a missing module that the Owner of the milestone names. A syntax error, a missing fixture, a `NameError` or `TypeError` in the test, or a missing test helper is not valid.',
-            'Each older test passes. If an older test also fails on the commit before the session, the failure is older than the milestone: the run stops for a fix milestone.'
+            'ruff and mypy pass on `tests/`. ESLint and Prettier pass on the JavaScript files of `tests/` that changed.',
+            'Each new test fails for a valid reason: a wrong value, or a missing module that the Owner of the milestone names. A syntax error, a missing fixture, a `NameError` or `TypeError` in the test, or a missing test helper is not valid. pytest and `node --test` run the new tests, with the same rules.',
+            'Each older test passes, Python and JavaScript. If an older test also fails on the commit before the session, the failure is older than the milestone: the run stops for a fix milestone.'
           ]),
           p('A problem goes back to the writer, with its error type and message and no line of the code, for one round of repair. The exit code of the writer does not count: Antigravity and Codex can end with 0 after a failure.')],
         ['Output',

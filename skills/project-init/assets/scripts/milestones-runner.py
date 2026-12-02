@@ -12,9 +12,11 @@ base branch, and records the base branch in the git setting `branch.milestone/M<
    with the row's model and effort, through /write-tests), codex, antigravity or copilot (they
    read one AGENTS.md made from CLAUDE.md, the rules files and /write-tests). The runner copies
    tests/ back, with docs/plan.md and docs/design.md when they changed, and runs its own checks:
-   ruff and mypy on tests/ in the folder, each new test file with --junitxml (a failure is valid
-   when it is a wrong value, an error that src/ raised, or a missing module that the Owner entry
-   names), and each older test file, which must pass. It never judges a writer by its exit code.
+   ruff and mypy on tests/ in the folder, ESLint and Prettier on the JavaScript files of tests/
+   that changed, each new test file with a JUnit report, by pytest or `node --test` (a failure is
+   valid when it is a wrong value, an error that src/ raised, or a missing module that the Owner
+   entry names), and each older test file, Python and JavaScript, which must pass. It never
+   judges a writer by its exit code.
    With problems, the writer gets one round of repair in the same folder, with the type and the
    message of each problem. Then the runner writes the milestone's block and the SHA-256 of every
    file under tests/ (not __pycache__, and with CRLF line ends read as LF) to
@@ -157,6 +159,8 @@ from functools import partial
 from pathlib import Path
 from types import TracebackType
 from typing import Final, NoReturn, Self
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 from xml.etree import ElementTree
 
 # The rules of a run (docs/workflow.md).
@@ -287,6 +291,19 @@ MISSING_MODULE: Final = re.compile(
 EXCEPTION_LINE: Final = re.compile(r"^E\s+([A-Za-z_][\w.]*(?:Error|Exception|Exit)): ?(.*)$")
 RAISED_AT: Final = re.compile(r"^(\S+):\d+: ([A-Za-z_][\w.]*)$")  # pytest: `path:line: Error`
 MISSING_FIXTURE: Final = re.compile(r"fixture '(\w+)' not found")
+# JavaScript tests (RUN-30): the `*.test.js` files that `node --test` runs, as check.py does.
+JS_TEST_SUFFIX: Final = ".test.js"
+JS_FILE_SUFFIXES: Final = (".js", ".mjs", ".cjs")  # the files under tests/ that ESLint checks
+NODE_LOAD_FAILED: Final = "test failed"  # node's message for a test file that could not load
+# `AssertionError [ERR_ASSERTION]: Expected ...`, also after `cause: ` in a JUnit report of node.
+JS_ERROR_LINE: Final = re.compile(
+    r"^(?:cause: )?((?:[A-Z]\w*)?(?:Error|Exception))(?: \[(\w+)\])?: ?(.*)$"
+)
+JS_FRAME: Final = re.compile(r"(file:///[^\s)]+?):\d+:\d+")  # a line of a stack trace
+JS_MISSING_FILE: Final = re.compile(r"Cannot find module '([^']+)'")
+JS_MISSING_EXPORT: Final = re.compile(
+    r"The requested module '([^']+)' does not provide an export named"
+)
 OWNER_PATH: Final = re.compile(r"\b((?:src|main)[\w/.\-]*)")
 # A finding blocks the merge when its severity is high, or medium with a requirement as its rule.
 REQUIREMENT_RULE: Final = re.compile(r"^(?!DEC-|EX-|SCN-)[A-Z][A-Z0-9]*-\d{3,}\b")
@@ -449,12 +466,24 @@ class Writer:
 
 @dataclass(frozen=True)
 class Failure:
-    """Why one test failed: its name, the type and message of its error, and where it was raised."""
+    """Why one test failed: its name, the type and message of its error, and where it was raised.
+
+    module is the dotted name of the project module that a failed import names, or ''.
+    """
 
     test: str
     kind: str
     message: str
     raised_in: str = ""
+    module: str = ""
+
+
+@dataclass(frozen=True)
+class SuiteCommand:
+    """How the runner runs test files of one language: the command, and its exit codes of a pass."""
+
+    args: tuple[str, ...]
+    passed: frozenset[int]
 
 
 @dataclass(frozen=True)
@@ -1693,7 +1722,9 @@ def _failure(test: str, message: str, text: str) -> Failure:
     if not kind and message.startswith("assert"):
         kind = VALID_FAILURE
     where = raised[-1][1].replace("\\", "/") if raised else ""
-    return Failure(test, kind or "Error", detail.strip(), where)
+    missing = MISSING_MODULE.search(detail) if kind in IMPORT_FAILURES else None
+    module = next((name for name in missing.groups() if name), "") if missing else ""
+    return Failure(test, kind or "Error", detail.strip(), where, module)
 
 
 def failure_problem(failure: Failure, owners: Sequence[str]) -> str | None:
@@ -1706,11 +1737,153 @@ def failure_problem(failure: Failure, owners: Sequence[str]) -> str | None:
     """
     if failure.kind == VALID_FAILURE or failure.raised_in.startswith("src/"):
         return None
-    missing = MISSING_MODULE.search(failure.message)
-    module = next((name for name in missing.groups() if name), "") if missing else ""
-    if failure.kind in IMPORT_FAILURES and module and owned(module, owners):
+    if failure.module and owned(failure.module, owners):
         return None
     return f"{failure.test}: {failure.kind}: {failure.message}"
+
+
+def _is_js_test_file(name: str) -> bool:
+    """Tell whether a path is a JavaScript test file that `npm test` runs (not tests/live/)."""
+    return name.endswith(JS_TEST_SUFFIX) and LIVE_DIR not in Path(name).parts
+
+
+def _project_module(path: Path, root: Path) -> str:
+    """Return the dotted name of a file of the project (`src/store.js` gives `src.store`), or ''."""
+    try:
+        relative = path.resolve().relative_to(root.resolve())
+    except ValueError:
+        return ""
+    return ".".join(relative.with_suffix("").parts)
+
+
+def _frame_file(url: str, root: Path) -> str:
+    """Return the project path of a `file:///` URL of a stack trace, such as `src/store.js`."""
+    path = Path(url2pathname(urlparse(url).path))
+    try:
+        return path.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return ""
+
+
+def js_missing_module(message: str, test_file: str, root: Path) -> str:
+    """Return the dotted name of the project file that a failed JavaScript import names, or ''.
+
+    node names a missing file by its full path, and a missing export by the path of the import,
+    which is relative to the test file. A package is not a file of the project.
+    """
+    found = JS_MISSING_FILE.search(message)
+    if found is not None:
+        return _project_module(Path(found[1]), root)
+    export = JS_MISSING_EXPORT.search(message)
+    if export is None or not export[1].startswith("."):
+        return ""
+    return _project_module((root / test_file).parent / export[1], root)
+
+
+def js_failure(test: str, test_file: str, text: str, root: Path) -> Failure:
+    """Build the Failure of a JavaScript test from the error that node printed for it.
+
+    The type and the message come from the first `<Type>: <message>` line; the file that raised
+    it is the first file of the project in the stack trace after that line.
+    """
+    lines = [line.strip() for line in _split_lines(text)]
+    matches = ((i, JS_ERROR_LINE.match(line)) for i, line in enumerate(lines))
+    found = next(((i, match) for i, match in matches if match), None)
+    if found is None:
+        return Failure(test, "Error", " ".join(line for line in lines if line)[:300])
+    index, error = found
+    frames = (JS_FRAME.search(line) for line in lines[index + 1 :])
+    files = (_frame_file(frame[1], root) for frame in frames if frame)
+    raised_in = next((name for name in files if name), "")
+    module = js_missing_module(error[3], test_file, root)
+    return Failure(test, error[1], error[3].strip(), raised_in, module)
+
+
+def node_test_command() -> SuiteCommand:
+    """Return how the runner runs JavaScript test files: `node --test`, which passes with 0."""
+    return SuiteCommand((shutil.which("node") or "node", "--test"), frozenset({0}))
+
+
+def pytest_command() -> SuiteCommand:
+    """Return how the runner runs Python test files: pytest, which passes with 0 or no test."""
+    args = (sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider")
+    return SuiteCommand(args, frozenset({0, PYTEST_NO_TESTS}))
+
+
+def js_file_failures(root: Path, test_file: str) -> list[Failure] | None:
+    """Run one JavaScript test file with node's JUnit report; return why each test failed.
+
+    A file that could not load (a missing module, a syntax error) is one test named after the
+    file, with no reason in the report: node runs the file alone again, and its error output
+    gives the reason. Returns None when node wrote no report.
+    """
+    with tempfile.TemporaryDirectory() as scratch:
+        report = Path(scratch) / "new-tests.xml"
+        junit = ("--test-reporter=junit", f"--test-reporter-destination={report}")
+        _run([*node_test_command().args, *junit, test_file], root)
+        if not report.is_file():
+            return None
+        cases = list(ElementTree.parse(report).getroot().iter("testcase"))
+    failures: list[Failure] = []
+    for case in cases:
+        name = case.get("name", "")
+        for problem in case.iter("failure"):
+            text, test = problem.text or "", f"{test_file}::{name}"
+            whole_file = name.replace("\\", "/") == test_file
+            if whole_file and problem.get("message", "") == NODE_LOAD_FAILED:
+                alone = _run([node_test_command().args[0], test_file], root)
+                text, test = "\n".join(_all_output(alone)), test_file
+            failures.append(js_failure(test, test_file, text, root))
+    return failures
+
+
+def js_new_test_problems(root: Path, new: Sequence[str], owners: Sequence[str]) -> list[str]:
+    """Run each new JavaScript test file; return each failure whose reason is not valid.
+
+    The reasons are those of the Python tests: a wrong value, an error that src/ raised, or a
+    missing file or export of a module that the Owner entry names.
+    """
+    problems: list[str] = []
+    for test_file in new:
+        failures = js_file_failures(root, test_file)
+        if failures is None:
+            problems.append(f"node did not run the new test file {test_file}.")
+            continue
+        found = (failure_problem(failure, owners) for failure in failures)
+        problems += [problem for problem in found if problem is not None]
+    return problems
+
+
+def node_tool(root: Path, name: str) -> str:
+    """Return the path of a tool that `npm install` put in node_modules/.bin.
+
+    Raises:
+        RunStoppedError: If it is not there: no session can install it.
+    """
+    found = shutil.which(name, path=str(root / "node_modules" / ".bin"))
+    if found is None:
+        raise _error(
+            f"`{name}` is not installed in node_modules. Run `npm install`, then run again "
+            "with --resume."
+        )
+    return found
+
+
+def js_lint_problems(root: Path, changed: Sequence[str]) -> list[str]:
+    """Run ESLint and Prettier on the JavaScript files under tests/ that the session changed.
+
+    They run in the project, after the copy back, for a project with eslint.config.js. Neither
+    one reads the code that a test imports, so the missing code is not an error, as mypy without
+    the code is not. tsc is left to check.py: it would report each import of the missing code.
+    """
+    files = [name for name in changed if name.endswith(JS_FILE_SUFFIXES)]
+    files = [name for name in files if (root / name).is_file()]
+    if not files or not (root / "eslint.config.js").is_file():
+        return []
+    return [
+        *_tool_problem([node_tool(root, "eslint"), *files], root, "eslint tests"),
+        *_tool_problem([node_tool(root, "prettier"), "--check", *files], root, "prettier"),
+    ]
 
 
 def _tool_problem(command: Sequence[str], cwd: Path, title: str) -> list[str]:
@@ -1740,8 +1913,7 @@ def new_test_problems(root: Path, new: Sequence[str], owners: Sequence[str]) -> 
         return []
     with tempfile.TemporaryDirectory() as scratch:
         report = Path(scratch) / "new-tests.xml"
-        command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"]
-        done = _run([*command, f"--junitxml={report}", *new], root)
+        done = _run([*pytest_command().args, f"--junitxml={report}", *new], root)
         if not report.is_file():
             return ["pytest did not run the new tests:", *_all_output(done)[-TAIL_LINES:]]
         failures = read_failures(report)
@@ -1750,24 +1922,41 @@ def new_test_problems(root: Path, new: Sequence[str], owners: Sequence[str]) -> 
 
 
 def old_test_problems(root: Path, new: Sequence[str], reference: str) -> list[str]:
-    """Run every older test file; return the end of the output when one fails.
+    """Run every older test file, Python and JavaScript; return the end of the output of a fail.
 
-    When one fails, the runner runs the older test files again on the reference commit, the one
-    before the writer's change (RUN-23). If one fails there too, the failure is older than the
-    milestone, and neither the writer nor the build is to blame: the run stops.
+    When one fails, the runner runs the older test files of its language again on the reference
+    commit, the one before the writer's change (RUN-23). If one fails there too, the failure is
+    older than the milestone, and neither the writer nor the build is to blame: the run stops.
 
     Raises:
         RunStoppedError: If an older test fails on the reference commit too.
     """
-    tests = root / "tests"
-    every = (path.relative_to(root).as_posix() for path in tests.rglob("test_*.py"))
-    old = sorted(name for name in every if _is_test_file(name) and name not in new)
-    if not old:
+    every = [path.relative_to(root).as_posix() for path in (root / "tests").rglob("*")]
+    old = sorted(name for name in every if name not in new)
+    groups = (
+        (pytest_command(), [name for name in old if _is_test_file(name)]),
+        (node_test_command(), [name for name in old if _is_js_test_file(name)]),
+    )
+    problems: list[str] = []
+    for command, files in groups:
+        problems += _old_files_problems(root, command, files, reference)
+    return problems
+
+
+def _old_files_problems(
+    root: Path, command: SuiteCommand, files: Sequence[str], reference: str
+) -> list[str]:
+    """Run the older test files of one language; return the end of the output when one fails.
+
+    Raises:
+        RunStoppedError: If one fails on the reference commit too (old_test_problems).
+    """
+    if not files:
         return []
-    done = _run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *old], root)
-    if done.returncode in {0, PYTEST_NO_TESTS}:
+    done = _run([*command.args, *files], root)
+    if done.returncode in command.passed:
         return []
-    before = failure_before(root, reference, old)
+    before = failure_before(root, reference, command, files)
     if before:
         raise RunStoppedError(
             f"ERROR: an older test fails on {reference} too, before this milestone changed "
@@ -1781,7 +1970,9 @@ def old_test_problems(root: Path, new: Sequence[str], reference: str) -> list[st
     ]
 
 
-def failure_before(root: Path, reference: str, old: Sequence[str]) -> list[str]:
+def failure_before(
+    root: Path, reference: str, command: SuiteCommand, old: Sequence[str]
+) -> list[str]:
     """Run the older test files in a worktree of the reference commit; return a failure's output.
 
     Returns no line when they pass there, or when none of them exists there.
@@ -1791,13 +1982,12 @@ def failure_before(root: Path, reference: str, old: Sequence[str]) -> list[str]:
         there = [name for name in old if (folder / name).is_file()]
         if not there:
             return []
-        command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *there]
-        done = _run(command, folder)
+        done = _run([*command.args, *there], folder)
     finally:
         _git(root, "worktree", "remove", "--force", str(folder))
         shutil.rmtree(folder.parent, ignore_errors=True)
         _git(root, "worktree", "prune")
-    if done.returncode in {0, PYTEST_NO_TESTS}:
+    if done.returncode in command.passed:
         return []
     return _all_output(done)[-TAIL_LINES:]
 
@@ -1806,17 +1996,23 @@ def written_tests_problems(check: TestsCheck) -> list[str]:
     """Return the problems of the tests that a writer session left, after the copy back.
 
     The runner judges a test session only by these checks, never by the exit code of the
-    writer: ruff and mypy on tests/ in the folder, then in the project each new test file with
-    the reason of each failure, and each older test file, which must pass.
+    writer: ruff and mypy on tests/ in the folder, ESLint and Prettier on the JavaScript files
+    of tests/ that changed, then in the project each new test file with the reason of each
+    failure, and each older test file, which must pass (RUN-30: Python and JavaScript).
     """
-    changed = changed_test_files(check.root, check.reference)
+    root = check.root
+    changed = changed_test_files(root, check.reference)
     if check.needs_tests and not changed:
         return ["The test session wrote no test: tests/ is the same as before."]
-    new = [name for name in changed if _is_test_file(name) and (check.root / name).is_file()]
+    there = [name for name in changed if (root / name).is_file()]
+    new = [name for name in there if _is_test_file(name)]
+    new_js = [name for name in there if _is_js_test_file(name)]
     return [
         *lint_problems(check.folder),
-        *new_test_problems(check.root, new, check.owners),
-        *old_test_problems(check.root, new, check.reference),
+        *js_lint_problems(root, there),
+        *new_test_problems(root, new, check.owners),
+        *js_new_test_problems(root, new_js, check.owners),
+        *old_test_problems(root, [*new, *new_js], check.reference),
     ]
 
 

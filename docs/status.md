@@ -37,7 +37,7 @@ Last update: December 2, 2026. The section after the table says what each step i
 | 18 | RUN-27 | `opus`, medium | done |
 | 19 | Run metrics | `opus`, high | done |
 | 20 | RUN-29 | `opus`, medium | done |
-| 21 | RUN-30 | `opus`, high | - |
+| 21 | RUN-30 | `opus`, high | done |
 | 22 | E1 | `opus`, high | - |
 | 23 | E2 | `opus`, medium | - |
 | 24 | E3 | `sonnet`, low | - |
@@ -126,7 +126,7 @@ Shorter runs. At the commit of a build session, the hook runs the whole suite ag
 
 ### 21. RUN-30
 
-Fewer stops of a run, and tests that are checked in each project. The runner checks the tests of a test session only for Python, so a broken JavaScript test can reach the build session. Found and approved with row 20. The change is in Part 1, "Open work", of `unapproved-ideas.md`. After RUN-29, which is smaller. Before E1 and E2, for the same reason.
+Fewer stops of a run, and tests that are checked in each project. The runner checks the tests of a test session only for Python, so a broken JavaScript test can reach the build session. Found and approved with row 20. After RUN-29, which is smaller. Before E1 and E2, for the same reason. Built on December 2, 2026: after a test session, ESLint and Prettier check the JavaScript files of `tests/` that changed, each new `*.test.js` runs with node's JUnit report and must fail for a valid reason (the rules of a Python test), and the older `*.test.js` files must pass, also on the commit before the session (RUN-23). ESLint and Prettier run in the project after the copy back, because the folder of the writer has no `node_modules`; neither one reads the imported code. tsc is left to `check.py` at the build: it would report each import of the code that does not exist yet. With tests that use the real node; `workflow.md`, its page, `/write-tests` and the README say so.
 
 ### 22. E1
 

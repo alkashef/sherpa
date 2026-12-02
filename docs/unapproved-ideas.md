@@ -16,59 +16,52 @@ other group, an idea against stops comes before an idea for speed. Ideas that ca
 come last. The evidence from zuno and pinkman is from older runners. No gain is measured in a
 project.
 
-### Approved: build these first
-
-| # | ID | Idea | Helps | Why here |
-| --- | --- | --- | --- | --- |
-| 1 | RUN-30 | Check JavaScript tests in the runner | Stops | The runner checks only Python tests |
-
 ### First: the strongest cases
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 2 | RUN-53 | Log the time of each `check.py` run | Measures | Shows the gain of each later idea |
-| 3 | RUN-47 | Check the installs before the first milestone | Stops | Installs: 5 of 6 blocks in zuno |
-| 4 | RUN-49 | Give each test a time limit | Stops | zuno: one test hung for 27 minutes |
-| 5 | RUN-31 | Run the tests in parallel | Speed | sherpa suite: 20 minutes to under 5 |
-| 6 | RUN-32 | Run only the failing tests during the work | Speed | About 3 full runs in each session |
-| 7 | RUN-35 | Raise the command time limit to 10 minutes | Speed | 22 of 75 sessions reached 2 minutes |
+| 1 | RUN-53 | Log the time of each `check.py` run | Measures | Shows the gain of each later idea |
+| 2 | RUN-47 | Check the installs before the first milestone | Stops | Installs: 5 of 6 blocks in zuno |
+| 3 | RUN-49 | Give each test a time limit | Stops | zuno: one test hung for 27 minutes |
+| 4 | RUN-31 | Run the tests in parallel | Speed | sherpa suite: 20 minutes to under 5 |
+| 5 | RUN-32 | Run only the failing tests during the work | Speed | About 3 full runs in each session |
+| 6 | RUN-35 | Raise the command time limit to 10 minutes | Speed | 22 of 75 sessions reached 2 minutes |
 
 ### Next: gain not proven, or a larger change
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 8 | RUN-48 | Let the skills install the approved libraries | Stops | The same installs as RUN-47 |
-| 9 | RUN-50 | Run a failed older test one more time | Stops | One case. Can hide a random fault |
-| 10 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison |
-| 11 | RUN-39 | Use one session for both kinds of findings | Speed | Removes a session from the repairs |
-| 12 | RUN-33 | Skip older tests after a session that only adds tests | Speed | Runner checks: about 15% in unison |
-| 13 | RUN-42 | Resume a session for a retry or a repair | Speed | Risk: it keeps a wrong idea |
+| 7 | RUN-48 | Let the skills install the approved libraries | Stops | The same installs as RUN-47 |
+| 8 | RUN-50 | Run a failed older test one more time | Stops | One case. Can hide a random fault |
+| 9 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison |
+| 10 | RUN-39 | Use one session for both kinds of findings | Speed | Removes a session from the repairs |
+| 11 | RUN-33 | Skip older tests after a session that only adds tests | Speed | Runner checks: about 15% in unison |
+| 12 | RUN-42 | Resume a session for a retry or a repair | Speed | Risk: it keeps a wrong idea |
 
 ### Later: weak evidence, small gain or large change
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 14 | RUN-52 | Compare the built screens with the approved ones | Rework | One case. Makes a run slower |
-| 15 | RUN-51 | Let the runner delete the finished milestone | Stops | No run showed this fault |
-| 16 | RUN-36 | Add speed rules to `/write-tests` | Speed | Small change, gain unknown |
-| 17 | RUN-45 | Keep unused imports during edits | Speed | Seen in a probe only |
-| 18 | RUN-34 | Skip the tests after a failed static check | Speed | Test results come one run later |
-| 19 | RUN-43 | Put the rows of the milestone into the prompt | Speed | Risk: a session reads too little |
-| 20 | RUN-37 | Report slow tests against a time budget | Speed | The budget is not set |
-| 21 | RUN-46 | Run independent milestones in parallel | Speed | Large change |
+| 13 | RUN-52 | Compare the built screens with the approved ones | Rework | One case. Makes a run slower |
+| 14 | RUN-51 | Let the runner delete the finished milestone | Stops | No run showed this fault |
+| 15 | RUN-36 | Add speed rules to `/write-tests` | Speed | Small change, gain unknown |
+| 16 | RUN-45 | Keep unused imports during edits | Speed | Seen in a probe only |
+| 17 | RUN-34 | Skip the tests after a failed static check | Speed | Test results come one run later |
+| 18 | RUN-43 | Put the rows of the milestone into the prompt | Speed | Risk: a session reads too little |
+| 19 | RUN-37 | Report slow tests against a time budget | Speed | The budget is not set |
+| 20 | RUN-46 | Run independent milestones in parallel | Speed | Large change |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 22 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 23 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
-| 24 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
-| 25 | RUN-41 | Limit the last review to the repairs | Speed | Can miss faults |
+| 21 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 22 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
+| 23 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
+| 24 | RUN-41 | Limit the last review to the repairs | Speed | Can miss faults |
 
-The details of RUN-30 are in Part 1, "Open work". The details of the other ideas are in
-Part 2, "Details of the open ideas", in the same order. When an idea is new, approved, built or
-rejected, change this list in the same commit.
+The details of the ideas are in Part 2, "Details of the open ideas", in the same order. When an
+idea is new, approved, built or rejected, change this list in the same commit.
 
 ## About this file
 
@@ -101,15 +94,8 @@ All paths are below `skills/project-init/` unless they start with `tests/` or `d
 
 ### Open work
 
-The user approved two changes on December 1, 2026. RUN-29 is built (Built, row 67). RUN-30 is not
-built (`docs/status.md`, row 21).
-
-- **RUN-30: the runner checks only Python tests.** After a test session it runs ruff and mypy,
-  checks the reason of each new failure and runs the older tests, all for Python only. In a
-  project with JavaScript only, it checks just that `tests/` changed. Approved change: the runner
-  checks the JavaScript tests too. Each new test fails for a valid reason, and each older test
-  passes, also on the commit before the session (RUN-23). The build settles whether ESLint checks
-  the new tests there, as ruff does for Python.
+The user approved two changes on December 1, 2026: RUN-29 and RUN-30. Both are built (Built,
+rows 67 and 68).
 
 The user approved the build plan of USER-25 to USER-29 on November 28, 2026, and decided its
 open points the same day, one at a time. Their text and decisions are in the git history of this
@@ -193,6 +179,7 @@ The approved changes are built. Their first text is in the git history of this f
 | 65 | No edit of the project while the runner works (RUN-25): the runner writes its process ID to `.claude/logs/runner.lock` and deletes it when it stops; a Claude Code hook before each edit runs `check.py --before-edit`, which refuses the edit while that process lives, except for the runner's own sessions (`SHERPA_RUNNER`); `/sherpa` runs `check.py --runner` first | RUN-25, approved on November 29, 2026 |
 | 66 | The checks do not run the suite again on the same files (RUN-26): after a full pass with a test, `check.py` saves a hash of the tree that the tests saw (`git add -A` into a copy of the index, `git write-tree`), the Python version, `pip freeze` and `npm ls --all`; a later full run, such as the pre-commit hook, skips pytest and `node --test` when the hash is the same | RUN-26, approved on November 29, 2026, with the guard of the installed versions |
 | 67 | An edit of the docs does not run the suite again (RUN-29): the hash of RUN-26 leaves out `docs/`, so the commit of a build session that deleted its milestone from `docs/plan.md` after the checks skips the tests; an edit outside `docs/` still runs them | RUN-29, approved on December 1, 2026 |
+| 68 | The runner checks JavaScript tests too (RUN-30): after a test session, ESLint and Prettier check the JavaScript files of `tests/` that changed (in the project, after the copy back: neither one reads the imported code; tsc is left to `check.py`, because it reports each import of the missing code); each new `*.test.js` runs with node's JUnit report, and a failure is valid by the rules of a Python test (a wrong value, an error that `src/` raised, a missing file or export of an Owner module); the older `*.test.js` files must pass, also on the commit before the session (RUN-23) | RUN-30, approved on December 1, 2026 |
 
 One real run followed on November 21, 2026 (README, "Checked in real Claude Code sessions"). It
 proved the condition of the user's decision on rank 3: a `claude -p` session runs the built-in
@@ -284,8 +271,8 @@ hook and the waits for background commands took 59% of the runner time with the 
 unison M1 to M9, with a runner that reviews and repairs, repairs took about 40% of the time
 without the waits for the user, the build about 30%, and the runner's own checks about 15%
 (`docs/status.md`, Run metrics). Each idea waits for the user's approval. No gain of speed below
-is measured. The two faults of the same review are approved: RUN-29 and RUN-30 (Part 1, "Open
-work").
+is measured. The two faults of the same review are approved and built: RUN-29 and RUN-30 (Part 1,
+"Built", rows 67 and 68).
 
 First:
 
