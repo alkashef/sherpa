@@ -784,6 +784,25 @@ def test_a_session_that_did_not_finish_is_tried_again_with_the_reason(planned: S
     assert retry.index("A previous session worked on this milestone") < retry.index(reason)
 
 
+def test_a_probe_file_in_tests_is_deleted_before_a_retry(planned: Sandbox) -> None:
+    # RUN-65: in unison M13 a probe file in tests/ failed a build and its retry (151 minutes):
+    # the deny rules stopped the session from deleting it.
+    planned.env["FAKE_CLAUDE_STATE"] = "probe"
+    code, output = run_runner(planned, "--end", "1")
+    assert code == 0, output
+    assert kinds(planned) == ["test M1", "build M1", "build M1", "review M1"]
+    line = "[runner] Deleted tests/unit/probe_m1.py before the retry: no test session wrote it."
+    assert line in output
+    assert line in (planned.folder / ".claude" / "logs" / "M1.log").read_text("utf-8")
+    # The test of the test session stays and is merged; the ignored file stays too.
+    unit = planned.folder / "tests" / "unit"
+    assert not (unit / "probe_m1.py").exists()
+    assert (unit / "__pycache__" / "probe.pyc").is_file()
+    committed = planned.git("show", "--name-only", "--format=", "HEAD").splitlines()
+    assert "tests/unit/test_m1.py" in committed
+    assert "tests/unit/probe_m1.py" not in committed
+
+
 def test_a_test_fault_of_the_build_goes_to_a_test_session_then_the_build(
     planned: Sandbox,
 ) -> None:

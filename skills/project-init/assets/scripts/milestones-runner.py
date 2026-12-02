@@ -4226,7 +4226,44 @@ def run_claude_session(
     session: Session, running: Running, job: Job, resume: bool = False
 ) -> tuple[ClaudeRun, Verdict]:
     """Run a claude session of the milestone in the project, with its retries."""
-    return run_attempts(session, running, partial(claude_try, session, running.row, job), resume)
+    return run_attempts(session, running, partial(clean_try, session, running, job), resume)
+
+
+def clean_try(
+    session: Session, running: Running, job: Job, attempt: Attempt
+) -> tuple[ClaudeRun, Verdict]:
+    """Delete the probe files in tests/ before a retry, then run the try (RUN-65).
+
+    A build or repair session may not change tests/, and the deny rules can stop it from
+    deleting a probe file that it left there. The runner deletes each untracked file in tests/
+    that the snapshot of the test session does not hold, and adds a line for each to the log of
+    the try before.
+    """
+    deleted = delete_probes(session.paths.root, running.saved) if attempt.number > 1 else []
+    if deleted:
+        note = "before the retry: no test session wrote it."
+        lines = [f"[runner] Deleted {name} {note}" for name in deleted]
+        log = session.paths.log_dir / log_file_name(running.row, job.kind, attempt.number - 1)
+        with log.open("a", encoding="utf-8") as out:
+            out.writelines(f"{line}\n" for line in lines)
+        for line in lines:
+            session.console.say(line, "yellow")
+    return claude_try(session, running.row, job, attempt)
+
+
+def delete_probes(root: Path, saved: SavedTests | None) -> list[str]:
+    """Delete the untracked files in tests/ that the snapshot does not hold; return their paths.
+
+    A file that git ignores stays, and so does each file of the snapshot. Without a snapshot,
+    nothing is deleted.
+    """
+    if saved is None:
+        return []
+    listed = _git(root, "ls-files", "--others", "--exclude-standard", "--", "tests")
+    probes = [name for name in _output_lines(listed.stdout) if name not in saved.hashes]
+    for name in probes:
+        (root / name).unlink(missing_ok=True)
+    return probes
 
 
 def run_test_session(session: Session, running: Running, resume: bool) -> tuple[ClaudeRun, Verdict]:

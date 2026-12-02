@@ -37,6 +37,8 @@ test session works in the folder of the test writer, which has no git.
     "wrong-test-clean" as "wrong-test", but the first rebuild session commits `M<n>: test
                      repairs` before its `BLOCKED:` line, so the tree is clean (RUN-69)
     "retry"          the first build session of a milestone does nothing; a later one finishes it
+    "probe"          as "retry", but the first build session leaves a probe file in tests/unit/
+                     and an ignored file in tests/unit/__pycache__/ (RUN-65)
     "test-fault"     the first build session of a milestone writes the code, reports a TESTFAULT
                      line and commits nothing; the test-fault session adds a second test; a
                      later build session finishes the milestone
@@ -396,10 +398,20 @@ def reports_test_fault(call: Call) -> bool:
     return True
 
 
+def leaves_probe(call: Call) -> bool:
+    """In the state "probe", let the first build leave a probe file and an ignored file only."""
+    if call.state != "probe" or call.earlier > 0:
+        return False
+    Path(f"tests/unit/probe_m{call.number}.py").write_text("print('probe')\n", encoding="utf-8")
+    Path("tests/unit/__pycache__").mkdir(exist_ok=True)
+    Path("tests/unit/__pycache__/probe.pyc").write_bytes(b"\x00")
+    return True
+
+
 def act_build(call: Call) -> int:
     """Do the build session: the code, the plan, and what the state adds; commit, do not push."""
     number = call.number
-    if call.state == "retry" and call.earlier == 0:
+    if (call.state == "retry" and call.earlier == 0) or leaves_probe(call):
         return 0
     if reports_test_fault(call):
         return 0

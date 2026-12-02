@@ -84,7 +84,7 @@ The runner stops at a `blocked` row, at a milestone that becomes blocked (and pr
 question), at a human test that the user does not confirm, or at a milestone that did not finish
 (its row is still in the table, git is not clean, or a check of the runner failed) after its
 retries. A session that did not finish is tried again in a new session (`--retries`, default 1)
-that continues from the changes the first one left and gets the reason for the failure. A session
+that continues from the changes the first one left and gets the reason for the failure. Before a build or repair session runs again, the runner deletes the probe files in `tests/`: each untracked file that the test session did not write. The log names each one. A session
 that runs over `--timeout-minutes` (default 90) counts as not finished: the runner stops it with every process that it started. A command of the runner's own checks that runs over 30 minutes, such as a test that hangs, is stopped the same way, and the run stops. A try that ends with an API error (the network or the AI provider is down) runs again without counting as a retry, after 1, 5 and 15 minutes; after that it counts as usual. After the last try the
 runner stops. `--resume` starts the next run on that dirty tree and continues from it. After you
 approve and commit, run it again: it continues with the approved milestone, from the work that its
