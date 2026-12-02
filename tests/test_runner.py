@@ -2162,6 +2162,33 @@ def test_an_approved_wrong_test_goes_to_a_test_session_then_the_build(planned: S
     assert branches(planned) == ["main"]
 
 
+@pytest.mark.parametrize(
+    ("decision", "after"),
+    [
+        ("Keep the test.", ["retest M1", "review M1"]),
+        ("Add the sign test.", ["retest M1", "rebuild M1", "review M1"]),
+    ],
+)
+def test_an_approved_block_with_a_clean_tree_goes_to_a_test_session(
+    planned: Sandbox, decision: str, after: list[str]
+) -> None:
+    # RUN-69: in unison M16 a rebuild blocked with a clean tree, so the branch held the build
+    # commit and no partial work. After the approval the runner skipped the test session.
+    planned.env["FAKE_CLAUDE_STATE"] = "wrong-test-clean"
+    run_runner(planned, "--end", "1")
+    assert subjects(planned, "-2", "milestone/M1") == ["M1: test repairs", "M1: First"]
+    approve_review_block(planned, decision)
+    code, output = run_runner(planned, "--end", "1")
+    assert code == 0, output
+    # The decision went to a test session; a changed test went to a rebuild, then the review.
+    assert kinds(planned)[5:] == after
+    assert f"The decision:\n{decision}\nRules:" in sessions(planned)[5]["prompt"]
+    changed = "test_m1_value_is_positive" in planned.git("show", "HEAD:tests/unit/test_m1.py")
+    assert changed == (decision == "Add the sign test.")
+    assert planned.git("status", "--porcelain") == ""
+    assert branches(planned) == ["main"]
+
+
 def test_a_repair_or_rebuild_session_reports_a_wrong_test_as_a_blocked_line(built: Path) -> None:
     runner = load_runner(built)
     row = runner.Row(3, "Login", "sonnet", "low", "open")

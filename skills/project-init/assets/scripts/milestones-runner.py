@@ -4231,6 +4231,24 @@ def built_verdict(session: Session, running: Running) -> Verdict:
     return work_verdict(session, running, SESSION_BUILD)
 
 
+def built_sessions(session: Session, running: Running) -> tuple[ClaudeRun, Verdict]:
+    """Judge the build commit that an earlier run left, after the retest of an approval (RUN-69).
+
+    When the user approved a block by a session, a test session gets the decision first, as for
+    partial work. When it changes a test, a rebuild session makes the tests pass and commits
+    `M<n>: test repairs`. Then the review goes on as usual.
+    """
+    verdict = built_verdict(session, running)
+    if verdict.outcome != OUTCOME_DONE or not running.retest:
+        return ClaudeRun([], 0), verdict
+    run, verdict = retest(session, running)
+    if verdict.outcome != OUTCOME_DONE or not changed_test_files(session.paths.root, "HEAD"):
+        return run, verdict
+    run, verdict = run_claude_session(session, running, rebuild_job(session, running))
+    running.decisions += len(decision_lines(run.lines))
+    return run, verdict
+
+
 def run_sessions(session: Session, running: Running, entry: str) -> tuple[ClaudeRun, Verdict]:
     """Run the test session, then the build session, as the entry of the milestone needs.
 
@@ -4238,11 +4256,11 @@ def run_sessions(session: Session, running: Running, entry: str) -> tuple[Claude
         session: The run.
         running: The milestone. Its `saved`, `block` and `decisions` are filled in.
         entry: ENTRY_FRESH runs both sessions. ENTRY_RESUME skips the test session when the
-            hashes file of the milestone exists. ENTRY_BUILT runs no session: the build commit
-            exists, and only the runner's own checks judge it.
+            hashes file of the milestone exists. ENTRY_BUILT: the build commit exists, so only
+            the retest of an approval runs, and a rebuild when it changes a test (built_sessions).
 
     Returns:
-        The run of the last session (an empty run for ENTRY_BUILT), and its verdict.
+        The run of the last session (an empty run when none ran), and its verdict.
     """
     paths, row = session.paths, running.row
     resume = entry != ENTRY_FRESH
@@ -4250,7 +4268,7 @@ def run_sessions(session: Session, running: Running, entry: str) -> tuple[Claude
     if running.saved is not None:
         running.block = list(running.saved.block)
     if entry == ENTRY_BUILT:
-        return ClaudeRun([], 0), built_verdict(session, running)
+        return built_sessions(session, running)
     build_resumes = running.saved is not None
     run, verdict = tests_before_build(session, running, resume)
     if verdict.outcome != OUTCOME_DONE:

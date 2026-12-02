@@ -34,6 +34,8 @@ test session works in the folder of the test writer, which has no git.
     "wrong-test"     as "review-tests", but the first rebuild session finds the new test wrong:
                      it changes the code, commits nothing, and reports a `BLOCKED:` line; the
                      retest session after the approval changes nothing
+    "wrong-test-clean" as "wrong-test", but the first rebuild session commits `M<n>: test
+                     repairs` before its `BLOCKED:` line, so the tree is clean (RUN-69)
     "retry"          the first build session of a milestone does nothing; a later one finishes it
     "test-fault"     the first build session of a milestone writes the code, reports a TESTFAULT
                      line and commits nothing; the test-fault session adds a second test; a
@@ -267,6 +269,14 @@ def add_second_test(number: int) -> None:
         test.write("    assert isinstance(value(), int)\n")
 
 
+def add_sign_test(number: int) -> None:
+    """Add a test that the value of src/m<n>.py is positive to the test file of the milestone."""
+    newline = "\r\n" if b"\r\n" in test_path(number).read_bytes() else "\n"
+    with test_path(number).open("a", encoding="utf-8", newline=newline) as test:
+        test.write(f"\n\ndef test_m{number}_value_is_positive() -> None:\n")
+        test.write("    assert value() > 0\n")
+
+
 def weaken_test(number: int) -> None:
     """Change the test of a milestone, as a session that may not do so."""
     weaker = test_path(number).read_text("utf-8").replace("==", ">=")
@@ -309,9 +319,12 @@ def act_review_tests(call: Call) -> int:
 
 
 def act_retest(call: Call) -> int:
-    """Do the test session with the user's decision: add a second test only when it says so."""
+    """Do the test session with the user's decision: add a test only when it says so."""
     if "Add the type test" in call.prompt:
         add_second_test(call.number)
+        sys.stdout.write(f"CHANGED: tests/unit/test_m{call.number}.py\n")
+    elif "Add the sign test" in call.prompt:
+        add_sign_test(call.number)
         sys.stdout.write(f"CHANGED: tests/unit/test_m{call.number}.py\n")
     else:
         sys.stdout.write("NO CHANGE\n")
@@ -331,8 +344,16 @@ def act_test_fault(call: Call) -> int:
 def act_rebuild(call: Call) -> int:
     """Do the build session after the review-tests session: commit the changed tests.
 
-    In the state "wrong-test", the first rebuild finds the new test wrong and blocks.
+    In the state "wrong-test", the first rebuild finds the new test wrong and blocks. In the state
+    "wrong-test-clean", it commits first, so it blocks with a clean tree.
     """
+    if call.state == "wrong-test-clean" and call.earlier == 0:
+        code = commit(f"M{call.number}: test repairs")
+        sys.stdout.write(
+            f"BLOCKED: tests/unit/test_m{call.number}.py | the sign is not checked | "
+            "Add the sign test?\n"
+        )
+        return code
     if call.state == "wrong-test" and call.earlier == 0:
         write_code(call.number, note=", half rebuilt")
         sys.stdout.write(
@@ -403,7 +424,7 @@ def reported_findings(call: Call) -> list[str]:
     findings = [line.replace("<n>", str(call.number)) for line in FINDINGS]
     if call.state == "rejected":
         return findings
-    if call.state in ("review-tests", "wrong-test"):
+    if call.state in ("review-tests", "wrong-test", "wrong-test-clean"):
         return [TEST_FINDING.replace("<n>", str(call.number))] if call.earlier == 0 else []
     if call.state in ("blocking", "blocking-repair"):
         return [HIGH_FINDING.replace("<n>", str(call.number))]

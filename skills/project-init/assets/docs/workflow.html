@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="d7464ddda1adc9f1af04d78c5b4d8fa9c6d4b8a4c2b83862e6d6a1fbd59709a2">
+<meta name="workflow-md-sha256" content="19cf8d5e486f355784e8f5454053c4d927c11973d446db99622a18c6df855c4f">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -1008,7 +1008,7 @@
             'Adds an Approval entry.',
             'Sets the status to approved.',
             'Commits.',
-            'Runs the runner again. When a session made the block, a test session gets the decision first, and it changes a test only when the decision says so. Then the milestone continues from its partial work.'
+            'Runs the runner again. When a session made the block, a test session gets the decision first, and it changes a test only when the decision says so. Then the milestone continues from its partial work. If the branch holds the build commit, a changed test goes to a build session. That session makes the tests pass and commits as `M&lt;n&gt;: test repairs`.'
           ]),
           p('The approval permits exactly what it says.')],
         ['After the last milestone',
