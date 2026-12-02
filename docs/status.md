@@ -39,8 +39,8 @@ Last update: December 2, 2026. The section after the table says what each step i
 | 20 | RUN-29 | `opus`, medium | done |
 | 21 | RUN-30 | `opus`, high | done |
 | 22 | E1 | `opus`, high | done |
-| 23 | E2 | `opus`, medium | doing |
-| 24 | E3 | `sonnet`, low | - |
+| 23 | E2 | `opus`, medium | done |
+| 24 | E3 | `sonnet`, low | done |
 
 ## What each step is, and why it is in its place
 
@@ -134,8 +134,8 @@ Fewer stops of a run, and tests that are checked in each project. The runner che
 
 ### 23. E2
 
-Last README pass. After E1, and after every row of the paths table is closed.
+Last README pass. After E1, and after every row of the paths table is closed. Done on December 2, 2026: the user accepted the README.
 
 ### 24. E3
 
-Release tag. Last.
+Release tag. Last. Done on December 2, 2026: `v2026.12.02`, with its release notes on GitHub.

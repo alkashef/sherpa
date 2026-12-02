@@ -9,6 +9,10 @@ commits, creates a GitHub repository, and pushes.
 
 This repository is the skill's source. Everything the skill needs is inside `skills/project-init/`.
 
+**Version:** 2026.12.02, with version 5 of the workflow (`docs/v5/`). The release notes say what ran
+in real Claude Code sessions and what only the suite checks:
+[v2026.12.02](https://github.com/alkashef/sherpa/releases/tag/v2026.12.02).
+
 ## Contents
 
 - [Objectives](#objectives)

@@ -363,7 +363,7 @@ effort `medium` unless the step says otherwise.
     sections of the report did not change. Open ideas (RUN-31 to RUN-67, USER-30 to USER-32)
     are not in it.
   - Done in commit: "docs/v5: the report, the presentation and the demo of version 5 (E1)"
-- [ ] **E2. A last pass of the README.** The objectives table, "What a new project gets", and
+- [x] **E2. A last pass of the README.** The objectives table, "What a new project gets", and
   the record of the real runs agree with the code. The section "Paths that no real session ran" of
   this file has no open row.
   - Done when: the user read the README and accepted it.
@@ -374,11 +374,14 @@ effort `medium` unless the step says otherwise.
     approval, the human test, no edit during a run; the old "Human checks" are gone), the time of
     the suite, the tests of the newer checks and runner paths, and the real run of B3. The paths
     table has a new row, RUN-20 to RUN-30 in a long real run, which the user accepted as
-    suite-only the same day. Waits for the user's reading.
-  - Done in commit: ____
-- [ ] **E3. Release sherpa.** Needs approval of the version scheme. Recommendation: the date as
+    suite-only the same day. The user read the README and accepted it on December 2, 2026.
+  - Done in commit: "README agrees with the code (E2, before the user's reading)"
+- [x] **E3. Release sherpa.** Needs approval of the version scheme. Recommendation: the date as
   the version, as `release.py` does for a project (USER-10). Tag the commit, write release notes
   that name what ran in real sessions and what is suite-only, and push the tag.
   - Done when: the tag is on GitHub and the README names the version.
   - Estimate: 30 minutes.
-  - Version: ____ Tag pushed on: ____
+  - Record: the user chose the date as the version on December 2, 2026. The release notes are on
+    the GitHub release of the tag: what ran in real sessions, what only the suite checks, and what
+    is open. The README names the version and links the notes.
+  - Version: 2026.12.02 Tag pushed on: December 2, 2026 (`v2026.12.02`)
