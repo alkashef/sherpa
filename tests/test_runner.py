@@ -275,7 +275,7 @@ def test_repair_prompt_gives_the_findings_and_the_rules(built: Path) -> None:
     assert "`M3: review repairs`; do not push" in prompt
 
 
-def test_the_sessions_that_commit_run_the_checks_in_the_background(built: Path) -> None:
+def test_the_sessions_that_commit_run_the_full_checks_once_in_the_background(built: Path) -> None:
     # RUN-56: in a real run, a check in the foreground reached the 10-minute limit of a tool call,
     # and the waits, polls and kills that followed cost about 54 minutes.
     runner = load_runner(built)
@@ -287,6 +287,9 @@ def test_the_sessions_that_commit_run_the_checks_in_the_background(built: Path) 
     ):
         assert "`git commit` in the background (run_in_background)" in prompt
         assert "never kill them, and never wait on a process name;" in prompt
+        # RUN-32: in real runs, one session ran the full checks up to 8 times.
+        assert "run only the test files of this milestone and the tests that failed" in prompt
+        assert "run `python scripts/check.py` one time, before the commit" in prompt
     assert "run_in_background" not in runner.review_prompt(row, "main")
 
 

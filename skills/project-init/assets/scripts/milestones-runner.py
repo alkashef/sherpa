@@ -1094,6 +1094,12 @@ BACKGROUND_RULE: Final = (
     "wait for the notification that each one ended: never kill them, and never wait on a "
     "process name;"
 )
+# RUN-32: in real runs, one session ran the full checks up to 8 times, and 14 sessions ran 23.
+FOCUSED_TESTS_RULE: Final = (
+    "While you work, run only the test files of this milestone and the tests that failed "
+    "(`python -m pytest <file or test>`), and run `python scripts/check.py` one time, before "
+    "the commit: the commit hook runs the full checks again;"
+)
 # RUN-54: the runner writes the rows of docs/bugs.md for a run, so a session leaves the file alone.
 TIMED_WARNING_RULE: Final = (
     "A `WARN:` line of check.py for a timed test is not a failure and not yours: the runner "
@@ -1144,6 +1150,7 @@ BUILD_RULES: Final = (
     "can write a file in another encoding than UTF-8.",
     PROBE_RULE,
     BACKGROUND_RULE,
+    FOCUSED_TESTS_RULE,
     TIMED_WARNING_RULE,
     "(l) end with the report in CLAUDE.md 'Communication and reporting'. In it, write each",
     "decision of (i) as its own line: `DECISION: <what> | <why> | <DEC-NNN or none>`.",
@@ -1281,6 +1288,7 @@ REBUILD_RULES: Final = (
     "(e) write and change files with the Edit and Write tools, not through the shell.",
     PROBE_RULE,
     BACKGROUND_RULE,
+    FOCUSED_TESTS_RULE,
     TIMED_WARNING_RULE,
     WRONG_TEST_RULE.replace("<x>", "f"),
 )
@@ -1326,6 +1334,7 @@ REPAIR_RULES: Final = (
     "(j) write and change files with the Edit and Write tools, not through the shell.",
     PROBE_RULE,
     BACKGROUND_RULE,
+    FOCUSED_TESTS_RULE,
     TIMED_WARNING_RULE,
     WRONG_TEST_RULE.replace("<x>", "k"),
 )
