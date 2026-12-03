@@ -49,21 +49,22 @@ which is now approved.
 | --- | --- | --- | --- | --- |
 | 7 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
 | 8 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
-| 9 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
-| 10 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
-| 11 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
-| 12 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
-| 13 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
-| 14 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
-| 15 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
-| 16 | RUN-73 | Write the tests and the code at the same time | Speed | No case. Gain about 3% of the runner time. Risk: more rebuilds |
+| 9 | RUN-74 | Skip the runner's run of the written tests after a failed static check | Speed | One case: unison M12. Costs a round of repair: the writer gets only one |
+| 10 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
+| 11 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
+| 12 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
+| 13 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
+| 14 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
+| 15 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
+| 16 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
+| 17 | RUN-73 | Write the tests and the code at the same time | Speed | No case. Gain about 3% of the runner time. Risk: more rebuilds |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 17 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 18 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay. Waits for the count of RUN-38 |
+| 18 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 19 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay. Waits for the count of RUN-38 |
 
 The details of the ideas are in "Details of the open ideas", below, in the same order.
 
@@ -78,7 +79,7 @@ The details of the ideas are in "Details of the open ideas", below, in the same 
   user approves it, its repair gets one commit, with a test. A repair that changes the workflow
   says so in its idea. The last real run, B3 (unison), ended on December 2, 2026, at the third
   block of M16. Its last fault is RUN-69.
-- The next IDs are RUN-74 and USER-37.
+- The next IDs are RUN-75 and USER-37.
 - All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
 ## Details of the open ideas
@@ -184,6 +185,13 @@ Later:
   flake under load, because it passed alone, and the sherpa suite ran on the same machine. After
   the next change of the code, the same test failed from a real race (RUN-71, approved). A second
   run of the failed test would have hidden that race.
+- **RUN-74: the runner runs the written tests after a failed static check.** The rest of
+  RUN-34, which `check.py` now does (December 3, 2026). In unison M12, mypy found 3 type errors in
+  about one minute, but the tests still ran, and the check of the runner reported after 17.1
+  minutes. Cost: the writer gets one round of repair. If the first check skips the tests, the
+  writer repairs only the static problems, a test problem first shows in the second check, and
+  the try fails. Ways: skip only in the last check, or give one more round of repair after a
+  skip. Wait for the trial runs (USER-36) to show how often a written test fails a static check.
 - **RUN-58: a requirement that stays can lose its last test.** In pinkman, R28 withdrew 155
   requirements, found by one word. VIE-130 used another word, so it stayed, and M301 deleted its
   last test. The review saw it, and the user got one more question and a spec commit. Proposal:

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="80686033407419b2dc8fe78734919607c2e12a2e59fefd1289781f21f30b0cec">
+<meta name="workflow-md-sha256" content="6d9b971c16dc1cb2f04667fdfd6c886d1797ddbebf50083e5091e1bd3c5b3e8c">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -881,6 +881,7 @@
             'Plain docs: `README.md`, `CLAUDE.md` and `docs/*.md` are in Simplified Technical English (at most 2.5 marks for each 100 words), and no sentence of 12 words or more is in two of them. That last check leaves out `CLAUDE.md`, which repeats the purpose of `README.md` on purpose.'
           ]),
           p('`check.py` prints one line for each check: passed, failed or skipped, with the reason for a skip. Code in `src/` with no test fails.'),
+          p('The static checks run first. When ruff, mypy, ESLint or tsc fails, the tests do not run: a type error shows in about a minute, and the tests can take many more. The line of each test check names the failed check, so that nobody reads it as a pass.'),
           p('After a full pass with tests, `check.py` saves a hash of the files that the tests saw and of the installed packages. The files under `docs/` are not in the hash. A later run skips the tests when the hash is the same, so a commit does not run the suite again on the same files.'),
           p('pytest runs in two passes: first the tests without the marker `timed`, with coverage, in parallel processes (`test_processes` of `config/sherpa.json`, 4 by default), then the timed tests, in one process. A timed test that fails is a WARN line, not a failure: it is a known bug in `docs/bugs.md`, for a fix milestone. In a chat, the AI adds its row in the same commit. In a run, the runner adds it.'),
           p('Each full run adds a row to `.claude/logs/checks.csv`: its start, its seconds, its result, its caller (the commit hook, the runner or a session) and the seconds of each check that takes time. The human reads it to compare runs.')],

@@ -23,6 +23,10 @@ JavaScript, CSS or HTML, Stylelint once `src/` holds CSS, `node --test` once `te
 `*.test.js`. Module boundaries, with one line for the two stacks, once the design has rows for
 it.
 
+The static checks run first. When ruff check, mypy, ESLint or tsc fails, pytest and `node --test`
+do not run, and their lines say `skipped` with the failed check, such as `skipped  pytest (a
+static check failed: mypy)` (RUN-34). Code with no test still fails.
+
 Code with no test fails. The pytest check fails when `src/` holds Python code and `tests/` holds
 no `test_*.py`. A Python file is code when it holds a statement other than a docstring, so a new
 project with an empty package file can still commit. The `node --test` check fails when `src/`
@@ -159,6 +163,9 @@ LOGS = Path(".claude") / "logs"  # the folder of the logs, which git ignores
 TESTED = LOGS / "tested.txt"  # the hash of the last full pass with tests
 TESTED_SKIP = "passed on these files and versions"
 TEST_CHECKS = ("pytest", "node --test")
+# RUN-34: when one of these fails, the tests of both stacks do not run.
+STATIC_CHECKS = ("ruff check", "mypy", "eslint", "tsc")
+STATIC_SKIP = "a static check failed: "
 # RUN-54: the two passes of pytest. The runner takes them from here, so that the two stay the same.
 TIMED_MARKER = "timed"
 UNTIMED_PASS = ("-m", f"not {TIMED_MARKER}")
@@ -809,15 +816,17 @@ def save_tested(results: list[Result]) -> None:
         (ROOT / TESTED).write_text(before + "\n", encoding="utf-8")
 
 
-def python_results() -> list[Result]:
-    """Return the result of each Python check, or no result for a project with no `ruff.toml`."""
+def static_skip(results: list[Result]) -> str:
+    """Return why the tests do not run: the static checks that failed, or '' (RUN-34)."""
+    failed = [r.name for r in results if r.name in STATIC_CHECKS and r.state == FAIL]
+    return STATIC_SKIP + ", ".join(failed) if failed else ""
+
+
+def python_static_results() -> list[Result]:
+    """Return the result of each Python check that runs no test, or none with no `ruff.toml`."""
     if not (ROOT / "ruff.toml").is_file():
         return []
     files = source_files()
-    coverage = ["--cov=src", "--cov-branch", "--cov-fail-under=80"]
-    code = "Python" if any(is_code(path) for path in files) else ""
-    untimed = python_tool("pytest", "-q", *coverage, *untimed_pass())
-    tests = tests_result("pytest", untimed, "test_*.py", code)
     return [
         command_result("ruff check", python_tool("ruff", "check", ".")),
         command_result("ruff format", python_tool("ruff", "format", "--check", ".")),
@@ -825,9 +834,23 @@ def python_results() -> list[Result]:
         one_class_result(),
         boundaries_result(),
         marker_result(),
-        tests,
-        timed_result(tests),
     ]
+
+
+def python_test_results(skip: str) -> list[Result]:
+    """Return the results of the two passes of pytest, or two skips when `skip` gives a reason.
+
+    The skip needs a test to skip: code with no test still fails.
+    """
+    if not (ROOT / "ruff.toml").is_file():
+        return []
+    if skip and has_tests("test_*.py"):
+        return [Result("pytest", SKIP, skip), Result(TIMED_CHECK, SKIP, skip)]
+    coverage = ["--cov=src", "--cov-branch", "--cov-fail-under=80"]
+    code = "Python" if any(is_code(path) for path in source_files()) else ""
+    untimed = python_tool("pytest", "-q", *coverage, *untimed_pass())
+    tests = tests_result("pytest", untimed, "test_*.py", code)
+    return [tests, timed_result(tests)]
 
 
 def npm_command(script: str) -> list[str]:
@@ -847,14 +870,13 @@ def lint_skip() -> str:
     return "" if has_files(["src", "tests"], JS_SUFFIXES) else "no JavaScript in src/ or tests/"
 
 
-def web_results() -> list[Result]:
-    """Return the result of each web check, or no result for a project with no `package.json`."""
+def web_static_results() -> list[Result]:
+    """Return the result of each web check that runs no test, or none with no `package.json`."""
     if not (ROOT / "package.json").is_file():
         return []
     lint = lint_skip()
     web = has_files(["src", "tests"], WEB_SUFFIXES)
     css = has_files(["src"], {".css"})
-    code = "JavaScript" if has_files(["src"], JS_SUFFIXES) else ""
     # A project with Python already has the line of the module boundaries.
     boundary = [] if (ROOT / "ruff.toml").is_file() else [boundaries_result()]
     return [
@@ -863,8 +885,32 @@ def web_results() -> list[Result]:
         npm_result("prettier", "format:check", "" if web else NO_WEB),
         npm_result("stylelint", "lint:css", "" if css else "no CSS in src/"),
         *boundary,
-        tests_result("node --test", npm_command("test"), "*.test.js", code),
     ]
+
+
+def web_test_results(skip: str) -> list[Result]:
+    """Return the result of `node --test`, or a skip when `skip` gives a reason and a test exists.
+
+    Code with no test still fails.
+    """
+    if not (ROOT / "package.json").is_file():
+        return []
+    if skip and has_tests("*.test.js"):
+        return [Result("node --test", SKIP, skip)]
+    code = "JavaScript" if has_files(["src"], JS_SUFFIXES) else ""
+    return [tests_result("node --test", npm_command("test"), "*.test.js", code)]
+
+
+def stack_results() -> list[Result]:
+    """Return the results of both stacks: the static checks first, then the tests (RUN-34).
+
+    The tests of both stacks do not run when ruff, mypy, ESLint or tsc failed: a type error shows
+    in about a minute, and the tests can take many more. The skip line names the failed check, so
+    that nobody reads it as a pass.
+    """
+    python, web = python_static_results(), web_static_results()
+    skip = static_skip(python + web)
+    return [*python, *python_test_results(skip), *web, *web_test_results(skip)]
 
 
 def inventory_line(result: Result) -> str:
@@ -909,7 +955,7 @@ def check_all() -> int:
     A run with at least one check adds its row to .claude/logs/checks.csv (RUN-53).
     """
     started, clock = time.strftime("%Y-%m-%d %H:%M:%S"), time.monotonic()
-    results = python_results() + web_results()
+    results = stack_results()
     if results:
         results = [encoding_result(), docs_result(), *results]
     print_lines(results)

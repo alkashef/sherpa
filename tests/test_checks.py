@@ -327,6 +327,33 @@ def test_checks_run_the_tests_once_there_are_some(project: Sandbox) -> None:
     assert passed["eslint"] == ""  # a check that did not run has no seconds
 
 
+def test_the_tests_do_not_run_after_a_failed_static_check(project: Sandbox) -> None:
+    # RUN-34: a type error shows in about one minute; the tests would take many more.
+    write_tested_module(project.folder, 4)  # a test that fails, if it runs
+    typed = '"""Typed."""\n\nCOUNT: int = "one"\n'
+    (project.folder / "src" / "typed.py").write_text(typed, encoding="utf-8")
+    code, output = check(project.folder)
+    assert code == 2
+    assert "failed   mypy" in output
+    assert "skipped  pytest (a static check failed: mypy)" in output
+    assert "skipped  pytest timed (a static check failed: mypy)" in output
+    assert "test_add" not in output
+    (row,) = checks_log(project.folder)
+    assert row["pytest"] == ""
+
+
+def test_a_failed_web_static_check_skips_the_tests_of_both_stacks() -> None:
+    module = load_check()
+    results = [
+        module.Result("ruff check", module.PASS),
+        module.Result("eslint", module.FAIL, "`npm run lint` failed"),
+        module.Result("tsc", module.FAIL, "`npm run typecheck` failed"),
+        module.Result("prettier", module.FAIL, "`npm run format:check` failed"),
+    ]
+    assert module.static_skip(results) == "a static check failed: eslint, tsc"
+    assert module.static_skip(results[:1]) == ""
+
+
 def test_the_untimed_tests_run_in_the_processes_of_the_config(project: Sandbox) -> None:
     # RUN-31: with 4 processes, a full check of a real project went from 16 to 9 minutes.
     config = project.folder / "config" / "sherpa.json"
