@@ -42,29 +42,30 @@ which is now approved.
 | 4 | USER-33 | Compare the plugin skills that pinkman used with sherpa's | Quality | The user's question. Decide before RUN-57 |
 | 5 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
 | 6 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Scope not set: waits for the approved lighter rows and their measures |
+| 7 | USER-37 | Write the sherpa version into each new project | Quality | The user's request. Build it after the trial runs of USER-36, so that they run the tagged version |
 
 ### Later: one case or none, or no cost yet, so wait for more evidence
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 7 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
-| 8 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
-| 9 | RUN-74 | Skip the runner's run of the written tests after a failed static check | Speed | One case: unison M12. Costs a round of repair: the writer gets only one |
-| 10 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
-| 11 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
-| 12 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
-| 13 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
-| 14 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
-| 15 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
-| 16 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
-| 17 | RUN-73 | Write the tests and the code at the same time | Speed | No case. Gain about 3% of the runner time. Risk: more rebuilds |
+| 8 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
+| 9 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
+| 10 | RUN-74 | Skip the runner's run of the written tests after a failed static check | Speed | One case: unison M12. Costs a round of repair: the writer gets only one |
+| 11 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
+| 12 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
+| 13 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
+| 14 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
+| 15 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
+| 16 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
+| 17 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
+| 18 | RUN-73 | Write the tests and the code at the same time | Speed | No case. Gain about 3% of the runner time. Risk: more rebuilds |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 18 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 19 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay. Waits for the count of RUN-38 |
+| 19 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 20 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay. Waits for the count of RUN-38 |
 
 The details of the ideas are in "Details of the open ideas", below, in the same order.
 
@@ -79,7 +80,7 @@ The details of the ideas are in "Details of the open ideas", below, in the same 
   user approves it, its repair gets one commit, with a test. A repair that changes the workflow
   says so in its idea. The last real run, B3 (unison), ended on December 2, 2026, at the third
   block of M16. Its last fault is RUN-69.
-- The next IDs are RUN-75 and USER-37.
+- The next IDs are RUN-75 and USER-38.
 - All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
 ## Details of the open ideas
@@ -156,6 +157,15 @@ Next:
   On December 3, 2026, the user decided that it waits: first build the approved rows of `plan.md`
   that make a run lighter, then measure them (USER-35), then set the scope from that data. The
   user's suggestion of that day became RUN-73.
+- **USER-37: a new project does not show the sherpa version that made it.** The user's
+  request of December 3, 2026. To check the version of a trial project (USER-36), the user
+  can only look for a line of the newest change, such as `COVERAGE_LOG` in
+  `scripts/check.py`. That proves "this version or a later one", not the exact version.
+  Proposal: `/project-init` writes the tag or the commit of the skill into
+  `config/sherpa.json`, such as `"sherpa_version": "v2026.12.03"`, and the dashboard shows
+  it. Open: how the installed copy of the skill knows its version (a file that the copy
+  carries, written at the tag). Build it after the trial runs, so that they run the tagged
+  version.
 
 Later:
 
