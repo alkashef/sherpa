@@ -33,6 +33,9 @@ The decisions and findings of the runner come from the logs of the machine that 
 So does the table of the time and the tokens of each milestone on the Build page: from
 .claude/logs/timings.csv (one row for each run of a milestone) and .claude/logs/sessions.csv (one
 row for each session). Each time is its share of the milestone's total, with the time in brackets.
+Under it, the table of the measures (USER-35a) shows the value, the target and the trend of
+Autonomy, Cost and Simplicity over the milestones, with each value off its target in red, and a
+list gives each stop of a run with its cause.
 The Build page also shows the table of docs/bugs.md: the known bugs, such as a timed test that
 failed (RUN-54).
 Under the table, a list says what each column means.
@@ -63,7 +66,7 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -169,6 +172,27 @@ TIME_TERMS = (  # what each column of the table of time and tokens means
     ("Result", "how the last run of the milestone ended."),
 )
 SLACK_SECONDS = 2.0  # a session that starts this close to a run still belongs to it
+# USER-35a: the kinds of session that each measure of Simplicity counts.
+BUILD_TRIES = frozenset({"build", "rebuild"})
+TEST_ROUNDS = frozenset({"test", "test-fix", "review-tests", "retest", "test-fault"})
+REPAIRS = frozenset({"repair"})
+REVIEWS = frozenset({"review", "review-last"})
+SESSION_TYPES = ("Test", "Build", "Review", "Repair")  # the groups of SESSION_GROUPS
+STOPS = ("failed", "blocked")  # the results of timings.csv that stop a run
+ZERO, FALLING = "0", "falling"  # the targets that a value can be off
+SPARK_WIDTH, SPARK_HEIGHT, SPARK_PAD, SPARK_STEP = 240, 28, 5, 16  # pixels of a trend line
+MEASURE_TERMS = (  # what the table of the measures shows
+    ("Last", "the value of the last milestone that ran."),
+    (
+        "Trend",
+        "the value of each milestone, from the first to the last that ran. Hover over a "
+        "point for its milestone and its value.",
+    ),
+    (ZERO, "a value over 0 is off the target."),
+    (FALLING, "a value over the median of the milestones before it is off the target."),
+    ("none", "the value has no target: read its trend."),
+    ("Off target", "the value and its point are red, and the value says so."),
+)
 
 type Row = dict[str, str]  # the cells of a table row, by the header of each column
 
@@ -568,6 +592,38 @@ class MilestoneTime:
     sessions: int = 0
     tokens: int | None = None
     seconds: dict[str, float] = field(default_factory=lambda: dict.fromkeys(TIME_COLUMNS, 0.0))
+    stops: list[tuple[str, str]] = field(default_factory=list)  # the result and reason of each
+    kinds: dict[str, int] = field(default_factory=dict)  # the count of each kind of session
+    type_tokens: dict[str, int] = field(default_factory=dict)  # the tokens of each session type
+
+    def add_run(self, run: Row) -> None:
+        """Keep the model, the effort and the result of a run of timings.csv, and its stop."""
+        self.model, self.effort = run.get("model", ""), run.get("effort", "")
+        self.result = run.get("result", "")
+        if self.result in STOPS:
+            self.stops.append((self.result, run.get("reason") or ""))
+
+    def add_session(self, session: Row) -> float:
+        """Add a session of sessions.csv to its column, its kind and its tokens; return its time."""
+        seconds = number(session.get("seconds"))
+        kind = session.get("kind", "")
+        group = SESSION_GROUPS.get(kind, "Build")
+        self.seconds[group] += seconds
+        self.sessions += 1
+        self.kinds[kind] = self.kinds.get(kind, 0) + 1
+        if all(session.get(column) for column in TOKEN_COLUMNS):
+            tokens = sum(int(number(session.get(column))) for column in TOKEN_COLUMNS)
+            self.tokens = (self.tokens or 0) + tokens
+            self.type_tokens[group] = self.type_tokens.get(group, 0) + tokens
+        return seconds
+
+    def stop_count(self, result: str) -> int:
+        """Return the count of the runs of the milestone that ended with this result."""
+        return sum(1 for outcome, _ in self.stops if outcome == result)
+
+    def kind_count(self, kinds: frozenset[str]) -> int:
+        """Return the count of the sessions of these kinds."""
+        return sum(count for kind, count in self.kinds.items() if kind in kinds)
 
     def total(self) -> float:
         """Return the whole time of the milestone: runs, waits, and sessions outside a run."""
@@ -615,8 +671,7 @@ def add_runs(times: dict[str, MilestoneTime], runs: list[Row]) -> Windows:
         if start is None or not run.get("id"):
             continue
         item = times.setdefault(run["id"], MilestoneTime(run["id"]))
-        item.model, item.effort = run.get("model", ""), run.get("effort", "")
-        item.result = run.get("result", "")
+        item.add_run(run)
         seconds = number(run.get("seconds"))
         earlier = windows.setdefault(item.id, [])
         if earlier:
@@ -640,15 +695,10 @@ def add_sessions(
         if not identifier or start is None:
             continue
         item = times.setdefault(identifier, MilestoneTime(identifier))
-        seconds = number(session.get("seconds"))
-        item.seconds[SESSION_GROUPS.get(session.get("kind", ""), "Build")] += seconds
-        item.sessions += 1
+        seconds = item.add_session(session)
         runs = windows.get(identifier, [])
         if any(begin - SLACK_SECONDS <= start <= end for begin, end in runs):
             item.seconds[CHECKS] -= seconds
-        if all(session.get(column) for column in TOKEN_COLUMNS):
-            tokens = sum(int(number(session.get(column))) for column in TOKEN_COLUMNS)
-            item.tokens = (item.tokens or 0) + tokens
     for item in times.values():
         item.seconds[CHECKS] = max(0.0, item.seconds[CHECKS])
 
@@ -729,6 +779,180 @@ def time_table(times: list[MilestoneTime]) -> str:
             total.seconds[column] = sum(item.seconds[column] for item in times)
         rows.append(time_row(total))
     return table(RUN_HEADER, rows, "No milestone has run on this machine yet.")
+
+
+@dataclass(frozen=True)
+class Measure:
+    """One measure of the build page: its principle, its target, and how to read and show it.
+
+    target is ZERO, FALLING, or a text when the measure has no target that a value can be off.
+    """
+
+    name: str
+    principle: str
+    target: str
+    value: Callable[[MilestoneTime], float | None]
+    shown: Callable[[float], str]
+
+
+def count(value: float) -> str:
+    """Return a count, such as "3"."""
+    return str(round(value))
+
+
+def percent(value: float) -> str:
+    """Return a share, such as "42%"."""
+    return f"{round(100 * value)}%"
+
+
+def checks_share(item: MilestoneTime) -> float | None:
+    """Return the share of the runner's checks in the time of a milestone, or None with no time."""
+    total = item.total()
+    return item.seconds[CHECKS] / total if total > 0 else None
+
+
+def type_tokens(group: str) -> Callable[[MilestoneTime], float | None]:
+    """Return the reader of the tokens of one session type, None when none has token counts."""
+    return lambda item: item.type_tokens.get(group)
+
+
+def tokens_shown(value: float) -> str:
+    """Return a count of tokens, such as "14.3M"."""
+    return token_count(round(value))
+
+
+MEASURES = (  # USER-35a: Autonomy, Cost and Simplicity, from timings.csv and sessions.csv
+    Measure("Failed stops", "Autonomy", ZERO, lambda m: m.stop_count("failed"), count),
+    Measure(
+        "Blocked stops",
+        "Autonomy",
+        "none: a decision of the human",
+        lambda m: m.stop_count("blocked"),
+        count,
+    ),
+    Measure("Wait for the human", "Autonomy", "none", lambda m: m.seconds[WAITING], duration),
+    Measure("Time of the milestone", "Cost", "none", MilestoneTime.total, duration),
+    Measure("Tokens", "Cost", "none", lambda m: m.tokens, tokens_shown),
+    Measure("Share of the runner checks", "Cost", "none", checks_share, percent),
+    *(
+        Measure(
+            f"Tokens of the {group.lower()} sessions",
+            "Cost",
+            "none",
+            type_tokens(group),
+            tokens_shown,
+        )
+        for group in SESSION_TYPES
+    ),
+    Measure("Sessions", "Simplicity", FALLING, lambda m: m.sessions, count),
+    Measure("Build tries", "Simplicity", FALLING, lambda m: m.kind_count(BUILD_TRIES), count),
+    Measure("Test rounds", "Simplicity", FALLING, lambda m: m.kind_count(TEST_ROUNDS), count),
+    Measure("Repairs", "Simplicity", FALLING, lambda m: m.kind_count(REPAIRS), count),
+    Measure("Reviews", "Simplicity", FALLING, lambda m: m.kind_count(REVIEWS), count),
+)
+
+
+def off_target(target: str, values: list[float], index: int) -> bool:
+    """Tell whether the value at index is off its target, against the values before it."""
+    value = values[index]
+    if target == ZERO:
+        return value > 0
+    if target == FALLING and index > 0:
+        earlier = sorted(values[:index])
+        middle = len(earlier) // 2
+        median = (
+            earlier[middle] if len(earlier) % 2 else (earlier[middle - 1] + earlier[middle]) / 2
+        )
+        return value > median
+    return False
+
+
+type Point = tuple[str, float, bool]  # the milestone, its value, and whether it is off target
+
+
+def measure_points(measure: Measure, times: list[MilestoneTime]) -> list[Point]:
+    """Return the point of each milestone that has a value of the measure, in the order of runs."""
+    known = [(item.id, value) for item in times if (value := measure.value(item)) is not None]
+    values = [float(value) for _, value in known]
+    return [
+        (identifier, values[index], off_target(measure.target, values, index))
+        for index, (identifier, _) in enumerate(known)
+    ]
+
+
+def point_label(measure: Measure, point: Point) -> str:
+    """Return the text of one point, such as "milestone M3: 2 (off target)"."""
+    identifier, value, off = point
+    return f"milestone {identifier}: {measure.shown(value)}" + (" (off target)" if off else "")
+
+
+def spark_line(measure: Measure, points: list[Point]) -> str:
+    """Return the trend of a measure as a small SVG line, with a point for each milestone.
+
+    A point off its target is red. Each point has its milestone and its value as a tooltip.
+    """
+    width = min(SPARK_WIDTH, 2 * SPARK_PAD + SPARK_STEP * max(1, len(points) - 1))
+    values = [value for _, value, _ in points]
+    low, high = min(values), max(values)
+    step = (width - 2 * SPARK_PAD) / (len(points) - 1) if len(points) > 1 else 0.0
+    rise = SPARK_HEIGHT - 2 * SPARK_PAD
+    spots = [
+        (
+            SPARK_PAD + index * step if len(points) > 1 else width / 2,
+            SPARK_PAD + rise * (1 - (value - low) / (high - low) if high > low else 0.5),
+        )
+        for index, value in enumerate(values)
+    ]
+    line = " ".join(f"{x:.1f},{y:.1f}" for x, y in spots)
+    marks = "".join(
+        f"<circle class='point{' off' if point[2] else ''}' cx='{x:.1f}' cy='{y:.1f}' r='4'>"
+        f"<title>{escape(point_label(measure, point))}</title></circle>"
+        for point, (x, y) in zip(points, spots, strict=True)
+    )
+    series = ", ".join(f"milestone {i}: {measure.shown(v)}" for i, v, _ in points)
+    return (
+        f"<svg class='spark' width='{width:.0f}' height='{SPARK_HEIGHT}' role='img'>"
+        f"<title>{escape(measure.name)}: {escape(series)}</title>"
+        f"<polyline points='{line}'/>{marks}</svg>"
+    )
+
+
+def measure_row(measure: Measure, times: list[MilestoneTime]) -> str:
+    """Return the table row of one measure: its principle, its target, its last value, its trend."""
+    points = measure_points(measure, times)
+    if points:
+        last = points[-1]
+        style = " class='off'" if last[2] else ""
+        last_cell = f"<td{style}>{escape(point_label(measure, last))}</td>"
+        trend = f"<td>{spark_line(measure, points)}</td>"
+    else:
+        last_cell, trend = "<td>-</td>", "<td>-</td>"
+    cells = (measure.name, measure.principle, measure.target)
+    named_cells = "".join(f"<td>{escape(cell)}</td>" for cell in cells)
+    return f"<tr>{named_cells}{last_cell}{trend}</tr>"
+
+
+def measures_table(times: list[MilestoneTime]) -> str:
+    """Return the table of the measures of Autonomy, Cost and Simplicity (USER-35a)."""
+    if not times:
+        return quiet("No milestone has run on this machine yet.")
+    head = "".join(
+        f"<th>{name}</th>" for name in ("Measure", "Principle", "Target", "Last", "Trend")
+    )
+    body = "".join(measure_row(measure, times) for measure in MEASURES)
+    return (
+        f"<div class='wide'><table class='measures'><thead><tr>{head}</tr></thead>"
+        f"<tbody>{body}</tbody></table></div>"
+    )
+
+
+def stop_lines(times: list[MilestoneTime]) -> list[str]:
+    """Return each stop of a run, with its milestone, its result and its cause."""
+    return [
+        f"{named(item.id)}: {result}: {reason or 'no cause in the log'}"
+        for item in times
+        for result, reason in item.stops
+    ]
 
 
 def consistency_problems() -> list[str]:
@@ -1105,6 +1329,7 @@ def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
     ]
     rows, problems = plan_rows(), consistency_problems()
     decisions, findings = log_lines()
+    times = milestone_times()
     commits = milestone_commits(since_last_release=True)
     last = commits[0][1] if commits else "M<n>"
     uncommitted = run(["git", "status", "--porcelain", "--", "docs"]).stdout.strip()
@@ -1164,8 +1389,17 @@ def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
                 + plan_table
                 + "<h3>Time and tokens of each milestone</h3>"
                 + quiet("From .claude/logs/timings.csv and sessions.csv of this machine.")
-                + time_table(milestone_times())
+                + time_table(times)
                 + items((f"{term}: {meaning}" for term, meaning in TIME_TERMS), "")
+                + "<h3>Measures of each milestone</h3>"
+                + quiet(
+                    "From the same logs. Each measure shows its value, its target and its trend "
+                    "over the milestones, in the order of their runs."
+                )
+                + measures_table(times)
+                + items((f"{term}: {meaning}" for term, meaning in MEASURE_TERMS), "")
+                + "<h3>Stops and their causes</h3>"
+                + items(stop_lines(times), "No run stopped.")
                 + "<h3>Blocked milestones</h3>"
                 + items(blocked_milestones(), "No milestone is blocked.")
                 + "<h3>Known bugs in docs/bugs.md</h3>"
@@ -1408,6 +1642,10 @@ main { flex: 1 1 auto; min-width: 0; }
 .terms dd { margin: 0; }
 .terms ul { margin: 0; padding-left: 20px; }
 .wide { overflow-x: auto; }
+.measures td.off { color: #cf222e; font-weight: 600; }
+.spark polyline { fill: none; stroke: #59636e; stroke-width: 2; }
+.spark .point { fill: #59636e; stroke: #fff; stroke-width: 1; }
+.spark .point.off { fill: #cf222e; }
 table { border-collapse: collapse; width: 100%; margin: 8px 0 16px; }
 th, td { border: 1px solid #d1d9e0; padding: 4px 8px; text-align: left; vertical-align: top; }
 .screens { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));

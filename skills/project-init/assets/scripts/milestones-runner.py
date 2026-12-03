@@ -438,6 +438,7 @@ BAR_OPEN: Final = "░"
 MIN_TITLE_WIDTH: Final = 10
 STATUS_BLOCKED: Final = "blocked"  # in the Status column: the milestone waits for an approval
 OUTPUT_FORMAT: Final = ("--output-format", "json")  # the report and the tokens in one JSON object
+TIMINGS_HEADER: Final = ("id", "model", "effort", "start", "seconds", "result", "reason")
 SESSIONS_HEADER: Final = (
     "id",
     "kind",
@@ -484,7 +485,8 @@ class Row:
 class Result:
     """How one milestone of this run ended (outcome: done, failed or blocked).
 
-    findings counts the findings that the last review of the milestone kept.
+    findings counts the findings that the last review of the milestone kept. reason is the cause
+    of a stop, which the dashboard shows (USER-35a), or '' for a done milestone.
     """
 
     id: int
@@ -496,6 +498,7 @@ class Result:
     outcome: str
     decisions: int
     findings: int = 0
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -4070,14 +4073,30 @@ def stop_for(row: Row, verdict: Verdict, run: ClaudeRun) -> NoReturn:
     raise RunStoppedError(f"{milestone_at_start(row.id)} stopped: {verdict.reason}", [*tail, hint])
 
 
+def add_reason_column(path: Path) -> None:
+    """Give a timings.csv of an older runner the column `reason`, empty in each row it holds."""
+    with path.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.reader(handle))
+    if not rows or rows[0] == list(TIMINGS_HEADER):
+        return
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        csv.writer(handle).writerows([list(TIMINGS_HEADER), *([*row, ""] for row in rows[1:])])
+
+
 def append_timing(path: Path, result: Result) -> None:
-    """Append a row (ID, model, effort, start, seconds, result) to the CSV; new: a header first."""
+    """Append a row of TIMINGS_HEADER to the CSV; a new file gets the header first.
+
+    The reason keeps the first line of the cause of a stop (USER-35a).
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     is_new = not path.exists()
+    if not is_new:
+        add_reason_column(path)
+    reason = result.reason.strip().splitlines()[0] if result.reason.strip() else ""
     with path.open("a", encoding="utf-8", newline="") as handle:
         writer = csv.writer(handle)
         if is_new:
-            writer.writerow(["id", "model", "effort", "start", "seconds", "result"])
+            writer.writerow(TIMINGS_HEADER)
         writer.writerow(
             [
                 f"M{result.id}",
@@ -4086,6 +4105,7 @@ def append_timing(path: Path, result: Result) -> None:
                 result.started_at,
                 f"{result.seconds:.1f}",
                 result.outcome,
+                reason,
             ]
         )
 
@@ -4603,8 +4623,8 @@ def run_stages(session: Session, running: Running) -> tuple[ClaudeRun, Verdict]:
     return run, verdict
 
 
-def close_milestone(session: Session, running: Running, outcome: str) -> None:
-    """Record how the milestone ended, and draw the table with its row."""
+def close_milestone(session: Session, running: Running, verdict: Verdict) -> None:
+    """Record how the milestone ended, with the cause of a stop, and draw the table with its row."""
     row = running.row
     result = Result(
         row.id,
@@ -4613,9 +4633,10 @@ def close_milestone(session: Session, running: Running, outcome: str) -> None:
         row.effort,
         running.started_at,
         running.watch.elapsed(),
-        outcome,
+        verdict.outcome,
         running.decisions,
         running.findings,
+        "" if verdict.outcome == OUTCOME_DONE else verdict.reason,
     )
     session.state.running = None
     record_result(session, result)
@@ -4668,10 +4689,10 @@ def run_milestone(session: Session, row: Row) -> None:
     session.state.running = running
     try:
         run, verdict = run_stages(session, running)
-    except RunStoppedError:
-        close_milestone(session, running, OUTCOME_FAILED)
+    except RunStoppedError as stop:
+        close_milestone(session, running, Verdict(OUTCOME_FAILED, stop.message))
         raise
-    close_milestone(session, running, verdict.outcome)
+    close_milestone(session, running, verdict)
     finish_milestone(session, running, run, verdict)
 
 

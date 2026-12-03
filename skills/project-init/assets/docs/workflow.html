@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="6d9b971c16dc1cb2f04667fdfd6c886d1797ddbebf50083e5091e1bd3c5b3e8c">
+<meta name="workflow-md-sha256" content="bcf6edff016904875f2493091fc9890e59fe9ec82eea4443ee94d227984d2a68">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -476,6 +476,7 @@
             'A left panel that folds: the project, Refresh, and the stages of the version, with the stage of the user marked',
             'Each stage opens its page: the spec review and the design review (the text of the docs, copied with no summary), the plan, the build (blocked milestones, decisions and findings) and the release',
             'The build page also has a table of each milestone that ran: its sessions, its tokens, and the share of its time in the order of a run (tests, build, reviews, repairs), the checks of the runner, and the wait for the human, from `.claude/logs/timings.csv` and `sessions.csv`. A list under it says what each column means',
+            'Under that table, a table of measures shows the value, the target and the trend of each measure over the milestones: Autonomy (the failed stops, target 0, the blocked stops and the wait for the human), Cost (the time, the tokens, the share of the checks of the runner, and the tokens of each session type) and Simplicity (the sessions, build tries, test rounds, repairs and reviews, target falling). A value off its target is red, and a list gives each stop with its cause.',
             'Links: the unapproved ideas, the project (the trace of each requirement and a map of the code), the older versions, and the spec, the design and the plan in a new tab'
           ]),
           p('A review stage opens with a second panel that lists its parts. Refresh reads the files again and puts the new content in place. Outside the reviews, the page names an ID with its kind and its file, such as "requirement PAY-001 in spec.md".')],

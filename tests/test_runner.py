@@ -507,6 +507,32 @@ def test_a_block_entry_is_read_with_its_continuation_lines(built: Path) -> None:
     assert runner.block_entry(["- **Human test:**", "", "- **Gate:** x"], "Human test") == []
 
 
+def test_timings_keep_the_reason_of_a_stop(built: Path, tmp_path: Path) -> None:
+    # USER-35a: the dashboard shows each stop with its cause.
+    runner = load_runner(built)
+    path = tmp_path / "timings.csv"
+    stop = "the build session ran over the time limit.\nMore lines."
+    first = runner.Result(1, "A", "opus", "high", "t", 9.0, "failed", 0)
+    runner.append_timing(path, first)
+    second = runner.Result(2, "B", "opus", "high", "t", 9.0, "failed", 0, 0, stop)
+    runner.append_timing(path, second)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "id,model,effort,start,seconds,result,reason"
+    assert lines[1:] == [
+        "M1,opus,high,t,9.0,failed,",
+        "M2,opus,high,t,9.0,failed,the build session ran over the time limit.",
+    ]
+    # A file of an older runner gets the new header, and its rows an empty reason.
+    old = tmp_path / "old.csv"
+    old.write_text("id,model,effort,start,seconds,result\nM1,opus,high,t,9.0,done\n", "utf-8")
+    runner.append_timing(old, runner.Result(2, "B", "opus", "high", "t", 9.0, "blocked", 0, 0, "Q"))
+    assert old.read_text(encoding="utf-8").splitlines() == [
+        "id,model,effort,start,seconds,result,reason",
+        "M1,opus,high,t,9.0,done,",
+        "M2,opus,high,t,9.0,blocked,Q",
+    ]
+
+
 def test_gitignore_entries_start_on_a_new_line(built: Path, tmp_path: Path) -> None:
     runner = load_runner(built)
     gitignore = tmp_path / ".gitignore"

@@ -380,6 +380,84 @@ def test_the_time_table_reads_missing_or_bad_logs_as_no_run(
     assert "No milestone has run on this machine yet." in DASHBOARD.time_table([])
 
 
+MEASURE_TIMINGS = """id,model,effort,start,seconds,result,reason
+M1,opus,high,2026-12-01 10:00:00,600.0,done,
+M2,opus,high,2026-12-01 11:00:00,300.0,failed,the build session ran over the time limit.
+M2,opus,high,2026-12-01 12:00:00,600.0,done,
+M3,opus,high,2026-12-01 13:00:00,900.0,done,
+"""
+MEASURE_SESSIONS = """id,kind,try,model,effort,start,seconds,input,cache_write,cache_read,output
+M1,test,1,opus,high,2026-12-01 10:00:10,60.0,1,0,0,0
+M1,build,1,opus,high,2026-12-01 10:01:10,60.0,2,0,0,0
+M1,review,1,opus,high,2026-12-01 10:02:10,60.0,3,0,0,0
+M2,test,1,opus,high,2026-12-01 11:00:10,60.0,1,0,0,0
+M2,build,1,opus,high,2026-12-01 11:01:10,60.0,2,0,0,0
+M2,build,2,opus,high,2026-12-01 12:00:10,60.0,2,0,0,0
+M2,review,1,opus,high,2026-12-01 12:01:10,60.0,3,0,0,0
+M2,repair,1,opus,high,2026-12-01 12:02:10,60.0,4,0,0,0
+M3,test,1,opus,high,2026-12-01 13:00:10,60.0,1,0,0,0
+M3,build,1,opus,high,2026-12-01 13:01:10,60.0,2,0,0,0
+M3,review,1,opus,high,2026-12-01 13:02:10,60.0,3,0,0,0
+M3,repair,1,opus,high,2026-12-01 13:03:10,60.0,4,0,0,0
+M3,review-last,1,opus,high,2026-12-01 13:04:10,60.0,3,0,0,0
+M3,repair,2,opus,high,2026-12-01 13:05:10,60.0,4,0,0,0
+"""
+
+
+def measure_row(table: str, name: str) -> str:
+    """Return the HTML of the row of one measure."""
+    (row,) = [row for row in table.split("<tr>") if f"<td>{name}</td>" in row]
+    return row
+
+
+@pytest.fixture
+def measured(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """Give the milestone times of three milestones, read from sample logs (USER-35a)."""
+    monkeypatch.setattr(DASHBOARD, "ROOT", tmp_path)
+    monkeypatch.setattr(DASHBOARD, "milestone_titles", dict)
+    logs = tmp_path / ".claude" / "logs"
+    logs.mkdir(parents=True)
+    (logs / "timings.csv").write_text(MEASURE_TIMINGS, encoding="utf-8")
+    (logs / "sessions.csv").write_text(MEASURE_SESSIONS, encoding="utf-8")
+    times: list[object] = DASHBOARD.milestone_times()
+    return times
+
+
+def test_the_build_page_shows_each_measure_with_its_target_and_its_trend(
+    measured: list[object],
+) -> None:
+    # USER-35a: Autonomy, Cost and Simplicity, from the logs that the runner already writes.
+    table = DASHBOARD.measures_table(measured)
+    assert "<th>Measure</th><th>Principle</th><th>Target</th><th>Last</th><th>Trend</th>" in table
+    failed = measure_row(table, "Failed stops")
+    assert "<td>Autonomy</td><td>0</td>" in failed
+    assert "milestone M3: 0" in failed  # the last milestone, and no red: it did not fail
+    assert "class='off'" not in failed.split("<svg")[0]
+    assert failed.count("class='point off'") == 1  # M2 failed one time
+    series = "milestone M1: 0, milestone M2: 1, milestone M3: 0"
+    assert f"<title>Failed stops: {series}</title>" in failed
+    repair_tokens = measure_row(table, "Tokens of the repair sessions")
+    assert "<td>Cost</td>" in repair_tokens
+    assert "milestone M3: 8" in repair_tokens
+
+
+def test_simplicity_is_off_target_over_the_median_of_the_milestones_before(
+    measured: list[object],
+) -> None:
+    table = DASHBOARD.measures_table(measured)
+    repairs = measure_row(table, "Repairs")  # 0, 1, 2: each one over the median before it
+    assert "<td>Simplicity</td><td>falling</td>" in repairs
+    assert "milestone M3: 2 (off target)" in repairs
+    assert repairs.count("class='point off'") == 2
+    assert "point off" not in measure_row(table, "Test rounds")  # 1, 1, 1
+
+
+def test_the_build_page_lists_each_stop_with_its_cause(measured: list[object]) -> None:
+    assert DASHBOARD.stop_lines(measured) == [
+        "milestone M2 in plan.md: failed: the build session ran over the time limit."
+    ]
+
+
 def test_the_project_page_traces_each_requirement_and_maps_the_code(project: Sandbox) -> None:
     text = visible(view_of(page_html(project), "project"))
     # PAY-001: tested, cited by a decision, planned in M1, a test, and the module that cites it.
