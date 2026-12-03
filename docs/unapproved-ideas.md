@@ -42,37 +42,36 @@ which is now approved.
 | --- | --- | --- | --- | --- |
 | 5 | USER-33 | Compare the plugin skills that pinkman used with sherpa's | Quality | The user's question. Decide before RUN-57 |
 | 6 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
-| 7 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison. Gain unknown |
-| 8 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Large change, scope not set |
+| 7 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Large change, scope not set |
 
 ### Later: one case or none, or no cost yet, so wait for more evidence
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 9 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
-| 10 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
-| 11 | RUN-34 | Skip the tests after a failed static check | Speed | One case: unison M12, 17.1 minutes |
-| 12 | RUN-63 | Treat Markdown outside `docs/` like `docs/` | Speed | One case: unison, 16 minutes |
-| 13 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
-| 14 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
-| 15 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
-| 16 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
-| 17 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
-| 18 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
-| 19 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
-| 20 | RUN-42 | Resume a session for a retry or a repair | Speed | No case. Risk: it keeps a wrong idea |
-| 21 | RUN-43 | Put the rows of the milestone into the prompt | Speed | No case. Risk: a session reads too little |
-| 22 | RUN-37 | Report slow tests against a time budget | Speed | No budget. RUN-53 (approved) logs the times |
-| 23 | RUN-46 | Run independent milestones in parallel | Speed | No case. Large change |
+| 8 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
+| 9 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
+| 10 | RUN-34 | Skip the tests after a failed static check | Speed | One case: unison M12, 17.1 minutes |
+| 11 | RUN-63 | Treat Markdown outside `docs/` like `docs/` | Speed | One case: unison, 16 minutes |
+| 12 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
+| 13 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
+| 14 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
+| 15 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
+| 16 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
+| 17 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
+| 18 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
+| 19 | RUN-42 | Resume a session for a retry or a repair | Speed | No case. Risk: it keeps a wrong idea |
+| 20 | RUN-43 | Put the rows of the milestone into the prompt | Speed | No case. Risk: a session reads too little |
+| 21 | RUN-37 | Report slow tests against a time budget | Speed | No budget. RUN-53 (approved) logs the times |
+| 22 | RUN-46 | Run independent milestones in parallel | Speed | No case. Large change |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 24 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 25 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
-| 26 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
-| 27 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
+| 23 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 24 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
+| 25 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
+| 26 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
 
 The details of the ideas are in "Details of the open ideas", below, in the same order.
 
@@ -160,9 +159,6 @@ Next:
   that the spec, the design, the plan, the build and the review go through `/sherpa` and its skills.
   First check in a real session that the setting of the project wins over the user's. Cost: the user
   loses those plugins in the chats of the project.
-- **RUN-38: the build session does not use the review checklist.** Proposal: before its commit,
-  the build session checks its diff against the checklist of `/code-review-sherpa`, so that fewer
-  findings come back. Cost: a longer build session, which has the blind spots of its own code.
 - **USER-32: a lighter version of sherpa.** The user's idea of December 2, 2026: "to make a
   lighter version of the sherpa". To review with the other ideas. Open: what is lighter (fewer
   sessions for each milestone, fewer files in a new project, fewer rules, fewer checks, or a
