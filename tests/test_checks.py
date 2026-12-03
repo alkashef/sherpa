@@ -321,7 +321,8 @@ def test_checks_run_the_tests_once_there_are_some(project: Sandbox) -> None:
     assert code == 2
     for expected in (
         "`pytest -q --cov=src --cov-branch --cov-fail-under=80 -m not timed -n 4 "
-        "--junitxml=.claude/logs/tests.xml` failed",
+        "--junitxml=.claude/logs/tests.xml --cov-report=term "
+        "--cov-report=json:.claude/logs/coverage.json` failed",
         "test_add",
         "skipped  pytest timed (the untimed tests failed)",
     ):
@@ -335,6 +336,39 @@ def test_checks_run_the_tests_once_there_are_some(project: Sandbox) -> None:
     assert float(passed["seconds"]) >= float(passed["ruff"]) + float(passed["pytest"])
     assert passed["eslint"] == ""  # a check that did not run has no seconds
     assert_slowest_logged(project.folder, [passed["start"], failed["start"]])
+
+
+SIGN = (
+    '"""Signs."""\n\n\ndef sign(number: int) -> str:\n    """Name the sign."""\n'
+    '    if number < 0:\n        return "minus"\n    return "plus"\n'
+    + "\n\n"
+    + "".join(f"NAME_{index} = {index}\n" for index in range(10))
+)
+SIGN_SPEC = (
+    "# Spec\n\n| ID | Requirement |\n| --- | --- |\n"
+    "| CALC-001 | The tool names the sign of a number. |\n"
+    "| CALC-002 | The tool adds two numbers. |\n"
+)
+
+
+def test_a_full_pass_logs_the_branch_and_the_requirement_coverage(project: Sandbox) -> None:
+    # USER-35d: the build page reads coverage.csv. One of the 2 branches runs, and one of the 2
+    # requirements has a test. The 10 names keep the total coverage over the floor of 80%.
+    (project.folder / "src" / "__init__.py").write_text('"""Source."""\n', encoding="utf-8")
+    (project.folder / "src" / "sign.py").write_text(SIGN, encoding="utf-8")
+    test = (
+        "from src.sign import sign\n\n\n"
+        'def test_calc_001_names_plus() -> None:\n    assert sign(1) == "plus"\n'
+    )
+    (project.folder / "tests" / "unit" / "test_sign.py").write_text(test, encoding="utf-8")
+    (project.folder / "docs" / "spec.md").write_text(SIGN_SPEC, encoding="utf-8")
+    code, output = check(project.folder)
+    log = project.folder / ".claude" / "logs" / "coverage.csv"
+    rows = list(csv.DictReader(log.read_text(encoding="utf-8").splitlines()))
+    assert len(rows) == 1, output
+    assert float(rows[0]["branches"]) == 0.5
+    assert float(rows[0]["requirements"]) == 0.5
+    assert code == 0, output
 
 
 def test_the_tests_do_not_run_after_a_failed_static_check(project: Sandbox) -> None:
@@ -398,7 +432,7 @@ def test_the_untimed_tests_run_in_the_processes_of_the_config(project: Sandbox) 
     write_tested_module(project.folder, 4)
     code, output = check(project.folder)
     assert code == 2
-    assert "-m not timed -n 2 --junitxml=.claude/logs/tests.xml` failed" in output
+    assert "-m not timed -n 2 --junitxml=.claude/logs/tests.xml " in output
 
 
 @pytest.mark.parametrize(

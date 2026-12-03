@@ -518,6 +518,30 @@ def test_the_build_page_shows_intent_method_independence_and_the_quality_of_a_me
             assert part in row, (name, part)
 
 
+COVERAGE = """start,branches,requirements
+2026-12-01 10:05:00,0.7500,0.5000
+2026-12-01 10:08:00,0.8125,0.6000
+2026-12-01 12:05:00,0.9000,
+2026-12-01 13:10:00,0.9960,1.0000
+"""
+
+
+def test_the_build_page_shows_the_branch_and_the_requirement_coverage(
+    measured: list[object], tmp_path: Path
+) -> None:
+    # USER-35d: the last full check in the runs of a milestone gives its coverage.
+    (tmp_path / ".claude" / "logs" / "coverage.csv").write_text(COVERAGE, encoding="utf-8")
+    table = DASHBOARD.measures_table(DASHBOARD.milestone_times())
+    branches = measure_row(table, "Branch coverage")
+    assert "<td>Proof</td><td>80% or more</td>" in branches
+    assert "milestone M1: 81%, milestone M2: 90%, milestone M3: 99%" in branches  # never 100%
+    assert "(off target)" not in branches
+    required = measure_row(table, "Requirement coverage")
+    assert "<td>Proof</td><td>100%</td>" in required
+    assert "milestone M1: 60%, milestone M3: 100%" in required  # M2 has no value
+    assert "milestone M1: 60% (off target)" in required
+
+
 CHECK_RUNS = """start,seconds,result,caller,ruff,mypy,pytest,eslint,tsc,node
 2026-12-01 10:00:00,600.0,passed,hook,1.0,20.0,570.0,,,
 2026-12-01 11:00:00,1300.0,failed,runner,1.0,20.0,1270.0,,,

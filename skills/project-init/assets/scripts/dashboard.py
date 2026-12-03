@@ -181,6 +181,8 @@ SESSION_TYPES = ("Test", "Build", "Review", "Repair")  # the groups of SESSION_G
 STOPS = ("failed", "blocked")  # the results of timings.csv that stop a run
 ZERO, FALLING = "0", "falling"  # the targets that a value can be off
 UNDER_10, MOST_FAILURES = "under 10%", 0.10  # the target of the change failure rate
+AT_LEAST_80, ALL = "80% or more", "100%"  # the targets of the branch and requirement coverage
+LEAST_SHARES = {AT_LEAST_80: 0.80, ALL: 1.0}  # a share under its target is off the target
 SESSION_TRAILER = "co-authored-by: claude"  # in the body of a commit that a session made
 CODE_FOLDERS = ("src/", "tests/")
 NUMSTAT_PARTS = 3  # the lines added, the lines deleted, the path
@@ -199,6 +201,8 @@ MEASURE_TERMS = (  # what the table of the measures shows
     (ZERO, "a value over 0 is off the target."),
     (FALLING, "a value over the median of the milestones before it is off the target."),
     (UNDER_10, "a share over 10% is off the target."),
+    (AT_LEAST_80, "a share under 80% is off the target."),
+    (ALL, "a share under 100% is off the target."),
     ("none", "the value has no target: read its trend."),
     ("Off target", "the value and its point are red, and the value says so."),
 )
@@ -609,6 +613,8 @@ class MilestoneTime:
     flaky: int = 0  # the flaky tests that check.py found during its runs
     human_lines: int = 0  # the lines in src/ and tests/ of commits that no session made
     failure_rate: float | None = None  # the share of the merged milestones up to it with a fix
+    branches: float | None = None  # USER-35d: the branch coverage of its last full check
+    requirements: float | None = None  # the requirements with a test, at its last full check
 
     def add_run(self, run: Row) -> None:
         """Keep the model, the effort and the result of a run of timings.csv, and its stop."""
@@ -729,10 +735,43 @@ def add_events(times: dict[str, MilestoneTime], windows: Windows) -> None:
             times[identifier].spec_refusals += 1
         elif event == "fixes" and detail in times:
             times[detail].fixes_needed += 1
-        elif event == "flaky" and (start := log_time(row.get("start", ""))) is not None:
-            for name, runs in windows.items():
-                if name in times and any(begin <= start <= end for begin, end in runs):
-                    times[name].flaky += 1
+        elif event == "flaky":
+            for item in milestones_at(times, windows, row.get("start", "")):
+                item.flaky += 1
+
+
+def milestones_at(
+    times: dict[str, MilestoneTime], windows: Windows, text: str
+) -> list[MilestoneTime]:
+    """Return the milestones whose runs held a time of the logs, such as a full check."""
+    start = log_time(text)
+    if start is None:
+        return []
+    return [
+        times[name]
+        for name, runs in windows.items()
+        if name in times and any(begin <= start <= end for begin, end in runs)
+    ]
+
+
+def share_of(text: str | None) -> float | None:
+    """Return a share of the logs, such as 0.8125, or None for an empty or a wrong value."""
+    try:
+        return float(text) if text else None
+    except ValueError:
+        return None
+
+
+def add_coverage(times: dict[str, MilestoneTime], windows: Windows) -> None:
+    """Give each milestone the coverage of the last full check in its runs (USER-35d).
+
+    check.py adds a row to .claude/logs/coverage.csv after each full pass of pytest.
+    """
+    for row in log_rows("coverage.csv"):
+        branches, requirements = share_of(row.get("branches")), share_of(row.get("requirements"))
+        for item in milestones_at(times, windows, row.get("start", "")):
+            item.branches = item.branches if branches is None else branches
+            item.requirements = item.requirements if requirements is None else requirements
 
 
 def human_line_counts() -> dict[str, int]:
@@ -796,6 +835,7 @@ def milestone_times() -> list[MilestoneTime]:
     if not times:
         return []
     add_events(times, windows)
+    add_coverage(times, windows)
     titles, lines = milestone_titles(), human_line_counts()
     for item in times.values():
         item.title = titles.get(item.id, "")
@@ -882,6 +922,11 @@ def percent(value: float) -> str:
     return f"{round(100 * value)}%"
 
 
+def percent_down(value: float) -> str:
+    """Return a share rounded down, so that 99.6% never shows as "100%"."""
+    return f"{math.floor(100 * value)}%"
+
+
 def checks_share(item: MilestoneTime) -> float | None:
     """Return the share of the runner's checks in the time of a milestone, or None with no time."""
     total = item.total()
@@ -904,6 +949,8 @@ MEASURES = (  # USER-35a and USER-35c, in the order of the principles, then Qual
         "Lines from commits that no session made", "Method", ZERO, lambda m: m.human_lines, count
     ),
     Measure("Bugs found after the merge", "Independence", ZERO, lambda m: m.fixes_needed, count),
+    Measure("Branch coverage", "Proof", AT_LEAST_80, lambda m: m.branches, percent_down),
+    Measure("Requirement coverage", "Proof", ALL, lambda m: m.requirements, percent_down),
     Measure("Failed stops", "Autonomy", ZERO, lambda m: m.stop_count("failed"), count),
     Measure(
         "Blocked stops",
@@ -943,6 +990,8 @@ def off_target(target: str, values: list[float], index: int) -> bool:
         return value > 0
     if target == UNDER_10:
         return value > MOST_FAILURES
+    if target in LEAST_SHARES:
+        return value < LEAST_SHARES[target]
     if target == FALLING and index > 0:
         earlier = sorted(values[:index])
         middle = len(earlier) // 2

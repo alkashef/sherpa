@@ -210,6 +210,12 @@ TESTS_REPORT = LOGS / "tests.xml"
 SLOWEST_LOG = LOGS / "slowest.csv"
 SLOWEST_HEADER = ("start", "seconds", "test")
 SLOWEST_COUNT = 10
+# USER-35d: the coverage of each full run in which the tests passed.
+COVERAGE_REPORT = LOGS / "coverage.json"
+COVERAGE_LOG = LOGS / "coverage.csv"
+COVERAGE_HEADER = ("start", "branches", "requirements")
+REQUIREMENT_SUMMARY = re.compile(r"^(\d+) requirement IDs: (.+)\.$")
+COVERED_STATES = ("tested", "manual")  # the states of spec_coverage.py that count as covered
 CALLER_VARIABLE = "SHERPA_CALLER"  # who runs the checks: hook, runner, or session when not set
 CALLER_SESSION = "session"
 # The columns of checks.csv after the caller, with the checks whose seconds each one adds up.
@@ -869,9 +875,14 @@ def python_test_results(skip: str) -> list[Result]:
         return [Result("pytest", SKIP, skip), Result(TIMED_CHECK, SKIP, skip)]
     coverage = ["--cov=src", "--cov-branch", "--cov-fail-under=80"]
     code = "Python" if any(is_code(path) for path in source_files()) else ""
-    report = f"--junitxml={TESTS_REPORT.as_posix()}"
-    (ROOT / TESTS_REPORT).unlink(missing_ok=True)  # a report of an older run is not this run's
-    untimed = python_tool("pytest", "-q", *coverage, *untimed_pass(), report)
+    reports = [
+        f"--junitxml={TESTS_REPORT.as_posix()}",
+        "--cov-report=term",
+        f"--cov-report=json:{COVERAGE_REPORT.as_posix()}",
+    ]
+    for old in (TESTS_REPORT, COVERAGE_REPORT):
+        (ROOT / old).unlink(missing_ok=True)  # a report of an older run is not this run's
+    untimed = python_tool("pytest", "-q", *coverage, *untimed_pass(), *reports)
     tests = tests_result("pytest", untimed, "test_*.py", code)
     return [tests, timed_result(tests)]
 
@@ -964,15 +975,20 @@ def slowest_tests(report: Path) -> list[tuple[str, float]]:
 def log_slowest(started: str) -> None:
     """Add the slowest tests of this full run to .claude/logs/slowest.csv, when pytest ran."""
     slowest = slowest_tests(ROOT / TESTS_REPORT)
-    if not slowest:
-        return
-    path = ROOT / SLOWEST_LOG
+    if slowest:
+        rows = [[started, f"{seconds:.1f}", test] for test, seconds in slowest]
+        append_rows(SLOWEST_LOG, SLOWEST_HEADER, rows)
+
+
+def append_rows(log: Path, header: Iterable[str], rows: list[list[str]]) -> None:
+    """Add rows to a log of .claude/logs/; a new file gets the header first."""
+    path = ROOT / log
     new = not path.is_file()
     with path.open("a", newline="", encoding="utf-8") as file:
         writer = csv.writer(file)
         if new:
-            writer.writerow(SLOWEST_HEADER)
-        writer.writerows([started, f"{seconds:.1f}", test] for test, seconds in slowest)
+            writer.writerow(header)
+        writer.writerows(rows)
 
 
 def last_test_event() -> tuple[str, str]:
@@ -1000,18 +1016,44 @@ def log_flaky(started: str, results: list[Result]) -> None:
         event = EVENT_FLAKY
     else:
         return
-    append_event([started, "", event, files])
+    append_rows(EVENTS_LOG, EVENTS_HEADER, [[started, "", event, files]])
 
 
-def append_event(row: list[str]) -> None:
-    """Add one row to .claude/logs/events.csv; a new file gets the header first."""
-    path = ROOT / EVENTS_LOG
-    new = not path.is_file()
-    with path.open("a", newline="", encoding="utf-8") as file:
-        writer = csv.writer(file)
-        if new:
-            writer.writerow(EVENTS_HEADER)
-        writer.writerow(row)
+def branch_share() -> str:
+    """Return the share of the branches of src/ that the tests ran, from the JSON report, or ''."""
+    try:
+        totals = json.loads((ROOT / COVERAGE_REPORT).read_text(encoding="utf-8"))["totals"]
+        return f"{totals['covered_branches'] / totals['num_branches']:.4f}"
+    except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError):
+        return ""
+
+
+def requirement_share() -> str:
+    """Return the share of the requirements with a test or a human check, or '' with none.
+
+    The count comes from the summary line of `spec_coverage.py`, such as
+    "4 requirement IDs: 1 missing, 3 tested.".
+    """
+    script = ROOT / "scripts" / "spec_coverage.py"
+    if not script.is_file():
+        return ""
+    _, output = run([sys.executable, str(script)])
+    for line in output.splitlines():
+        match = REQUIREMENT_SUMMARY.match(line.strip())
+        if match and int(match[1]):
+            counts = (part.split(" ", 1) for part in match[2].split(", "))
+            covered = sum(int(n) for n, state in counts if state in COVERED_STATES)
+            return f"{covered / int(match[1]):.4f}"
+    return ""
+
+
+def log_coverage(started: str, results: list[Result]) -> None:
+    """Add the branch and the requirement coverage of a full pass of pytest to coverage.csv."""
+    if next((result.state for result in results if result.name == "pytest"), SKIP) != PASS:
+        return
+    branches, requirements = branch_share(), requirement_share()
+    if branches or requirements:
+        append_rows(COVERAGE_LOG, COVERAGE_HEADER, [[started, branches, requirements]])
 
 
 def log_checks(started: str, seconds: float, results: list[Result]) -> None:
@@ -1029,6 +1071,7 @@ def log_checks(started: str, seconds: float, results: list[Result]) -> None:
         writer.writerow([started, f"{seconds:.1f}", state, caller, *columns])
     log_slowest(started)
     log_flaky(started, results)
+    log_coverage(started, results)
 
 
 def print_lines(results: list[Result]) -> None:
