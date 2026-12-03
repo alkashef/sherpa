@@ -78,7 +78,7 @@ The details of the ideas are in "Details of the open ideas", below, in the same 
   user approves it, its repair gets one commit, with a test. A repair that changes the workflow
   says so in its idea. The last real run, B3 (unison), ended on December 2, 2026, at the third
   block of M16. Its last fault is RUN-69.
-- The next IDs are RUN-74 and USER-36.
+- The next IDs are RUN-74 and USER-37.
 - All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
 ## Details of the open ideas
