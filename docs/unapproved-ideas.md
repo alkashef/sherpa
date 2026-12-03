@@ -34,31 +34,31 @@ which is now approved.
 | 1 | RUN-60 | Send missing tests of the last review to a test session | Quality | A fault: a missing test goes to a repair, which may not add a test. unison M10, M11 and M13: 7 missing tests dropped |
 | 2 | USER-31 | CI on GitHub: is it necessary? | Quality | The user's question. Decide before RUN-61 |
 | 3 | RUN-61 | Read the CI result of the last push | Quality | A fault: nobody reads the result of CI. One case: unison M12. Decide USER-31 first |
-| 4 | RUN-45 | Keep unused imports during edits | Speed | A fault: the edit hook removes a new import. Seen in 4 unison sessions |
 
 ### Next: the user's questions, and cases with no cost or gain shown
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 5 | USER-33 | Compare the plugin skills that pinkman used with sherpa's | Quality | The user's question. Decide before RUN-57 |
-| 6 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
-| 7 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Large change, scope not set |
+| 4 | USER-33 | Compare the plugin skills that pinkman used with sherpa's | Quality | The user's question. Decide before RUN-57 |
+| 5 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
+| 6 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Scope not set: waits for the approved lighter rows and their measures |
 
 ### Later: one case or none, or no cost yet, so wait for more evidence
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 8 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
-| 9 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
-| 10 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
-| 11 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
-| 12 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
-| 13 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
-| 14 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
-| 15 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
-| 16 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
-| 17 | RUN-42 | Resume a session for a retry or a repair | Speed | No case. Risk: it keeps a wrong idea |
-| 18 | RUN-43 | Put the rows of the milestone into the prompt | Speed | No case. Risk: a session reads too little |
+| 7 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
+| 8 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
+| 9 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
+| 10 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
+| 11 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
+| 12 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
+| 13 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
+| 14 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
+| 15 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
+| 16 | RUN-42 | Resume a session for a retry or a repair | Speed | No case. Risk: it keeps a wrong idea |
+| 17 | RUN-43 | Put the rows of the milestone into the prompt | Speed | No case. Risk: a session reads too little |
+| 18 | RUN-73 | Write the tests and the code at the same time | Speed | No case. Gain about 3% of the runner time. Risk: more rebuilds |
 | 19 | RUN-37 | Report slow tests against a time budget | Speed | No budget. RUN-53 (approved) logs the times |
 
 ### Last: only if lower quality is acceptable
@@ -83,7 +83,7 @@ The details of the ideas are in "Details of the open ideas", below, in the same 
   user approves it, its repair gets one commit, with a test. A repair that changes the workflow
   says so in its idea. The last real run, B3 (unison), ended on December 2, 2026, at the third
   block of M16. Its last fault is RUN-69.
-- The next IDs are RUN-73 and USER-36.
+- The next IDs are RUN-74 and USER-36.
 - All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
 ## Details of the open ideas
@@ -127,11 +127,6 @@ First:
   NFR-003, and nobody saw it. The same failure stopped M13 later. Proposal: at the start of each
   milestone, the runner reads `gh run list` for the last push, and reports a failure in its log and
   on the dashboard. Open: whether a failure blocks.
-- **RUN-45: the edit hook removes an import that no line uses yet.** It runs `ruff check --fix`, so
-  an import that a session adds one edit before its use goes away (a probe on December 1, 2026
-  showed the removal). Proposal: the edit hook neither repairs nor reports F401, and the full check
-  still reports it. Four unison logs (M9 and M12 test fix, M9 and M11 review tests) say it: the hook
-  removed each new import before the edit that used it.
 
 Next:
 
@@ -162,6 +157,9 @@ Next:
   shorter workflow for a small project), whether it is a second form of `/project-init` or a
   setting of a project, and which checks it keeps, so that it does not lose quality. RUN-38,
   RUN-40, RUN-41 and RUN-44 each make one part of a run lighter, and RUN-39 (approved) too.
+  On December 3, 2026, the user decided that it waits: first build the approved rows of `plan.md`
+  that make a run lighter, then measure them (USER-35), then set the scope from that data. The
+  user's suggestion of that day became RUN-73.
 
 Later:
 
@@ -238,6 +236,14 @@ Later:
 - **RUN-43: each session searches for the same rows.** Proposal: the runner puts the block of the
   milestone, and the rows of the spec and the sections of the design that its Refs name, into the
   prompt. Risk: the session reads less of the design than it needs.
+- **RUN-73: the test session and the build session run one after the other.** The user's
+  suggestion of December 3, 2026. Proposal: both start at the same time, and each reads only the
+  spec and the design. The runner merges the two branches, runs the tests, and sends each failed
+  test to a rebuild. Gain: in unison M9 to M13, the test sessions took 3% of the runner time, about
+  5 minutes of a milestone. Risks: the build session has no tests to aim at, so more tests fail
+  after the merge (the rebuilds and the repairs already took 36%). Also, each failure needs a
+  decision between a wrong test and wrong code, which the build session can see and block on
+  today. Good point: the build session never sees the tests. No case.
 - **RUN-37: nobody sees that the suite grows slow.** A full run of the pinkman tests took 2 to 5.5
   minutes. Proposal: `check.py` names the slowest tests, and a suite over a time budget leads to a
   fix milestone. Open: the budget. In unison, the full check grew from 9.5 to 11.3 minutes (M9,
