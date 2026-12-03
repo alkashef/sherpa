@@ -50,27 +50,26 @@ which is now approved.
 | --- | --- | --- | --- | --- |
 | 8 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
 | 9 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
-| 10 | RUN-63 | Treat Markdown outside `docs/` like `docs/` | Speed | One case: unison, 16 minutes |
-| 11 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
-| 12 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
-| 13 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
-| 14 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
-| 15 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
-| 16 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
-| 17 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
-| 18 | RUN-42 | Resume a session for a retry or a repair | Speed | No case. Risk: it keeps a wrong idea |
-| 19 | RUN-43 | Put the rows of the milestone into the prompt | Speed | No case. Risk: a session reads too little |
-| 20 | RUN-37 | Report slow tests against a time budget | Speed | No budget. RUN-53 (approved) logs the times |
-| 21 | RUN-46 | Run independent milestones in parallel | Speed | No case. Large change |
+| 10 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
+| 11 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
+| 12 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
+| 13 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
+| 14 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
+| 15 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
+| 16 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
+| 17 | RUN-42 | Resume a session for a retry or a repair | Speed | No case. Risk: it keeps a wrong idea |
+| 18 | RUN-43 | Put the rows of the milestone into the prompt | Speed | No case. Risk: a session reads too little |
+| 19 | RUN-37 | Report slow tests against a time budget | Speed | No budget. RUN-53 (approved) logs the times |
+| 20 | RUN-46 | Run independent milestones in parallel | Speed | No case. Large change |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 22 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 23 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
-| 24 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
-| 25 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
+| 21 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 22 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
+| 23 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
+| 24 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
 
 The details of the ideas are in "Details of the open ideas", below, in the same order.
 
@@ -193,10 +192,6 @@ Later:
   flake under load, because it passed alone, and the sherpa suite ran on the same machine. After
   the next change of the code, the same test failed from a real race (RUN-71, approved). A second
   run of the failed test would have hidden that race.
-- **RUN-63: an edit of a Markdown file outside `docs/` runs the whole suite.** In unison, a commit
-  that changed one line of `CLAUDE.md` ran the full check for 16 minutes. Proposal: the hash of
-  RUN-26 and RUN-29 also leaves out each `*.md` file outside `src/` and `tests/` (the README,
-  `CLAUDE.md`, `.claude/rules/`). Risk: a test that reads one of those files.
 - **RUN-58: a requirement that stays can lose its last test.** In pinkman, R28 withdrew 155
   requirements, found by one word. VIE-130 used another word, so it stayed, and M301 deleted its
   last test. The review saw it, and the user got one more question and a spec commit. Proposal:
