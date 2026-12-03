@@ -498,19 +498,41 @@ def test_tests_that_passed_on_the_same_files_do_not_run_again(project: Sandbox) 
     assert "test_add" in output
 
 
+TESTED_SKIP = "skipped  pytest (passed on these files and versions)"
+
+
+def append_line(path: Path) -> None:
+    """Add an empty line to a file, or write a new file with a title."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = "\n" if path.is_file() else "# Notes\n"
+    with path.open("a", encoding="utf-8") as file:
+        file.write(text)
+
+
 def test_an_edit_of_the_docs_does_not_run_the_tests_again(project: Sandbox) -> None:
     # RUN-29: a build session deletes its milestone from the plan after the checks pass.
     write_tested_module(project.folder, 3)
     code, output = check(project.folder)
     assert code == 0, output
-    with (project.folder / "docs" / "plan.md").open("a", encoding="utf-8") as plan:
-        plan.write("\n")
+    append_line(project.folder / "docs" / "plan.md")
     code, output = check(project.folder)
     assert code == 0, output
-    assert "skipped  pytest (passed on these files and versions)" in output
-    # An edit outside docs/, such as README.md, still runs the tests again.
-    with (project.folder / "README.md").open("a", encoding="utf-8") as readme:
-        readme.write("\n")
+    assert TESTED_SKIP in output
+
+
+def test_an_edit_of_markdown_outside_src_and_tests_does_not_run_the_tests_again(
+    project: Sandbox,
+) -> None:
+    # RUN-63: in unison, a commit that changed one line of CLAUDE.md ran the tests for 16 minutes.
+    write_tested_module(project.folder, 3)
+    assert check(project.folder)[0] == 0
+    for name in ("README.md", "CLAUDE.md", ".claude/rules/notes.md"):
+        append_line(project.folder / name)
+    code, output = check(project.folder)
+    assert code == 0, output
+    assert TESTED_SKIP in output
+    # A Markdown file under tests/ can be the data of a test: an edit runs the tests again.
+    append_line(project.folder / "tests" / "unit" / "sample.md")
     code, output = check(project.folder)
     assert code == 0, output
     assert "passed   pytest" in output

@@ -44,7 +44,9 @@ versions`. A change of a file, or a package installed or removed, gives another 
 tests run. A file that git ignores is not in the hash, and neither is `docs/` (RUN-29): a build
 session deletes its milestone from the plan after the checks, and its commit must not run the
 suite again. In a meas3 milestone, the whole suite ran four times for one commit, once for 482
-seconds.
+seconds. Each Markdown file outside `src/` and `tests/` (`README.md`, `CLAUDE.md`,
+`.claude/rules/`) is not in the hash either (RUN-63): in unison, a commit that changed one line of
+`CLAUDE.md` ran the full check for 16 minutes.
 
 Timed tests (RUN-54): a test that asserts an elapsed time carries the marker `timed`
 (`@pytest.mark.timed`, registered in pytest.ini). Coverage and load make such a test fail at
@@ -131,6 +133,15 @@ FAILED = 2
 JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts"}
 WEB_SUFFIXES = JS_SUFFIXES | {".css", ".html"}
 DOCS_PREFIX = "docs/"
+# RUN-29, RUN-63: the files that leave the hash of the tests: docs/, and each Markdown file
+# outside src/ and tests/ (README.md, CLAUDE.md, .claude/rules/). A test can read a Markdown
+# file of tests/.
+UNTESTED_FILES = (
+    DOCS_PREFIX,
+    ":(glob)**/*.md",
+    ":(exclude,glob)src/**",
+    ":(exclude,glob)tests/**",
+)
 LIVE = "live"  # tests/live/ holds the live checks, and scripts/live_checks.py runs them
 PASS, FAIL, SKIP, WARN = "passed", "failed", "skipped", "warning"
 NO_PYTHON = "no Python in src/"
@@ -756,8 +767,8 @@ def files_tree() -> str:
     """Return the git tree of the files that the tests see, or '' when git cannot tell.
 
     It adds every file that git does not ignore to a copy of the index, so the real index (what
-    the next commit holds) does not change. It then removes `docs/` from that copy: an edit of the
-    docs alone cannot change a test result.
+    the next commit holds) does not change. It then removes `docs/` and each Markdown file outside
+    `src/` and `tests/` from that copy: an edit of the docs alone cannot change a test result.
     """
     git = shutil.which("git")
     if git is None:
@@ -772,7 +783,7 @@ def files_tree() -> str:
         extra = {"GIT_INDEX_FILE": str(copy)}
         if run([git, "add", "-A"], extra)[0]:
             return ""
-        docs = [git, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", DOCS_PREFIX]
+        docs = [git, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", *UNTESTED_FILES]
         if run(docs, extra)[0]:
             return ""
         code, tree = run([git, "write-tree"], extra)
