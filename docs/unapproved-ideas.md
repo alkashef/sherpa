@@ -35,45 +35,44 @@ which is now approved.
 | 2 | USER-31 | CI on GitHub: is it necessary? | Quality | The user's question. Decide before RUN-61 |
 | 3 | RUN-61 | Read the CI result of the last push | Quality | A fault: nobody reads the result of CI. One case: unison M12. Decide USER-31 first |
 | 4 | RUN-45 | Keep unused imports during edits | Speed | A fault: the edit hook removes a new import. Seen in 4 unison sessions |
-| 5 | RUN-36 | Add speed rules to `/write-tests` | Speed | A fault: `/write-tests` has almost no rules for speed. No case. Gain unknown |
 
 ### Next: the user's questions, and cases with no cost or gain shown
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 6 | USER-33 | Compare the plugin skills that pinkman used with sherpa's | Quality | The user's question. Decide before RUN-57 |
-| 7 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
-| 8 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison. Gain unknown |
-| 9 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Large change, scope not set |
+| 5 | USER-33 | Compare the plugin skills that pinkman used with sherpa's | Quality | The user's question. Decide before RUN-57 |
+| 6 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
+| 7 | RUN-38 | Apply the review checklist in the build session | Speed | Repairs: about 40% in unison. Gain unknown |
+| 8 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Large change, scope not set |
 
 ### Later: one case or none, or no cost yet, so wait for more evidence
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 10 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
-| 11 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
-| 12 | RUN-34 | Skip the tests after a failed static check | Speed | One case: unison M12, 17.1 minutes |
-| 13 | RUN-63 | Treat Markdown outside `docs/` like `docs/` | Speed | One case: unison, 16 minutes |
-| 14 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
-| 15 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
-| 16 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
-| 17 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
-| 18 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
-| 19 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
-| 20 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
-| 21 | RUN-42 | Resume a session for a retry or a repair | Speed | No case. Risk: it keeps a wrong idea |
-| 22 | RUN-43 | Put the rows of the milestone into the prompt | Speed | No case. Risk: a session reads too little |
-| 23 | RUN-37 | Report slow tests against a time budget | Speed | No budget. RUN-53 (approved) logs the times |
-| 24 | RUN-46 | Run independent milestones in parallel | Speed | No case. Large change |
+| 9 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
+| 10 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
+| 11 | RUN-34 | Skip the tests after a failed static check | Speed | One case: unison M12, 17.1 minutes |
+| 12 | RUN-63 | Treat Markdown outside `docs/` like `docs/` | Speed | One case: unison, 16 minutes |
+| 13 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
+| 14 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
+| 15 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
+| 16 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
+| 17 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
+| 18 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
+| 19 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
+| 20 | RUN-42 | Resume a session for a retry or a repair | Speed | No case. Risk: it keeps a wrong idea |
+| 21 | RUN-43 | Put the rows of the milestone into the prompt | Speed | No case. Risk: a session reads too little |
+| 22 | RUN-37 | Report slow tests against a time budget | Speed | No budget. RUN-53 (approved) logs the times |
+| 23 | RUN-46 | Run independent milestones in parallel | Speed | No case. Large change |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 25 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 26 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
-| 27 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
-| 28 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
+| 24 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 25 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
+| 26 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
+| 27 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
 
 The details of the ideas are in "Details of the open ideas", below, in the same order.
 
@@ -137,9 +136,6 @@ First:
   showed the removal). Proposal: the edit hook neither repairs nor reports F401, and the full check
   still reports it. Four unison logs (M9 and M12 test fix, M9 and M11 review tests) say it: the hook
   removed each new import before the edit that used it.
-- **RUN-36: `/write-tests` says little about slow tests.** It forbids only `networkidle` and
-  `wait_for_timeout`. Proposal: one server and one browser for a run of the tests, no real sleep,
-  and a call in the same process in place of a new program where the requirement permits it.
 
 Next:
 
