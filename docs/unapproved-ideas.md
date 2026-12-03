@@ -60,16 +60,15 @@ which is now approved.
 | 17 | RUN-42 | Resume a session for a retry or a repair | Speed | No case. Risk: it keeps a wrong idea |
 | 18 | RUN-43 | Put the rows of the milestone into the prompt | Speed | No case. Risk: a session reads too little |
 | 19 | RUN-37 | Report slow tests against a time budget | Speed | No budget. RUN-53 (approved) logs the times |
-| 20 | RUN-46 | Run independent milestones in parallel | Speed | No case. Large change |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 21 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 22 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
-| 23 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
-| 24 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
+| 20 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 21 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
+| 22 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
+| 23 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
 
 The details of the ideas are in "Details of the open ideas", below, in the same order.
 
@@ -245,9 +244,6 @@ Later:
   about 349 tests) to 16.9 to 22.9 minutes (M13, 472 tests). A failure, not a budget, started the
   fix milestones M23 and M24. RUN-53 (approved) logs the time of each full check, so a budget can
   come from that data.
-- **RUN-46: the milestones run one at a time.** Proposal: the plan marks the milestones that do
-  not depend on each other, and the runner runs them at the same time in worktrees. A large
-  change, with conflicts at the merge and ports that two runs share.
 
 Last, only if lower quality is acceptable:
 
