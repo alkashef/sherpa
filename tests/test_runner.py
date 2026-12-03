@@ -456,6 +456,20 @@ def test_each_session_kind_has_its_log(built: Path) -> None:
     assert runner.log_file_name(row, runner.SESSION_REVIEW_LAST, 2) == "M3-review-last-2.log"
 
 
+def test_a_new_run_keeps_the_log_of_the_earlier_run(built: Path, tmp_path: Path) -> None:
+    # RUN-72: unison M16 ran three times, and each run wrote over the logs of the run before.
+    runner = load_runner(built)
+    paths = runner.Paths(tmp_path)
+    for text in ("first", "second", "third"):
+        runner.write_log(paths, "M16-review.log", [text])
+    assert (paths.log_dir / "M16-review.log").read_text(encoding="utf-8") == "third\n"
+    earlier = paths.log_dir / "earlier"
+    assert (earlier / "M16-review.1.log").read_text(encoding="utf-8") == "first\n"
+    assert (earlier / "M16-review.2.log").read_text(encoding="utf-8") == "second\n"
+    # The readers of the logs (the dashboard, the findings of --review-only) see the last run only.
+    assert sorted(path.name for path in paths.log_dir.glob("M*.log")) == ["M16-review.log"]
+
+
 def test_no_prompt_names_another_projects_files(built: Path) -> None:
     runner = load_runner(built)
     row = runner.Row(3, "Login", "sonnet", "low", "open")

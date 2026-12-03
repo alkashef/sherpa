@@ -118,7 +118,8 @@ counts the DECISION lines of the reports, and the Findings column counts the FIN
 last review. It logs each
 session to .claude/logs/ (M<n>-test.log, M<n>-test-fix.log, M<n>.log, M<n>-review.log,
 M<n>-review-tests.log, M<n>-rebuild.log, M<n>-repair.log and M<n>-review-last.log, with -<try>
-for a retry), and appends a timing to .claude/logs/timings.csv. Each session of claude writes its
+for a retry; a log of an earlier run of the milestone moves to .claude/logs/earlier/ as
+<stem>.<n>.log), and appends a timing to .claude/logs/timings.csv. Each session of claude writes its
 report and its token counts in one JSON object (--output-format json): the runner puts the report
 in the log, and appends a row to .claude/logs/sessions.csv (milestone, kind, try, model, effort,
 start, seconds, and the input, cache write, cache read and output tokens). The dashboard reads
@@ -3313,9 +3314,27 @@ def log_file_name(row: Row, kind: str, number: int) -> str:
 
 
 def write_log(paths: Paths, name: str, lines: Sequence[str]) -> None:
-    """Write the lines of a session to its log in .claude/logs/."""
+    """Write the lines of a session to its log in .claude/logs/.
+
+    A log of the same name is from an earlier run of the milestone (RUN-72). It moves to
+    .claude/logs/earlier/ as <stem>.<n>.log, with the first free n, so that no run writes over it.
+    """
+    path = paths.log_dir / name
     paths.log_dir.mkdir(parents=True, exist_ok=True)
-    (paths.log_dir / name).write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+    if path.exists():
+        earlier = paths.log_dir / "earlier"
+        earlier.mkdir(exist_ok=True)
+        number = 1
+        while (earlier / f"{path.stem}.{number}.log").exists():
+            number += 1
+        path.replace(earlier / f"{path.stem}.{number}.log")
+    path.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+
+
+def append_log(paths: Paths, name: str, lines: Sequence[str]) -> None:
+    """Add lines to the end of a log that this run wrote, in .claude/logs/."""
+    with (paths.log_dir / name).open("a", encoding="utf-8") as out:
+        out.writelines(f"{line}\n" for line in lines)
 
 
 def run_claude(session: Session, row: Row, attempt: Attempt, job: Job) -> ClaudeRun:
@@ -4243,9 +4262,7 @@ def clean_try(
     if deleted:
         note = "before the retry: no test session wrote it."
         lines = [f"[runner] Deleted {name} {note}" for name in deleted]
-        log = session.paths.log_dir / log_file_name(running.row, job.kind, attempt.number - 1)
-        with log.open("a", encoding="utf-8") as out:
-            out.writelines(f"{line}\n" for line in lines)
+        append_log(session.paths, log_file_name(running.row, job.kind, attempt.number - 1), lines)
         for line in lines:
             session.console.say(line, "yellow")
     return claude_try(session, running.row, job, attempt)
@@ -4436,7 +4453,7 @@ def review_try(
         warning = remove_worktree(root, folder, head)
     if warning:
         run = replace(run, lines=[*run.lines, *warning])
-        write_log(session.paths, run.log_name, run.lines)
+        append_log(session.paths, run.log_name, warning)
     in_chat = session.options.review_only is not None
     return run, judge_review(run) if in_chat else judge_try(session, running.row, job, run)
 
