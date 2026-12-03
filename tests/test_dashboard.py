@@ -458,6 +458,115 @@ def test_the_build_page_lists_each_stop_with_its_cause(measured: list[object]) -
     ]
 
 
+EVENTS = """start,id,event,detail
+2026-12-01 11:02:00,M2,spec-refused,a session changed the spec: docs/spec.md.
+2026-12-01 13:05:00,,flaky,abc123
+2026-12-01 13:14:00,M3,fixes,M1
+"""
+SESSION_TRAILER = "\n\nCo-Authored-By: Claude <noreply@anthropic.com>"
+
+
+def commit(folder: Path, name: str, lines: int, message: str) -> None:
+    """Write a file of some lines and commit it with the message."""
+    path = folder / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("x = 1\n" * lines, encoding="utf-8")
+    git = ["git", "-c", "user.name=T", "-c", "user.email=t@example.com"]
+    run([*git, "add", "-A"], folder)
+    run([*git, "commit", "-q", "-m", message], folder)
+
+
+def commit_history(folder: Path) -> None:
+    """Make a git history of commits by hand and by sessions, for the measure of Method."""
+    run(["git", "init", "-q"], folder)
+    commit(folder, "README.md", 1, "Start the project")  # the first commit does not count
+    commit(folder, "src/a.py", 3, "A change by hand")
+    commit(folder, "src/b.py", 9, "M1: the first milestone" + SESSION_TRAILER)
+    commit(folder, "tests/c.py", 2, "Another change by hand")
+    commit(folder, "docs/d.md", 4, "A change of the docs by hand")  # outside src/ and tests/
+    commit(folder, "src/e.py", 5, "M2: the second milestone")
+
+
+MERGE_ROWS = {
+    "Refused changes of the spec": (
+        "<td>Intent</td><td>0</td>",
+        "milestone M1: 0, milestone M2: 1, milestone M3: 0",
+    ),
+    "Lines from commits that no session made": (
+        "milestone M1: 3, milestone M2: 2, milestone M3: 0",
+    ),
+    "Bugs found after the merge": ("milestone M1: 1, milestone M2: 0, milestone M3: 0",),
+    "Change failure rate": (
+        "<td>Quality</td><td>under 10%</td>",
+        "milestone M1: 100%, milestone M2: 50%, milestone M3: 33%",
+        "milestone M3: 33% (off target)",
+    ),
+    "Flaky tests": ("milestone M1: 0, milestone M2: 0, milestone M3: 1",),
+}
+
+
+def test_the_build_page_shows_intent_method_independence_and_the_quality_of_a_merge(
+    measured: list[object], tmp_path: Path
+) -> None:
+    # USER-35c: from the events of the runner and check.py, and from git.
+    (tmp_path / ".claude" / "logs" / "events.csv").write_text(EVENTS, encoding="utf-8")
+    commit_history(tmp_path)
+    table = DASHBOARD.measures_table(DASHBOARD.milestone_times())
+    for name, parts in MERGE_ROWS.items():
+        row = measure_row(table, name)
+        for part in parts:
+            assert part in row, (name, part)
+
+
+CHECK_RUNS = """start,seconds,result,caller,ruff,mypy,pytest,eslint,tsc,node
+2026-12-01 10:00:00,600.0,passed,hook,1.0,20.0,570.0,,,
+2026-12-01 11:00:00,1300.0,failed,runner,1.0,20.0,1270.0,,,
+2026-12-01 12:00:00,900.0,passed,session,1.0,20.0,870.0,,,
+"""
+SLOWEST = """start,seconds,test
+2026-12-01 11:00:00,61.5,tests/e2e/ui/test_list.py::test_scroll
+2026-12-01 11:00:00,40.0,tests/e2e/test_api.py::test_login
+"""
+
+
+def check_time_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, budget: object) -> str:
+    """Return the section of the time of the full checks, from sample logs and a budget."""
+    monkeypatch.setattr(DASHBOARD, "ROOT", tmp_path)
+    logs = tmp_path / ".claude" / "logs"
+    logs.mkdir(parents=True)
+    (logs / "checks.csv").write_text(CHECK_RUNS, encoding="utf-8")
+    (logs / "slowest.csv").write_text(SLOWEST, encoding="utf-8")
+    (tmp_path / "config").mkdir()
+    settings = {"test_processes": 4, "check_budget_minutes": budget}
+    (tmp_path / "config" / "sherpa.json").write_text(json.dumps(settings), encoding="utf-8")
+    section: str = DASHBOARD.check_time_section()
+    return section
+
+
+def test_a_full_check_over_the_budget_is_red_with_its_slowest_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # USER-35b: the budget is a setting with no default number (Generality).
+    section = check_time_page(tmp_path, monkeypatch, 20)
+    assert "Budget: 20m" in visible(section)
+    assert "2026-12-01 12:00 (session): 15m" in visible(section)  # the last run, under budget
+    assert section.count("class='point off'") == 1
+    over = visible(section.split("<h4>")[1])
+    assert over.startswith("Over the budget")
+    assert "2026-12-01 11:00 (runner): 21m (failed)" in over
+    assert "tests/e2e/ui/test_list.py::test_scroll: 1m" in over
+    assert "tests/e2e/test_api.py::test_login: 40s" in over
+
+
+def test_with_no_budget_the_time_of_the_full_checks_has_no_red(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    section = check_time_page(tmp_path, monkeypatch, None)
+    assert "point off" not in section
+    assert "No budget: set check_budget_minutes in config/sherpa.json" in visible(section)
+    assert "<h4>" not in section
+
+
 def test_the_project_page_traces_each_requirement_and_maps_the_code(project: Sandbox) -> None:
     text = visible(view_of(page_html(project), "project"))
     # PAY-001: tested, cited by a decision, planned in M1, a test, and the module that cites it.

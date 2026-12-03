@@ -180,6 +180,14 @@ REVIEWS = frozenset({"review", "review-last"})
 SESSION_TYPES = ("Test", "Build", "Review", "Repair")  # the groups of SESSION_GROUPS
 STOPS = ("failed", "blocked")  # the results of timings.csv that stop a run
 ZERO, FALLING = "0", "falling"  # the targets that a value can be off
+UNDER_10, MOST_FAILURES = "under 10%", 0.10  # the target of the change failure rate
+SESSION_TRAILER = "co-authored-by: claude"  # in the body of a commit that a session made
+CODE_FOLDERS = ("src/", "tests/")
+NUMSTAT_PARTS = 3  # the lines added, the lines deleted, the path
+BUDGET_KEY = "check_budget_minutes"  # the setting of the budget of a full check
+MINUTE = 60.0
+CHECK_RUNS_SHOWN = 50  # the full checks on the trend line, the last ones
+OVER_BUDGET_SHOWN = 10  # the full checks over the budget in the list, the last ones
 SPARK_WIDTH, SPARK_HEIGHT, SPARK_PAD, SPARK_STEP = 240, 28, 5, 16  # pixels of a trend line
 MEASURE_TERMS = (  # what the table of the measures shows
     ("Last", "the value of the last milestone that ran."),
@@ -190,6 +198,7 @@ MEASURE_TERMS = (  # what the table of the measures shows
     ),
     (ZERO, "a value over 0 is off the target."),
     (FALLING, "a value over the median of the milestones before it is off the target."),
+    (UNDER_10, "a share over 10% is off the target."),
     ("none", "the value has no target: read its trend."),
     ("Off target", "the value and its point are red, and the value says so."),
 )
@@ -595,6 +604,11 @@ class MilestoneTime:
     stops: list[tuple[str, str]] = field(default_factory=list)  # the result and reason of each
     kinds: dict[str, int] = field(default_factory=dict)  # the count of each kind of session
     type_tokens: dict[str, int] = field(default_factory=dict)  # the tokens of each session type
+    spec_refusals: int = 0  # USER-35c: the refused changes of the spec
+    fixes_needed: int = 0  # the merged fix milestones that name this milestone
+    flaky: int = 0  # the flaky tests that check.py found during its runs
+    human_lines: int = 0  # the lines in src/ and tests/ of commits that no session made
+    failure_rate: float | None = None  # the share of the merged milestones up to it with a fix
 
     def add_run(self, run: Row) -> None:
         """Keep the model, the effort and the result of a run of timings.csv, and its stop."""
@@ -703,6 +717,65 @@ def add_sessions(
         item.seconds[CHECKS] = max(0.0, item.seconds[CHECKS])
 
 
+def add_events(times: dict[str, MilestoneTime], windows: Windows) -> None:
+    """Add the events of .claude/logs/events.csv to their milestones (USER-35c).
+
+    A refused change of the spec has its milestone. A merged fix milestone names the milestones
+    that it fixes. A flaky test of check.py belongs to the milestone whose run held its time.
+    """
+    for row in log_rows("events.csv"):
+        event, identifier, detail = row.get("event", ""), row.get("id", ""), row.get("detail", "")
+        if event == "spec-refused" and identifier in times:
+            times[identifier].spec_refusals += 1
+        elif event == "fixes" and detail in times:
+            times[detail].fixes_needed += 1
+        elif event == "flaky" and (start := log_time(row.get("start", ""))) is not None:
+            for name, runs in windows.items():
+                if name in times and any(begin <= start <= end for begin, end in runs):
+                    times[name].flaky += 1
+
+
+def human_line_counts() -> dict[str, int]:
+    """Return the lines in src/ and tests/ of the commits that no session made, by milestone.
+
+    A commit of a session has the subject of a milestone (`M<n>: ...`) or the trailer of Claude.
+    The lines of the commits by hand before a milestone commit belong to that milestone. The first
+    commit of the project does not count: /project-init made it.
+    """
+    log = run(["git", "log", "--reverse", "--format=%x1e%H%x1f%P%x1f%s%x1f%b%x1f", "--numstat"])
+    counts: dict[str, int] = {}
+    pending = 0
+    for record in log.stdout.split("\x1e")[1:]:
+        _, parents, subject, body, numstat = (record.split("\x1f") + [""] * 5)[:5]
+        milestone = MILESTONE_COMMIT.match(subject)
+        if milestone:
+            counts.setdefault(f"M{milestone[1]}", pending)
+            pending = 0
+        elif parents.strip() and SESSION_TRAILER not in body.lower():
+            pending += changed_lines(numstat)
+    return counts
+
+
+def changed_lines(numstat: str) -> int:
+    """Return the lines added and deleted in src/ and tests/ of the numstat of one commit."""
+    total = 0
+    for line in numstat.splitlines():
+        parts = line.split("\t")
+        if len(parts) == NUMSTAT_PARTS and parts[2].startswith(CODE_FOLDERS):
+            total += sum(int(part) for part in parts[:2] if part.isdigit())
+    return total
+
+
+def add_failure_rate(times: list[MilestoneTime]) -> None:
+    """Give each milestone the share of the merged milestones up to it that needed a fix."""
+    merged = needed = 0
+    for item in times:
+        if item.result == "done":
+            merged += 1
+            needed += 1 if item.fixes_needed else 0
+        item.failure_rate = needed / merged if merged else None
+
+
 def milestone_titles() -> dict[str, str]:
     """Return the title of each milestone: from the plan, else from the commit that finished it."""
     titles: dict[str, str] = {}
@@ -720,10 +793,14 @@ def milestone_times() -> list[MilestoneTime]:
     times: dict[str, MilestoneTime] = {}
     windows = add_runs(times, log_rows("timings.csv"))
     add_sessions(times, log_rows("sessions.csv"), windows)
-    if times:
-        titles = milestone_titles()
-        for item in times.values():
-            item.title = titles.get(item.id, "")
+    if not times:
+        return []
+    add_events(times, windows)
+    titles, lines = milestone_titles(), human_line_counts()
+    for item in times.values():
+        item.title = titles.get(item.id, "")
+        item.human_lines = lines.get(item.id, 0)
+    add_failure_rate(list(times.values()))
     return list(times.values())
 
 
@@ -821,7 +898,12 @@ def tokens_shown(value: float) -> str:
     return token_count(round(value))
 
 
-MEASURES = (  # USER-35a: Autonomy, Cost and Simplicity, from timings.csv and sessions.csv
+MEASURES = (  # USER-35a and USER-35c, in the order of the principles, then Quality
+    Measure("Refused changes of the spec", "Intent", ZERO, lambda m: m.spec_refusals, count),
+    Measure(
+        "Lines from commits that no session made", "Method", ZERO, lambda m: m.human_lines, count
+    ),
+    Measure("Bugs found after the merge", "Independence", ZERO, lambda m: m.fixes_needed, count),
     Measure("Failed stops", "Autonomy", ZERO, lambda m: m.stop_count("failed"), count),
     Measure(
         "Blocked stops",
@@ -849,6 +931,8 @@ MEASURES = (  # USER-35a: Autonomy, Cost and Simplicity, from timings.csv and se
     Measure("Test rounds", "Simplicity", FALLING, lambda m: m.kind_count(TEST_ROUNDS), count),
     Measure("Repairs", "Simplicity", FALLING, lambda m: m.kind_count(REPAIRS), count),
     Measure("Reviews", "Simplicity", FALLING, lambda m: m.kind_count(REVIEWS), count),
+    Measure("Change failure rate", "Quality", UNDER_10, lambda m: m.failure_rate, percent),
+    Measure("Flaky tests", "Quality", ZERO, lambda m: m.flaky, count),
 )
 
 
@@ -857,6 +941,8 @@ def off_target(target: str, values: list[float], index: int) -> bool:
     value = values[index]
     if target == ZERO:
         return value > 0
+    if target == UNDER_10:
+        return value > MOST_FAILURES
     if target == FALLING and index > 0:
         earlier = sorted(values[:index])
         middle = len(earlier) // 2
@@ -867,7 +953,7 @@ def off_target(target: str, values: list[float], index: int) -> bool:
     return False
 
 
-type Point = tuple[str, float, bool]  # the milestone, its value, and whether it is off target
+type Point = tuple[str, float, bool]  # the label, the value, and whether it is off target
 
 
 def measure_points(measure: Measure, times: list[MilestoneTime]) -> list[Point]:
@@ -875,18 +961,18 @@ def measure_points(measure: Measure, times: list[MilestoneTime]) -> list[Point]:
     known = [(item.id, value) for item in times if (value := measure.value(item)) is not None]
     values = [float(value) for _, value in known]
     return [
-        (identifier, values[index], off_target(measure.target, values, index))
+        (f"milestone {identifier}", values[index], off_target(measure.target, values, index))
         for index, (identifier, _) in enumerate(known)
     ]
 
 
-def point_label(measure: Measure, point: Point) -> str:
+def point_label(shown: Callable[[float], str], point: Point) -> str:
     """Return the text of one point, such as "milestone M3: 2 (off target)"."""
-    identifier, value, off = point
-    return f"milestone {identifier}: {measure.shown(value)}" + (" (off target)" if off else "")
+    label, value, off = point
+    return f"{label}: {shown(value)}" + (" (off target)" if off else "")
 
 
-def spark_line(measure: Measure, points: list[Point]) -> str:
+def spark_line(name: str, points: list[Point], shown: Callable[[float], str]) -> str:
     """Return the trend of a measure as a small SVG line, with a point for each milestone.
 
     A point off its target is red. Each point has its milestone and its value as a tooltip.
@@ -906,13 +992,13 @@ def spark_line(measure: Measure, points: list[Point]) -> str:
     line = " ".join(f"{x:.1f},{y:.1f}" for x, y in spots)
     marks = "".join(
         f"<circle class='point{' off' if point[2] else ''}' cx='{x:.1f}' cy='{y:.1f}' r='4'>"
-        f"<title>{escape(point_label(measure, point))}</title></circle>"
+        f"<title>{escape(point_label(shown, point))}</title></circle>"
         for point, (x, y) in zip(points, spots, strict=True)
     )
-    series = ", ".join(f"milestone {i}: {measure.shown(v)}" for i, v, _ in points)
+    series = ", ".join(f"{label}: {shown(value)}" for label, value, _ in points)
     return (
         f"<svg class='spark' width='{width:.0f}' height='{SPARK_HEIGHT}' role='img'>"
-        f"<title>{escape(measure.name)}: {escape(series)}</title>"
+        f"<title>{escape(name)}: {escape(series)}</title>"
         f"<polyline points='{line}'/>{marks}</svg>"
     )
 
@@ -923,8 +1009,8 @@ def measure_row(measure: Measure, times: list[MilestoneTime]) -> str:
     if points:
         last = points[-1]
         style = " class='off'" if last[2] else ""
-        last_cell = f"<td{style}>{escape(point_label(measure, last))}</td>"
-        trend = f"<td>{spark_line(measure, points)}</td>"
+        last_cell = f"<td{style}>{escape(point_label(measure.shown, last))}</td>"
+        trend = f"<td>{spark_line(measure.name, points, measure.shown)}</td>"
     else:
         last_cell, trend = "<td>-</td>", "<td>-</td>"
     cells = (measure.name, measure.principle, measure.target)
@@ -953,6 +1039,95 @@ def stop_lines(times: list[MilestoneTime]) -> list[str]:
         for item in times
         for result, reason in item.stops
     ]
+
+
+type CheckRun = tuple[str, float, str, str]  # the start, the seconds, the result and the caller
+
+
+def check_budget() -> float | None:
+    """Return the budget of a full check in seconds, from config/sherpa.json, or None (USER-35b).
+
+    The budget has no default number: a value from the runs of one project would fit sherpa to it.
+    """
+    try:
+        settings = json.loads((ROOT / "config" / "sherpa.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    minutes = settings.get(BUDGET_KEY) if isinstance(settings, dict) else None
+    if isinstance(minutes, bool) or not isinstance(minutes, int | float) or minutes <= 0:
+        return None
+    return float(minutes) * MINUTE
+
+
+def check_runs() -> list[CheckRun]:
+    """Return each full run of check.py in .claude/logs/checks.csv, in the order of the file."""
+    return [
+        (
+            row.get("start", ""),
+            number(row.get("seconds")),
+            row.get("result", ""),
+            row.get("caller", ""),
+        )
+        for row in log_rows("checks.csv")
+        if log_time(row.get("start", "")) is not None
+    ]
+
+
+def slowest_by_start() -> dict[str, list[tuple[str, float]]]:
+    """Return the slowest tests of each full run in .claude/logs/slowest.csv, by its start."""
+    slowest: dict[str, list[tuple[str, float]]] = {}
+    for row in log_rows("slowest.csv"):
+        slowest.setdefault(row.get("start", ""), []).append(
+            (row.get("test", ""), number(row.get("seconds")))
+        )
+    return slowest
+
+
+def run_label(run: CheckRun) -> str:
+    """Return the name of a full run: its start to the minute and its caller."""
+    return f"{run[0][:16]} ({run[3] or 'session'})"
+
+
+def over_budget_items(runs: list[CheckRun], budget: float) -> str:
+    """Return the runs over the budget, the last first, each with its slowest tests."""
+    slowest = slowest_by_start()
+    over = [run for run in runs if run[1] > budget][-OVER_BUDGET_SHOWN:]
+    if not over:
+        return ""
+    body = "".join(
+        f"<li>{escape(run_label(run))}: {escape(duration(run[1]))} ({escape(run[2])})"
+        + items(
+            (f"{test}: {duration(seconds)}" for test, seconds in slowest.get(run[0], [])),
+            "No slowest tests in the log.",
+        )
+        + "</li>"
+        for run in reversed(over)
+    )
+    return f"<h4>Over the budget, with the slowest tests</h4><ul>{body}</ul>"
+
+
+def check_time_section() -> str:
+    """Return the time of each full check, against the budget when there is one (USER-35b)."""
+    runs = check_runs()[-CHECK_RUNS_SHOWN:]
+    if not runs:
+        return quiet("No full check has run on this machine yet.")
+    budget = check_budget()
+    points: list[Point] = [
+        (run_label(run), run[1], budget is not None and run[1] > budget) for run in runs
+    ]
+    last = points[-1]
+    style = " class='off'" if last[2] else ""
+    rule = (
+        f"Budget: {duration(budget)}. A full check over it is red."
+        if budget is not None
+        else f"No budget: set {BUDGET_KEY} in config/sherpa.json, in minutes, after the trial runs."
+    )
+    return (
+        quiet(f"The last {len(runs)} full runs of check.py, from .claude/logs/checks.csv. {rule}")
+        + f"<p{style}>Last: {escape(point_label(duration, last))}</p>"
+        + spark_line("Time of each full check", points, duration)
+        + (over_budget_items(runs, budget) if budget is not None else "")
+    )
 
 
 def consistency_problems() -> list[str]:
@@ -1400,6 +1575,8 @@ def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
                 + items((f"{term}: {meaning}" for term, meaning in MEASURE_TERMS), "")
                 + "<h3>Stops and their causes</h3>"
                 + items(stop_lines(times), "No run stopped.")
+                + "<h3>Time of each full check</h3>"
+                + check_time_section()
                 + "<h3>Blocked milestones</h3>"
                 + items(blocked_milestones(), "No milestone is blocked.")
                 + "<h3>Known bugs in docs/bugs.md</h3>"

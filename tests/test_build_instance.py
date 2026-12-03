@@ -205,6 +205,7 @@ def test_the_test_writer_is_recorded_with_its_model(tmp_path: Path) -> None:
     assert default == {
         "test_writer": {"writer": "claude", "model": "", "effort": ""},
         "test_processes": 4,
+        "check_budget_minutes": None,  # USER-35b: no number until the trial runs give one
     }
     assert not (tmp_path / "a" / "config" / "test-writer.json").exists()
     build(tmp_path / "b", "--with", "python", "--test-writer", "codex")

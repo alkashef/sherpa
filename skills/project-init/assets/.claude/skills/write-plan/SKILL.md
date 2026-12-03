@@ -99,6 +99,10 @@ runner is the go. Do not ask the user to approve the table.
 - A fix, however small, is a milestone (`docs/workflow.md`, Rules). Refs: the requirement ID whose
   behavior is broken, and the `DEC-NNN` it breaks, if any. Tests first: a test, named after that
   ID, that fails while the fault is there. Use the smallest model and effort that fit.
+- When the fault came in with a finished milestone, add `- **Fixes:** M<n>` to the block:
+  the milestone whose merge brought the fault, from `git log` of the broken lines. The runner
+  records it when the fix is done, and the Build page counts it as a bug found after the
+  merge of M<n>. Leave the entry out when no milestone brought the fault.
 - Each row of `docs/bugs.md` is a known bug, such as a timed test that failed: turn it into one
   fix milestone. Its Refs name the requirement of the row, never the ID of the row (`B1`). Its
   Tests first names the test that fails, and its block cites the evidence. Delete the row in

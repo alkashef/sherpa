@@ -179,11 +179,14 @@ def sherpa_config(writer: str) -> str:
 
     `test_processes` is 4, the only value measured in a project: with 4 processes of pytest-xdist,
     a full check went from 16 to 17 minutes to 8.6 to 10.4 minutes (RUN-31).
+    `check_budget_minutes` has no number (USER-35b): the user sets the budget of a full check
+    when runs on more than one project give one. Until then, the dashboard shows no check in red.
     """
     model, effort = test_writers()[writer]
     settings = {
         "test_writer": {"writer": writer, "model": model, "effort": effort},
         "test_processes": 4,
+        "check_budget_minutes": None,
     }
     return json.dumps(settings, indent=2) + "\n"
 

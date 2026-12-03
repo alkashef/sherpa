@@ -187,6 +187,11 @@ DEFAULT_PROCESSES = 4  # the processes of the untimed pass when the config gives
 MARKER_CHECK = "timed marker"
 PYTEST_NO_TESTS = 5  # the exit code of pytest when it collected no test
 TIMED_LOG = LOGS / "timed.csv"  # the slow tests, for the runner (RUN-54)
+# USER-35c: the events of the dashboard. check.py adds the flaky tests: a full run whose tests
+# failed, then a full run whose tests passed on the same hash of the files.
+EVENTS_LOG = LOGS / "events.csv"
+EVENTS_HEADER = ("start", "id", "event", "detail")
+EVENT_TESTS_FAILED, EVENT_FLAKY = "tests-failed", "flaky"
 TIMED_HEADER = ("date", "test", "requirement", "seconds", "power")
 CLOCK_NAMES = frozenset({"perf_counter", "perf_counter_ns", "monotonic", "monotonic_ns"})
 TIME_NAMES = frozenset({"time", "time_ns"})  # time.time() and time.time_ns()
@@ -200,6 +205,11 @@ RUNNER_VARIABLE = "SHERPA_RUNNER"  # the runner's process ID, in the environment
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 STILL_ACTIVE = 259  # the exit code of a Windows process that still runs
 CHECKS_LOG = LOGS / "checks.csv"  # one row for each full run (RUN-53)
+# USER-35b: the JUnit report of the untimed pass, and the slowest tests of each full run.
+TESTS_REPORT = LOGS / "tests.xml"
+SLOWEST_LOG = LOGS / "slowest.csv"
+SLOWEST_HEADER = ("start", "seconds", "test")
+SLOWEST_COUNT = 10
 CALLER_VARIABLE = "SHERPA_CALLER"  # who runs the checks: hook, runner, or session when not set
 CALLER_SESSION = "session"
 # The columns of checks.csv after the caller, with the checks whose seconds each one adds up.
@@ -859,7 +869,9 @@ def python_test_results(skip: str) -> list[Result]:
         return [Result("pytest", SKIP, skip), Result(TIMED_CHECK, SKIP, skip)]
     coverage = ["--cov=src", "--cov-branch", "--cov-fail-under=80"]
     code = "Python" if any(is_code(path) for path in source_files()) else ""
-    untimed = python_tool("pytest", "-q", *coverage, *untimed_pass())
+    report = f"--junitxml={TESTS_REPORT.as_posix()}"
+    (ROOT / TESTS_REPORT).unlink(missing_ok=True)  # a report of an older run is not this run's
+    untimed = python_tool("pytest", "-q", *coverage, *untimed_pass(), report)
     tests = tests_result("pytest", untimed, "test_*.py", code)
     return [tests, timed_result(tests)]
 
@@ -936,6 +948,72 @@ def column_seconds(results: list[Result], names: tuple[str, ...]) -> str:
     return f"{sum(ran):.1f}" if ran else ""
 
 
+def slowest_tests(report: Path) -> list[tuple[str, float]]:
+    """Return the slowest tests of a JUnit report of pytest, with their seconds, slowest first."""
+    try:
+        cases = list(ElementTree.parse(report).getroot().iter("testcase"))
+    except (OSError, ElementTree.ParseError):
+        return []
+    times = [
+        (f"{case.get('classname', '')}::{case.get('name', '')}", float(case.get("time") or 0))
+        for case in cases
+    ]
+    return sorted(times, key=lambda item: item[1], reverse=True)[:SLOWEST_COUNT]
+
+
+def log_slowest(started: str) -> None:
+    """Add the slowest tests of this full run to .claude/logs/slowest.csv, when pytest ran."""
+    slowest = slowest_tests(ROOT / TESTS_REPORT)
+    if not slowest:
+        return
+    path = ROOT / SLOWEST_LOG
+    new = not path.is_file()
+    with path.open("a", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        if new:
+            writer.writerow(SLOWEST_HEADER)
+        writer.writerows([started, f"{seconds:.1f}", test] for test, seconds in slowest)
+
+
+def last_test_event() -> tuple[str, str]:
+    """Return the event and the detail of the last row of events.csv about the tests, or ''."""
+    try:
+        with (ROOT / EVENTS_LOG).open(encoding="utf-8", newline="") as file:
+            rows = list(csv.DictReader(file))
+    except (OSError, csv.Error):
+        return "", ""
+    kinds = (EVENT_TESTS_FAILED, EVENT_FLAKY)
+    empty: dict[str, str] = {}
+    last = next((row for row in reversed(rows) if row.get("event") in kinds), empty)
+    return last.get("event") or "", last.get("detail") or ""
+
+
+def log_flaky(started: str, results: list[Result]) -> None:
+    """Add a failed pytest pass to events.csv, and a pass on the hash of that failure as flaky."""
+    state = next((result.state for result in results if result.name == "pytest"), SKIP)
+    if state not in (PASS, FAIL):
+        return
+    files = hash_before_tests()
+    if state == FAIL:
+        event = EVENT_TESTS_FAILED
+    elif state == PASS and files and last_test_event() == (EVENT_TESTS_FAILED, files):
+        event = EVENT_FLAKY
+    else:
+        return
+    append_event([started, "", event, files])
+
+
+def append_event(row: list[str]) -> None:
+    """Add one row to .claude/logs/events.csv; a new file gets the header first."""
+    path = ROOT / EVENTS_LOG
+    new = not path.is_file()
+    with path.open("a", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file)
+        if new:
+            writer.writerow(EVENTS_HEADER)
+        writer.writerow(row)
+
+
 def log_checks(started: str, seconds: float, results: list[Result]) -> None:
     """Add the row of this full run to .claude/logs/checks.csv; a new file gets the header first."""
     path = ROOT / CHECKS_LOG
@@ -949,6 +1027,8 @@ def log_checks(started: str, seconds: float, results: list[Result]) -> None:
         if new:
             writer.writerow(CHECKS_HEADER)
         writer.writerow([started, f"{seconds:.1f}", state, caller, *columns])
+    log_slowest(started)
+    log_flaky(started, results)
 
 
 def print_lines(results: list[Result]) -> None:

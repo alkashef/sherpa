@@ -5,6 +5,7 @@ session, the review sessions and the repair session of each milestone, and finis
 skips it, in a project set up by init_project.py, with the real git hooks.
 """
 
+import csv
 import importlib.util
 import json
 import os
@@ -1113,6 +1114,26 @@ def test_a_milestone_that_changes_the_spec_does_not_count(planned: Sandbox) -> N
     assert code == 1
     assert "a session changed the spec: docs/spec.md" in output
     assert kinds(planned) == ["test M1", "build M1"]
+    # USER-35c: each refusal of a change to the spec is an event of the log, for the dashboard.
+    events = (planned.folder / ".claude" / "logs" / "events.csv").read_text(encoding="utf-8")
+    rows = list(csv.DictReader(events.splitlines()))
+    assert [(row["id"], row["event"], row["detail"]) for row in rows] == [
+        ("M1", "spec-refused", "a session changed the spec: docs/spec.md.")
+    ]
+
+
+def test_a_merged_fix_milestone_records_the_milestone_that_it_fixes(
+    built: Path, tmp_path: Path
+) -> None:
+    # USER-35c: the Fixes entry of a fix milestone gives the escaped defects and the failure rate.
+    runner = load_runner(built)
+    assert runner.fixed_milestones(["### M9 - Fix", "", "- **Fixes:** M3, M5."]) == ["M3", "M5"]
+    assert runner.fixed_milestones(["### M9 - New", "", "- **Refs:** PAY-001."]) == []
+    path = tmp_path / "events.csv"
+    runner.append_event(path, "M9", "fixes", "M3")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "start,id,event,detail"
+    assert lines[1].endswith(",M9,fixes,M3")
 
 
 def decide_the_stack(sandbox: Sandbox) -> str:

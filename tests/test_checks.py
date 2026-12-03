@@ -304,6 +304,14 @@ def checks_log(folder: Path) -> list[dict[str, str]]:
     return list(csv.DictReader(text.splitlines()))
 
 
+def assert_slowest_logged(folder: Path, starts: list[str]) -> None:
+    """Check the slowest tests of each full run in which pytest ran, by its start (USER-35b)."""
+    slowest = (folder / ".claude" / "logs" / "slowest.csv").read_text(encoding="utf-8")
+    rows = list(csv.DictReader(slowest.splitlines()))
+    assert [row["start"] for row in rows] == starts
+    assert all(row["test"].endswith("::test_add") and float(row["seconds"]) >= 0 for row in rows)
+
+
 def test_checks_run_the_tests_once_there_are_some(project: Sandbox) -> None:
     write_tested_module(project.folder, 3)
     code, output = check(project.folder)
@@ -312,7 +320,8 @@ def test_checks_run_the_tests_once_there_are_some(project: Sandbox) -> None:
     code, output = check(project.folder)
     assert code == 2
     for expected in (
-        "`pytest -q --cov=src --cov-branch --cov-fail-under=80 -m not timed -n 4` failed",
+        "`pytest -q --cov=src --cov-branch --cov-fail-under=80 -m not timed -n 4 "
+        "--junitxml=.claude/logs/tests.xml` failed",
         "test_add",
         "skipped  pytest timed (the untimed tests failed)",
     ):
@@ -325,6 +334,7 @@ def test_checks_run_the_tests_once_there_are_some(project: Sandbox) -> None:
     assert float(passed["pytest"]) > 0
     assert float(passed["seconds"]) >= float(passed["ruff"]) + float(passed["pytest"])
     assert passed["eslint"] == ""  # a check that did not run has no seconds
+    assert_slowest_logged(project.folder, [passed["start"], failed["start"]])
 
 
 def test_the_tests_do_not_run_after_a_failed_static_check(project: Sandbox) -> None:
@@ -340,6 +350,32 @@ def test_the_tests_do_not_run_after_a_failed_static_check(project: Sandbox) -> N
     assert "test_add" not in output
     (row,) = checks_log(project.folder)
     assert row["pytest"] == ""
+
+
+FLAKY_TEST = """from pathlib import Path
+
+MARK = Path(__file__).resolve().parents[2] / ".claude" / "logs" / "flaky.mark"
+
+
+def test_fails_the_first_time() -> None:
+    first = not MARK.exists()
+    MARK.parent.mkdir(parents=True, exist_ok=True)
+    MARK.write_text("ran", encoding="utf-8")
+    assert not first
+"""
+
+
+def test_a_test_that_fails_and_then_passes_with_no_change_is_flaky(project: Sandbox) -> None:
+    # USER-35c: the mark is in a folder that git ignores, so the files of the hash stay the same.
+    write_tested_module(project.folder, 3)
+    (project.folder / "tests" / "unit" / "test_flaky.py").write_text(FLAKY_TEST, encoding="utf-8")
+    assert check(project.folder)[0] == 2
+    code, output = check(project.folder)
+    assert code == 0, output
+    events = (project.folder / ".claude" / "logs" / "events.csv").read_text(encoding="utf-8")
+    rows = list(csv.DictReader(events.splitlines()))
+    assert [row["event"] for row in rows] == ["tests-failed", "flaky"]
+    assert rows[0]["detail"] == rows[1]["detail"] != ""  # the same hash of the files
 
 
 def test_a_failed_web_static_check_skips_the_tests_of_both_stacks() -> None:
@@ -362,9 +398,7 @@ def test_the_untimed_tests_run_in_the_processes_of_the_config(project: Sandbox) 
     write_tested_module(project.folder, 4)
     code, output = check(project.folder)
     assert code == 2
-    assert (
-        "`pytest -q --cov=src --cov-branch --cov-fail-under=80 -m not timed -n 2` failed" in output
-    )
+    assert "-m not timed -n 2 --junitxml=.claude/logs/tests.xml` failed" in output
 
 
 @pytest.mark.parametrize(

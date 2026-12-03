@@ -53,7 +53,8 @@ once, because the code is right, and it kills the mutant.
 - For each `BUG:` line, add one fix milestone to `docs/plan.md`, by the rules of `/write-plan`: a
   row in the table "Milestones at a glance" and a block. Its **Refs** hold the requirement ID, and
   its **Tests first** hold the test of the `BUG:` line: it fails while a fault of the code is
-  there, and for a gap in the tests it passes at once and kills the mutant.
+  there, and for a gap in the tests it passes at once and kills the mutant. Its
+  **Fixes** entry names the milestone that brought the fault, when `git log` shows one.
 - Show the table first. The user approves the rows. Commit nothing.
 
 ## 5. Finish

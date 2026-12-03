@@ -439,6 +439,12 @@ MIN_TITLE_WIDTH: Final = 10
 STATUS_BLOCKED: Final = "blocked"  # in the Status column: the milestone waits for an approval
 OUTPUT_FORMAT: Final = ("--output-format", "json")  # the report and the tokens in one JSON object
 TIMINGS_HEADER: Final = ("id", "model", "effort", "start", "seconds", "result", "reason")
+# USER-35c: events.csv holds what the dashboard counts: a refused change of the spec, the
+# milestones that a merged fix milestone fixes, and (from check.py) the flaky tests.
+EVENTS_HEADER: Final = ("start", "id", "event", "detail")
+EVENT_SPEC_REFUSED: Final = "spec-refused"
+EVENT_FIXES: Final = "fixes"
+SPEC_REFUSED: Final = "a session changed the spec"
 SESSIONS_HEADER: Final = (
     "id",
     "kind",
@@ -2529,7 +2535,7 @@ def locked_problem(root: Path, base: str) -> str | None:
         return "git could not compare the spec with the base branch."
     changed = sorted({*_output_lines(diff.stdout), *_output_lines(new.stdout)})
     if changed:
-        return f"a session changed the spec: {', '.join(changed)}."
+        return f"{SPEC_REFUSED}: {', '.join(changed)}."
     return None
 
 
@@ -3395,11 +3401,44 @@ def protected_problem(root: Path, base: str) -> str | None:
     return locked_problem(root, base) or decided_problem(root, base) or tables_problem(root, base)
 
 
+def append_event(path: Path, identifier: str, event: str, detail: str) -> None:
+    """Append a row of EVENTS_HEADER to the CSV, with the time now; a new file gets the header."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    is_new = not path.exists()
+    with path.open("a", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        if is_new:
+            writer.writerow(EVENTS_HEADER)
+        writer.writerow([_now(), identifier, event, detail])
+
+
+def record_event(session: Session, event: str, detail: str) -> None:
+    """Add an event of the milestone that runs now to events.csv (only a warning if that fails)."""
+    running = session.state.running
+    identifier = f"M{running.row.id}" if running is not None else ""
+    try:
+        append_event(session.paths.log_dir / "events.csv", identifier, event, detail)
+    except OSError as exc:
+        session.console.say(f"WARNING: could not write events.csv: {exc}", "yellow")
+
+
+def record_refusal(session: Session, problem: str | None) -> None:
+    """Record a refused change of the spec as an event, for the measure of Intent (USER-35c)."""
+    if problem is not None and problem.startswith(SPEC_REFUSED):
+        record_event(session, EVENT_SPEC_REFUSED, problem)
+
+
+def fixed_milestones(block: Sequence[str]) -> list[str]:
+    """Return the milestones that the `- **Fixes:**` entry of a block names, such as M3."""
+    return re.findall(r"\bM\d+\b", " ".join(block_entry(block, "Fixes")))
+
+
 def work_verdict(session: Session, running: Running, kind: str) -> Verdict:
     """Return done when git is clean and the runner's own checks pass; failed, with why, if not."""
     if not git_is_clean(session.paths.root):
         return Verdict(OUTCOME_FAILED, "git status is not clean.")
     problem = work_problem(session, running, kind)
+    record_refusal(session, problem)
     return Verdict(OUTCOME_DONE, "") if problem is None else Verdict(OUTCOME_FAILED, problem)
 
 
@@ -3412,6 +3451,7 @@ def is_blocked(paths: Paths, row: Row) -> bool:
 def blocked_verdict(session: Session) -> Verdict:
     """Return blocked, or failed when the blocking session changed the spec or a decision."""
     problem = protected_problem(session.paths.root, session.base)
+    record_refusal(session, problem)
     return Verdict(OUTCOME_BLOCKED, "") if problem is None else Verdict(OUTCOME_FAILED, problem)
 
 
@@ -4638,6 +4678,9 @@ def close_milestone(session: Session, running: Running, verdict: Verdict) -> Non
         running.findings,
         "" if verdict.outcome == OUTCOME_DONE else verdict.reason,
     )
+    if verdict.outcome == OUTCOME_DONE:
+        for fixed in fixed_milestones(running.block):
+            record_event(session, EVENT_FIXES, fixed)
     session.state.running = None
     record_result(session, result)
     session.console.draw(current_table(session))
