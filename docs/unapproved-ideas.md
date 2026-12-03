@@ -56,19 +56,14 @@ which is now approved.
 | 13 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
 | 14 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
 | 15 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
-| 16 | RUN-42 | Resume a session for a retry or a repair | Speed | No case. Risk: it keeps a wrong idea |
-| 17 | RUN-43 | Put the rows of the milestone into the prompt | Speed | No case. Risk: a session reads too little |
-| 18 | RUN-73 | Write the tests and the code at the same time | Speed | No case. Gain about 3% of the runner time. Risk: more rebuilds |
-| 19 | RUN-37 | Report slow tests against a time budget | Speed | No budget. RUN-53 (approved) logs the times |
+| 16 | RUN-73 | Write the tests and the code at the same time | Speed | No case. Gain about 3% of the runner time. Risk: more rebuilds |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 20 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 21 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay |
-| 22 | RUN-44 | Set model and effort for each session kind | Speed | Lower effort can lower quality |
-| 23 | RUN-41 | Limit the last review to the repairs | Speed | Would miss 9 of 12 unison findings |
+| 17 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 18 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay. Waits for the count of RUN-38 |
 
 The details of the ideas are in "Details of the open ideas", below, in the same order.
 
@@ -155,8 +150,8 @@ Next:
   lighter version of the sherpa". To review with the other ideas. Open: what is lighter (fewer
   sessions for each milestone, fewer files in a new project, fewer rules, fewer checks, or a
   shorter workflow for a small project), whether it is a second form of `/project-init` or a
-  setting of a project, and which checks it keeps, so that it does not lose quality. RUN-38,
-  RUN-40, RUN-41 and RUN-44 each make one part of a run lighter, and RUN-39 (approved) too.
+  setting of a project, and which checks it keeps, so that it does not lose quality. RUN-40
+  makes one part of a run lighter, and RUN-38 and RUN-39 (approved) too.
   On December 3, 2026, the user decided that it waits: first build the approved rows of `plan.md`
   that make a run lighter, then measure them (USER-35), then set the scope from that data. The
   user's suggestion of that day became RUN-73.
@@ -229,13 +224,6 @@ Later:
   No run showed this fault in the review. On December 2, 2026, the user moved it to Later: no
   case, and `judge_build` uses the deleted row as the signal that the build session finished, so
   the runner would need another signal (for example the `M<n>:` commit).
-- **RUN-42: each retry and each repair starts a new session, which reads the project again.**
-  Proposal: a retry resumes the session that failed, and a repair of the code resumes the build
-  session (`claude -p --resume`). A review stays new, and a test session never resumes a session
-  that saw the code. Risk: a resumed session keeps a wrong idea of its first try.
-- **RUN-43: each session searches for the same rows.** Proposal: the runner puts the block of the
-  milestone, and the rows of the spec and the sections of the design that its Refs name, into the
-  prompt. Risk: the session reads less of the design than it needs.
 - **RUN-73: the test session and the build session run one after the other.** The user's
   suggestion of December 3, 2026. Proposal: both start at the same time, and each reads only the
   spec and the design. The runner merges the two branches, runs the tests, and sends each failed
@@ -244,12 +232,6 @@ Later:
   after the merge (the rebuilds and the repairs already took 36%). Also, each failure needs a
   decision between a wrong test and wrong code, which the build session can see and block on
   today. Good point: the build session never sees the tests. No case.
-- **RUN-37: nobody sees that the suite grows slow.** A full run of the pinkman tests took 2 to 5.5
-  minutes. Proposal: `check.py` names the slowest tests, and a suite over a time budget leads to a
-  fix milestone. Open: the budget. In unison, the full check grew from 9.5 to 11.3 minutes (M9,
-  about 349 tests) to 16.9 to 22.9 minutes (M13, 472 tests). A failure, not a budget, started the
-  fix milestones M23 and M24. RUN-53 (approved) logs the time of each full check, so a budget can
-  come from that data.
 
 Last, only if lower quality is acceptable:
 
@@ -274,12 +256,6 @@ Last, only if lower quality is acceptable:
   property that no line used) cost a repair session of 28.5 minutes and a last review of 1.7
   minutes. In pinkman M301, a review gave 4 small findings, repaired in one commit in about 1
   minute.
-- **RUN-44: one model and one effort for each session of a milestone.** The runner uses the pair
-  of the plan's row for the test, build, review and repair sessions (a test writer can name its
-  own). Proposal: set them for each kind of session, for example a lower effort for a small
-  repair. Cost: quality.
-- **RUN-41: the last review reads the whole milestone again.** Proposal: it reviews the diff of the
-  repairs and checks the earlier findings. Cost: it can miss a fault. In unison, the last review
-  found real faults in M5 and M6. In M10 to M13, about 9 of its 12 findings were in the code of the
-  build, not in the diff of a repair, so this idea would miss them, for a gain of 4 minutes or less
-  in each milestone.
+  On December 3, 2026, the user decided that it waits for the measures: the count of RUN-38 (plan
+  row 5) shows how many `low` findings stay, and then the user decides RUN-40 with USER-30. A `low`
+  finding is a small loss of readability, never wrong behavior.
