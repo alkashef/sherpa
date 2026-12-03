@@ -45,6 +45,13 @@ Do not over-engineer. When the evidence for a change is thin (one case, a case f
 runner, or no case), do not make a general rule or check for it. Repair the case, record it as an
 idea, and wait for a second case.
 
+**Generality (no over-fitting).** sherpa must work for any project, not only for the project that
+gave the evidence. Do not fit sherpa to one project: a time budget, a test level or a rule that
+comes from the numbers of one project alone (for example unison) waits for a case from a second
+project of another type. Run the new version on other projects to get that case (USER-36 in
+`docs/plan.md`). A fault or a general practice needs no second project. Keep the sherpa tests
+complete, but no test locks the numbers of one project into sherpa. Decided on December 3, 2026.
+
 sherpa supports Windows only (a scope limitation, decided on November 24, 2026). Do not add
 support for Linux or macOS unless asked. But keep `check.py` and what it runs portable: the
 `check.yml` workflow of a new project runs `check.py` on Linux.

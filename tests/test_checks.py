@@ -237,7 +237,18 @@ def test_edited_file_is_fixed_and_the_rest_reported(project: Sandbox) -> None:
     decision = json.loads(output)
     assert decision["decision"] == "block"
     assert "Missing docstring in public module" in decision["reason"]
-    assert path.read_text(encoding="utf-8") == "x = 1\n"
+    assert path.read_text(encoding="utf-8") == "import os\n\nx = 1\n"
+
+
+def test_edit_keeps_an_unused_import_and_the_full_run_reports_it(project: Sandbox) -> None:
+    # RUN-45: a session adds an import one edit before the line that uses it.
+    path = project.folder / "src" / "report.py"
+    path.write_text('"""Report."""\n\nimport csv\n', encoding="utf-8")
+    assert check(project.folder, "--edited", stdin=edited(path)) == (0, "")
+    assert "import csv" in path.read_text(encoding="utf-8")
+    code, output = check(project.folder)
+    assert code == 2
+    assert "unused-import" in output
 
 
 def test_clean_edit_and_other_files_pass(project: Sandbox) -> None:

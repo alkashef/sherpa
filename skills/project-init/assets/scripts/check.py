@@ -80,9 +80,11 @@ that names a file: a path from the file (`./api.js`, `../orders/store.js`) or fr
 root (`/src/api.js`, `src/api.js`). An import of a package names no file.
 
 The full run exits 2 if anything fails, so that git refuses the commit. With --edited, ruff,
-ESLint, Stylelint and Prettier fix what they can in that one file (tests do not run). The check
-of one class per file also runs, for an edited Python file under `src/`. The rest goes back to
-Claude as a JSON `block` decision on stdout (exit 0). Claude Code may run hooks in PowerShell,
+ESLint, Stylelint and Prettier fix what they can in that one file (tests do not run). Ruff leaves
+an unused import (F401) alone there: a session often adds an import one edit before the line that
+uses it. The full run still reports it. The check of one class per file also runs, for an edited
+Python file under `src/`. The rest goes back to Claude as a JSON `block` decision on stdout
+(exit 0). Claude Code may run hooks in PowerShell,
 which turns every failing exit code into 1, so an exit code alone would not reach Claude. A tool
 that is not installed fails the full run, but is skipped after an edit.
 
@@ -954,12 +956,15 @@ def fix_commands(path: Path) -> list[list[str]]:
     """Return the commands that fix one file and report what they cannot fix.
 
     Python is formatted before the fixes (so line breaks do not count as errors) and after them
-    (so a removed import leaves no blank line behind).
+    (so a fix leaves no blank line behind). The fixes leave an unused import (F401): the next edit
+    can use it, and the full run reports it if no edit does.
     """
     relative_path = str(path.relative_to(ROOT))
     if path.suffix == ".py" and (ROOT / "ruff.toml").is_file():
         formatting = python_tool("ruff", "format", relative_path)
-        fixes = python_tool("ruff", "check", "--fix", "--output-format=concise", relative_path)
+        fixes = python_tool(
+            "ruff", "check", "--fix", "--ignore", "F401", "--output-format=concise", relative_path
+        )
         return [formatting, fixes, formatting]
     if path.suffix in WEB_SUFFIXES:
         return web_fix_commands(path, relative_path)

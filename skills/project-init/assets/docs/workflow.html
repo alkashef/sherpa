@@ -846,6 +846,7 @@
           p('`check.py --edited` does these steps:'),
           ol([
             'Formats and fixes the file: ruff for Python, and ESLint, Stylelint and Prettier for web files.',
+            'Keeps an unused import, because the next edit can use it. The full check still reports it.',
             'Sends the remaining errors to Claude as a block decision. A second class in one file is such an error.'
           ])]
       ]
