@@ -242,7 +242,10 @@ PLAN = DASHBOARD.Facts(
         ({"approved": False}, "spec-review"),
         ({"design_questions": 1}, "design"),
         ({"design_older": True, "proposed": 1}, "design"),
-        ({"proposed": 1, "milestone_rows": 2}, "design-review"),
+        ({"proposed": 1}, "design-review"),
+        # A decision that a milestone adds waits for the end of the build, then for its review.
+        ({"proposed": 1, "milestone_rows": 2, "new_commits": 1}, "build"),
+        ({"proposed": 1, "new_commits": 1}, "design-review"),
         ({"milestone_rows": 2, "new_commits": 1}, "build"),
         ({"new_commits": 1}, "release"),
         ({}, "plan"),

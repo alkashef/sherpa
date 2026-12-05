@@ -75,8 +75,10 @@ the stage of the user, and its skill comes next:
    one approval.
 5. **Design:** an open design question, or a design older than the approved spec:
    `/write-design`.
-6. **Design review:** a `Proposed` decision: `/write-design`. It gives the link of the design review
-   and asks for the approval.
+6. **Design review:** a `Proposed` decision, and no milestone row: `/write-design`. It gives the link
+   of the design review and asks for the approval. A `Proposed` decision that a milestone adds does
+   not stop the build: the Build page of the dashboard lists it, and this stage comes after the last
+   milestone, before the release.
 7. **Plan:** no milestone row, and no milestone commit since the last release tag: `/write-plan`.
 8. **Build:** milestone rows. A `blocked` milestone comes before every other milestone: show its
    **Blocked** entry, and ask the user to approve or change it (`docs/workflow.md`, Approval). Do

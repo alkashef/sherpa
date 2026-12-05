@@ -14,7 +14,8 @@ browser tab. A stage opens in the main window. The stage of the user is the firs
 3. UI design: UI design is `yes`, and docs/reference/ui/ui.md does not exist.
 4. Spec review: the spec is not `Approved`.
 5. Design: the design has an open question, or its last change is older than that of the spec.
-6. Design review: a decision is `Proposed`.
+6. Design review: a decision is `Proposed`, and the plan has no milestone row. A decision that a
+   milestone adds waits for the end of the build.
 7. Build: the plan has a milestone row.
 8. Release: git has milestone commits after the last release tag.
 9. Plan: none of the rows above.
@@ -544,7 +545,7 @@ def stage_rules(facts: Facts) -> list[tuple[str, bool]]:
         ("ui", draft and facts.version.ui_design == "yes" and not facts.ui_index),
         ("spec-review", draft),
         ("design", facts.design_questions > 0 or facts.design_older),
-        ("design-review", facts.proposed > 0),
+        ("design-review", facts.proposed > 0 and facts.milestone_rows == 0),
         ("build", facts.milestone_rows > 0),
         ("release", facts.new_commits > 0),
     ]

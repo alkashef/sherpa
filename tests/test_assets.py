@@ -597,6 +597,14 @@ def test_the_workflow_page_holds_the_philosophy() -> None:
     assert [name for name in principles if f"<dt>{name}</dt>" not in page] == []
 
 
+def test_a_decision_of_a_milestone_waits_for_the_end_of_the_build() -> None:
+    # zuno_02: after M4, four Proposed decisions of the milestone reviews sent the dashboard and
+    # /sherpa back to Design review, with 13 milestones still open.
+    rule = "6. **Design review:** a `Proposed` decision, and no milestone row"
+    assert rule in skill_text("sherpa")
+    assert "this stage comes back after the last milestone" in workflow_page()
+
+
 def test_the_design_records_who_decided() -> None:
     # /sherpa and /write-plan read the design as approved when no decision is Proposed.
     design = (bi.assets_dir() / "docs" / "design.md").read_text(encoding="utf-8")
