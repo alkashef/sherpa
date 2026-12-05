@@ -94,7 +94,9 @@ Before the merge, the runner adds the timed tests that failed in the milestone t
 
 When the milestones of the run are done, the runner runs `python scripts/live_checks.py` and
 prints its result: passed, failed or not run. The runner shows a table of the run, redrawn each
-second: the finished milestones, the one that runs now, and the planned ones in dark grey. Its
+second: the finished milestones, the one that runs now, and the planned ones in dark grey. Under
+the milestone that runs now or that stopped, each step (Tests first to Merge & push) has a line
+with its time and its state. Its
 Decisions column counts the `DECISION:` lines of a milestone and its Findings column counts the
 `FINDING:` lines of its last review, and you read the lines themselves in its logs. A Total row
 gives the total time, and the last row a progress bar of the milestones done.

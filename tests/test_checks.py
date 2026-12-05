@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
@@ -460,11 +461,33 @@ def test_only_a_full_run_logs_its_time(project: Sandbox) -> None:
     hook_input = edited(project.folder / "README.md")
     assert check(project.folder, "--edited", stdin=hook_input)[0] == 0
     assert check(project.folder, "--runner")[0] == 0
-    assert not (project.folder / ".claude" / "logs" / "checks.csv").exists()
+    logs = project.folder / ".claude" / "logs"
+    assert not (logs / "checks.csv").exists()
+    assert not (logs / "check-started.txt").exists()
     env = {**os.environ, "SHERPA_CALLER": "runner"}
+    before = time.time()
     done = run([sys.executable, str(project.folder / "scripts" / "check.py")], project.folder, env)
     assert done.returncode == 0, done.stdout + done.stderr
     assert [row["caller"] for row in checks_log(project.folder)] == ["runner"]
+    # A full run records its start, so that the table of the runner shows the step Check & commit.
+    # The time of the file is the start: the row of checks.csv comes at the end of the run.
+    started = (logs / "check-started.txt").stat().st_mtime
+    assert before - 1 <= started <= (logs / "checks.csv").stat().st_mtime
+
+
+def test_a_later_full_run_keeps_the_start_of_the_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The runner deletes the file when a build session starts. The commit hook runs check.py
+    # after the session ran it, and the step Check & commit must still start at the first run.
+    checker = load_check()
+    monkeypatch.setattr(checker, "ROOT", tmp_path)
+    mark = tmp_path / ".claude" / "logs" / "check-started.txt"
+    first = checker.record_start()
+    assert mark.read_text(encoding="utf-8") == f"{first}\n"
+    mark.write_text("2026-12-05 10:00:00\n", encoding="utf-8")
+    assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d", checker.record_start())
+    assert mark.read_text(encoding="utf-8") == "2026-12-05 10:00:00\n"
 
 
 def write_timed_test(folder: Path, limit: str, marker: str = "@pytest.mark.timed\n") -> None:

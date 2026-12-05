@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="f92af7c44db6859eca77751f97f72b5b82cba671943d6bd49b7bfdbb1aa3014f">
+<meta name="workflow-md-sha256" content="0524069ce59fc640a11d13afcc4ffdd493829791ad1da4bc8f732ef38c763607">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -888,6 +888,7 @@
           p('After a full pass with tests, `check.py` saves a hash of the files that the tests saw and of the installed packages. The files under `docs/` are not in the hash, and neither is a Markdown file outside `src/` and `tests/`, such as `README.md`, `CLAUDE.md` or a rules file. A later run skips the tests when the hash is the same, so a commit does not run the suite again on the same files.'),
           p('pytest runs in two passes: first the tests without the marker `timed`, with coverage, in parallel processes (`test_processes` of `config/sherpa.json`, 4 by default), then the timed tests, in one process. A timed test that fails is a WARN line, not a failure: it is a known bug in `docs/bugs.md`, for a fix milestone. In a chat, the AI adds its row in the same commit. In a run, the runner adds it.'),
           p('Each full run adds a row to `.claude/logs/checks.csv`: its start, its seconds, its result, its caller (the commit hook, the runner or a session) and the seconds of each check that takes time. The human reads it to compare runs.'),
+          p('When the build session starts, the runner deletes `.claude/logs/check-started.txt`. The first full run of `check.py` makes it again. At that time, the table of the run moves the milestone from Code to Check &amp; commit. The full run of the commit hook comes later and does not change the file.'),
           p('`slowest.csv` has the 10 slowest tests of each full run in which pytest ran. The Build page shows the time of the last 50 full runs. With `check_budget_minutes` in `config/sherpa.json`, a full run over the budget is red, with its slowest tests. The setting has no number in a new project: set it when the runs give a value.'),
           p('`events.csv` has a row for each change of the spec that the runner refused, for each fix milestone that names a finished milestone in its `- **Fixes:**` entry, for each full run in which pytest failed, and for each pass on the same files after that failure (a flaky test).'),
           p('The table of measures adds Intent (the refused changes of the spec, target 0), Method (the lines in `src/` and `tests/` from commits that no session made, target 0), Independence (the bugs found after the merge, target 0), the change failure rate (target under 10%) and the flaky tests (target 0).'),
@@ -973,7 +974,7 @@
             'Deletes the milestone branch.',
             'Starts the next open row.'
           ]),
-          p('A table of the run, redrawn each second, shows the finished milestones, the one that runs now, and the planned ones in dark grey. A Total row gives the total time, and the last row a progress bar of the milestones done.'),
+          p('A table of the run, redrawn each second, shows the finished milestones, the one that runs now, and the planned ones in dark grey. Under the milestone that runs now or that stopped, each step (Tests first, Code, Check &amp; commit, Review, Merge &amp; push) has a line with its time and its state. The state is done, running, failed, blocked, or `-` for a step that did not start. A Total row gives the total time, and the last row a progress bar of the milestones done.'),
           p('Thus the base branch holds only commits that passed each check.')],
         ['Human test',
           p('Some milestones have a Human test entry in the plan. For such a milestone, the runner does these steps after the merge:'),

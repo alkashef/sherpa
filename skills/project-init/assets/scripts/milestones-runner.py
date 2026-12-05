@@ -112,10 +112,14 @@ checks end the run with exit code 1.
 The runner clears the screen and shows a table that it redraws every second: a row for each
 milestone of the run that finished, then the one that runs now, then each planned milestone of the
 range in very dark grey (`-` in Duration, Decisions and Findings, and `planned` in Result). Under
-them, a Total row gives the total time under Duration, and a last row gives a progress bar over
-the width of the table, the percent and the count of the milestones done. The Decisions column
-counts the DECISION lines of the reports, and the Findings column counts the FINDING lines of the
-last review. It logs each
+the milestone that runs now or that stopped, each step (Tests first, Code, Check & commit,
+Review, Merge & push) has a line with its time and its state. The state is done, running,
+failed, blocked, or `-` for a step that did not start. Check & commit starts at the first full
+run of check.py in the build session: the runner deletes .claude/logs/check-started.txt when
+Code starts, and check.py makes it again. Under the rows, a Total row gives the total time under
+Duration, and a last row gives a progress bar over the width of the table, the percent and the
+count of the milestones done. The Decisions column counts the DECISION lines of the reports, and
+the Findings column counts the FINDING lines of the last review. It logs each
 session to .claude/logs/ (M<n>-test.log, M<n>-test-fix.log, M<n>.log, M<n>-review.log,
 M<n>-review-tests.log, M<n>-rebuild.log, M<n>-repair.log and M<n>-review-last.log, with -<try>
 for a retry; a log of an earlier run of the milestone moves to .claude/logs/earlier/ as
@@ -433,6 +437,15 @@ TABLE_HEADER: Final = (
 TITLE_COLUMN: Final = 1  # the column that is cut when the table is wider than the terminal
 DURATION_COLUMN: Final = 4  # the Total row puts the total time here, and `Total` to its left
 OUTCOME_PLANNED: Final = "planned"  # in the table: a milestone of the range that has not started
+# The steps of a milestone, as docs/workflow.html names them. The table shows them under the
+# milestone that runs now and under a milestone that stopped.
+STEPS: Final = ("Tests first", "Code", "Check & commit", "Review", "Merge & push")
+STEP_TESTS: Final = 0
+STEP_CODE: Final = 1
+STEP_CHECK: Final = 2  # no session of its own: it starts at the full run of check.py in Code
+STEP_REVIEW: Final = 3
+STEP_MERGE: Final = 4
+NOT_STARTED: Final = "-"  # the Duration and the Result of a step that did not start
 BAR_DONE: Final = "█"
 BAR_OPEN: Final = "░"
 MIN_TITLE_WIDTH: Final = 10
@@ -492,7 +505,9 @@ class Result:
     """How one milestone of this run ended (outcome: done, failed or blocked).
 
     findings counts the findings that the last review of the milestone kept. reason is the cause
-    of a stop, which the dashboard shows (USER-35a), or '' for a done milestone.
+    of a stop, which the dashboard shows (USER-35a), or '' for a done milestone. steps holds the
+    cells of the five step lines of a milestone that stopped, for the table; a done milestone
+    has none.
     """
 
     id: int
@@ -505,6 +520,7 @@ class Result:
     decisions: int
     findings: int = 0
     reason: str = ""
+    steps: tuple[tuple[str, ...], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -618,6 +634,11 @@ class Paths:
     def sessions(self) -> Path:
         """.claude/logs/sessions.csv: one row for each session, with its time and its tokens."""
         return self.log_dir / "sessions.csv"
+
+    @property
+    def check_started(self) -> Path:
+        """.claude/logs/check-started.txt: check.py makes it at a full run, when it is missing."""
+        return self.log_dir / "check-started.txt"
 
     def tests_file(self, milestone_id: int) -> Path:
         """.claude/logs/M<n>-tests.json: the hashes of tests/ after the test session."""
@@ -739,6 +760,63 @@ def _now() -> str:
     return time.strftime("%Y-%m-%d %H:%M:%S")
 
 
+def no_check_started() -> float | None:
+    """Return None: no full run of check.py recorded its start (the default of Steps)."""
+    return None
+
+
+def file_time(path: Path) -> float | None:
+    """Return the time of the last write of a file, in seconds of time.time(); None if missing."""
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return None
+
+
+@dataclass
+class Steps:
+    """When the milestone entered each step of STEPS, in seconds of the clock.
+
+    The runner enters Tests first, Code, Review and Merge & push. Check & commit has no session
+    of its own: it starts at the first full run of check.py in the Code step, which makes the
+    file that the runner deleted when Code started. check_started returns the time of that
+    file, or None. stopped is the time at which the milestone ended. A test passes its own clock.
+    """
+
+    clock: Callable[[], float] = field(default=time.time)
+    check_started: Callable[[], float | None] = field(default=no_check_started)
+    entered: list[float | None] = field(default_factory=lambda: [None] * len(STEPS))
+    stopped: float | None = None
+
+    def enter(self, step: int) -> None:
+        """Start a step now. The start of Check & commit that the Code step saw stays."""
+        times = self.times()
+        times[step] = self.clock()
+        self.entered = times
+
+    def stop(self) -> None:
+        """Keep the time at which the milestone ended: the times of its steps end there."""
+        self.entered = self.times()
+        self.stopped = self.clock()
+
+    def times(self) -> list[float | None]:
+        """Return the start of each step, or None for a step that did not start in this run.
+
+        The file of check.py counts only while Code is the last step that the runner entered,
+        and only when it is not older than that step: the runner checks the base branch with
+        check.py before the milestone. At the next step, enter() keeps its time.
+        """
+        times = list(self.entered)
+        code = times[STEP_CODE]
+        later = any(start is not None for start in times[STEP_CHECK:])
+        if code is None or later or self.stopped is not None:
+            return times
+        checked = self.check_started()
+        if checked is not None and checked >= code:
+            times[STEP_CHECK] = checked
+        return times
+
+
 @dataclass
 class Running:
     """The milestone that runs now: its row, its timer, its try and what was counted so far.
@@ -750,12 +828,14 @@ class Running:
     block the merge. retest is True when the user approved a block that a session made, not the
     last review: a test session gets the decision before the build goes on. approved holds the
     findings of a block by the last review that the user approved: they go to the repairs with
-    the decision, and only a change after the approval gets a review (RUN-08).
+    the decision, and only a change after the approval gets a review (RUN-08). steps holds the
+    start of each step of the milestone, for the step lines of the table.
     """
 
     row: Row
     watch: Stopwatch
     attempt: int = 1
+    steps: Steps = field(default_factory=Steps)
     decisions: int = 0
     findings: int = 0
     saved: SavedTests | None = None
@@ -3047,6 +3127,41 @@ def result_cells(result: Result) -> tuple[str, ...]:
     )
 
 
+def step_cells(steps: Steps, outcome: str) -> list[tuple[str, ...]]:
+    """Return the cells of the five step lines of a milestone: name, time and state.
+
+    The last step that started has the outcome of the milestone (running, failed or blocked),
+    and its time goes on to now or to the stop. Each step before it is done: its time ends at
+    the start of the next step that started, and a step that an earlier run did has no time.
+    A step after it has `-` in Duration and in Result.
+    """
+    times = steps.times()
+    starts = [(index, start) for index, start in enumerate(times) if start is not None]
+    current = starts[-1][0] if starts else -1
+    end = steps.stopped if steps.stopped is not None else steps.clock()
+    cells: list[tuple[str, ...]] = []
+    for index, name in enumerate(STEPS):
+        duration, state = NOT_STARTED, NOT_STARTED
+        if index <= current:
+            state = OUTCOME_DONE if index < current else outcome
+            start = times[index]
+            until = next((later for step, later in starts if step > index), end)
+            if start is not None:
+                duration = format_duration(max(until - start, 0.0))
+        cells.append(("", f"  {name}", "", "", duration, "", "", state))
+    return cells
+
+
+def step_color(state: str) -> str:
+    """Return the color of a step line: grey for a step that did not start, else of its state."""
+    return "grey" if state == NOT_STARTED else outcome_color(state)
+
+
+def step_records(cells: Sequence[tuple[str, ...]]) -> list[tuple[tuple[str, ...], str]]:
+    """Return each step line with the color of its state (the last cell)."""
+    return [(line, step_color(line[-1])) for line in cells]
+
+
 def running_cells(running: Running) -> tuple[str, ...]:
     """Return the cells of the table row of the milestone that runs now (Result: running/retry)."""
     row = running.row
@@ -3125,8 +3240,9 @@ def progress_line(state: RunState, inner_width: int) -> str:
 def table_lines(state: RunState, console: Console, max_width: int) -> list[str]:
     """Return the table of this run: the finished milestones, the running one, the planned ones.
 
-    The planned rows are very dark grey. Under them come a Total row with the total time, and a
-    row with a progress bar.
+    The milestone that runs now and each milestone that stopped have a line for each of their
+    five steps under their row. The planned rows are very dark grey. Under them come a Total row
+    with the total time, and a row with a progress bar.
 
     Args:
         state: The results so far, the milestone that runs now, the planned rows, the total timer
@@ -3137,9 +3253,13 @@ def table_lines(state: RunState, console: Console, max_width: int) -> list[str]:
     Returns:
         The lines of the table, from its top border to its bottom border.
     """
-    records = [(result_cells(result), outcome_color(result.outcome)) for result in state.results]
+    records = []
+    for result in state.results:
+        records.append((result_cells(result), outcome_color(result.outcome)))
+        records += step_records(result.steps)
     if state.running is not None:
         records.append((running_cells(state.running), outcome_color(OUTCOME_RUNNING)))
+        records += step_records(step_cells(state.running.steps, OUTCOME_RUNNING))
     records += [(planned_cells(row), "grey") for row in planned_rows(state)]
     total = total_cells(state)
     widths = column_widths([TABLE_HEADER, total, *(cells for cells, _ in records)], max_width)
@@ -4394,9 +4514,19 @@ def built_sessions(session: Session, running: Running) -> tuple[ClaudeRun, Verdi
     run, verdict = retest(session, running)
     if verdict.outcome != OUTCOME_DONE or not changed_test_files(session.paths.root, "HEAD"):
         return run, verdict
+    enter_code(session, running)
     run, verdict = run_claude_session(session, running, rebuild_job(session, running))
     running.decisions += len(decision_lines(run.lines))
     return run, verdict
+
+
+def enter_code(session: Session, running: Running) -> None:
+    """Start the step Code: delete the file of check.py, whose first full run starts the next step.
+
+    The step Check & commit starts when check.py makes the file again.
+    """
+    session.paths.check_started.unlink(missing_ok=True)
+    running.steps.enter(STEP_CODE)
 
 
 def run_sessions(session: Session, running: Running, entry: str) -> tuple[ClaudeRun, Verdict]:
@@ -4423,6 +4553,7 @@ def run_sessions(session: Session, running: Running, entry: str) -> tuple[Claude
     run, verdict = tests_before_build(session, running, resume)
     if verdict.outcome != OUTCOME_DONE:
         return run, verdict
+    enter_code(session, running)
     run, verdict = run_claude_session(session, running, build_job(session, running), build_resumes)
     running.decisions += len(decision_lines(run.lines))
     if verdict.outcome == OUTCOME_BLOCKED and fault_lines(running.blocking):
@@ -4569,6 +4700,7 @@ def review_milestone(session: Session, running: Running) -> tuple[ClaudeRun, Ver
     Returns:
         The run of the last session, and its verdict: done, failed, or blocked.
     """
+    running.steps.enter(STEP_REVIEW)
     if running.approved:
         return review_approved(session, running)
     run, verdict = run_review(session, running, SESSION_REVIEW)
@@ -4654,18 +4786,36 @@ def run_stages(session: Session, running: Running) -> tuple[ClaudeRun, Verdict]:
         The run of the last session, and its verdict. The review runs only after a done build,
         and the merge only after a done review.
     """
+    running.steps.enter(STEP_TESTS)
     entry = enter_branch(session, running.row)
     run, verdict = run_sessions(session, running, entry)
     if verdict.outcome == OUTCOME_DONE:
         run, verdict = review_milestone(session, running)
     if verdict.outcome == OUTCOME_DONE:
-        merge_milestone(session, running)
+        merge_step(session, running)
     return run, verdict
 
 
+def merge_step(session: Session, running: Running) -> None:
+    """Start the step Merge & push, and merge and push with the live table.
+
+    Raises:
+        RunStoppedError: If the fast-forward or the push fails.
+    """
+    running.steps.enter(STEP_MERGE)
+    with LiveTable(session.console, lambda: current_table(session)):
+        merge_milestone(session, running)
+
+
 def close_milestone(session: Session, running: Running, verdict: Verdict) -> None:
-    """Record how the milestone ended, with the cause of a stop, and draw the table with its row."""
+    """Record how the milestone ended, with the cause of a stop, and draw the table with its row.
+
+    A milestone that stopped keeps its step lines in the table, with the step of the stop.
+    """
     row = running.row
+    running.steps.stop()
+    stopped = verdict.outcome != OUTCOME_DONE
+    steps = tuple(step_cells(running.steps, verdict.outcome)) if stopped else ()
     result = Result(
         row.id,
         row.title,
@@ -4676,7 +4826,8 @@ def close_milestone(session: Session, running: Running, verdict: Verdict) -> Non
         verdict.outcome,
         running.decisions,
         running.findings,
-        "" if verdict.outcome == OUTCOME_DONE else verdict.reason,
+        verdict.reason if stopped else "",
+        steps,
     )
     if verdict.outcome == OUTCOME_DONE:
         for fixed in fixed_milestones(running.block):
@@ -4725,6 +4876,7 @@ def run_milestone(session: Session, row: Row) -> None:
     running = Running(
         row,
         Stopwatch(),
+        steps=Steps(check_started=partial(file_time, session.paths.check_started)),
         decision=decision,
         retest=retests(session, row),
         approved=approved_findings(session, row, decision),
@@ -4997,6 +5149,7 @@ def tests_only(session: Session, number: int) -> int:
         0 when the tests are written and pass the runner's checks, 1 otherwise.
     """
     console, running = session.console, chat_running(session, number)
+    running.steps.enter(STEP_TESTS)
     task = chat_task(session, running)
     if task is None:
         console.say(f"The last review of {milestone(number)} has no finding about tests.", "green")
@@ -5026,6 +5179,7 @@ def review_only(session: Session, number: int) -> int:
         0 when the review ran (with or without findings), 1 when it did not.
     """
     console, running = session.console, chat_running(session, number)
+    running.steps.enter(STEP_REVIEW)
     run, verdict = run_review(session, running, SESSION_REVIEW)
     if verdict.outcome != OUTCOME_DONE:
         console.say(f"The review of {milestone(number)} did not run: {verdict.reason}", "red")

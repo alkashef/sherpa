@@ -138,10 +138,29 @@ def denied_tools(call: list[str]) -> list[str]:
     return call[call.index("--disallowedTools") + 1 :]
 
 
+def row_cells(line: str) -> list[str]:
+    """Return the cells of one row of the table of the run."""
+    return [cell.strip() for cell in line.strip("│").split("│")]
+
+
 def table_cells(output: str, milestone: str) -> list[str]:
     """Return the cells of the last table row of a milestone that the runner printed."""
     rows = [line for line in output.splitlines() if line.startswith(f"│ {milestone} ")]
-    return [cell.strip() for cell in rows[-1].strip("│").split("│")]
+    return row_cells(rows[-1])
+
+
+def step_lines(output: str) -> list[list[str]]:
+    """Return the name, the time and the state of each step line that the runner printed.
+
+    A step line has no ID and a name. The Total row has no ID and no name.
+    """
+    rows = [row_cells(line) for line in output.splitlines() if line.startswith("│    │")]
+    return [[row[1], row[4], row[7]] for row in rows if row[1]]
+
+
+def step_states(output: str) -> list[str]:
+    """Return the state of each of the five steps in the last table that the runner printed."""
+    return [state for _, _, state in step_lines(output)[-5:]]
 
 
 def subjects(sandbox: Sandbox, *revision: str) -> list[str]:
@@ -587,6 +606,8 @@ def test_runner_finishes_every_open_milestone(planned: Sandbox) -> None:
     assert "tests/unit/test_m1.py" in planned.git("show", "--name-only", "--format=", "HEAD~1")
     # The table counts the DECISION line of each build session, and no finding.
     assert table_cells(output, "M1")[5:] == ["1", "0", "done"]
+    # A finished milestone has one line: only a milestone that runs or stopped shows its steps.
+    assert step_lines(output) == []
     # The project has no live check, and the run still ends with 0.
     assert "Live checks: not run (no test in tests/live/)." in output
 
@@ -649,6 +670,7 @@ def test_blocked_milestone_is_committed_and_stops_the_run(planned: Sandbox) -> N
     # The test session blocked it, so no build session ran.
     assert kinds(planned) == ["test M1"]
     assert table_cells(output, "M1")[-1] == "blocked"
+    assert step_states(output) == ["blocked", "-", "-", "-", "-"]
 
 
 def test_the_runner_keeps_the_machine_awake(
@@ -1446,6 +1468,12 @@ def test_a_repair_session_that_changes_a_test_does_not_count(planned: Sandbox) -
     assert "the repair session changed files in tests/: tests/unit/test_m1.py" in output
     assert kinds(planned) == [*M1_SESSIONS, "repair M1"]
     assert subjects(planned, "-1", "main") == ["Plan M1 and M2"]
+    # The table shows the step of the stop. Check & commit has a time, because the commit hook
+    # of the build session ran check.py, which recorded its start.
+    assert step_states(output) == ["done", "done", "done", "failed", "-"]
+    name, duration, _ = step_lines(output)[-3]
+    assert name.startswith("Check &")  # the title column is cut when the terminal is narrow
+    assert duration != "-"
 
 
 def test_a_failed_push_keeps_the_branch_and_says_what_to_do(planned: Sandbox) -> None:
@@ -1459,6 +1487,7 @@ def test_a_failed_push_keeps_the_branch_and_says_what_to_do(planned: Sandbox) ->
     assert "milestone/M1" in branches(planned)
     assert kinds(planned) == M1_SESSIONS
     assert table_cells(output, "M1")[-1] == "failed"
+    assert step_states(output) == ["done", "done", "done", "done", "failed"]
 
 
 def human_plan() -> str:
@@ -1576,8 +1605,7 @@ def test_the_table_shows_each_milestone_and_the_total(built: Path) -> None:
     cells = [cell.strip() for cell in lines[3].strip("│").split("│")]
     assert cells == ["M1", "First", "sonnet", "low", "01:05", "2", "3", "done"]
     assert "running" in lines[4]
-    total = [cell.strip() for cell in lines[6].strip("│").split("│")]
-    assert total == ["", "", "", "Total", "00:00", "", "", ""]
+    assert row_cells(lines[-4]) == ["", "", "", "Total", "00:00", "", "", ""]
     assert lines[-2].rstrip("│ ").endswith("50%  1/2")
     assert len({len(line) for line in lines}) == 1
 
@@ -1603,7 +1631,7 @@ def test_the_planned_milestones_are_grey_rows_and_the_bar_counts_the_done_ones(
     assert bar.endswith(" 25%  1/4 │")
     assert bar.count("█") * 3 == pytest.approx(bar.count("░"), abs=2)
     colored = runner.table_lines(state, runner.Console(use_color=True), 120)
-    assert sum("\x1b[38;5;238m" in line for line in colored) == 2
+    assert sum("\x1b[38;5;238m" in line and "planned" in line for line in colored) == 2
 
 
 def test_a_long_title_is_cut_to_fit_the_terminal(built: Path) -> None:
@@ -1613,6 +1641,164 @@ def test_a_long_title_is_cut_to_fit_the_terminal(built: Path) -> None:
     lines = runner.table_lines(state, runner.Console(use_color=False), 90)
     assert max(len(line) for line in lines) <= 90
     assert "…" in lines[3]
+
+
+def steps_of(
+    runner: ModuleType, entered: dict[int, float], now: float, checked: float | None = None
+) -> Any:
+    """Return the steps of a milestone that entered each step at its time, read at `now`.
+
+    `checked` is the time at which check.py recorded the start of its last full run.
+    """
+    clock = [0.0]
+    steps = runner.Steps(clock=lambda: clock[0], check_started=lambda: checked)
+    for step, time_entered in entered.items():
+        clock[0] = time_entered
+        steps.enter(step)
+    clock[0] = now
+    return steps
+
+
+def test_the_milestone_that_runs_shows_its_five_steps(built: Path) -> None:
+    runner = load_runner(built)
+    steps = steps_of(runner, {runner.STEP_TESTS: 0.0, runner.STEP_CODE: 100.0}, 190.0, 130.0)
+    state = runner.RunState(total=2, stopwatch=runner.Stopwatch(lambda: 0.0))
+    state.results.append(runner.Result(1, "First", "sonnet", "low", "", 65.0, "done", 2, 3))
+    row = runner.Row(2, "Second", "opus", "max", "open")
+    state.running = runner.Running(row, state.stopwatch, steps=steps)
+    lines = runner.table_lines(state, runner.Console(use_color=False), 100)
+    # A finished milestone has one line. The five steps are under the milestone that runs.
+    assert [row_cells(line)[0] for line in lines[3:5]] == ["M1", "M2"]
+    assert [row_cells(line) for line in lines[5:10]] == [
+        ["", "Tests first", "", "", "01:40", "", "", "done"],
+        ["", "Code", "", "", "00:30", "", "", "done"],
+        ["", "Check & commit", "", "", "01:00", "", "", "running"],
+        ["", "Review", "", "", "-", "", "", "-"],
+        ["", "Merge & push", "", "", "-", "", "", "-"],
+    ]
+    assert lines[5].split("│")[2].startswith("   Tests first")  # under the title, 2 spaces in
+    assert row_cells(lines[-4])[3] == "Total"
+    assert len({len(line) for line in lines}) == 1
+    colored = runner.table_lines(state, runner.Console(use_color=True), 100)
+    colors = [line[: line.index("m") + 1] for line in colored[5:10]]
+    assert colors == ["\x1b[32m", "\x1b[32m", "\x1b[33m", "\x1b[38;5;238m", "\x1b[38;5;238m"]
+
+
+@pytest.mark.parametrize(
+    ("checked", "code", "check"),
+    [
+        (None, ["Code", "01:30", "running"], ["Check & commit", "-", "-"]),
+        # A full run from before the Code step, such as the start check of the runner.
+        (50.0, ["Code", "01:30", "running"], ["Check & commit", "-", "-"]),
+        (130.0, ["Code", "00:30", "done"], ["Check & commit", "01:00", "running"]),
+    ],
+)
+def test_check_and_commit_starts_at_the_full_run_of_check_py_in_the_code_step(
+    built: Path, checked: float | None, code: list[str], check: list[str]
+) -> None:
+    runner = load_runner(built)
+    steps = steps_of(runner, {runner.STEP_TESTS: 0.0, runner.STEP_CODE: 100.0}, 190.0, checked)
+    cells = [[row[1].strip(), row[4], row[7]] for row in runner.step_cells(steps, "running")]
+    assert cells[1:3] == [code, check]
+
+
+def test_a_later_step_keeps_the_start_of_check_and_commit(built: Path) -> None:
+    runner = load_runner(built)
+    clock, record = [0.0], [130.0]
+    steps = runner.Steps(clock=lambda: clock[0], check_started=lambda: record[0])
+    for step, time_entered in ((runner.STEP_TESTS, 0.0), (runner.STEP_CODE, 100.0)):
+        clock[0] = time_entered
+        steps.enter(step)
+    clock[0] = 250.0
+    steps.enter(runner.STEP_REVIEW)
+    # A repair session of the review runs check.py at 300: the Code step ended before it.
+    clock[0], record[0] = 310.0, 300.0
+    cells = [[row[4], row[7]] for row in runner.step_cells(steps, "running")]
+    assert cells == [
+        ["01:40", "done"],
+        ["00:30", "done"],
+        ["02:00", "done"],
+        ["01:00", "running"],
+        ["-", "-"],
+    ]
+
+
+def test_a_step_that_an_earlier_run_did_is_done_with_no_time(built: Path) -> None:
+    runner = load_runner(built)
+    steps = steps_of(runner, {runner.STEP_TESTS: 0.0, runner.STEP_REVIEW: 5.0}, 65.0)
+    cells = [[row[4], row[7]] for row in runner.step_cells(steps, "running")]
+    assert cells == [
+        ["00:05", "done"],
+        ["-", "done"],
+        ["-", "done"],
+        ["01:00", "running"],
+        ["-", "-"],
+    ]
+
+
+def stopped_in_code(runner: ModuleType) -> tuple[tuple[str, ...], ...]:
+    """Return the step lines of a milestone that failed at 160, 60 seconds into Code."""
+    clock = [0.0]
+    steps = runner.Steps(clock=lambda: clock[0])
+    steps.enter(runner.STEP_TESTS)
+    clock[0] = 100.0
+    steps.enter(runner.STEP_CODE)
+    clock[0] = 160.0
+    steps.stop()
+    clock[0] = 500.0  # the times of a stopped milestone do not go on
+    return tuple(runner.step_cells(steps, "failed"))
+
+
+def test_the_steps_of_a_stopped_milestone_end_at_the_stop(built: Path) -> None:
+    runner = load_runner(built)
+    assert [[row[4], row[7]] for row in stopped_in_code(runner)] == [
+        ["01:40", "done"],
+        ["01:00", "failed"],
+        ["-", "-"],
+        ["-", "-"],
+        ["-", "-"],
+    ]
+
+
+def test_a_stopped_milestone_keeps_its_step_lines(built: Path) -> None:
+    runner = load_runner(built)
+    stopped = stopped_in_code(runner)
+    rows = [runner.Row(n, f"Step {n}", "sonnet", "low", "open") for n in (1, 2)]
+    state = runner.RunState(total=2, stopwatch=runner.Stopwatch(lambda: 0.0), planned=rows)
+    state.results.append(
+        runner.Result(1, "Step 1", "sonnet", "low", "", 160.0, "failed", 0, steps=stopped)
+    )
+    lines = runner.table_lines(state, runner.Console(use_color=True), 100)
+    assert "\x1b[31m" in lines[3]
+    assert "M1" in lines[3]
+    assert [("Code" in line, "\x1b[31m" in line) for line in lines[4:9]] == [
+        (False, False),
+        (True, True),
+        (False, False),
+        (False, False),
+        (False, False),
+    ]
+    assert "planned" in lines[9]
+
+
+def test_the_merge_shows_its_step_in_the_live_table(
+    built: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runner = load_runner(built)
+    console = runner.Console(use_color=True)
+    state = runner.RunState(total=1, stopwatch=runner.Stopwatch(lambda: 0.0))
+    options = runner.Options(None, None, 1, False, 90)
+    session = runner.Session(runner.Paths(built), console, state, 1, 1, options, "main")
+    row = runner.Row(1, "First", "sonnet", "low", "open")
+    state.running = runner.Running(row, runner.Stopwatch(lambda: 0.0))
+    merged = []
+    monkeypatch.setattr(runner, "merge_milestone", lambda *_: merged.append(True))
+    runner.merge_step(session, state.running)
+    assert merged == [True]
+    # The title column, with the step names, is cut when the terminal is narrow.
+    shown = [line for line in capsys.readouterr().out.splitlines() if "  Merge &" in line]
+    assert shown
+    assert "running" in shown[0]
 
 
 def test_decision_lines_are_counted(built: Path) -> None:

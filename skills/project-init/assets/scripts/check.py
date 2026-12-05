@@ -106,6 +106,12 @@ the caller and the seconds of each check that takes time (ruff, mypy, pytest, ES
 `node --test`, empty when the check did not run). The caller comes from SHERPA_CALLER: the git
 pre-commit hook sets `hook`, the runner sets `runner` for its sessions and its own checks, and a
 run with no such variable is a `session`. --edited, --before-edit and --runner write no row.
+
+The start of the checks: a full run first makes `.claude/logs/check-started.txt`, with its start
+time, when the file is missing. The runner deletes the file when a build session starts, and
+reads the time of the file: in its table, the build session goes from the step Code to the step
+Check & commit at the first full run. The full run of the commit hook comes later, and does not
+change the file.
 """
 
 import argparse
@@ -205,6 +211,7 @@ RUNNER_VARIABLE = "SHERPA_RUNNER"  # the runner's process ID, in the environment
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 STILL_ACTIVE = 259  # the exit code of a Windows process that still runs
 CHECKS_LOG = LOGS / "checks.csv"  # one row for each full run (RUN-53)
+CHECK_STARTED = LOGS / "check-started.txt"  # the first full run after the runner deleted it
 # USER-35b: the JUnit report of the untimed pass, and the slowest tests of each full run.
 TESTS_REPORT = LOGS / "tests.xml"
 SLOWEST_LOG = LOGS / "slowest.csv"
@@ -1074,6 +1081,25 @@ def log_checks(started: str, seconds: float, results: list[Result]) -> None:
     log_coverage(started, results)
 
 
+def record_start() -> str:
+    """Return the start of this full run, and write it to .claude/logs/check-started.txt.
+
+    The file is written only when it is missing. The runner deletes the file when a build
+    session starts, and reads the time of the file: from then on, the build session is in the
+    step Check & commit of its table. A later full run, such as the run of the commit hook,
+    leaves the file as it is.
+    """
+    started = time.strftime("%Y-%m-%d %H:%M:%S")
+    path = ROOT / CHECK_STARTED
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open("x", encoding="utf-8") as file:
+            file.write(f"{started}\n")
+    except FileExistsError:
+        pass
+    return started
+
+
 def print_lines(results: list[Result]) -> None:
     """Print the line of each check, then the WARN lines of a warning (RUN-54)."""
     for result in results:
@@ -1088,7 +1114,7 @@ def check_all() -> int:
 
     A run with at least one check adds its row to .claude/logs/checks.csv (RUN-53).
     """
-    started, clock = time.strftime("%Y-%m-%d %H:%M:%S"), time.monotonic()
+    started, clock = record_start(), time.monotonic()
     results = stack_results()
     if results:
         results = [encoding_result(), docs_result(), *results]
