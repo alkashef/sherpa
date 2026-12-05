@@ -918,7 +918,7 @@ def time_table(times: list[MilestoneTime]) -> str:
         for column in TIME_COLUMNS:
             total.seconds[column] = sum(item.seconds[column] for item in times)
         rows.append(time_row(total))
-    return table(RUN_HEADER, rows, "No milestone has run on this machine yet.")
+    return table(RUN_HEADER, rows, "No milestone has run on this machine yet.", "nowrap")
 
 
 @dataclass(frozen=True)
@@ -1421,14 +1421,18 @@ def inline(text: str) -> str:
     return re.sub(r"`([^`]+)`", r"<code>\1</code>", escape(text))
 
 
-def table(header: list[str], rows: list[list[str]], empty: str) -> str:
-    """Render rows as an HTML table, or a muted sentence when there is none."""
+def table(header: list[str], rows: list[list[str]], empty: str, kind: str = "") -> str:
+    """Render rows as an HTML table, or a muted sentence when there is none.
+
+    kind is the class of the table: "nowrap" keeps each cell on one line, and the table scrolls.
+    """
     if not rows:
         return quiet(empty)
     head = "".join(f"<th>{inline(cell)}</th>" for cell in header)
     body = "".join("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in row) + "</tr>" for row in rows)
     rows_html = f"<thead><tr>{head}</tr></thead><tbody>{body}</tbody>"
-    return f"<div class='wide'><table>{rows_html}</table></div>"
+    css = f" class='{kind}'" if kind else ""
+    return f"<div class='wide'><table{css}>{rows_html}</table></div>"
 
 
 def markdown(lines: list[str]) -> str:
@@ -1837,8 +1841,8 @@ def principles_part(times: list[MilestoneTime]) -> str:
         count_text = counted(len(measures), "measure") if measures else "-"
         rows.append(
             f"<tr><td><button type='button' class='to' data-scroll='principle-{slug}'>"
-            f"{escape(name)}</button></td><td>{escape(text)}</td><td>{count_text}</td>"
-            f"<td>{tag}</td></tr>"
+            f"{escape(name)}</button></td><td>{escape(text)}</td>"
+            f"<td class='nowrap'>{count_text}</td><td>{tag}</td></tr>"
         )
         body = measures_table(times, measures, principle=False) if measures else ""
         sections.append(
@@ -2138,6 +2142,7 @@ code { font: 12.5px ui-monospace, Consolas, monospace; padding: 1px 6px; border-
 .terms dd { margin: 0; }
 .terms ul { margin: 0; padding-left: 20px; }
 .wide { overflow-x: auto; margin: 8px 0 16px; border: 1px solid #ececf0; border-radius: 12px; }
+table.nowrap td, td.nowrap { white-space: nowrap; }
 table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 14px; }
 th { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
   color: #6b7280; text-align: left; padding: 10px 14px; background: #fafafb;
@@ -2192,6 +2197,7 @@ function pick(key) {
   });
   const part = sessionStorage.getItem('part:' + key);
   history.replaceState(null, '', '#' + (part || key));
+  drawShown();
 }
 function pickPart(id) {
   const [key] = id.split(':');
@@ -2233,10 +2239,16 @@ function draw() {
       code.parentElement.replaceWith(pre);
     });
   });
-  const diagrams = document.querySelectorAll('pre.mermaid');
+  drawShown();
+}
+function drawShown() {
+  // Mermaid measures the text, so a diagram drawn while hidden comes out empty:
+  // draw each one when its part is first shown.
+  const diagrams = [...document.querySelectorAll('pre.mermaid:not([data-processed])')]
+    .filter(d => d.offsetParent !== null);
   if (diagrams.length) {
     loadMermaid().then(() => {
-      mermaid.initialize({ startOnLoad: false });
+      mermaid.initialize({ startOnLoad: false, theme: 'neutral' });
       mermaid.run({ nodes: diagrams });
     }).catch(() => {});
   }
