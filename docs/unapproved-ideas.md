@@ -23,9 +23,9 @@ new rule, so it needs no second case. A case counts in unison, the present runne
 of an older runner. In each group, an idea against stops comes first, then an idea
 for quality, then an idea for speed. In Later, the ideas with one case in unison come first, then
 the ideas with one case of an older runner, then the ideas with no case. Ideas that can lower
-quality come last. The evidence from zuno, pinkman and meas3 is from older runners. unison ran
-the runner of November 28, 2026. No gain is measured in a project, except RUN-31 in unison (M24),
-which is now approved.
+quality come last. The evidence from zuno, pinkman, design-kb and meas3 is from older runners.
+unison ran the runner of November 28, 2026. No gain is measured in a project, except RUN-31 in
+unison (M24), which is now approved.
 
 ### First: faults (with USER-31, which RUN-61 waits for), then two or more cases in unison
 
@@ -34,39 +34,44 @@ which is now approved.
 | 1 | RUN-60 | Send missing tests of the last review to a test session | Quality | A fault: a missing test goes to a repair, which may not add a test. unison M10, M11 and M13: 7 missing tests dropped |
 | 2 | USER-31 | CI on GitHub: is it necessary? | Quality | The user's question. Decide before RUN-61 |
 | 3 | RUN-61 | Read the CI result of the last push | Quality | A fault: nobody reads the result of CI. One case: unison M12. Decide USER-31 first |
+| 4 | RUN-79 | Measure the minutes that a stop costs, and put the human tests at the end of a run | Stops | 13 blocked runs in unison: a block comes after 55 minutes, not after 2 as in zuno and pinkman |
+| 5 | RUN-75 | Build RUN-36 now, with pinkman and design-kb as its second case | Speed | unison M9 to M13: the checks took 87% of the sessions. A test of pinkman or design-kb is 4 to 36 times faster |
 
 ### Next: the user's questions, and cases with no cost or gain shown
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 4 | USER-33 | Compare the plugin skills that pinkman used with sherpa's | Quality | The user's question. Decide before RUN-57 |
-| 5 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
-| 6 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Scope not set: waits for the approved lighter rows and their measures |
-| 7 | USER-37 | Write the sherpa version into each new project | Quality | The user's request. Build it after the trial runs of USER-36, so that they run the tagged version |
+| 6 | USER-33 | Compare the plugin skills that pinkman used with sherpa's | Quality | The user's question. Decide before RUN-57 |
+| 7 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
+| 8 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Scope not set: waits for the approved lighter rows and their measures |
+| 9 | USER-37 | Write the sherpa version into each new project | Quality | The user's request. Build it after the trial runs of USER-36, so that they run the tagged version |
 
 ### Later: one case or none, or no cost yet, so wait for more evidence
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 8 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
-| 9 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
-| 10 | RUN-74 | Skip the runner's run of the written tests after a failed static check | Speed | One case: unison M12. Costs a round of repair: the writer gets only one |
-| 11 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
-| 12 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
-| 13 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
-| 14 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
-| 15 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
-| 16 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
-| 17 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
-| 18 | USER-38 | Find more kinds of duplicate code in the review, and let a duplicate stay | Quality | The user's request after a study of `/code-chef`. No case |
-| 19 | RUN-73 | Write the tests and the code at the same time | Speed | No case. Gain about 3% of the runner time. Risk: more rebuilds |
+| 10 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
+| 11 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
+| 12 | RUN-74 | Skip the runner's run of the written tests after a failed static check | Speed | One case: unison M12. Costs a round of repair: the writer gets only one |
+| 13 | RUN-77 | Give `/write-plan` a size guide for a milestone | Speed | unison: 542 code lines for each milestone, not 116 to 204. No gain today, because each milestone has a fixed cost. Waits for RUN-75 |
+| 14 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
+| 15 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
+| 16 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
+| 17 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
+| 18 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
+| 19 | RUN-78 | Give a small version a short path | Speed | One case, older runner: pinkman, 39 change rounds. unison ran one version |
+| 20 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
+| 21 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
+| 22 | USER-38 | Find more kinds of duplicate code in the review, and let a duplicate stay | Quality | The user's request after a study of `/code-chef`. No case |
+| 23 | RUN-73 | Write the tests and the code at the same time | Speed | No case. Gain about 3% of the runner time. Risk: more rebuilds |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 20 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 21 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay. Waits for the count of RUN-38 |
+| 24 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 25 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay. Waits for the count of RUN-38 |
+| 26 | RUN-76 | Review only the milestones that the plan marks as a risk | Speed | Goes against the principle Independence. No count of the real faults that a review finds |
 
 The details of the ideas are in "Details of the open ideas", below, in the same order.
 
@@ -81,7 +86,7 @@ The details of the ideas are in "Details of the open ideas", below, in the same 
   user approves it, its repair gets one commit, with a test. A repair that changes the workflow
   says so in its idea. The last real run, B3 (unison), ended on December 2, 2026, at the third
   block of M16. Its last fault is RUN-69.
-- The next IDs are RUN-75 and USER-40.
+- The next IDs are RUN-80 and USER-40.
 - All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
 ## Details of the open ideas
@@ -107,6 +112,26 @@ blocked three times in three runs (about 150 minutes of the runner, and three ap
 sherpa suite ran with 12 processes on the same machine during that time, so a time or a failure
 under load in M16 is not clean evidence.
 
+More sources, December 5, 2026: the docs, the git history and `timings.csv` of zuno, pinkman,
+design-kb and unison, and one run of the test suites of zuno, pinkman and design-kb on that day.
+design-kb ran an older runner with two sessions for each milestone (tests, then build) and no
+review. A code line is a line added or deleted under `src/`. The pinkman log starts at M136. All
+four projects used mostly `sonnet`, so the model does not explain the differences. The zuno suite
+did not finish in that run: 2 tests crashed, and 2 test files did not end in 10 minutes, on a busy
+machine. The log of design-kb names its 2 blocked runs `failed`. RUN-75 to RUN-79 come from this
+comparison.
+
+| Measure | zuno | pinkman | design-kb | unison |
+| --- | --- | --- | --- | --- |
+| Sessions for a milestone | 1 | 1 | 2 | 3 to 8 |
+| Median runner time of a milestone | 8.8 min | 10.2 min | 5.2 min | 100 min |
+| Median code lines of a milestone | 204 | 156 | 116 | 542 |
+| Code lines for each runner minute | 19 | 30 | 33 | 6 |
+| Full test suite | 540 tests, not finished | 3,470 tests, 3 min | 180 tests, 80 s | 510 tests, 15 min |
+| Runs that blocked | 6 of 56 | 16 of 179 | 2 of 33 | 13 of 31 |
+| Median time before a block | 1.8 min | 2.2 min | 6 min | 55 min |
+| Runner time in runs that did not finish | 17% | 17% | 14% | 43% |
+
 First:
 
 - **RUN-60: the last review finds a missing test, and nobody writes it.** In unison, the last review
@@ -125,6 +150,41 @@ First:
   NFR-003, and nobody saw it. The same failure stopped M13 later. Proposal: at the start of each
   milestone, the runner reads `gh run list` for the last push, and reports a failure in its log and
   on the dashboard. Open: whether a failure blocks.
+- **RUN-79: a stop costs minutes, and no measure shows them.** In unison, 13 of 31 runs blocked, and
+  the median time before a block was 55 minutes, because a block comes when the review ends. In zuno
+  it was 1.8 minutes and in pinkman 2.2 minutes, because a block came at the start of the session.
+  The runs that did not finish took 43% of the runner time in unison, and 14% to 17% in the older
+  projects. The measures of Autonomy count the stops and the wait for the user, not the runner time
+  that a stop loses. Proposal, two changes:
+  1. The Build page gets the measure "Time of the runs that did not finish" for each milestone, from
+     `timings.csv`. Example: M9 blocks after 55 minutes, and its second run takes 40 minutes. Today
+     the page shows 1 blocked stop. With the change, it also shows the 55 minutes.
+  2. The runner does not wait at a human test. It lists the human tests at the end of the run, and
+     the user confirms each one there. Example: M3 and M7 have a human test. Today the run stops
+     after M3 until the user answers. With the change, the run builds M3 to M9, then shows the two
+     tests.
+  Costs of change 2: a fault that a human test finds comes later, after more milestones. It changes
+  the workflow (step 4.11) and the text of the principle Autonomy. zuno and design-kb listed their
+  human checks at the end (7 and 19), and no record shows that somebody did them, so the list needs
+  a record of each answer. Nobody counted the waits at a human test in unison. Open, from USER-39
+  (the principle Cost names the time, built on December 5, 2026): whether "Time of the milestone"
+  gets the target "falling" on the dashboard.
+- **RUN-75: RUN-36 waits for a second project, and two older projects are that case.** RUN-36
+  (`plan.md`, row 6) gives `/write-tests` speed rules: one server and one browser for a run of the
+  tests, and a call in the same process. It waits for the trial runs (USER-36), because unison was
+  its only case. The comparison of December 5, 2026 gives the case on two other stacks. pinkman
+  (Python and plain JavaScript) runs 3,470 tests in 3 minutes: 0.05 seconds for each test. design-kb
+  (FastAPI, Jinja and HTMX) runs 180 tests in 80 seconds: 0.4 seconds for each test, because a route
+  test calls the app in the test process. unison needs 1.8 seconds for each test, and each of its 61
+  UI tests starts its own server. In unison M9 to M13, the checks took about 87% of the build,
+  rebuild and repair sessions. Proposal: the user decides RUN-36 again now, not after the trial
+  runs. Example: a test of "the list shows the new task". As in unison, it starts a server and a
+  browser, and takes about 6 seconds. As in design-kb, it calls the route in the test process and
+  reads the page, in less than 1 second. A requirement about the behavior of the browser still needs
+  a `ui` test. Costs: the trial runs then need a new tag, because RUN-36 changes the version that
+  they measure. Nobody measured a run with the rules: the evidence is only the time of the tests.
+  zuno shows the other side: its browser tests run in 4 browsers and take 2 to 10 seconds each. The
+  budget of a full check (`check_budget_minutes`, USER-35b) stays without a default number.
 
 Next:
 
@@ -203,6 +263,19 @@ Later:
   writer repairs only the static problems, a test problem first shows in the second check, and
   the try fails. Ways: skip only in the last check, or give one more round of repair after a
   skip. Wait for the trial runs (USER-36) to show how often a written test fails a static check.
+- **RUN-77: a unison milestone is 3 to 5 times larger than a milestone of the older projects.** The
+  median milestone changed 542 code lines in unison, 204 in zuno, 156 in pinkman and 116 in
+  design-kb. The Size section of `assets/.claude/skills/write-plan/references/milestone-guide.md`
+  gives no size: it asks whether one session can finish the milestone in one commit. A large
+  milestone loses more when it blocks, and its review reads more code. Proposal: the Size section
+  gets a guide, not a check: one behavior, and about 100 to 200 code lines. Example: "Login" is one
+  milestone of 540 code lines and 12 tests. With the guide, M5 is "check the password" and M6 is
+  "lock after 5 wrong tries", with about 150 code lines each. No gain today: each milestone has a
+  fixed cost of 3 to 8 sessions and their full checks, so two small milestones take longer than one
+  large milestone. Thus the large milestones of unison are a correct answer to that cost, and this
+  idea waits for RUN-75 and USER-34. Open: why the plan of unison made larger milestones (one
+  possible cause is the rule "Put the requirements of one acceptance example in one milestone"), and
+  whether the number is general, because it comes from three small projects.
 - **RUN-58: a requirement that stays can lose its last test.** In pinkman, R28 withdrew 155
   requirements, found by one word. VIE-130 used another word, so it stayed, and M301 deleted its
   last test. The review saw it, and the user got one more question and a spec commit. Proposal:
@@ -232,6 +305,19 @@ Later:
   milestones M1 to M19, then the user found the UI wrong and repaired it in a long chat (with an
   older sherpa, before `/write-ui`). Proposal: the review takes screenshots and compares them with
   `docs/reference/ui/`. Cost: a slower run.
+- **RUN-78: a small wish needs a full version.** pinkman has 39 change rounds. Each round was one
+  approval and one commit (the spec rows, a design note and the plan), then 1 to 5 milestones and a
+  look at the app. Example: on December 2, 2026, the commit of the spec change R38 is from 15:55,
+  and the commit of M322 is from 16:48. In sherpa today, a wish goes to `unapproved-ideas.md` and
+  waits for the release. Then it needs a version with all its stages: spec draft, spec review,
+  design, design review and plan, with two approvals on two review pages. Proposal: a version with
+  few requirements gets one review page that shows the spec change and the design change together,
+  and one approval. Example: the wish "cut a long title in the lists" becomes version `v2` with one
+  requirement, one approval and one milestone. The rule "No going back" stays: the wish still waits
+  for the release of the version that runs. Costs: the user approves the design with less attention,
+  and the workflow gets a second path. Not taken from pinkman: its build notes went into
+  `design.md`, which grew to 5,030 lines. Open: the limit of "few requirements". No case in sherpa:
+  unison ran one version, so nobody measured the cost of a second version.
 - **RUN-64: the sign-in of claude can end during a run.** Each unison log since November 29, 2026
   says that the sign-in ends between December 6 and 9, and a run of M14 to M21 started on December
   2. No stop so far. Proposal: a start check reads that warning, warns when the end can come before
@@ -291,3 +377,16 @@ Last, only if lower quality is acceptable:
   On December 3, 2026, the user decided that it waits for the measures: the count of RUN-38 (plan
   row 5) shows how many `low` findings stay, and then the user decides RUN-40 with USER-30. A `low`
   finding is a small loss of readability, never wrong behavior.
+- **RUN-76: each milestone gets a review session, with its repairs and a last review.** zuno,
+  pinkman and design-kb ran with no review session, and their median milestone took 5 to 10 minutes.
+  A unison milestone took 100 minutes, in 3 to 8 sessions. In unison M9 to M13, the rebuild and the
+  repair sessions took 36% of the runner time. Proposal: a milestone runs a test session and a build
+  session. A review runs for a milestone that the plan marks as a risk, and one time before a
+  release, on the whole diff. Example: today M5 "CSV export" runs a test session, a build, a review,
+  a repair and a last review. With the change, M5 runs a test session and a build. M7 "payment" has
+  the risk mark, so it also gets the review. Costs: the change goes against the principle
+  Independence ("one reviews it"), so that text changes too. More faults reach the base branch: the
+  older projects merged faults that no session found (RUN-52 in zuno, RUN-58 in pinkman). The other
+  causes of the 100 minutes stay: the slow tests (RUN-75) and the size of a milestone (RUN-77).
+  First step: count in the unison logs how many findings of the reviews were real faults. This idea
+  is one possible scope for USER-32. RUN-38, RUN-39 and RUN-40 cut the repeats and keep the review.
