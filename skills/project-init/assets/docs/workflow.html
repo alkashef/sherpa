@@ -473,13 +473,14 @@
         ['Dashboard',
           p('`python scripts/dashboard.py --background` serves the state on a local page. `/project-init` starts it, and so do `/sherpa` and each skill that ends at a review. It reads the files and git, and writes only `dashboard.html`, which git ignores.'),
           ul([
-            'A left panel that folds: the project, Refresh, and the stages of the version, with the stage of the user marked',
+            'A light page. A left panel that folds: the project, Refresh, and the stages of the version, with the stage of the user marked and a person at the right of each review',
             'Each stage opens its page: the spec review and the design review (the text of the docs, copied with no summary), the plan, the build (blocked milestones, decisions and findings) and the release',
             'The build page also has a table of each milestone that ran: its sessions, its tokens, and the share of its time in the order of a run (tests, build, reviews, repairs), the checks of the runner, and the wait for the human, from `.claude/logs/timings.csv` and `sessions.csv`. A list under it says what each column means',
             'Under that table, a table of measures shows the value, the target and the trend of each measure over the milestones: Autonomy (the failed stops, target 0, the blocked stops and the wait for the human), Cost (the time, the tokens, the share of the checks of the runner, and the tokens of each session type) and Simplicity (the sessions, build tries, test rounds, repairs and reviews, target falling). A value off its target is red, and a list gives each stop with its cause.',
-            'Links: the unapproved ideas, the project (the trace of each requirement and a map of the code), the older versions, and the spec, the design and the plan in a new tab'
+            'Links: the project and the older versions. Files: the spec, the design, the plan and the unapproved ideas, each in a new tab',
+            'The project page: a summary of each principle with its status at the last milestone, then a section for each with its measures; the trace of each requirement (design, code, tests, state, milestone); the data model; the lines of each file of src/ as bars, grouped by the modules of the design; the imports and the classes'
           ]),
-          p('A review stage opens with a second panel that lists its parts. Refresh reads the files again and puts the new content in place. Outside the reviews, the page names an ID with its kind and its file, such as "requirement PAY-001 in spec.md".')],
+          p('Each page opens with a second panel that lists its parts, and shows one part at a time. Refresh reads the files again and puts the new content in place. Outside the reviews, the page names an ID with its kind and its file, such as "requirement PAY-001 in spec.md".')],
         ['Ideas',
           ul([
             'An idea for later is one line in `docs/unapproved-ideas.md`.',

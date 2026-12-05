@@ -4,10 +4,10 @@ Standard library only. The script reads the files and git, and holds no fact of 
 comes from its owner. It writes two files, which git ignores: `dashboard.html` at the project root
 (the page), and `.claude/dashboard.json` (the port and the process of the server).
 
-The page has a left panel that folds: the project, the time of the last read, Refresh, the stages
-of the current version, the links Unapproved ideas, Project and Older versions, and the files
-docs/spec.md, docs/design.md and docs/plan.md, which open in a new browser tab. A stage opens in
-the main window. The stage of the user is the first true row of:
+The page is light. It has a left panel that folds: the project, the time of the last read,
+Refresh, the stages of the current version, the links Project and Older versions, and the files
+docs/spec.md, docs/design.md, docs/plan.md and docs/unapproved-ideas.md, which open in a new
+browser tab. A stage opens in the main window. The stage of the user is the first true row of:
 
 1. Version: section 1 of docs/spec.md is not filled in, or a release has its name.
 2. Spec draft: the spec is not `Approved`, and has an open question or no functional requirement.
@@ -19,9 +19,9 @@ the main window. The stage of the user is the first true row of:
 8. Release: git has milestone commits after the last release tag.
 9. Plan: none of the rows above.
 
-An app that is command-line only (UI design `no`) has no UI design stage. A review stage opens
-with a second panel that folds and lists its parts. The reviews copy the text of the spec and the
-design, and change none:
+An app that is command-line only (UI design `no`) has no UI design stage. Each page opens with a
+second panel that folds and lists its parts, and shows one part at a time. The reviews copy the
+text of the spec and the design, and change none:
 
 - Spec review: the version, each user scenario with the functional requirements that name it,
   the requirements of no scenario, the non-functional requirements, and the UI screens.
@@ -39,6 +39,16 @@ list gives each stop of a run with its cause.
 The Build page also shows the table of docs/bugs.md: the known bugs, such as a timed test that
 failed (RUN-54).
 Under the table, a list says what each column means.
+
+The Project page shows the whole project, at any stage:
+
+- Principles: a summary of each principle of docs/workflow.html with its status at the last
+  milestone, then a section for each, with its measures.
+- Trace: each requirement with its design, code, tests, state and milestone.
+- Data model: the Mermaid diagram of the design.
+- Lines by module: a bar for the lines of each Python file of src/, grouped by the modules of the
+  table Module boundaries of the design. A file of no module is under "Not in the design".
+- The imports between the modules, and the classes.
 
 Run:
     python scripts/dashboard.py [--port N] [--no-browser]   # serves the page on 127.0.0.1
@@ -78,7 +88,7 @@ DEFAULT_PORT = 8765
 PAGE_FILE = "dashboard.html"
 STATE_FILE = Path(".claude") / "dashboard.json"
 START_SECONDS = 15  # how long --background waits for the server
-DOC_FILES = ("docs/spec.md", "docs/design.md", "docs/plan.md")
+DOC_FILES = ("docs/spec.md", "docs/design.md", "docs/plan.md", "docs/unapproved-ideas.md")
 UI_DIR = "docs/reference/ui"
 UI_INDEX = f"{UI_DIR}/ui.md"
 SCREEN_NAME = re.compile(r"[A-Za-z0-9_-]+\.html")
@@ -110,7 +120,6 @@ BLOCKED_ENTRY = "- **Blocked:**"
 LOG_LINE = re.compile(r"^\W*(DECISION|FINDING):\s*(.*?)\W*$")
 KINDS = {"EX": "acceptance example", "SCN": "scenario", "DEC": "design decision"}
 FILES = {"EX": "spec.md", "SCN": "spec.md", "DEC": "design.md"}
-BOX_SCALE = 6  # pixels for the square root of one line of code
 LOG_DIR = Path(".claude") / "logs"
 LOG_TIME = "%Y-%m-%d %H:%M:%S"  # the local time of timings.csv and sessions.csv
 SESSION_GROUPS = {  # the kind of a session in sessions.csv, and its column in the table
@@ -207,7 +216,21 @@ MEASURE_TERMS = (  # what the table of the measures shows
     ("Off target", "the value and its point are red, and the value says so."),
 )
 
+FOLD = "M10 3.5L5.5 8l4.5 4.5"  # the icons: a chevron to the left; turned when folded
+CHECK = "M3 8.5l3 3 7-7"
+PERSON = (
+    "M8 2.2a2.8 2.8 0 1 1 0 5.6a2.8 2.8 0 1 1 0-5.6M2.5 14.5c.6-3 2.7-4.6 5.5-4.6s4.9 1.6 5.5 4.6"
+)
+OPENS = "M9 3h4v4M13 3L7 9M11 10v3H3V5h3"  # a file opens in a new tab
+GO = "M6 3.5L10.5 8 6 12.5"
+MISSES = "M8 3.5v5.5M8 12.2v.3"
+NO_TARGET = "M4 8h8"
+PRINCIPLES_LIST = re.compile(r"<dl class=[\"']principles[\"']>(.*?)</dl>", re.DOTALL)
+PRINCIPLE = re.compile(r"<dt>(.*?)</dt>\s*<dd>(.*?)</dd>", re.DOTALL)
+OUTSIDE = "Not in the design"  # the group of a file of src/ that no module of the table holds
+
 type Row = dict[str, str]  # the cells of a table row, by the header of each column
+type Part = tuple[str, str, str]  # a part of a page: its key, its label, and its HTML
 
 
 @dataclass(frozen=True)
@@ -1052,7 +1075,7 @@ def spark_line(name: str, points: list[Point], shown: Callable[[float], str]) ->
     )
 
 
-def measure_row(measure: Measure, times: list[MilestoneTime]) -> str:
+def measure_row(measure: Measure, times: list[MilestoneTime], principle: bool = True) -> str:
     """Return the table row of one measure: its principle, its target, its last value, its trend."""
     points = measure_points(measure, times)
     if points:
@@ -1062,19 +1085,27 @@ def measure_row(measure: Measure, times: list[MilestoneTime]) -> str:
         trend = f"<td>{spark_line(measure.name, points, measure.shown)}</td>"
     else:
         last_cell, trend = "<td>-</td>", "<td>-</td>"
-    cells = (measure.name, measure.principle, measure.target)
+    cells = (
+        (measure.name, measure.principle, measure.target)
+        if principle
+        else (
+            measure.name,
+            measure.target,
+        )
+    )
     named_cells = "".join(f"<td>{escape(cell)}</td>" for cell in cells)
     return f"<tr>{named_cells}{last_cell}{trend}</tr>"
 
 
-def measures_table(times: list[MilestoneTime]) -> str:
-    """Return the table of the measures of Autonomy, Cost and Simplicity (USER-35a)."""
+def measures_table(
+    times: list[MilestoneTime], measures: Iterable[Measure] = MEASURES, principle: bool = True
+) -> str:
+    """Return the table of the measures, with a column of their principle or without it."""
     if not times:
         return quiet("No milestone has run on this machine yet.")
-    head = "".join(
-        f"<th>{name}</th>" for name in ("Measure", "Principle", "Target", "Last", "Trend")
-    )
-    body = "".join(measure_row(measure, times) for measure in MEASURES)
+    names = ("Measure", "Principle", "Target", "Last", "Trend")
+    head = "".join(f"<th>{name}</th>" for name in names if principle or name != "Principle")
+    body = "".join(measure_row(measure, times, principle) for measure in measures)
     return (
         f"<div class='wide'><table class='measures'><thead><tr>{head}</tr></thead>"
         f"<tbody>{body}</tbody></table></div>"
@@ -1405,33 +1436,49 @@ def markdown(lines: list[str]) -> str:
     return f"<div class='md'><pre class='md-source'>{escape(chr(10).join(lines))}</pre></div>"
 
 
-def view(key: str, title: str, body: str) -> str:
-    """Return one page of the main window, hidden until its stage or link is picked."""
-    return f"<div class='view' data-view='{key}' hidden><h2>{escape(title)}</h2>{body}</div>"
+def icon(path: str, size: int = 14) -> str:
+    """Return a small line icon of the page, drawn in the color of its text."""
+    return (
+        f"<svg width='{size}' height='{size}' viewBox='0 0 16 16' fill='none' "
+        "stroke='currentColor' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round' "
+        f"aria-hidden='true'><path d='{path}'/></svg>"
+    )
 
 
-def review(key: str, title: str, intro: str, parts: list[tuple[str, str, str]]) -> str:
-    """Return a review page: a second panel that folds and lists the parts, and each part.
+def parted(key: str, title: str, intro: str, parts: list[Part]) -> str:
+    """Return one page of the main window: a second panel that folds and lists its parts.
 
-    The text of a part is copied from the spec or the design, so its IDs stay as they are.
+    The page shows one part at a time. The text of a review (spec-review, design-review) is
+    copied from the spec or the design, so its IDs stay as they are.
     """
+    copied = key.endswith("-review")
+    what = "review" if copied else "page"
     buttons = "".join(
         f"<button type='button' class='part-link' data-part='{key}:{part}'>{escape(label)}</button>"
         for part, label, _ in parts
     )
     bodies = "".join(
-        f"<section class='copied part' data-part-body='{key}:{part}' hidden>"
-        f"<h3>{escape(label.split(' (')[0])}</h3>{body}</section>"
+        f"<section class='{'copied part' if copied else 'part'}' data-part-body='{key}:{part}' "
+        f"hidden><h3>{escape(label.split(' (')[0])}</h3>{body}</section>"
         for part, label, body in parts
     )
     return (
-        f"<div class='view review' data-view='{key}' hidden>"
-        f"<aside class='parts' aria-label='Part of the review'><div class='bar'>"
-        "<span class='label'>PART OF THE REVIEW</span>"
-        f"<button type='button' class='fold' data-fold='{key}' title='Fold the review parts'>"
-        "&lsaquo;</button></div><nav>"
-        f"{buttons}</nav></aside><div class='review-body'><h2>{escape(title)}</h2>"
-        f"{quiet(intro)}{bodies}</div></div>"
+        f"<div class='view parted' data-view='{key}' hidden>"
+        f"<aside class='parts' aria-label='Part of the {what}'><div class='bar'>"
+        f"<span class='label'>Part of the {what}</span>"
+        f"<button type='button' class='fold' data-fold='{key}' title='Fold the parts' "
+        f"aria-label='Fold the parts'>{icon(FOLD)}</button></div><nav>"
+        f"{buttons}</nav></aside><div class='parted-body'><h2>{escape(title)}</h2>"
+        f"{intro}{bodies}</div></div>"
+    )
+
+
+def screen_figure(name: str) -> str:
+    """Return one saved UI screen shown in place, with a link that opens it alone."""
+    return (
+        f"<figure><iframe src='{UI_DIR}/{escape(name)}' sandbox='' loading='lazy' "
+        f"title='{escape(name)}'></iframe><figcaption><a href='{UI_DIR}/{escape(name)}' "
+        f"target='_blank' rel='noopener'>{escape(name)}</a></figcaption></figure>"
     )
 
 
@@ -1439,13 +1486,7 @@ def screen_figures(names: list[str]) -> str:
     """Return each saved UI screen shown in place, with a link that opens it alone."""
     if not names:
         return quiet(f"No screen is saved in {UI_DIR}/ yet.")
-    figures = "".join(
-        f"<figure><iframe src='{UI_DIR}/{escape(name)}' sandbox='' loading='lazy' "
-        f"title='{escape(name)}'></iframe><figcaption><a href='{UI_DIR}/{escape(name)}' "
-        f"target='_blank' rel='noopener'>{escape(name)}</a></figcaption></figure>"
-        for name in names
-    )
-    return f"<div class='screens'>{figures}</div>"
+    return f"<div class='screens'>{''.join(screen_figure(name) for name in names)}</div>"
 
 
 def version_block(version: Version) -> str:
@@ -1512,7 +1553,7 @@ def spec_review_view(spec: Spec, names: list[str]) -> str:
         "From docs/spec.md, with the UI screens. The text is copied, not changed. Answer in the "
         "chat, one question at a time. You approve the whole spec once."
     )
-    return review("spec-review", f"Spec review: {spec.version.name}", intro, parts)
+    return parted("spec-review", f"Spec review: {spec.version.name}", quiet(intro), parts)
 
 
 def design_review_view(design: Design, version: Version, names: list[str]) -> str:
@@ -1539,176 +1580,378 @@ def design_review_view(design: Design, version: Version, names: list[str]) -> st
         "From docs/design.md and docs/reference/ui/. The text is copied, not changed. Answer in "
         "the chat, one question at a time."
     )
-    return review("design-review", f"Design review: {version.name}", intro, parts)
+    return parted("design-review", f"Design review: {version.name}", quiet(intro), parts)
 
 
-def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
-    """Return the page of each stage that is not a review."""
-    version = spec.version
-    known = {scn for scn, _ in spec.scenarios}
-    no_scenario = sum(1 for row in spec.functional if not scenario_ids(row, known))
-    questions = [with_names(question) for question in spec.open_questions]
-    proposed = [
-        named(row.get("ID", "")) for row in design.decisions if row.get("Status") == "Proposed"
+def ui_parts(names: list[str]) -> list[Part]:
+    """Return a part for each saved UI screen, shown wide, or one part that says there is none."""
+    if not names:
+        return [("screens", "Screens", quiet(f"No screen is saved in {UI_DIR}/ yet."))]
+    return [
+        (name.removesuffix(".html"), name, f"<div class='screen'>{screen_figure(name)}</div>")
+        for name in names
     ]
-    rows, problems = plan_rows(), consistency_problems()
+
+
+def build_view(
+    plan_table: str, plan_count: int, problems: list[str], times: list[MilestoneTime]
+) -> str:
+    """Return the Build page: the plan, the time and the measures, the stops and the logs."""
     decisions, findings = log_lines()
-    times = milestone_times()
-    commits = milestone_commits(since_last_release=True)
-    last = commits[0][1] if commits else "M<n>"
+    stops, blocked, bugs = stop_lines(times), blocked_milestones(), known_bugs()
     uncommitted = run(["git", "status", "--porcelain", "--", "docs"]).stdout.strip()
     warning = (
         quiet("docs/ has uncommitted changes: commit them before a run.") if uncommitted else ""
     )
+    logs = quiet("From the runner logs of this machine.")
+    parts: list[Part] = [
+        ("plan", f"Milestones ({plan_count})", plan_table),
+        (
+            "time",
+            "Time and tokens",
+            quiet("From .claude/logs/timings.csv and sessions.csv of this machine.")
+            + time_table(times)
+            + items((f"{term}: {meaning}" for term, meaning in TIME_TERMS), ""),
+        ),
+        (
+            "measures",
+            f"Measures ({len(MEASURES)})",
+            quiet(
+                "From the same logs. Each measure shows its value, its target and its trend "
+                "over the milestones, in the order of their runs."
+            )
+            + measures_table(times)
+            + items((f"{term}: {meaning}" for term, meaning in MEASURE_TERMS), ""),
+        ),
+        ("stops", f"Stops and their causes ({len(stops)})", items(stops, "No run stopped.")),
+        ("checks", "Time of each full check", check_time_section()),
+        (
+            "blocked",
+            f"Blocked milestones ({len(blocked)})",
+            items(blocked, "No milestone is blocked."),
+        ),
+        (
+            "bugs",
+            f"Known bugs ({len(bugs[1])})",
+            quiet("From docs/bugs.md.") + table(*bugs, "No known bug."),
+        ),
+        ("decisions", f"Decisions ({len(decisions)})", logs + items(decisions, "None.")),
+        (
+            "findings",
+            f"Findings of the last reviews ({len(findings)})",
+            logs + items(findings, "None."),
+        ),
+        (
+            "problems",
+            f"Problems that stop the runner ({len(problems)})",
+            items(problems, "None."),
+        ),
+    ]
+    return parted("build", "Build", warning, parts)
+
+
+def stage_views(spec: Spec, design: Design, names: list[str], times: list[MilestoneTime]) -> str:
+    """Return the page of each stage that is not a review, each with its parts."""
+    version = spec.version
+    known = {scn for scn, _ in spec.scenarios}
+    no_scenario = sum(1 for row in spec.functional if not scenario_ids(row, known))
+    questions = [with_names(question) for question in spec.open_questions]
+    design_questions = [with_names(question) for question in design.questions]
+    proposed = [
+        named(row.get("ID", "")) for row in design.decisions if row.get("Status") == "Proposed"
+    ]
+    rows, problems = plan_rows(), consistency_problems()
+    commits = milestone_commits(since_last_release=True)
+    last = commits[0][1] if commits else "M<n>"
     plan_header = ["Milestone", "Description", "Model", "Effort", "Human test", "Status"]
     plan_table = table(plan_header, rows, "No milestone is planned.")
+    problem_part = (
+        "problems",
+        f"Problems that stop the runner ({len(problems)})",
+        items(problems, "None."),
+    )
+    done = [with_names(subject) for _, _, subject in commits]
     return "".join(
         [
-            view(
+            parted(
                 "version",
                 f"Version: {version.name or 'not named yet'}",
-                quiet("From section 1 of docs/spec.md.") + version_block(version),
+                quiet("From section 1 of docs/spec.md."),
+                [("scope", "Version and scope", version_block(version))],
             ),
-            view(
+            parted(
                 "spec",
                 "Spec draft",
-                f"<p>The draft has {counted(len(spec.scenarios), 'user scenario')}, "
-                f"{counted(len(spec.functional), 'functional requirement')} ({no_scenario} with "
-                f"no scenario) and "
-                f"{counted(len(spec.non_functional), 'non-functional requirement')}.</p>"
-                "<h3>Open questions in spec.md</h3>"
-                + items(questions, "No question is open.")
-                + quiet("Nothing is deferred: the spec is not approved while a question is open."),
+                "",
+                [
+                    (
+                        "summary",
+                        "Summary",
+                        f"<p>The draft has {counted(len(spec.scenarios), 'user scenario')}, "
+                        f"{counted(len(spec.functional), 'functional requirement')} "
+                        f"({no_scenario} with no scenario) and "
+                        f"{counted(len(spec.non_functional), 'non-functional requirement')}.</p>",
+                    ),
+                    (
+                        "questions",
+                        f"Open questions ({len(questions)})",
+                        quiet("From docs/spec.md.")
+                        + items(questions, "No question is open.")
+                        + quiet(
+                            "Nothing is deferred: the spec is not approved while a question is "
+                            "open."
+                        ),
+                    ),
+                ],
             ),
-            view(
+            parted(
                 "ui",
                 "UI design",
-                quiet(f"/write-ui saves the screens in {UI_DIR}/, with the index {UI_INDEX}.")
-                + screen_figures(names),
+                quiet(f"/write-ui saves the screens in {UI_DIR}/, with the index {UI_INDEX}."),
+                ui_parts(names),
             ),
-            view(
+            parted(
                 "design",
                 "Design",
-                f"<p>docs/design.md has {counted(len(design.decisions), 'decision')}.</p>"
-                "<h3>Open design questions in design.md</h3>"
-                + items(map(with_names, design.questions), "No design question is open.")
-                + "<h3>Proposed design decisions</h3>"
-                + items(proposed, "No decision is Proposed."),
+                "",
+                [
+                    (
+                        "summary",
+                        "Summary",
+                        f"<p>docs/design.md has {counted(len(design.decisions), 'decision')}.</p>",
+                    ),
+                    (
+                        "questions",
+                        f"Open design questions ({len(design_questions)})",
+                        items(design_questions, "No design question is open."),
+                    ),
+                    (
+                        "proposed",
+                        f"Proposed decisions ({len(proposed)})",
+                        items(proposed, "No decision is Proposed."),
+                    ),
+                ],
             ),
-            view(
+            parted(
                 "plan",
                 "Plan",
                 quiet(
                     "/write-plan writes and commits the plan. There is no approval of the plan: "
                     "your start of python scripts/milestones-runner.py is the go."
-                )
-                + plan_table
-                + "<h3>Problems that stop the runner</h3>"
-                + items(problems, "None."),
+                ),
+                [("milestones", f"Milestones ({len(rows)})", plan_table), problem_part],
             ),
-            view(
-                "build",
-                "Build",
-                warning
-                + plan_table
-                + "<h3>Time and tokens of each milestone</h3>"
-                + quiet("From .claude/logs/timings.csv and sessions.csv of this machine.")
-                + time_table(times)
-                + items((f"{term}: {meaning}" for term, meaning in TIME_TERMS), "")
-                + "<h3>Measures of each milestone</h3>"
-                + quiet(
-                    "From the same logs. Each measure shows its value, its target and its trend "
-                    "over the milestones, in the order of their runs."
-                )
-                + measures_table(times)
-                + items((f"{term}: {meaning}" for term, meaning in MEASURE_TERMS), "")
-                + "<h3>Stops and their causes</h3>"
-                + items(stop_lines(times), "No run stopped.")
-                + "<h3>Time of each full check</h3>"
-                + check_time_section()
-                + "<h3>Blocked milestones</h3>"
-                + items(blocked_milestones(), "No milestone is blocked.")
-                + "<h3>Known bugs in docs/bugs.md</h3>"
-                + table(*known_bugs(), "No known bug.")
-                + "<h3>Decisions in the runner logs</h3>"
-                + items(decisions, "None.")
-                + "<h3>Findings of the last reviews in the runner logs</h3>"
-                + items(findings, "None.")
-                + "<h3>Problems that stop the runner</h3>"
-                + items(problems, "None."),
-            ),
-            view(
+            build_view(plan_table, len(rows), problems, times),
+            parted(
                 "release",
                 "Release",
-                f"<p>One release ends version {escape(version.name)}: "
-                f"<code>python scripts/release.py {escape(last)}</code>. A fix after the release "
-                "goes into the next version.</p>"
-                + "<h3>Milestones done since the last release</h3>"
-                + items((with_names(subject) for _, _, subject in commits), "None yet."),
+                "",
+                [
+                    (
+                        "command",
+                        "The release",
+                        f"<p>One release ends version {escape(version.name)}: "
+                        f"<code>python scripts/release.py {escape(last)}</code>. A fix after the "
+                        "release goes into the next version.</p>",
+                    ),
+                    (
+                        "done",
+                        f"Milestones done since the last release ({len(done)})",
+                        items(done, "None yet."),
+                    ),
+                ],
             ),
         ]
     )
 
 
 def older_view(releases: list[Row], stages: list[Stage]) -> str:
-    """Return the older versions: each release, its version name and its stages, all done."""
+    """Return the older versions: a part for each release, with its version name and its stages."""
     strip = "<div class='strip'>" + "".join(
         f"<span>{escape(stage.label)}</span>" for stage in stages
     )
     strip += "</div>"
-    blocks = "".join(
-        f"<h3>{escape(row.get('Name', '') or 'No name')} · released as "
-        f"{escape(row.get('Version', ''))}</h3>{strip}"
-        + table(list(row), [[with_names(cell) for cell in row.values()]], "")
-        for row in releases
+    parts: list[Part] = [
+        (
+            f"release-{index}",
+            f"{row.get('Name', '') or 'No name'} · released as {row.get('Version', '')}",
+            strip + table(list(row), [[with_names(cell) for cell in row.values()]], ""),
+        )
+        for index, row in enumerate(releases, 1)
+    ]
+    if not parts:
+        parts = [("none", "Older versions", quiet("No version is released yet."))]
+    return parted("older", "Older versions", "", parts)
+
+
+def principles() -> list[tuple[str, str]]:
+    """Return each principle of the philosophy in docs/workflow.html, with its text.
+
+    Then each other principle that a measure names, such as Quality, which is not a principle.
+    """
+    found = PRINCIPLES_LIST.search("\n".join(read("docs/workflow.html")))
+    listed = [
+        (html.unescape(re.sub(r"<[^>]+>", "", name)).strip(), html.unescape(text).strip())
+        for name, text in PRINCIPLE.findall(found[1] if found else "")
+    ]
+    names = {name for name, _ in listed}
+    for measure in MEASURES:
+        if measure.principle not in names:
+            listed.append((measure.principle, "Not a principle of docs/workflow.html."))
+            names.add(measure.principle)
+    return listed
+
+
+def principle_status(name: str, times: list[MilestoneTime]) -> tuple[str, str]:
+    """Return the status of one principle at the last milestone: its kind and its text."""
+    measures = [measure for measure in MEASURES if measure.principle == name]
+    judged = [measure for measure in measures if not measure.target.startswith("none")]
+    if not measures:
+        return "none", "No measure"
+    if not judged:
+        return "none", "No target: read the trend"
+    if not times:
+        return "none", "No milestone has run yet"
+    off = 0
+    for measure in judged:
+        points = measure_points(measure, times)
+        off += bool(points and points[-1][2])
+    if off:
+        return "off", f"{off} of {len(judged)} off target"
+    return "on", "On target"
+
+
+def status_tag(kind: str, text: str) -> str:
+    """Return the status of a principle as a tag with an icon, so that color is not alone."""
+    path = {"on": CHECK, "off": MISSES}.get(kind, NO_TARGET)
+    return f"<span class='status {kind}'>{icon(path, 12)}{escape(text)}</span>"
+
+
+def principles_part(times: list[MilestoneTime]) -> str:
+    """Return the principles: a summary, then a section for each with its measures."""
+    rows, sections = [], []
+    for name, text in principles():
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        tag = status_tag(*principle_status(name, times))
+        measures = [measure for measure in MEASURES if measure.principle == name]
+        count_text = counted(len(measures), "measure") if measures else "-"
+        rows.append(
+            f"<tr><td><button type='button' class='to' data-scroll='principle-{slug}'>"
+            f"{escape(name)}</button></td><td>{escape(text)}</td><td>{count_text}</td>"
+            f"<td>{tag}</td></tr>"
+        )
+        body = measures_table(times, measures, principle=False) if measures else ""
+        sections.append(
+            f"<section class='principle' id='principle-{slug}'><div class='heading'>"
+            f"<h4>{escape(name)}</h4>{tag}</div>{quiet(text)}{body}</section>"
+        )
+    head = "".join(
+        f"<th>{name}</th>" for name in ("Principle", "What it asks", "Measures", "Status")
     )
-    return view("older", "Older versions", blocks or quiet("No version is released yet."))
+    return (
+        quiet(
+            "The principles of docs/workflow.html, each with its measures over the milestones "
+            "that ran. The status reads the last milestone. The Build page has the same measures "
+            "in one table."
+        )
+        + "<h4>Summary</h4>"
+        + f"<div class='wide'><table><thead><tr>{head}</tr></thead>"
+        + f"<tbody>{''.join(rows)}</tbody></table></div>"
+        + "".join(sections)
+    )
 
 
-def ideas() -> list[str]:
-    """Return the lines of the list of unapproved ideas."""
-    lines = section_of(read("docs/unapproved-ideas.md"), "Ideas")
-    return [line[2:] for line in lines if line.startswith("- ")]
+def lines_by_module(files: list[SourceFile], modules: Iterable[str]) -> str:
+    """Return a bar for the lines of each file of src/, grouped by the modules of the design.
+
+    The largest module comes first. A file that no module of the table holds is in the last group.
+    """
+    if not files:
+        return quiet("src/ holds no Python yet.")
+    groups: dict[str, list[SourceFile]] = {}
+    for file in files:
+        groups.setdefault(owner(dotted(file.path), modules) or OUTSIDE, []).append(file)
+    order = sorted(
+        (name for name in groups if name != OUTSIDE),
+        key=lambda name: (-sum(file.lines for file in groups[name]), name),
+    ) + [OUTSIDE] * (OUTSIDE in groups)
+    most = max(file.lines for file in files) or 1
+    rows = []
+    for name in order:
+        members = sorted(groups[name], key=lambda file: (-file.lines, file.path))
+        total = sum(file.lines for file in members)
+        why = ": the module table of docs/design.md names no module for it" * (name == OUTSIDE)
+        rows.append(
+            f"<div class='group'><strong>{escape(name)}</strong><span class='quiet'>"
+            f"{counted(len(members), 'file')}, {counted(total, 'line')}{why}</span></div>"
+        )
+        rows += [
+            f"<span class='bar-name' title='{escape(file.path)}'>"
+            f"{escape(file.path.removeprefix('src/'))}</span><span class='bar-track'>"
+            f"<span class='bar-fill' style='width:calc((100% - 56px) * {file.lines / most:.3f})' "
+            f"title='{escape(file.path)}: {counted(file.lines, 'line')}'></span>"
+            f"<span class='bar-value'>{file.lines}</span></span>"
+            for file in members
+        ]
+    return (
+        quiet(
+            "One bar for each Python file of src/, grouped by the modules of the table Module "
+            "boundaries of docs/design.md, the largest module first."
+        )
+        + f"<div class='bars' role='img' aria-label='Lines of each Python file of src/, by "
+        f"module'>{''.join(rows)}</div>"
+    )
 
 
-def project_view(requirements: list[Requirement], files: list[SourceFile]) -> str:
-    """Return the trace of each requirement and the code map, at any stage."""
+def project_view(
+    requirements: list[Requirement],
+    files: list[SourceFile],
+    design: Design,
+    times: list[MilestoneTime],
+) -> str:
+    """Return the whole project, at any stage: the principles, the trace and the code."""
     rows = [
         [
             named(item.spec_id),
-            item.state,
             "; ".join(item.design) or "-",
-            ", ".join(named(m) for m in item.milestones) or "-",
-            ", ".join(item.tests) or "-",
             ", ".join(item.modules) or "-",
+            ", ".join(item.tests) or "-",
+            item.state,
+            ", ".join(named(m) for m in item.milestones) or "-",
         ]
         for item in requirements
     ]
-    boxes = "".join(
-        f"<div class='box' style='width:{max(int(math.sqrt(f.lines) * BOX_SCALE), 40)}px;"
-        f"height:{max(int(math.sqrt(f.lines) * BOX_SCALE), 40)}px' title='{escape(f.path)}'>"
-        f"{escape(f.path.removeprefix('src/'))}<br>{f.lines}</div>"
-        for f in files
-    )
+    modules = boundary_table()
     edges = [
         [a, b, "yes" if ok else "no: the table does not permit it"]
-        for a, b, ok in import_edges(files, boundary_table())
+        for a, b, ok in import_edges(files, modules)
     ]
     classes = [[name, file.path, doc or "-"] for file in files for name, doc in file.classes]
-    header = ["Requirement", "State", "Design", "Milestone", "Tests", "Code"]
-    return view(
-        "project",
-        "Project",
-        quiet("The whole project, at any stage.")
-        + "<h3>Trace</h3>"
-        + table(header, rows, "The spec has no requirement yet.")
-        + "<h3>Floor plan of src/ (box size by lines)</h3>"
-        + (f"<div class='plan'>{boxes}</div>" if boxes else quiet("src/ holds no Python yet."))
-        + "<h3>Imports between the modules of the design</h3>"
-        + table(["From", "To", "Permitted"], edges, "No import between the modules of the table.")
-        + "<h3>Classes</h3>"
-        + table(["Class", "File", "Responsibility"], classes, "No class yet."),
+    header = ["Requirement", "Design", "Code", "Tests", "State", "Milestone"]
+    data = (
+        quiet("From the Data model section of docs/design.md.") + markdown(design.data_model)
+        if design.data_model
+        else quiet("The design has no data model yet.")
     )
+    parts: list[Part] = [
+        ("principles", "Principles", principles_part(times)),
+        ("trace", "Trace", table(header, rows, "The spec has no requirement yet.")),
+        ("data", "Data model", data),
+        ("lines", "Lines by module", lines_by_module(files, modules)),
+        (
+            "imports",
+            "Imports between the modules",
+            table(
+                ["From", "To", "Permitted"], edges, "No import between the modules of the table."
+            ),
+        ),
+        (
+            "classes",
+            "Classes",
+            table(["Class", "File", "Responsibility"], classes, "No class yet."),
+        ),
+    ]
+    return parted("project", "Project", quiet("The whole project, at any stage."), parts)
 
 
 # --- the panel and the page ----------------------------------------------------------------------
@@ -1718,47 +1961,55 @@ def stage_buttons(stages: list[Stage], current: str) -> str:
     """Return a button for each stage: done, current or future; a person marks a review."""
     keys = [stage.key for stage in stages]
     place = keys.index(current)
+    marks = {
+        "done": f"<span class='mark'>{icon(CHECK, 11)}</span>",
+        "current": "<span class='mark'></span>",
+        "future": "<span class='mark'></span>",
+    }
+    person = (
+        "<span class='person' role='img' aria-label='You review this stage' "
+        f"title='You review this stage'>{icon(PERSON)}</span>"
+    )
     buttons = []
     for index, stage in enumerate(stages):
         state = "done" if index < place else "current" if index == place else "future"
-        mark = "<span class='check' aria-hidden='true'>&#10003;</span>" * (state == "done")
-        person = (
-            "<span class='person' title='You review this stage'>&#128100;</span>" * stage.review
-        )
         disabled = " disabled" if state == "future" else ""
         buttons.append(
             f"<button type='button' class='stage {state}' data-go='{stage.key}'{disabled}>"
-            f"{mark}{person}<span>{escape(stage.label)}</span></button>"
+            f"{marks[state]}<span class='name'>{escape(stage.label)}</span>"
+            f"{person * stage.review}</button>"
         )
     return "".join(buttons)
 
 
-def panel(version: Version, stages: list[Stage], current: str, counts: tuple[int, int]) -> str:
+def panel(version: Version, stages: list[Stage], current: str, releases: int) -> str:
     """Return the left panel: the project, Refresh, the stages, the links and the files."""
-    title = f"VERSION {version.name}" if version.filled else "VERSION"
+    title = f"Version {version.name}" if version.filled else "Version"
     if current == "version" and version.name:
-        title = "NEXT VERSION"
+        title = "Next version"
     files = "".join(
         f"<a class='file' href='{name}' data-served='/file/{name}' target='_blank' "
-        f"rel='noopener'>{escape(name)} &#8599;</a>"
+        f"rel='noopener' title='Opens the file in a new browser tab'><span>{escape(name)}</span>"
+        f"{icon(OPENS, 13)}</a>"
         for name in DOC_FILES
     )
     return (
         "<aside id='panel' aria-label='Stages'><div class='bar'><div>"
         "<span class='label'>Sherpa Dashboard</span>"
         f"<h1>{escape(ROOT.name)}</h1>"
-        f"<span class='label'>Read at {time.strftime('%Y-%m-%d %H:%M:%S')}</span></div>"
-        "<button type='button' class='fold' data-fold='panel' title='Fold the panel'>&lsaquo;"
-        "</button></div>"
+        f"<span class='read'>Read at {time.strftime('%Y-%m-%d %H:%M:%S')}</span></div>"
+        "<button type='button' class='fold' data-fold='panel' title='Fold the panel' "
+        f"aria-label='Fold the panel'>{icon(FOLD)}</button></div>"
         "<button type='button' id='refresh' title='Read the files again, and put the new content "
-        "in place'>Refresh</button><p id='refresh-note' class='note' hidden></p>"
-        f"<span class='label'>{escape(title)}</span>"
-        f"<div class='stages'>{stage_buttons(stages, current)}</div><div class='links'>"
-        f"<button type='button' class='link' data-go='ideas'>Unapproved ideas ({counts[0]})"
-        "</button><button type='button' class='link' data-go='project'>Project: trace and code "
-        "map</button>"
-        f"<button type='button' class='link' data-go='older'>Older versions ({counts[1]})"
-        f"</button></div><div class='links'><span class='label'>FILES</span>{files}</div></aside>"
+        f"in place'>{icon('M13 8a5 5 0 1 1-1.5-3.6M13 2.5V5h-2.5')}Refresh</button>"
+        "<p id='refresh-note' class='note' hidden></p>"
+        f"<div class='group'><span class='label'>{escape(title)}</span>"
+        f"<div class='stages'>{stage_buttons(stages, current)}</div></div><div class='links'>"
+        "<button type='button' class='link' data-go='project'><span>Project: trace and code "
+        f"map</span>{icon(GO)}</button>"
+        "<button type='button' class='link' data-go='older'><span>Older versions</span>"
+        f"<span class='count'>{releases}</span>{icon(GO)}</button></div>"
+        f"<div class='links'><span class='label'>Files</span>{files}</div></aside>"
     )
 
 
@@ -1786,106 +2037,146 @@ def app() -> str:
     stages = stages_of(spec.version)
     files = source_files()
     states = requirement_states()
+    times = milestone_times()
     views = [
-        stage_views(spec, design, names),
+        stage_views(spec, design, names, times),
         spec_review_view(spec, names),
         design_review_view(design, spec.version, names),
-        view(
-            "ideas",
-            "Unapproved ideas",
-            quiet(
-                "From docs/unapproved-ideas.md. An idea is not a requirement. It can become "
-                "work in the next version."
-            )
-            + items(ideas(), "No idea waits."),
-        ),
-        project_view(trace(states, files), files),
+        project_view(trace(states, files), files, design, times),
         older_view(releases, stages),
     ]
-    counts = (len(ideas()), len(releases))
     return (
         f"<div id='app' data-current='{current}'>"
-        f"{panel(spec.version, stages, current, counts)}"
+        f"{panel(spec.version, stages, current, len(releases))}"
         "<aside id='panel-folded' hidden><button type='button' class='fold' data-fold='panel' "
-        "title='Open the panel'>&rsaquo;</button></aside>"
+        f"title='Open the panel' aria-label='Open the panel'>{icon(GO)}</button></aside>"
         f"<main>{''.join(views)}</main></div>"
     )
 
 
 STYLE = """
 [hidden] { display: none !important; }
-body { margin: 0; font: 15px/1.5 system-ui, sans-serif; color: #1f2328; background: #fff; }
+body { margin: 0; font: 15px/1.6 Inter, system-ui, 'Segoe UI', sans-serif; color: #0f1115;
+  background: #fff; }
+button { font: inherit; color: inherit; cursor: pointer; }
+svg { flex: none; }
 #app { display: flex; min-height: 100vh; align-items: flex-start; }
-#panel, #panel-folded { position: sticky; top: 0; height: 100vh; box-sizing: border-box;
-  background: #1a1a1a; color: #fff; border-right: 1px solid #3d3d3d; overflow: hidden; }
-#panel { flex: 0 0 280px; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
-#panel-folded { flex: 0 0 48px; padding: 16px 8px; }
-#panel h1 { margin: 0; font-size: 24px; }
-.bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
-.bar > div { display: flex; flex-direction: column; gap: 2px; }
-.label { font-size: 13px; font-weight: 600; color: #c9d1d9; }
-button { font: inherit; border-radius: 6px; cursor: pointer; }
-.fold { width: 32px; height: 32px; padding: 0; background: #2d2d2d; color: #fff;
-  border: 1px solid #4a4a4a; font-size: 18px; }
-#refresh { align-self: flex-start; padding: 4px 12px; background: #2d2d2d; color: #fff;
-  border: 1px solid #4a4a4a; }
-.note { margin: 0; font-size: 13px; color: #f0b72f; }
-.stages, .links { display: flex; flex-direction: column; gap: 4px; }
-.links { gap: 6px; padding-top: 12px; border-top: 1px solid #3d3d3d; }
-.stage { width: 100%; padding: 6px 10px; display: flex; gap: 8px; align-items: center;
-  text-align: left; font-size: 14px; }
-.stage.done { background: #2d2d2d; color: #fff; border: 1px solid #4a4a4a; }
-.stage.current { background: #0969da; color: #fff; border: 1px solid #0969da; font-weight: 600; }
-.stage.future { background: transparent; color: #9ba4ad; border: 1px dashed #6e7681;
-  cursor: default; }
-.stage.shown { border-color: #fff; }
-.check { color: #3fb950; }
-.person { font-size: 12px; }
-.link { width: 100%; padding: 6px 10px; text-align: left; background: transparent; color: #fff;
-  border: 1px solid #3d3d3d; font-size: 14px; }
-.link.shown { border-color: #fff; }
-.file { color: #58a6ff; font-size: 14px; }
+#panel, #panel-folded, .parts { position: sticky; top: 0; height: 100vh; box-sizing: border-box;
+  overflow-y: auto; border-right: 1px solid #ececf0; }
+#panel, #panel-folded { background: #f8f8fa; }
+#panel { flex: 0 0 280px; padding: 20px 16px; display: flex; flex-direction: column; gap: 18px; }
+#panel-folded { flex: 0 0 56px; padding: 20px 12px; }
+#panel h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+  padding: 0 4px; }
+.bar > div { display: flex; flex-direction: column; gap: 4px; }
+.label { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  color: #6b7280; padding: 0 4px; }
+.read { font-size: 12px; color: #6b7280; }
+.fold { width: 30px; height: 30px; padding: 0; display: flex; align-items: center;
+  justify-content: center; background: #fff; color: #4b5563; border: 1px solid #e5e7eb;
+  border-radius: 8px; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05); }
+.parts.folded .fold svg { transform: rotate(180deg); }
+#refresh { padding: 8px 12px; display: flex; align-items: center; justify-content: center;
+  gap: 8px; font-size: 13px; font-weight: 500; background: #fff; color: #111827;
+  border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05); }
+#refresh svg { color: #4f46e5; }
+.note { margin: 0; font-size: 13px; color: #b45309; }
+.group { display: flex; flex-direction: column; gap: 6px; }
+.stages, .links, .parts nav { display: flex; flex-direction: column; gap: 2px; }
+.links { padding-top: 16px; border-top: 1px solid #ececf0; }
+.stage, .link, .part-link { width: 100%; box-sizing: border-box; padding: 8px 10px;
+  display: flex; align-items: center; gap: 10px; text-align: left; font-size: 14px;
+  line-height: 1.35; background: transparent; color: #374151; border: 1px solid transparent;
+  border-radius: 10px; }
+.stage .name, .link span:first-child { flex: 1 1 auto; }
+.stage.current { color: #3730a3; font-weight: 600; }
+.stage.future { color: #6b7280; cursor: default; }
+.stage.shown, .link.shown, .part-link.shown { background: #fff; color: #0f1115;
+  border-color: #e5e7eb; font-weight: 600; box-shadow: 0 1px 3px rgba(16, 24, 40, 0.08); }
+.stage.current.shown { color: #3730a3; }
+.mark { width: 18px; height: 18px; flex: none; display: flex; align-items: center;
+  justify-content: center; }
+.done .mark { border-radius: 50%; background: #dcfce7; color: #15803d; }
+.done .mark svg { stroke-width: 2.4; }
+.current .mark::after { content: ''; width: 8px; height: 8px; border-radius: 50%;
+  background: #4f46e5; box-shadow: 0 0 0 4px #e0e7ff; }
+.future .mark::after { content: ''; width: 10px; height: 10px; box-sizing: border-box;
+  border-radius: 50%; border: 1.5px solid #c4c8d0; }
+.person { display: flex; margin-left: auto; }
+.link svg { color: #9ca3af; }
+.count { padding: 0 8px; border-radius: 999px; background: #eef0f3; color: #374151;
+  font-size: 12px; font-weight: 500; }
+.file { padding: 6px 10px; display: flex; align-items: center; gap: 8px; color: #374151;
+  border-radius: 8px; text-decoration: none; font: 12.5px ui-monospace, Consolas, monospace; }
+.file span { flex: 1 1 auto; }
+.file svg { color: #4f46e5; }
+.file:hover { background: #fff; }
 main { flex: 1 1 auto; min-width: 0; }
-.view { padding: 16px 24px 32px; }
-.view h2 { margin: 0 0 8px; font-size: 24px; }
-.view h3 { margin: 16px 0 4px; font-size: 18px; }
-.view h4 { margin: 12px 0 0; font-size: 16px; }
-.review { display: flex; padding: 0; align-items: flex-start; }
-.parts { position: sticky; top: 0; height: 100vh; box-sizing: border-box; flex: 0 0 240px;
-  padding: 16px; background: #383838; color: #fff; border-right: 1px solid #555;
-  display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
-.parts nav { display: flex; flex-direction: column; gap: 4px; }
-.parts .fold { background: #4a4a4a; border-color: #666; }
-.parts.folded { flex-basis: 48px; padding: 16px 8px; }
+.view { padding: 40px 48px 64px; }
+.parted { display: flex; padding: 0; align-items: flex-start; }
+.parts { flex: 0 0 240px; padding: 20px 16px; background: #fcfcfd; display: flex;
+  flex-direction: column; gap: 14px; }
+.parts .bar { padding: 0; }
+.parts .label { padding: 6px 4px 0; }
+.parts.folded { flex-basis: 56px; padding: 20px 12px; }
 .parts.folded nav, .parts.folded .label { display: none; }
-.part-link { width: 100%; padding: 6px 10px; text-align: left; font-size: 14px;
-  background: #4a4a4a; color: #fff; border: 1px solid #666; }
-.part-link.shown { background: #0969da; border-color: #0969da; font-weight: 600; }
-.review-body { flex: 1 1 auto; min-width: 0; padding: 16px 24px 32px; }
-.quiet { color: #59636e; }
-.terms { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; }
-.terms dt { font-weight: 600; }
+.parted-body { flex: 1 1 auto; min-width: 0; padding: 40px 48px 64px; }
+h2 { margin: 0 0 6px; font-size: 28px; font-weight: 600; letter-spacing: -0.02em;
+  line-height: 1.2; }
+h3 { margin: 32px 0 8px; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+h4 { margin: 20px 0 4px; font-size: 15px; font-weight: 600; }
+a { color: #4f46e5; text-decoration: none; }
+a:hover { color: #3730a3; text-decoration: underline; }
+code { font: 12.5px ui-monospace, Consolas, monospace; padding: 1px 6px; border-radius: 6px;
+  background: #f4f4f6; color: #1f2937; }
+.quiet { margin: 0 0 12px; color: #5d6470; }
+.terms { margin: 8px 0 0; padding: 20px 24px; display: grid;
+  grid-template-columns: 120px minmax(0, 1fr); gap: 14px 20px; border: 1px solid #ececf0;
+  border-radius: 12px; }
+.terms dt { font-size: 13px; font-weight: 500; color: #6b7280; }
 .terms dd { margin: 0; }
 .terms ul { margin: 0; padding-left: 20px; }
-.wide { overflow-x: auto; }
-.measures td.off { color: #cf222e; font-weight: 600; }
-.spark polyline { fill: none; stroke: #59636e; stroke-width: 2; }
-.spark .point { fill: #59636e; stroke: #fff; stroke-width: 1; }
-.spark .point.off { fill: #cf222e; }
-table { border-collapse: collapse; width: 100%; margin: 8px 0 16px; }
-th, td { border: 1px solid #d1d9e0; padding: 4px 8px; text-align: left; vertical-align: top; }
+.wide { overflow-x: auto; margin: 8px 0 16px; border: 1px solid #ececf0; border-radius: 12px; }
+table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 14px; }
+th { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: #6b7280; text-align: left; padding: 10px 14px; background: #fafafb;
+  border-bottom: 1px solid #ececf0; white-space: nowrap; }
+td { padding: 10px 14px; border-bottom: 1px solid #f1f1f4; vertical-align: top; }
+tbody tr:last-child td { border-bottom: none; }
+.measures td.off, td.off { color: #b91c1c; font-weight: 600; background: #fef2f2; }
+.spark polyline { fill: none; stroke: #94a3b8; stroke-width: 2; }
+.spark .point { fill: #64748b; stroke: #fff; stroke-width: 1.5; }
+.spark .point.off { fill: #dc2626; }
 .screens { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 12px; }
-.screens figure { margin: 0; }
-.screens iframe { width: 100%; aspect-ratio: 16 / 10; border: 1px solid #d1d9e0;
-  border-radius: 6px; }
+figure { margin: 0; }
+iframe { width: 100%; aspect-ratio: 16 / 10; border: 1px solid #ececf0; border-radius: 12px; }
+figcaption { margin-top: 8px; font-size: 13px; }
 .strip { display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; }
-.strip span { padding: 4px 10px; border: 1px solid #d1d9e0; background: #f6f8fa;
-  border-radius: 6px; }
-.plan { display: flex; flex-wrap: wrap; gap: 4px; }
-.box { background: #ddf4ff; border: 1px solid #d1d9e0; font-size: 12px; overflow: hidden;
-  padding: 4px; box-sizing: border-box; border-radius: 4px; }
-.md-source { white-space: pre-wrap; font: 13px/1.4 ui-monospace, monospace; }
+.strip span { padding: 4px 12px; background: #f4f4f6; color: #374151; border-radius: 999px; }
+.status { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px;
+  border-radius: 999px; font-size: 12.5px; font-weight: 500; white-space: nowrap;
+  background: #f4f4f6; color: #4b5563; }
+.status.on { background: #dcfce7; color: #166534; }
+.status.off { background: #fef2f2; color: #b91c1c; }
+.to { padding: 0; background: none; border: none; color: #4f46e5; font-weight: 600; }
+.to:hover { text-decoration: underline; }
+.principle { margin-top: 28px; scroll-margin-top: 16px; }
+.principle .heading { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.principle h4 { margin: 0; }
+.principle .quiet { margin: 4px 0 8px; }
+.bars { margin: 8px 0 16px; padding: 16px 20px 20px; display: grid;
+  grid-template-columns: minmax(120px, max-content) minmax(0, 1fr); column-gap: 12px;
+  row-gap: 4px; align-items: center; border: 1px solid #ececf0; border-radius: 12px; }
+.bars .group { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 8px;
+  margin-top: 10px; padding-bottom: 4px; border-bottom: 1px solid #ececf0; font-size: 13px; }
+.bars .group .quiet { margin: 0; font-size: 12px; }
+.bar-name { font: 12.5px ui-monospace, Consolas, monospace; color: #374151; white-space: nowrap; }
+.bar-track { display: flex; align-items: center; gap: 8px; height: 26px; }
+.bar-fill { height: 14px; min-width: 2px; background: #4f46e5; border-radius: 0 4px 4px 0; }
+.bar-value { font-size: 12px; color: #374151; font-variant-numeric: tabular-nums; }
+.md-source { white-space: pre-wrap; font: 13px/1.4 ui-monospace, Consolas, monospace; }
 """
 
 SCRIPT = """
@@ -1954,7 +2245,7 @@ function apply() {
   if (location.protocol.startsWith('http')) {
     document.querySelectorAll('[data-served]').forEach(a => { a.href = a.dataset.served; });
   }
-  document.querySelectorAll('.review').forEach(r => {
+  document.querySelectorAll('.parted').forEach(r => {
     const key = r.dataset.view;
     const first = r.querySelector('[data-part]');
     pickPart(sessionStorage.getItem('part:' + key) || (first && first.dataset.part) || '');
@@ -1984,6 +2275,10 @@ document.addEventListener('click', event => {
   const target = event.target.closest('button');
   if (!target) return;
   if (target.id === 'refresh') refresh();
+  else if (target.dataset.scroll) {
+    const section = document.getElementById(target.dataset.scroll);
+    if (section) section.scrollIntoView({ behavior: 'smooth' });
+  }
   else if (target.dataset.go) pick(target.dataset.go);
   else if (target.dataset.part) {
     pickPart(target.dataset.part);

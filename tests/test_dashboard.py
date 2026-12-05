@@ -266,7 +266,7 @@ def test_the_panel_shows_the_stages_the_links_and_the_files(project: Sandbox) ->
     panel = page[page.index("<aside id='panel'") : page.index("</aside>")]
     text = visible(panel)
     assert text.startswith(f"Sherpa Dashboard {project.folder.name} Read at ")
-    assert "Refresh VERSION v1" in text
+    assert "Refresh Version v1" in text
     # No ui.md yet and UI design is yes: the user is at the UI design stage.
     assert "data-current='ui'" in page
     assert re.findall(r"class='stage (\w+)' data-go='([\w-]+)'", panel) == [
@@ -280,10 +280,16 @@ def test_the_panel_shows_the_stages_the_links_and_the_files(project: Sandbox) ->
         ("future", "build"),
         ("future", "release"),
     ]
-    assert panel.count("You review this stage") == 2
-    assert "Unapproved ideas (0) Project: trace and code map Older versions (0)" in text
-    for name in ("docs/spec.md", "docs/design.md", "docs/plan.md"):
+    # The person that marks a review is at the right of its stage.
+    assert re.findall(r"<span class='name'>([^<]+)</span><span class='person'", panel) == [
+        "Spec review",
+        "Design review",
+    ]
+    assert "Project: trace and code map Older versions 0 Files" in text
+    # The unapproved ideas are a file, as the spec, the design and the plan.
+    for name in ("docs/spec.md", "docs/design.md", "docs/plan.md", "docs/unapproved-ideas.md"):
         assert f"href='{name}' data-served='/file/{name}' target='_blank'" in panel
+    assert "data-go='ideas'" not in page
 
 
 def test_the_spec_review_copies_the_scenarios_requirements_and_screens(project: Sandbox) -> None:
@@ -323,19 +329,30 @@ def test_the_design_review_shows_libraries_folders_modules_components_and_ui(
 
 def test_the_other_pages_show_the_plan_the_build_and_the_release(project: Sandbox) -> None:
     page = page_html(project)
+    # Each page opens with a second panel of its parts.
+    for key in ("version", "spec", "ui", "design", "plan", "build", "release", "project", "older"):
+        assert "<aside class='parts' aria-label='Part of the page'>" in view_of(page, key), key
     build = visible(view_of(page, "build"))
+    assert (
+        "Part of the page Milestones (1) Time and tokens Measures (22) Stops and their causes (1) "
+        "Time of each full check Blocked milestones (1) Known bugs (0) Decisions (1) Findings of "
+        "the last reviews (0) Problems that stop the runner (" in build
+    )
     assert "milestone M1 in plan.md: Pay Records a payment sonnet low no blocked" in build
     assert (
         "Blocked milestones milestone M1 in plan.md: Needs a decision: which database for "
         "design decision DEC-002 in design.md?" in build
     )
-    assert "Decisions in the runner logs M1.log: keep the payments in a list" in build
-    assert "Known bugs in docs/bugs.md No known bug." in build
+    assert (
+        "Decisions From the runner logs of this machine. M1.log: keep the payments in a list"
+        in build
+    )
+    assert "Known bugs From docs/bugs.md. No known bug." in build
     release = visible(view_of(page, "release"))
     assert "python scripts/release.py M2" in release
     assert "Milestones done since the last release milestone M2 in plan.md: Limit" in release
     design = visible(view_of(page, "design"))
-    assert "Proposed design decisions design decision DEC-002 in design.md" in design
+    assert "Proposed decisions design decision DEC-002 in design.md" in design
     spec = visible(view_of(page, "spec"))
     assert "1 user scenario, 2 functional requirements (1 with no scenario)" in spec
 
@@ -593,15 +610,68 @@ def test_with_no_budget_the_time_of_the_full_checks_has_no_red(
 
 def test_the_project_page_traces_each_requirement_and_maps_the_code(project: Sandbox) -> None:
     text = visible(view_of(page_html(project), "project"))
-    # PAY-001: tested, cited by a decision, planned in M1, a test, and the module that cites it.
-    assert "requirement PAY-001 in spec.md tested design decision DEC-002 in design.md" in text
-    assert "milestone M1 in plan.md test_pay_001_records_a_payment src/pay.py" in text
+    parts = "Principles Trace Data model Lines by module Imports between the modules Classes"
+    assert f"Part of the page {parts} Project" in text
+    # PAY-001: cited by a decision, the module that cites it, a test, tested, planned in M1.
+    assert "requirement PAY-001 in spec.md design decision DEC-002 in design.md" in text
+    assert "src/pay.py test_pay_001_records_a_payment tested milestone M1 in plan.md" in text
     # PAY-002: its milestone left the plan; the commit `M2: Limit` deleted its block.
-    assert "requirement PAY-002 in spec.md missing" in text
-    assert "milestone M2 in plan.md" in text
-    assert "pay.py 10" in text
+    assert "missing milestone M2 in plan.md" in text
     assert "src.pay src.clock no: the table does not permit it" in text
     assert "Payments src/pay.py Keeps the payments of one user." in text
+    assert "Data model The design has no data model yet." in text
+
+
+def test_the_lines_of_the_code_are_bars_grouped_by_module(project: Sandbox) -> None:
+    (project.folder / "src" / "tools.py").write_text("x = 1\n" * 30, encoding="utf-8")
+    text = visible(view_of(page_html(project), "project"))
+    # The largest module first, each file with its lines; a file of no module comes last.
+    assert "src.pay 1 file, 10 lines pay.py 10 src.clock 1 file, 1 line clock.py 1" in text
+    assert (
+        "Not in the design 1 file, 30 lines: the module table of docs/design.md names no module "
+        "for it tools.py 30" in text
+    )
+
+
+@pytest.fixture
+def principled(measured: list[object], tmp_path: Path) -> str:
+    """Give the Principles part of the Project page, with the workflow page of a new project."""
+    (tmp_path / "docs").mkdir()
+    workflow = (bi.assets_dir() / "docs" / "workflow.html").read_text(encoding="utf-8")
+    (tmp_path / "docs" / "workflow.html").write_text(workflow, encoding="utf-8")
+    part: str = DASHBOARD.principles_part(measured)
+    return part
+
+
+def test_the_project_page_sums_up_each_principle(principled: str) -> None:
+    text = visible(principled)
+    # The principles of docs/workflow.html in their order, then Quality, which is not one.
+    names = re.findall(r"data-scroll='principle-([a-z-]+)'", principled)
+    assert names == [
+        "intent",
+        "method",
+        "proof",
+        "independence",
+        "autonomy",
+        "cost",
+        "scope",
+        "simplicity",
+        "quality",
+    ]
+    assert "Intent The human owns the spec and each release." in text
+    assert "3 measures On target" in text  # Autonomy: M3 did not fail
+    assert "7 measures No target: read the trend" in text  # Cost
+    assert "Scope sherpa is for Claude Code only. - No measure" in text
+    assert "5 measures 3 of 5 off target" in text  # Simplicity: M3's sessions, repairs, reviews
+
+
+def test_each_principle_has_a_section_with_its_measures(principled: str) -> None:
+    # The section has no column of the principle: its heading names it.
+    section = principled[principled.index("id='principle-simplicity'") :]
+    section = section[: section.index("</section>")]
+    assert "<th>Measure</th><th>Target</th><th>Last</th><th>Trend</th>" in section
+    assert "<td>Repairs</td><td>falling</td>" in section
+    assert "<td>Tokens</td>" not in section
 
 
 def test_a_released_version_leads_to_the_next_version(project: Sandbox) -> None:
@@ -611,10 +681,10 @@ def test_a_released_version_leads_to_the_next_version(project: Sandbox) -> None:
     )
     page = page_html(project)
     assert "data-current='version'" in page
-    assert "NEXT VERSION" in page
+    assert "Next version" in page
     older = visible(view_of(page, "older"))
     assert "Older versions v1 · released as 2026.11.20 Version Spec draft UI design" in older
-    assert "Older versions (1)" in visible(page)
+    assert "Older versions 1" in visible(page)
 
 
 def test_the_page_never_shows_a_bare_id_outside_the_copied_text(project: Sandbox) -> None:
