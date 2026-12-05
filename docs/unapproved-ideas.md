@@ -43,31 +43,30 @@ which is now approved.
 | 5 | RUN-57 | Keep the project skills in front of plugin skills | Quality | pinkman: 6 of 7 chats used another skill |
 | 6 | USER-32 | Make a lighter version of sherpa | Speed | The user's idea. Scope not set: waits for the approved lighter rows and their measures |
 | 7 | USER-37 | Write the sherpa version into each new project | Quality | The user's request. Build it after the trial runs of USER-36, so that they run the tagged version |
-| 8 | USER-39 | Make the principle Cost name the time | Speed | The user's question. A text only: it makes no run faster alone |
 
 ### Later: one case or none, or no cost yet, so wait for more evidence
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 9 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
-| 10 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
-| 11 | RUN-74 | Skip the runner's run of the written tests after a failed static check | Speed | One case: unison M12. Costs a round of repair: the writer gets only one |
-| 12 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
-| 13 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
-| 14 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
-| 15 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
-| 16 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
-| 17 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
-| 18 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
-| 19 | USER-38 | Find more kinds of duplicate code in the review, and let a duplicate stay | Quality | The user's request after a study of `/code-chef`. No case |
-| 20 | RUN-73 | Write the tests and the code at the same time | Speed | No case. Gain about 3% of the runner time. Risk: more rebuilds |
+| 8 | RUN-59 | Give the last review the findings that the repair rejected | Stops | Three unison cases (M9, M10, M15), but no stop and no cost yet. The proposal can drop real faults (M15) |
+| 9 | RUN-50 | Run a failed older test one more time | Stops | One case after RUN-54: unison M9. A second run can hide a real race (M16) |
+| 10 | RUN-74 | Skip the runner's run of the written tests after a failed static check | Speed | One case: unison M12. Costs a round of repair: the writer gets only one |
+| 11 | RUN-58 | Block when a live requirement loses its last test | Stops | One case, older runner: pinkman M301 |
+| 12 | RUN-48 | Let the skills install the approved libraries | Stops | Older runner only. RUN-47 (approved) checks the installs |
+| 13 | RUN-66 | Ask what happens to the data of a removed behavior | Quality | One case, older runner: pinkman |
+| 14 | RUN-67 | Check the real form of external data in the spec | Quality | One case, older runner: pinkman |
+| 15 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
+| 16 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
+| 17 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
+| 18 | USER-38 | Find more kinds of duplicate code in the review, and let a duplicate stay | Quality | The user's request after a study of `/code-chef`. No case |
+| 19 | RUN-73 | Write the tests and the code at the same time | Speed | No case. Gain about 3% of the runner time. Risk: more rebuilds |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 21 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 22 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay. Waits for the count of RUN-38 |
+| 20 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 21 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay. Waits for the count of RUN-38 |
 
 The details of the ideas are in "Details of the open ideas", below, in the same order.
 
@@ -168,22 +167,6 @@ Next:
   it. Open: how the installed copy of the skill knows its version (a file that the copy
   carries, written at the tag). Build it after the trial runs, so that they run the tagged
   version.
-- **USER-39: no principle protects the time.** The user's question of December 5, 2026: "do we
-  need to revise the principles?", after a comparison of unison with zuno, pinkman and design-kb.
-  The principle Cost of `assets/docs/workflow.html` says "Proof comes before token cost." It names
-  only tokens, and the dashboard gives "Time of the milestone" no target. Thus a slow check that
-  passes obeys all eight principles. Evidence, measured on December 5, 2026: pinkman runs 3,470
-  tests in 3 minutes (0.05 seconds for each test), and design-kb runs 180 tests in 80 seconds
-  (0.4 seconds). By `plan.md`, unison runs 510 tests in 15 minutes (1.8 seconds). Proposal: the
-  text becomes "Proof comes before time and tokens. For the same proof, the shortest time wins."
-  Example: the same 510 tests run in 15 minutes or in 3 minutes. Today both obey the principles.
-  With the change, the 15 minutes are a fault. The review session stays, because it gives more
-  proof, not the same proof. The text sets no number, so the generality rule holds. Not proposed:
-  a ninth principle. Open: whether "Time of the milestone" gets the target "falling" on the
-  dashboard. Limit: the text makes no run faster. The slow tests (RUN-36, USER-34), the late
-  blocks (after 55 minutes in unison, after 2 minutes in zuno and pinkman) and the large versions
-  are in the workflow. The other seven principles stay. For Independence, first count the real
-  faults that the review session finds.
 
 Later:
 

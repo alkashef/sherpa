@@ -391,7 +391,7 @@
       <div><dt>Proof</dt><dd>A result counts only when a deterministic check confirms it.</dd></div>
       <div><dt>Independence</dt><dd>No session checks its own work. One session writes the tests, one writes the code, and one reviews it.</dd></div>
       <div><dt>Autonomy</dt><dd>The human approves before a run and reviews after it. During a run, the AI works alone. It stops only for a named blocker or a human test.</dd></div>
-      <div><dt>Cost</dt><dd>Proof comes before token cost.</dd></div>
+      <div><dt>Cost</dt><dd>Proof comes before time and tokens. For the same proof, the shortest time wins.</dd></div>
       <div><dt>Scope</dt><dd>sherpa is for Claude Code only.</dd></div>
       <div><dt>Simplicity</dt><dd>Do not over-engineer. Thin evidence (one case, or none) makes no general rule. Repair the case, and wait for a second one.</dd></div>
     </dl>
@@ -459,7 +459,7 @@
             'UI design, only for an app with a user interface',
             'Spec review',
             'Design',
-            'Design review',
+            'Design review: also after the last milestone, for the `Proposed` decisions of the milestones',
             'Plan',
             'Build: a blocked milestone and uncommitted docs come first',
             'Known bugs: `/write-plan` turns each row of `bugs.md` into a fix milestone',
@@ -719,7 +719,8 @@
             'No decision is `Proposed`.',
             'No design question is open.'
           ]),
-          p('If the design needs a different requirement, `/write-design` proposes a spec change as one question. When the spec and the design disagree, the spec wins.')]
+          p('If the design needs a different requirement, `/write-design` proposes a spec change as one question. When the spec and the design disagree, the spec wins.'),
+          p('A `Proposed` decision that a milestone adds does not stop the build. The Build page lists it, and this stage comes back after the last milestone, before the release.')]
       ]
     },
     plan: {
