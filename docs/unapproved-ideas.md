@@ -58,14 +58,15 @@ which is now approved.
 | 15 | RUN-52 | Compare the built screens with the approved ones | Rework | One case, older runner: zuno. Makes a run slower |
 | 16 | RUN-64 | Check the end of the sign-in before a run | Stops | No case: a warning only, no stop yet. Signing in again by hand removes the risk |
 | 17 | RUN-51 | Let the runner delete the finished milestone | Stops | No case. The deleted row is the signal that the build finished |
-| 18 | RUN-73 | Write the tests and the code at the same time | Speed | No case. Gain about 3% of the runner time. Risk: more rebuilds |
+| 18 | USER-38 | Find more kinds of duplicate code in the review, and let a duplicate stay | Quality | The user's request after a study of `/code-chef`. No case |
+| 19 | RUN-73 | Write the tests and the code at the same time | Speed | No case. Gain about 3% of the runner time. Risk: more rebuilds |
 
 ### Last: only if lower quality is acceptable
 
 | # | ID | Idea | Helps | Why here |
 | --- | --- | --- | --- | --- |
-| 19 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
-| 20 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay. Waits for the count of RUN-38 |
+| 20 | USER-30 | Fix severe bugs now, log minor ones | Stops | Known minor bugs stay |
+| 21 | RUN-40 | Send no `low` finding to a repair | Speed | More small faults stay. Waits for the count of RUN-38 |
 
 The details of the ideas are in "Details of the open ideas", below, in the same order.
 
@@ -80,7 +81,7 @@ The details of the ideas are in "Details of the open ideas", below, in the same 
   user approves it, its repair gets one commit, with a test. A repair that changes the workflow
   says so in its idea. The last real run, B3 (unison), ended on December 2, 2026, at the third
   block of M16. Its last fault is RUN-69.
-- The next IDs are RUN-75 and USER-38.
+- The next IDs are RUN-75 and USER-39.
 - All paths are below `skills/project-init/` unless they start with `tests/` or `docs/`.
 
 ## Details of the open ideas
@@ -242,6 +243,19 @@ Later:
   No run showed this fault in the review. On December 2, 2026, the user moved it to Later: no
   case, and `judge_build` uses the deleted row as the signal that the build session finished, so
   the runner would need another signal (for example the `M<n>:` commit).
+- **USER-38: the review finds more kinds of duplicate code, and can let a duplicate stay.** The
+  user's request of December 5, 2026, after a study of the `/code-chef` skill (a read-only review
+  of the Duplicate Code smell). Today the Duplicate Code row of
+  `assets/.claude/skills/code-review-sherpa/references/checklist.md` finds only new code that the
+  project already has. Proposal, two changes to that checklist:
+  1. The row also finds the same rule written in two different ways. Example: `due_on < today` in
+     `rules.py` and `due_on.before(now)` in `pages.py`.
+  2. A finding can have the severity `ignore`, and the report lists the safe ignores: a duplicate
+     that stays because a shared helper would make the code less clear.
+  Not taken from `/code-chef`: its refactorings with design patterns (Template Method, Extract
+  Superclass, Pull Up Method), which the checklist forbids; and its parameterized tests, which
+  would join the tests of more than one requirement under one name, against the trace. The count
+  of duplicate code stays with `jscpd` (USER-35e), a tool, not a review. No case.
 - **RUN-73: the test session and the build session run one after the other.** The user's
   suggestion of December 3, 2026. Proposal: both start at the same time, and each reads only the
   spec and the design. The runner merges the two branches, runs the tests, and sends each failed
