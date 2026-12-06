@@ -8,12 +8,50 @@
 2. **Production-level**: not prototype or a demo.
 3. **High-quality**: correct, readable, tested and maintainable.
 
-## The principles
+## Concepts
 
-Source: [workflow.html](../skills/project-init/assets/docs/workflow.html). That page gives
-principles 1 to 8 in one or two sentences each, in bold below. Principle 9 is not on that page:
-the developer added it on December 6, 2026. The lines under each principle give its meaning,
-its reason and an example.
+The principles use these terms.
+
+### Documents: spec, design and plan
+
+Each document answers one question, and each fact is in one document only.
+
+| Document | Question | Writer | Approval |
+| --- | --- | --- | --- |
+| Spec | What must the software do? | The AI, from the answers of the human | The human |
+| Design | How does the AI build it: modules, interfaces, data and test levels? | The AI | The human |
+| Plan | In which order does the AI build it: milestones and their build steps? | The AI | None: the start of the run is the go |
+
+The reasons for three documents:
+
+- Intent: the human owns the spec, so the spec is apart from all that the AI decides.
+- Independence: the test session writes the tests from the spec and the design, so the build
+  steps are in a different document, the plan.
+- Autonomy: the human approves the spec and the design before a run, and the plan needs no
+  approval.
+- Life: the spec and the design stay for the life of the product. The plan holds only the work
+  that is left, and it ends with its version.
+
+### Units: milestone, version and release
+
+A version has several milestones, and a release has several versions. The proof becomes deeper
+with each unit. These units are the target: today, one release ends one version.
+
+| Unit | Content | Proof | End |
+| --- | --- | --- | --- |
+| Milestone | One small part of a version: a few requirements, with their tests and code | Fast: the checks and the tests of its change | The run ends it when its gate passes |
+| Version | Several milestones: one approved scope of the spec | Full, one time: all tests, and checks by sessions that did not write the code | The run ends it when the full proof passes |
+| Release | Several versions: what the users get | The real world: the installed package, the live services and the human | The human ends it with a go or a no-go |
+
+The reasons for three units:
+
+- Cost: the fast proof keeps each milestone short, and the deep proof runs one time for each
+  version.
+- Proof: some faults show only when the parts work together, or with a real service. The
+  version and the release find them.
+- Intent: the human owns each release, so the human ends it.
+
+## The principles
 
 The principles are the fixed part of sherpa. A skill, a script or a step can change, but each
 change must obey them.
@@ -136,3 +174,17 @@ change must obey them.
    - Example: a run of 6 hours finds, in hour 2, a question that only the human can answer. The
      run does not wait. It records the question, continues with the work that does not need the
      answer, and gives the question to the human at the end.
+
+10. **Measurement.** sherpa measures each run: its stops, its bugs, its time and its tokens. A
+    change to sherpa is an improvement only when a measure shows it.
+    - Meaning: each run records its numbers: each stop and its cause, each bug that a later step
+      or a user finds, the time of each session and each check, and the tokens. A principle gets
+      a measure with a target where that is possible: the stops for Autonomy, and the time and
+      the tokens for Cost. A change to sherpa names the measure that it must move, and the next
+      runs show the result. A number from one project is thin evidence (principle 8).
+    - Reason: without a measure, "better" is an opinion. Proof checks the software, and
+      Measurement checks sherpa itself. The measures also give the evidence that Simplicity
+      asks for.
+    - Example: a change removes the second run of the full tests in a milestone. The time of a
+      milestone must decrease, and the bugs after the merge must not increase. If the bugs
+      increase, the change is not an improvement, and sherpa reverts it.
