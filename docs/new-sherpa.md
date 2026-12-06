@@ -14,6 +14,7 @@ Status: a proposal of December 6, 2026. It is not approved.
 - Controller: the runner does the steps of `subagent-driven-development` as a fixed script, with one headless session for each role
 - Plugin: each project holds a pinned copy of superpowers 7.0.2 (MIT license), and the runner loads it with `--plugin-dir`
 - Units: one superpowers spec and plan is one version, and one plan task is one milestone
+- Documents: the spec, the design and the plan. The design is the contract and stays for the life of the product. The plan is the order of work and ends with its version
 - Added rules: they go into the `CLAUDE.md` of the project, because superpowers puts user instructions above its skills
 - Stays from sherpa: the runner, `check.py`, `/write-tests`, all measures and a simple dashboard
 - Measures: `timings.csv`, `sessions.csv` and `checks.csv` stay. New columns: stops, repair rounds, parked items, rulings, plugin version
@@ -24,7 +25,8 @@ Status: a proposal of December 6, 2026. It is not approved.
 
 ## Milestone: three separate sessions, a fast gate, no stop
 
-- Test session: `/write-tests`, the one sherpa skill that stays, writes the tests from the spec and the plan, in a folder without the code
+- Test session: `/write-tests`, the one sherpa skill that stays, writes the tests from the spec and the design, in a folder without the code
+- Test brief: the runner gives the test session the requirement IDs and the cases of the task, and never its build steps
 - Levels: L0 and L1 are unit tests, L2 uses real local parts, L3 uses the started app with fakes
 - Lowest level: each test sits at the lowest level that proves its requirement
 - Holdout: the same session writes hidden L3 variants with other data, and the runner stores them outside the project
@@ -34,7 +36,7 @@ Status: a proposal of December 6, 2026. It is not approved.
 - Build rules: `systematic-debugging` for each failure, and `verification-before-completion` before the report
 - Gate: the runner runs `check.py`: static checks, all L0, L1 and L2 tests, and the L3 tests of this milestone, in a time budget
 - Proof: the result of the gate counts. The report of the builder does not
-- Review session: a third session, with the task reviewer prompt of superpowers, checks the code against the spec and for quality
+- Review session: a third session with the task reviewer prompt of superpowers. It checks the code against the spec and the design, and for quality
 - Findings: one `FINDING:` line for each finding, which the runner reads
 - Repair: the fix loop of superpowers as runner code. Rounds 1 to 3 go to the same builder, rounds 4 and 5 to a stronger model
 - Test findings: a test session repairs them, not the builder
@@ -49,9 +51,12 @@ Status: a proposal of December 6, 2026. It is not approved.
 Before the first milestone:
 
 - Spec: `brainstorming` writes it with the human. Added rule: each requirement has an ID and acceptance examples
-- Plan: `writing-plans` cuts the tasks. Added rule: a test step names the requirement IDs, the cases and the level, with no test code
-- Approvals: the human approves the spec, then the plan, one time each, as superpowers asks
-- Levels in the plan: each requirement gets the lowest level that can prove it, and each level a time limit
+- Design: `writing-plans` writes it first. Added rule: it goes into its own file, with the modules, interfaces, data, test levels and fakes
+- Plan: the same session then cuts the tasks, and each task cites the design. Added rule: a test step names the requirement IDs and the cases, with no test code
+- Design check: a script fails if a task names an interface that the design does not have
+- Approvals: the human approves the spec, then the design, one time each. The plan has no approval: the start of the runner is the go
+- Levels in the design: each requirement gets the lowest level that can prove it, and each level a time limit
+- Design lock: the runner hashes the design when a run starts, so a changed interface shows as a ruling
 - Premortem: a fresh session lists each probable blocker of the plan, and the human answers them before the run
 - Test harness, by a test session: one shared server and browser, a data reset, a fake of each external service
 
@@ -100,6 +105,11 @@ After the last milestone, by sessions that did not write the code:
 - After, if the finding stays: the arbiter writes a ruling, the runner parks the finding, and M4 starts
 - After the run: the human reads the ruling in the version report
 
+## Example: the design and the plan of M3, a CSV export
+
+- Design: it holds `export_csv(orders) -> str` and its level L0, and the test session reads only that
+- Plan: the task of M3 holds the step "build the rows with the `csv` module", and only the builder reads it
+
 ## Not tested
 
 - Numbers: this design has no measured number
@@ -107,3 +117,4 @@ After the last milestone, by sessions that did not write the code:
 - Rule conflict: `test-driven-development` tells the builder to write a failing test first, and the added rule refuses that
 - Start hook: the start hook of superpowers can send a headless session to `brainstorming`, where no human answers
 - Updates: the plugin changes fast, so each new version is a change to measure
+- Design file: superpowers writes the design and the tasks as one plan on purpose. The separate file is one more added rule, and no run used it yet
