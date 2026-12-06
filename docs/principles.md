@@ -8,44 +8,81 @@
 2. **Production-level**: not prototype or a demo.
 3. **High-quality**: correct, readable, tested and maintainable.
 
+## Workflow at a glance
+
+The human describes in the **spec** what to build. The AI writes the **design** that satisfies the
+spec, from the decisions of the human. Then the AI writes the **plan** that builds it.
+
+Thus the workflow has three steps, and each step makes one document. Each document answers one
+question, and each fact is in one document only:
+
+- **Spec** (`spec.md`): **what** must the software do? The AI writes it from the answers of the
+  human, and the human approves it.
+- **Design** (`design.md`): **how** does the AI build it: modules, interfaces, data and test
+  levels? The AI writes it from the decisions of the human, and the human approves it.
+- **Plan** (`plan.md`): in which **order** does the AI build it: milestones and their build steps?
+  The AI writes it. It needs no approval: the start of the run is the go.
+
+The workflow keeps three documents, and not one, for these reasons:
+
+- **Intent**: the human owns the spec, so the spec is apart from all that the AI decides.
+- **Quality**: the design is the explicit statement of the architecture decisions. It is apart
+  from the spec, so the human examines and approves it separately. From the design, the human
+  also judges the quality of the software that the AI builds.
+- **Independence**: the test session writes the tests from the spec and the design, so the build
+  steps are in a different document, the plan.
+- **Life**: the spec and the design stay for the life of the product. The plan holds only the work
+  that is left, and it ends with its version.
+
 ## Concepts
 
 The principles use these terms.
 
-### Documents: spec, design and plan
+### Checks: proof and evidence
 
-Each document answers one question, and each fact is in one document only.
+A check examines a result. The answer of a check is a proof or evidence. The report of the
+session that made the result is neither.
 
-| Document | Question | Writer | Approval |
-| --- | --- | --- | --- |
-| Spec | What must the software do? | The AI, from the answers of the human | The human |
-| Design | How does the AI build it: modules, interfaces, data and test levels? | The AI | The human |
-| Plan | In which order does the AI build it: milestones and their build steps? | The AI | None: the start of the run is the go |
+- A **proof** is the answer of a deterministic check: a tool that gives the same answer for the
+  same input. Only a proof makes a result count (principle 3).
+- **Evidence** is a finding that supports a statement but does not prove it. A review by a
+  separate session gives evidence, because a second review of the same result can give a
+  different answer. A review finds faults that no tool finds, but it can also miss one.
 
-The reasons for three documents:
+A deterministic check gives a proof only if it obeys three conditions:
 
-- Intent: the human owns the spec, so the spec is apart from all that the AI decides.
-- Independence: the test session writes the tests from the spec and the design, so the build
-  steps are in a different document, the plan.
-- Autonomy: the human approves the spec and the design before a run, and the plan needs no
-  approval.
-- Life: the spec and the design stay for the life of the product. The plan holds only the work
-  that is left, and it ends with its version.
+- **Independent**: the session that made the result did not write the check, and it cannot
+  change the check.
+- **Direct**: the workflow runs the check and reads its result. It does not use the report of a
+  session about its own work.
+- **Current**: the check ran on the files as they are now. A change to a file ends the proof.
+
+The kinds of check:
+
+| Check                        | Examples                                              | Answer                                                                                   |
+| ---------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Deterministic check          | A test, a linter, a type checker, a hook, a script    | A proof                                                                                  |
+| Review by a separate session | A review of the code against the spec and the design  | Evidence. It does not replace a proof                                                    |
+| Human test                   | The human uses a screen and compares it with the spec | The one exception of principle 3: it replaces a proof where no tool can prove the result |
+
+A proof has a limit: it shows only that the result agrees with the check. A test proves that the
+code agrees with the spec only if the test is correct. No proof shows that the spec is what the
+human wants. An approval is also not a proof: it is a decision of the human.
 
 ### Units: milestone, version and release
 
-A version has several milestones, and a release has several versions. The proof becomes deeper
+A version has several milestones, and a release has several versions. The checks become deeper
 with each unit. These units are the target: today, one release ends one version.
 
-| Unit | Content | Proof | End |
-| --- | --- | --- | --- |
-| Milestone | One small part of a version: a few requirements, with their tests and code | Fast: the checks and the tests of its change | The run ends it when its gate passes |
-| Version | Several milestones: one approved scope of the spec | Full, one time: all tests, and checks by sessions that did not write the code | The run ends it when the full proof passes |
-| Release | Several versions: what the users get | The real world: the installed package, the live services and the human | The human ends it with a go or a no-go |
+| Unit      | Content                                                                    | Checks                                                                         | End                                      |
+| --------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------- |
+| Milestone | One small part of a version: a few requirements, with their tests and code | Fast: the static checks and the tests of its change                            | The run ends it when its gate passes     |
+| Version   | Several milestones: one approved scope of the spec                         | Full, one time: all tests, and reviews by sessions that did not write the code | The run ends it when all its checks pass |
+| Release   | Several versions: what the users get                                       | The real world: the installed package, the live services and the human         | The human ends it with a go or a no-go   |
 
 The reasons for three units:
 
-- Cost: the fast proof keeps each milestone short, and the deep proof runs one time for each
+- Cost: the fast checks keep each milestone short, and the deep checks run one time for each
   version.
 - Proof: some faults show only when the parts work together, or with a real service. The
   version and the release find them.
@@ -124,15 +161,16 @@ change must obey them.
 
 6. **Cost.** Proof comes before time and tokens. For the same proof, the shortest time wins.
    - Meaning: the cost of a run is its time and its tokens. The principle sets an order. First,
-     no change removes or weakens a check to decrease the time or the tokens. Second, when two
-     methods give the same proof, sherpa uses the faster one. Thus a change for speed must show
-     that the proof stays the same.
+     no change removes or weakens a check to decrease the time or the tokens. That applies to a
+     proof and to the evidence of a review. Second, when two methods give the same proof, sherpa
+     uses the faster one. Thus a change for speed must show that the proof stays the same.
    - Reason: the objective of sherpa is production-level software, so wrong software that is
      ready fast has no value. But time that adds no proof is waste. A check that runs two times
      on the same files proves nothing new.
    - Example: the commit hook does not run the tests again when they passed on the same files
      and the same installed packages. The proof is the same, and the commit is faster. A run
-     without the review is also faster, but it has less proof, so sherpa does not permit it.
+     without the review is also faster, but it loses the evidence of the review, so sherpa does
+     not permit it.
 
 7. **Scope.** sherpa is for Claude Code only.
    - Meaning: sherpa uses the features of Claude Code: skills, rules files, permissions, hooks
