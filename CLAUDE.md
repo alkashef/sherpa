@@ -24,7 +24,7 @@ The software a developer builds with sherpa must be:
 sherpa builds the planned milestones without interrupting the developer, as fast as possible, with
 no loss of quality:
 
-- Smoother: a run stops only for a decision that is the developer's to make.
+- Smoother: a run has zero stops and zero interruptions (`docs/principles.md`, Autonomy).
 - Faster: a run spends less time on tests, repairs and its own checks.
 - Measures: stops per run, and run time per milestone.
 

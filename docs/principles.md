@@ -1,6 +1,6 @@
 # Principles
 
-## Purpose
+## Aim
 
 **Sherpa** is a spec-driven-development workflow, designed to build software that is:
 
@@ -8,22 +8,47 @@
 2. **Production-level**: not prototype or a demo.
 3. **High-quality**: correct, readable, tested and maintainable.
 
-## Workflow at a glance
+## Scope
 
-The human describes in the **spec** what to build. The AI writes the **design** that satisfies the
-spec, from the decisions of the human. Then the AI writes the **plan** that builds it.
+**Sherpa is for Claude Code only.**
 
-Thus the workflow has three steps, and each step makes one document. Each document answers one
-question, and each fact is in one document only:
+- Meaning: Sherpa uses the features of Claude Code: skills, rules files, permissions, hooks
+  and headless sessions. It does not support a different AI coding assistant, and nobody adds
+  that support unless the developer asks. The one exception today is the test session: the
+  setting `test_writer` can name a different assistant. The method (spec, design, plan,
+  checks) stays free of Claude-specific words where that costs nothing.
+- Reason: the skill, the rules files, the permissions, the hooks and the runner all use
+  features of Claude Code. Support for a second assistant needs a second version of each
+  part, with its own tests. A framework for all assistants stays the ideal, and the limit is
+  the current decision.
+- Example: a new step must refuse an edit while a run is in progress. Sherpa uses a hook of
+  Claude Code for that. It does not write a second version for a different assistant.
 
-- **Spec** (`spec.md`): **what** must the software do? The AI writes it from the answers of the
-  human, and the human approves it.
-- **Design** (`design.md`): **how** does the AI build it: modules, interfaces, data and test
-  levels? The AI writes it from the decisions of the human, and the human approves it.
-- **Plan** (`plan.md`): in which **order** does the AI build it: milestones and their build steps?
-  The AI writes it. It needs no approval: the start of the run is the go.
+## From intent to software: workflow at a glance
 
-The workflow keeps three documents, and not one, for these reasons:
+The human says what to build, and the AI builds it in six steps. Each step answers one question.
+The spec-driven development (SDD) loop revolves mainly around the first three steps and their
+documents: spec, design and plan. All of these are iterative.
+
+The first three steps each make one document, and each fact is in one document only:
+
+1. **Spec** (`spec.md`): **what** must the software do? The AI writes it from the answers of the
+   human, and the human approves it.
+2. **Design** (`design.md`): **how** does the AI build it: modules, interfaces, data and test
+   levels? The AI writes it from the decisions of the human, and the human approves it.
+3. **Plan** (`plan.md`): in which **order** does the AI build it: milestones and their build steps?
+   The AI writes it. It needs no approval: the start of the run is the go.
+
+In the last three steps, the AI runs the plan alone. Each step is a new session:
+
+4. **Test**: **what** shows that the code is right? A session writes the tests from the spec and the
+   design, before the code exists.
+5. **Build**: **which** code passes the tests? A second session writes it, and it cannot change a
+   test.
+6. **Review**: **what** did the tests miss? A session that wrote no test and no code compares the
+   code with the spec and the design.
+
+The workflow keeps 3 documents, and not one, for these reasons:
 
 - **Intent**: the human owns the spec, so the spec is apart from all that the AI decides.
 - **Quality**: the design is the explicit statement of the architecture decisions. It is apart
@@ -34,102 +59,114 @@ The workflow keeps three documents, and not one, for these reasons:
 - **Life**: the spec and the design stay for the life of the product. The plan holds only the work
   that is left, and it ends with its version.
 
-## Concepts
+## Definitions
 
-The principles use these terms.
+- **Check**: A check examines a result.
 
-### Checks: proof and evidence
+- **Test**: A test is code that runs the software and compares the result with an expected result.
+  A test shows that the code agrees with the spec only if the test is correct.
 
-A check examines a result. The answer of a check is a proof or evidence. The report of the
-session that made the result is neither.
+- **Linter**: A linter is a tool that reads the code, does not run it, and reports faults and breaks of
+  style rules. Examples of style rules:
+  - Line length: a line has a maximum of 100 characters.
+  - Names: all function names use one form, for example `get_total` and not `getTotal`.
+  - Import order: first the standard library, then external packages, then project modules.
 
-- A **proof** is the answer of a deterministic check: a tool that gives the same answer for the
-  same input. Only a proof makes a result count (principle 3).
-- **Evidence** is a finding that supports a statement but does not prove it. A review by a
-  separate session gives evidence, because a second review of the same result can give a
-  different answer. A review finds faults that no tool finds, but it can also miss one.
+- **Type check**: A type check reads the code, does not run it, and reports each value that has the
+  wrong type.
 
-A deterministic check gives a proof only if it obeys three conditions:
+- **Hook**: A hook is a command that runs automatically at a set event, for example after an edit or
+  before a commit. A hook that runs before an action can refuse it.
 
-- **Independent**: the session that made the result did not write the check, and it cannot
-  change the check.
-- **Direct**: the workflow runs the check and reads its result. It does not use the report of a
-  session about its own work.
-- **Current**: the check ran on the files as they are now. A change to a file ends the proof.
+- **Script**: A script is a file of commands that does the same steps in each run, for example
+  `scripts/check.py`.
 
-The kinds of check:
+- **Proof**: A proof is the answer of a deterministic check: a tool that gives the same answer for the
+  same input. Only a proof makes a result count. Deterministic checks can be either of the following: a test, a linter, a type checker, a hook, or a script.
 
-| Check                        | Examples                                              | Answer                                                                                   |
-| ---------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Deterministic check          | A test, a linter, a type checker, a hook, a script    | A proof                                                                                  |
-| Review by a separate session | A review of the code against the spec and the design  | Evidence. It does not replace a proof                                                    |
-| Human test                   | The human uses a screen and compares it with the spec | The one exception of principle 3: it replaces a proof where no tool can prove the result |
+- **Evidence**: An evidence is a finding that supports a statement but does not prove it.
 
-A proof has a limit: it shows only that the result agrees with the check. A test proves that the
-code agrees with the spec only if the test is correct. No proof shows that the spec is what the
-human wants. An approval is also not a proof: it is a decision of the human.
+- **Review**: A review is a check by an AI run that wrote no test and no code. It compares the code
+  with the spec and the design. A second review of the same result can give a different answer, so a
+  review gives evidence, not a proof. A review finds faults that no tool finds, but it can also miss
+  one.
 
-### Units: milestone, version and release
+- **Human test**: In a human test, the human uses a screen and compares it with the spec. It
+  replaces a proof where no tool can prove the result.
 
-A version has several milestones, and a release has several versions. The checks become deeper
-with each unit. These units are the target: today, one release ends one version.
+## Units
 
-| Unit      | Content                                                                    | Checks                                                                         | End                                      |
-| --------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------- |
-| Milestone | One small part of a version: a few requirements, with their tests and code | Fast: the static checks and the tests of its change                            | The run ends it when its gate passes     |
-| Version   | Several milestones: one approved scope of the spec                         | Full, one time: all tests, and reviews by sessions that did not write the code | The run ends it when all its checks pass |
-| Release   | Several versions: what the users get                                       | The real world: the installed package, the live services and the human         | The human ends it with a go or a no-go   |
+- **Session**: A session is one run of the AI with its own context.
 
-The reasons for three units:
+- **Milestone**: A milestone is a set of sessions that builds a few requirements, with their tests and
+  code.
 
-- Cost: the fast checks keep each milestone short, and the deep checks run one time for each
-  version.
-- Proof: some faults show only when the parts work together, or with a real service. The
-  version and the release find them.
-- Intent: the human owns each release, so the human ends it.
+- **Version**: A version is a set of milestones that builds one approved scope of the spec.
+
+- **Release**: A release is a set of versions that the users get.
+
+- The chain: A release has several versions, a version has several milestones and review sessions,
+  and a milestone has several sessions. The checks become deeper with each unit. These units are the
+  target: today, one release ends one version.
+
+- **Definition of done**:
+
+  | Unit      | Definition of done                                                                                          |
+  | --------- | ----------------------------------------------------------------------------------------------------------- |
+  | Session   | The check of its step passes: tests fail for a valid reason, code passes them, or a review gives its report |
+  | Milestone | The fast checks pass: the static checks and the tests of its change                                         |
+  | Version   | The full checks pass, run one time: all tests, and reviews by sessions that did not write the code          |
+  | Release   | The real-world checks pass (the installed package and the live services), and the human gives a go          |
+
+- The reasons for four units:
+  - Independence: a milestone has separate sessions, so no session checks its own work.
+  - Cost: the fast checks keep each milestone short, and the deep checks run one time for each
+    version.
+  - Proof: some faults show only when the parts work together, or with a real service. The
+    version and the release find them.
+  - Intent: the human owns each release, so the human ends it.
 
 ## The principles
 
-The principles are the fixed part of sherpa. A skill, a script or a step can change, but each
+The principles are the fixed part of Sherpa. A skill, a script or a step can change, but each
 change must obey them.
 
-1. **Intent.** The human owns the spec and each release. No session changes the spec.
-   - Meaning: the spec says what to build, and only the human decides that. The AI can write a
-     draft of the spec, but the draft becomes final only with the approval of the human. The
-     human also decides when to release a version. A session that finds a gap or a fault in the
-     spec does not correct it. The session reports it, and the human decides.
-   - Reason: no check can prove that the spec is what the human wants. A test proves only that
-     the code agrees with the spec. A session that can change the spec can make wrong work
-     correct: it changes the target and not the work.
-   - Example: a requirement gives an export 5 columns. The build session thinks that 6 columns
-     are better. It builds 5 columns and reports the idea. It does not edit the requirement.
+1. **Intent. The human owns the intent: what to build and when to release it. The AI writes the spec from that intent. A spec, or a change to it, counts only after the human approves it.**
+   - Meaning: a session that finds a gap or a fault in the spec does not correct it. The session reports it, and the human decides.
+   - Reason: no check can prove that the spec is what the human wants. A test proves only that the code agrees with the spec. A session that can change the spec can make wrong work correct: it changes the target and not the work.
 
-2. **Method.** The AI writes the design, the plan, the tests and the code.
+2. **Method. The AI writes the design, the plan, the tests and the code, and builds the software.**
    - Meaning: the human writes no code and no test. The human gives the intent in natural
      language: answers, decisions and approvals. The AI makes the design, the plan, the tests and
      the code from them. When a result is wrong, the human does not repair the file by hand. The
      human reports the fault or changes an input, and the AI does the work again.
-   - Reason: natural language is the programming language of sherpa. A repair by hand hides a
-     fault of the method, and the next run makes the same fault again. A repair of an input, a
-     rule or a check corrects each later run.
    - Example: a function returns a wrong total. The human does not edit the function. The human
      reports the fault. Then one session writes a test that fails, and one session repairs the
      code.
 
-3. **Proof.** A result counts only when a deterministic check confirms it.
+3. **Proof. A result counts only when a deterministic check confirms it.**
    - Meaning: a deterministic check is a tool that gives the same answer for the same input: a
      test, a linter, a type checker, a hook or a script. The report of a session is not a result.
      "The tests pass" counts only after the workflow runs the tests and reads their exit code. A
      rule that a tool can enforce goes into the configuration of that tool, not into prose. The
      one exception is a result that no tool can prove: the human checks it in a human test.
+   - Conditions: a deterministic check gives a proof only if it obeys three conditions.
+     - Independent: the session that made the result did not write the check, and it cannot
+       change the check.
+     - Direct: the workflow runs the check and reads its result. It does not use the report of a
+       session about its own work.
+     - Current: the check ran on the files as they are now. A change to a file ends the proof.
+   - Limit: a proof shows only that the result agrees with the check. No proof shows that the spec
+     is what the human wants. An approval is also not a proof: it is a decision of the human (an intent).
    - Reason: the output of an AI is probabilistic. The same prompt can give two different
      outputs, and a session can report a success that did not occur. Deterministic checks put a
      limit on that risk.
    - Example: a build session reports that all tests pass. The runner does not use that report.
-     It runs `python scripts/check.py`, and the milestone continues only if the checks pass.
+     It runs the linters, the type checks and the tests itself, and the milestone continues only if
+     they pass.
 
-4. **Independence.** No session checks its own work. One session writes the tests, one writes
-   the code, and one reviews it.
+4. **Independence. No session checks its own work. One session writes the tests, one writes
+   the code, and one reviews it.**
    - Meaning: a session is one run of the AI with its own context. The test session writes the
      tests from the spec and the design, and it does not see the code. The build session writes
      the code, and it cannot change a test. A third session, which wrote no test and no code,
@@ -143,53 +180,44 @@ change must obey them.
      separate test session takes the expected value from the spec. Thus the test fails until the
      code is correct.
 
-5. **Autonomy.** The human approves before a run and reviews after it. During a run, the AI
-   works alone. It stops only for a named blocker or a human test.
+5. **Autonomy. The human approves before a run and reviews after it. During a run, the AI
+   works alone, with zero stops and zero interruptions, even if that costs more time and more
+   tokens.**
+   - Workflow: the design of the workflow must make sure that the human is not interrupted, and
+     that the build never waits for a human. The human takes all decisions and gives all approvals
+     for a run before it starts. After the start, there are zero interruptions. The design names
+     each library, service and permission that the run needs.
    - Meaning: the work of the human is at the two ends of a run. Before the run, the human
      approves the spec and the design, and gives the run all that it needs. During the run, a
-     session does not ask a question. For each decision that is not the decision of the human,
-     it selects the most conservative option, records the decision and continues. After the run,
-     the human reads the decisions and the findings, and approves or reverts each one.
-   - Stops: a named blocker is a reason to stop that the workflow lists before the run. A human
-     test is a check that only a person can do. For a costly run, principle 9 is stricter.
-   - Reason: each stop costs the time of the human, and the run waits. A stop for a reason that
-     nobody listed makes a run unpredictable. A fixed list of blockers lets the human remove
-     most of them before the run starts.
-   - Example: the design names no file name for a log. The session selects a name, records the
-     decision and continues. But a library that the design does not name is a named blocker, and
-     the run stops for it.
+     session does not ask a question. For each open decision, it selects the most conservative
+     option, records the decision and continues. When a task needs an action that the session
+     must not do, the session skips the task, records the reason and continues with other work.
+     After the run, the human reads the decisions, the findings and the skipped tasks.
+   - Stops: there are none. A hook or a permission refuses a forbidden action before it occurs.
+     Then the run skips the task and continues.
+   - Reason: each stop costs the time of the human, and the run waits. A skipped task costs only
+     that task. The human answers all the questions one time, after the run.
+   - Example: the package server does not answer, so one library does not install. The session
+     skips the requirement that needs it, records the reason and builds the others.
 
-6. **Cost.** Proof comes before time and tokens. For the same proof, the shortest time wins.
+6. **Cost. Proof comes before time and tokens. For the same proof, the shortest time wins.**
    - Meaning: the cost of a run is its time and its tokens. The principle sets an order. First,
      no change removes or weakens a check to decrease the time or the tokens. That applies to a
-     proof and to the evidence of a review. Second, when two methods give the same proof, sherpa
+     proof and to the evidence of a review. Second, when two methods give the same proof, Sherpa
      uses the faster one. Thus a change for speed must show that the proof stays the same.
-   - Reason: the objective of sherpa is production-level software, so wrong software that is
+   - Reason: the objective of Sherpa is production-level software, so wrong software that is
      ready fast has no value. But time that adds no proof is waste. A check that runs two times
      on the same files proves nothing new.
    - Example: the commit hook does not run the tests again when they passed on the same files
      and the same installed packages. The proof is the same, and the commit is faster. A run
-     without the review is also faster, but it loses the evidence of the review, so sherpa does
+     without the review is also faster, but it loses the evidence of the review, so Sherpa does
      not permit it.
 
-7. **Scope.** sherpa is for Claude Code only.
-   - Meaning: sherpa uses the features of Claude Code: skills, rules files, permissions, hooks
-     and headless sessions. It does not support a different AI coding assistant, and nobody adds
-     that support unless the developer asks. The one exception today is the test session: the
-     setting `test_writer` can name a different assistant. The method (spec, design, plan,
-     checks) stays free of Claude-specific words where that costs nothing.
-   - Reason: the skill, the rules files, the permissions, the hooks and the runner all use
-     features of Claude Code. Support for a second assistant needs a second version of each
-     part, with its own tests. A framework for all assistants stays the ideal, and the limit is
-     the current decision.
-   - Example: a new step must refuse an edit while a run is in progress. sherpa uses a hook of
-     Claude Code for that. It does not write a second version for a different assistant.
-
-8. **Simplicity.** Do not over-engineer. Thin evidence (one case, or none) makes no general
-   rule. Repair the case, and wait for a second one.
+7. **Simplicity. Do not over-engineer. Thin evidence (one case, or none) makes no general
+   rule. Repair the case, and wait for a second one.**
    - Meaning: a new rule, check or step needs evidence, and evidence is a fault that occurred.
      One fault is thin evidence. A fault that somebody only expects is no evidence. With thin
-     evidence, sherpa repairs that one case and records the idea. It makes the general rule or
+     evidence, Sherpa repairs that one case and records the idea. It makes the general rule or
      check when a second case shows the same fault.
    - Reason: each rule and each check costs time in each later run, and each one can fail or
      stop a run. A rule from one case frequently fits only that case. Then all projects pay for
@@ -198,31 +226,33 @@ change must obey them.
      repair is in that test. A general check against network calls waits until a second run
      shows the same fault.
 
-9. **Trade-off.** If a run costs much time and many tokens, it must not stop at all, and the
-   quality of its result must be very high.
-   - Meaning: cost, stops and quality are one trade. sherpa accepts a high cost only when the
-     run gives two things for it: no stop, and very high quality. Quality means software that is
-     correct, readable, tested and maintainable. "Not at all" is stricter than Autonomy: in a
-     costly run, a named blocker or a human test is also no reason to stop. The principle gives
-     no number for a high cost.
-   - Reason: a high cost must buy something. It buys a run that needs no human, and a result
-     that the human can trust. A run that is expensive and also waits for the human has two
-     costs: the tokens, and the time of the human. A run that is expensive and gives faults has
-     no gain for its cost.
-   - Example: a run of 6 hours finds, in hour 2, a question that only the human can answer. The
-     run does not wait. It records the question, continues with the work that does not need the
-     answer, and gives the question to the human at the end.
+8. **Measurement. Sherpa measures each run: its stops, its bugs, its time and its tokens. A
+   change to Sherpa is an improvement only when a measure shows it. This is an engineering
+   approach, and it guides the design of Sherpa.**
+   - Meaning: each run records its numbers: each stop and its cause, each bug that a later step
+     or a user finds, the time of each session and each check, and the tokens. A principle gets
+     a measure with a target where that is possible: the stops for Autonomy, and the time and
+     the tokens for Cost. A change to Sherpa names the measure that it must move, and the next
+     runs show the result. A number from one project is thin evidence (principle 7).
+   - Reason: without a measure, "better" is an opinion. Proof checks the software, and
+     Measurement checks Sherpa itself. The measures also give the evidence that Simplicity
+     asks for.
+   - Example: a change removes the second run of the full tests in a milestone. The time of a
+     milestone must decrease, and the bugs after the merge must not increase. If the bugs
+     increase, the change is not an improvement, and Sherpa reverts it.
 
-10. **Measurement.** sherpa measures each run: its stops, its bugs, its time and its tokens. A
-    change to sherpa is an improvement only when a measure shows it.
-    - Meaning: each run records its numbers: each stop and its cause, each bug that a later step
-      or a user finds, the time of each session and each check, and the tokens. A principle gets
-      a measure with a target where that is possible: the stops for Autonomy, and the time and
-      the tokens for Cost. A change to sherpa names the measure that it must move, and the next
-      runs show the result. A number from one project is thin evidence (principle 8).
-    - Reason: without a measure, "better" is an opinion. Proof checks the software, and
-      Measurement checks sherpa itself. The measures also give the evidence that Simplicity
-      asks for.
-    - Example: a change removes the second run of the full tests in a milestone. The time of a
-      milestone must decrease, and the bugs after the merge must not increase. If the bugs
-      increase, the change is not an improvement, and sherpa reverts it.
+## Trade-off
+
+**If a run costs much time and many tokens, it must not stop at all, and the
+quality of its result must be very high.**
+
+- Meaning: cost, stops and quality are one trade. Sherpa accepts a high cost only when the
+  run gives two things for it: no stop, and very high quality. Quality means software that is
+  correct, readable, tested and maintainable. This section gives no number for a high cost.
+- Reason: a high cost must buy something. It buys a run that needs no human, and a result
+  that the human can trust. A run that is expensive and also waits for the human has two
+  costs: the tokens, and the time of the human. A run that is expensive and gives faults has
+  no gain for its cost.
+- Example: a run of 6 hours finds, in hour 2, a question that only the human can answer. The
+  run does not wait. It records the question, continues with the work that does not need the
+  answer, and gives the question to the human at the end.
