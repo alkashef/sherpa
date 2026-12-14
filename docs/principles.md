@@ -9,7 +9,6 @@
 - [Units](#units)
 - [The principles](#the-principles)
 - [Trade-off](#trade-off)
-- [Design choices](#design-choices)
 
 ## Aim
 
