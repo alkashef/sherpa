@@ -21,12 +21,16 @@ The software a developer builds with sherpa must be:
 - Production-level: no prototype or demo software.
 - High-quality: correct, readable, tested, maintainable.
 
+`docs/principles.md`, Aim, defines production-level and high-quality.
+
 sherpa builds the planned milestones without interrupting the developer, as fast as possible, with
 no loss of quality:
 
 - Smoother: a run has zero stops and zero interruptions (`docs/principles.md`, Autonomy).
 - Faster: a run spends less time on tests, repairs and its own checks.
 - Measures: stops per run, and run time per milestone.
+- Order: zero stops and quality come before time and tokens (`docs/principles.md`, principles 5
+  and 6, and Trade-off).
 
 ## Approach
 
@@ -34,6 +38,11 @@ Build a Spec-Driven Development (SDD) framework for building software: approved 
 then plan, then one milestone at a time. Deterministic checks (tests, linters, type checkers, hooks)
 bound the probabilistic AI generation, so a rule a tool can enforce goes into that tool's config,
 not into prose.
+
+**Redesign (since December 5, 2026).** `docs/principles.md` and `docs/design-choices.md` are the
+target. The skill, the runner and `assets/` are the older workflow, and they change to match the
+target. Where the two disagree, the documents are right. Do not defend a part because it exists,
+and rebuild a part only when the user approves that work.
 
 The ideal is a framework that works with any AI coding assistant (Claude, Gemini, etc.). The
 current choice is to limit it to Claude Code: the skill, the rules files, the permissions, the hooks
@@ -48,9 +57,10 @@ idea, and wait for a second case.
 **Generality (no over-fitting).** sherpa must work for any project, not only for the project that
 gave the evidence. Do not fit sherpa to one project: a time budget, a test level or a rule that
 comes from the numbers of one project alone (for example unison) waits for a case from a second
-project of another type. Run the new version on other projects to get that case (USER-36 in
-`docs/plan.md`). A fault or a general practice needs no second project. Keep the sherpa tests
-complete, but no test locks the numbers of one project into sherpa. Decided on December 3, 2026.
+project of another type. Run the new version on other projects to get that case
+(`docs/design-choices.md`, point 48). A fault or a general practice needs no second project. Keep
+the sherpa tests complete, but no test locks the numbers of one project into sherpa. Decided on
+December 3, 2026.
 
 sherpa supports Windows only (a scope limitation, decided on November 24, 2026). Do not add
 support for Linux or macOS unless asked. But keep `check.py` and what it runs portable: the
@@ -67,11 +77,14 @@ support for Linux or macOS unless asked. But keep `check.py` and what it runs po
 - `tests/`: the test suite. It is not installed with the skill.
 - `trials/test-writers/`: the two trials of the test writers (November 21 and 23, 2026), with
   the kits, the scorer and the results. The suite does not collect it.
-- `docs/`: `v1/` holds the SDD report, presentation and demo of the first workflow, before the
-  test session.
+- `docs/`: `principles.md` holds the aims, the definitions, the units and the principles: the
+  fixed part of sherpa. `design-choices.md` holds how sherpa serves them, as numbered points with
+  their sources. `references/` holds the two redesign proposals of December 6, 2026. They are not
+  approved, and `design-choices.md` holds what was taken from them. `v1/` holds the SDD report,
+  presentation and demo of the first workflow, before the test session.
   `plan.md` holds the approved work and its status: change it in the commit that changes a
-  status, and delete a row in the commit that finishes it. `unapproved-ideas.md` holds the
-  objective and the open ideas in its order, with their details: change it in the commit that
+  status, and delete a row in the commit that finishes it. `unapproved-ideas.md` holds the open
+  ideas, in the order of the objective, with their details: change it in the commit that
   adds, approves, builds or rejects an idea. Never implement an idea without the user's approval.
   What is finished, decided or rejected leaves both files; the git history keeps it (the
   completion plan, the status table, the audit and `v2/` to `v5/` are there, up to the tag
@@ -107,9 +120,19 @@ checks on a clean Windows machine of GitHub.
   `workflow-md-sha256` stamp, and a test fails when that file changes. Read the page and correct
   it first; only then write the hash that the test prints into the stamp.
 - Do not edit `assets/CLAUDE_GOLDEN.md.646`. It is a reference copy that nothing reads.
-- Run the test suite before every commit. There is one exception: a commit that only adds ideas
-  to `docs/unapproved-ideas.md`. For that commit, do not run the suite, and put `[skip ci]` in
-  its message, so that GitHub does not run it. No test reads that file.
+- Run the test suite before every commit. There is one exception: a commit that changes only
+  files in `docs/`. For that commit, do not run the suite, and put `[skip ci]` in its message, so
+  that GitHub does not run it. No test reads that folder.
+
+## Rules for changing the docs
+
+- In `design-choices.md`, a point and a reference keep their numbers, because other texts cite
+  them. Add a new point or a new reference at the end. Each point names its aims and its
+  principles, and each reference has one line for each point that cites it.
+- A citation says only what the source page says. Read the page before you cite it. Do not cite
+  from a summary or from memory.
+- `principles.md` holds no limit of a tool and no source. A limit and its source go into
+  `design-choices.md`.
 
 ## Git
 
