@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M1** Log of a run | One module adds a record to the log and reads the log | sonnet | high | no | open |
 | **M2** Shared modules | One parser of the documents, one way to run a command, and the old runner leaves | opus | high | no | open |
 | **M3** Small dashboard | The parts of the dashboard that no requirement asks for leave | sonnet | high | no | open |
 | **M4** Tools table and reports | The scripts read each command from the design, and JUnit XML and LCOV | sonnet | high | no | open |
@@ -57,20 +56,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M1 — Log of a run
-
-- **Refs:** LOG-001; DEC-007
-- **Owner:** `S/sherpa/records.py`
-- **Tests first:** in `tests/test_records.py`
-  - `test_log_001_records_from_two_threads_keep_each_line`: 2 threads with 200 lines each give 400
-    lines.
-  - `test_log_001_broken_last_line_is_skipped`: a crash in the middle of a write does not break
-    `read`, and the next `add` is not lost.
-- **Old tests:** none.
-- **Build:** `add` and `read` of `docs/design.md`, sections 3.5 and 4, and `S/sherpa/__init__.py`.
-  No other module, and no change of the installer.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M1` pass.
 
 ### M2 — Shared modules
 
