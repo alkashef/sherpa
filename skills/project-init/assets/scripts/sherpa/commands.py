@@ -1,0 +1,119 @@
+"""Run one command with a time limit, and stop its whole process tree at the limit (CMD-001).
+
+The command is one text, such as a command of the Tools table. It runs with no shell: on Windows,
+the system splits the text, and on the other systems `shlex` splits it. This module imports no
+other module of Sherpa.
+
+S603 is ignored on the two calls of `subprocess` on purpose: this module exists to run the
+commands of the project, and no command goes through a shell.
+"""
+
+import os
+import shlex
+import subprocess
+import sys
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+KILL_WAIT_SECONDS: Final = 10.0  # the wait for the output after the tree is stopped
+KILLED: Final = 9
+NO_CODE: Final = -1  # the exit code when the process did not end after the stop
+
+
+@dataclass(frozen=True)
+class Done:
+    """The end of a command: its exit code, its output, its seconds, and if the limit stopped it."""
+
+    code: int
+    output: str
+    seconds: float
+    timed_out: bool
+
+
+def stop_tree(process: subprocess.Popen[str]) -> None:
+    """Stop a process and each process that it started.
+
+    On Windows, a stop of the process alone leaves its children, which hold its output open, so a
+    read of the output waits until they end (a session of a real run went on for 139 minutes after
+    its limit of 90). `taskkill /T` stops the whole tree.
+    """
+    if sys.platform == "win32":
+        taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "taskkill.exe"
+        subprocess.run(  # noqa: S603
+            [str(taskkill), "/T", "/F", "/PID", str(process.pid)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    else:
+        try:
+            os.killpg(process.pid, KILLED)
+        except OSError:
+            process.kill()
+
+
+def start(command: str, folder: Path, extra: Mapping[str, str] | None) -> subprocess.Popen[str]:
+    """Start the command in the folder, with the extra settings, and its errors in its output.
+
+    On the other systems than Windows, the command gets its own process group, so that stop_tree
+    reaches its children. Windows ignores start_new_session, and taskkill /T follows the tree.
+    """
+    return subprocess.Popen(  # noqa: S603
+        command if sys.platform == "win32" else shlex.split(command),
+        cwd=folder,
+        env={**os.environ, **(extra or {})},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        start_new_session=True,
+    )
+
+
+def wait(process: subprocess.Popen[str], seconds: float) -> tuple[str, bool]:
+    """Wait for the end of the process, up to the seconds, and stop its tree at the limit.
+
+    Returns:
+        The output, and True if the limit stopped the process.
+    """
+    try:
+        output, _ = process.communicate(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        stop_tree(process)
+        try:
+            output, _ = process.communicate(timeout=KILL_WAIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            output = ""
+        return output or "", True
+    except KeyboardInterrupt:
+        stop_tree(process)  # Ctrl+C stops the command with its caller
+        raise
+    return output or "", False
+
+
+def run(command: str, folder: Path, seconds: float, extra: Mapping[str, str] | None = None) -> Done:
+    """Run one command in a folder, and stop it with all its child processes at the time limit.
+
+    Args:
+        command: The command, as one text.
+        folder: The folder that the command runs in.
+        seconds: The time limit.
+        extra: Settings that the command gets in addition to the environment of this process.
+
+    Returns:
+        The exit code, the output with the errors, the seconds, and True if the limit stopped it.
+
+    Raises:
+        OSError: If the program of the command cannot start.
+    """
+    began = time.monotonic()
+    process = start(command, folder, extra)
+    output, timed_out = wait(process, seconds)
+    code = NO_CODE if process.returncode is None else process.returncode
+    return Done(code, output, time.monotonic() - began, timed_out)

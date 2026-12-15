@@ -6,9 +6,23 @@ from pathlib import Path
 
 import build_instance as bi
 import pytest
-from helpers import SCRIPTS, build, run, text_files
+from helpers import SCRIPTS, Sandbox, build, run, text_files
 
 ALL_MODULES = sorted(bi.optional_flags())
+SHARED_MODULES = ("commands.py", "documents.py", "records.py")
+OLD_SCRIPTS = ("milestones-runner.py", "live_checks.py")  # M17 and M19 make new ones
+# A script of the new project that imports the shared modules, and names the folder of each one.
+PROBE = """
+import sherpa.commands
+import sherpa.documents
+import sherpa.records
+from sherpa.commands import run
+from sherpa.documents import table
+from sherpa.records import add, read
+
+for module in (sherpa.commands, sherpa.documents, sherpa.records):
+    print(module.__file__)
+"""
 PYTHON_FILES = [
     "CLAUDE.md",
     ".claude/rules/code-quality.md",
@@ -249,3 +263,44 @@ def test_a_target_is_needed_to_build() -> None:
     result = run([sys.executable, str(SCRIPTS / "build_instance.py"), "--with", "python"])
     assert result.returncode != 0
     assert "give the project folder (TARGET), or --list-modules" in result.stderr
+
+
+def check_shared_folder(sandbox: Sandbox) -> list[str]:
+    """Check that the project has the folder `scripts/sherpa` of the skill, and give its files.
+
+    The folder is a copy: the same Python files, committed, and no other file (EX-001).
+    """
+    shipped = bi.assets_dir() / "scripts" / "sherpa"
+    copied = sandbox.folder / "scripts" / "sherpa"
+    names = sorted(path.name for path in shipped.glob("*.py"))
+    assert [name for name in SHARED_MODULES if name not in names] == []
+    assert copied.is_dir()
+    assert sorted(path.name for path in copied.iterdir()) == names
+    for name in names:
+        expected = (shipped / name).read_text(encoding="utf-8").splitlines()
+        assert (copied / name).read_text(encoding="utf-8").splitlines() == expected, name
+    tracked = sandbox.git("ls-files", "scripts/sherpa").splitlines()
+    assert tracked == [f"scripts/sherpa/{name}" for name in names]
+    return names
+
+
+def test_init_001_new_project_has_the_shared_modules(sandbox: Sandbox) -> None:
+    """EX-001: a new project gets the shared modules, and a script of it can import `sherpa`.
+
+    The old runner and the old live checks leave the new project (M17 and M19 make new ones).
+    """
+    result = sandbox.init()
+    assert result.returncode == 0, result.stderr
+    check_shared_folder(sandbox)
+    scripts = sandbox.folder / "scripts"
+    assert [name for name in OLD_SCRIPTS if (scripts / name).exists()] == []
+    settings = (sandbox.folder / ".claude" / "settings.json").read_text(encoding="utf-8")
+    assert [name for name in OLD_SCRIPTS if Path(name).stem in settings] == []
+
+    (scripts / "probe.py").write_text(PROBE, encoding="utf-8")
+    # -E and -s: the folder of the script is the only place where Python can find `sherpa`.
+    done = run([sys.executable, "-E", "-s", str(scripts / "probe.py")], sandbox.folder)
+    assert done.returncode == 0, done.stderr
+    folders = [Path(line).parent for line in done.stdout.splitlines()]
+    assert len(folders) == len(SHARED_MODULES)
+    assert all(folder.samefile(scripts / "sherpa") for folder in folders)

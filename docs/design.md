@@ -23,6 +23,8 @@ The user approved these decisions on December 15, 2026.
 | DEC-011 | Decided | The Tools table names the files of the tests and the locked files. All other files of the project, with no docs and no Sherpa files, belong to the build session. | Points 10 and 24 |
 | DEC-012 | Decided | If the spec names no type of clean machine, the machine is `ubuntu-latest` on GitHub. | Point 47 |
 | DEC-013 | Decided | The run report has one list of the human tests, not a script. | `principles.md`: a script is a file of commands |
+| DEC-014 | Proposed | `set_cell` takes the key, the column and the value as `*cell`, so that a call with six positional values stays the same. | The limit of four arguments of point 27 refuses six named arguments. Auto-decided in M2, review |
+| DEC-015 | Proposed | `commands.run` starts the command with no shell. On Windows, the system splits the text of the command, and on Linux `shlex` splits it. A command of the Tools table that needs a shell names it, such as `cmd /c npm test`. | No shell is the safer default, and the lint rule refuses a shell. Auto-decided in M2, review |
 
 ## 2. Architecture
 
@@ -260,7 +262,8 @@ A milestone makes exactly these names. A later milestone and its tests use them.
 # sherpa/documents.py
 def table(root: Path, document: str, title: str) -> list[dict[str, str]]
     # the rows below the heading `title` of docs/<document>.md, by column name; `\|` is a `|`
-def set_cell(root: Path, document: str, title: str, key: str, column: str, value: str) -> None
+def set_cell(root: Path, document: str, title: str, *cell: str) -> None
+    # cell: the key (the first cell of the row), the column and the value (DEC-014)
 @dataclass(frozen=True)
 class Tool: check: str; command: str; files: tuple[str, ...]; report: str; reason: str
 def tools(root: Path) -> dict[str, Tool]

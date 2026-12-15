@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M2** Shared modules | One parser of the documents, one way to run a command, and the old runner leaves | opus | high | no | open |
 | **M3** Small dashboard | The parts of the dashboard that no requirement asks for leave | sonnet | high | no | open |
 | **M4** Tools table and reports | The scripts read each command from the design, and JUnit XML and LCOV | sonnet | high | no | open |
 | **M5** Checks with no language | `check.py` runs the Tools table, each check one time for the same files | opus | high | no | open |
@@ -56,32 +55,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M2 — Shared modules
-
-- **Refs:** INIT-001, DOC-001, CMD-001; DEC-007
-- **Owner:** `S/sherpa/documents.py`, `S/sherpa/commands.py` and `P/build_instance.py`
-- **Tests first:** in `tests/test_documents.py`, `tests/test_commands.py` and
-  `tests/test_build_instance.py`
-  - `test_doc_001_table_reads_rows_by_column`: a cell `a \| b` gives `a | b`, and a heading can have
-    a number.
-  - `test_doc_001_table_of_a_missing_heading_is_empty`
-  - `test_doc_001_set_cell_changes_only_one_cell`
-  - `test_cmd_001_run_stops_the_tree_at_the_time_limit`: the child process does not exist after it.
-  - `test_cmd_001_run_in_a_folder_with_a_space_and_an_accent`
-  - `test_init_001_new_project_has_the_shared_modules`: a script of the new project can import
-    `sherpa`.
-- **Old tests:** `tests/test_runner.py` and `tests/test_live_checks.py` leave. Each test of another
-  file that reads `milestones-runner.py` or `live_checks.py` of the assets leaves too. A test that
-  copies one shipped script into a folder also copies the folder `sherpa`, if it is there.
-- **Build:** make `documents.py` and `commands.py` of `docs/design.md`, section 4.
-  - The installer copies the folder `scripts/sherpa/` into each new project.
-  - `check.py`, `dashboard.py`, `release.py` and `spec_coverage.py` use `table` in place of their
-    own parsers, where the result is the same.
-  - Delete `S/milestones-runner.py` and `S/live_checks.py`, with their names in the installer and in
-    `A/.claude/settings.json`. M17 and M19 make the new ones. The old runner stays as a source in
-    `scripts/milestones-runner.py`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M2` pass.
 
 ### M3 — Small dashboard
 

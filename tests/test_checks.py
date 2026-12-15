@@ -101,9 +101,16 @@ def ended_pid() -> Iterator[int]:
 
 
 def check_only(folder: Path) -> Path:
-    """Give a folder only the project's scripts/check.py, as for the checks of the runner's lock."""
+    """Give a folder only the project's scripts/check.py, as for the checks of the runner's lock.
+
+    The script can import the shared modules, so the folder `sherpa` goes with it, if it is there.
+    """
     (folder / "scripts").mkdir()
     shutil.copy(bi.assets_dir() / "scripts" / "check.py", folder / "scripts" / "check.py")
+    shared = bi.assets_dir() / "scripts" / "sherpa"
+    if shared.is_dir():
+        ignore = shutil.ignore_patterns("__pycache__")
+        shutil.copytree(shared, folder / "scripts" / "sherpa", ignore=ignore)
     return folder
 
 

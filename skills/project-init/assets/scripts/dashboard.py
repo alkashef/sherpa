@@ -83,6 +83,8 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from sherpa import documents
+
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -503,12 +505,12 @@ def read_spec() -> Spec:
     scenarios = tuple((match[1], match[2]) for match in map(SCENARIO.match, lines) if match)
     functional = [
         row
-        for row in table_rows(section_of(lines, "Functional requirements"))
+        for row in documents.table(ROOT, "spec", "Functional requirements")
         if row.get("Status", "").lower() != "withdrawn"
     ]
     non_functional = [
         row
-        for row in table_rows(section_of(lines, "Non-functional requirements"))
+        for row in documents.table(ROOT, "spec", "Non-functional requirements")
         if row.get("Status", "").lower() != "withdrawn"
     ]
     _, questions = first_table(section_of(lines, "Open questions"))
@@ -526,10 +528,10 @@ def read_design() -> Design:
     """Read the decisions, the open questions, the architecture tables and the diagrams."""
     lines = read("docs/design.md")
     questions = [
-        row.get("Question", "") for row in table_rows(section_of(lines, "Open design questions"))
+        row.get("Question", "") for row in documents.table(ROOT, "design", "Open design questions")
     ]
     return Design(
-        tuple(table_rows(section_of(lines, "Decisions"))),
+        tuple(documents.table(ROOT, "design", "Decisions")),
         tuple(question for question in questions if question.strip("- ")),
         first_table(section_of(lines, "Directory structure")),
         first_table(section_of(lines, "Rules modules")),

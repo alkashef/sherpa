@@ -86,8 +86,8 @@ def test_check_configs_and_hooks_ask_before_an_edit() -> None:
 
 
 def test_a_milestone_in_chat_needs_no_permission_prompt() -> None:
-    # IMPL-02 and C2: the git steps of a milestone branch and the two chat steps of the runner.
-    # `git switch`, not `git checkout`: `git checkout <file>` discards changes.
+    # IMPL-02: the git steps of a milestone branch. The two chat steps of the old runner left
+    # with it (M2). `git switch`, not `git checkout`: `git checkout <file>` discards changes.
     settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))
     allow = settings["permissions"]["allow"]
     for command in (
@@ -95,8 +95,6 @@ def test_a_milestone_in_chat_needs_no_permission_prompt() -> None:
         "git switch main",
         "git merge --ff-only milestone/*",
         "git branch -d milestone/*",
-        "python scripts/milestones-runner.py --tests-only *",
-        "python scripts/milestones-runner.py --review-only *",
     ):
         assert f"Bash({command})" in allow, command
     assert [rule for rule in allow if "checkout" in rule] == []
@@ -623,8 +621,6 @@ def test_unapproved_ideas_are_never_built_from() -> None:
     for skill in ("sherpa", "write-spec", "write-design", "write-plan"):
         assert "docs/unapproved-ideas.md" in skill_text(skill), skill
     # The file is for the user and for /sherpa; the sessions of a milestone never read it.
-    runner = (bi.assets_dir() / "scripts" / "milestones-runner.py").read_text(encoding="utf-8")
-    assert "unapproved-ideas" not in runner
     assert "unapproved-ideas" not in skill_text("write-tests")
 
 
