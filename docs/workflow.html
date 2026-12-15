@@ -427,6 +427,34 @@
   .logo .p { fill: var(--logo-p); }
   .logo .w { fill: var(--logo-w); }
 
+  /* Aim: the four parts of production-level and of high-quality fold inside their own row. */
+  .principles dt { grid-row: 1 / span 4; }
+  .parts { margin-top: 8px; }
+  .parts summary { display: inline-flex; align-items: center; gap: 10px; min-height: 32px; padding-right: 6px; border-radius: 6px; cursor: pointer; list-style: none; }
+  .parts summary::-webkit-details-marker { display: none; }
+  .parts summary::after { content: ""; flex: none; width: 7px; height: 7px; margin-top: -4px; border: solid var(--accent); border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); }
+  .parts details[open] > summary::after { margin-top: 4px; transform: rotate(-135deg); }
+  .parts summary h3 { font-size: .82rem; font-weight: 600; color: var(--accent); }
+  .parts summary:hover h3 { color: var(--head); }
+  .parts summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .parts p { margin: 4px 0 10px; }
+  .parts .principles { margin-top: 4px; }
+  .parts .principles > div { grid-template-columns: 110px minmax(0, 1fr); column-gap: 20px; padding: 10px 0; }
+  .parts .principles > div:last-child { border-bottom: 0; padding-bottom: 0; }
+  /* Units: the reasons for the four units fold at the end of the section, in the columns of the section. */
+  .parts.wide .principles > div { grid-template-columns: minmax(150px, 230px) minmax(0, 1fr); column-gap: 28px; padding: 12px 0; }
+  @media (max-width: 700px) {
+    .principles dt { grid-row: auto; }
+    .parts .principles > div, .parts.wide .principles > div { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  /* A selected unit raises its own boxes. The boxes do not move, so the arrows still touch them. */
+  :root { --lift: 0 1px 3px rgba(15, 42, 71, .16), 0 8px 20px rgba(15, 42, 71, .20); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --lift: 0 0 0 1px var(--rule), 0 8px 22px rgba(0, 0, 0, .85); } }
+  :root[data-theme="dark"] { --lift: 0 0 0 1px var(--rule), 0 8px 22px rgba(0, 0, 0, .85); }
+  .flow.f-m > .node.um, .flow.f-v > .node.uv, .flow.f-r > .node.ur { box-shadow: var(--lift); }
+  .flow.f-m > .node.um[aria-pressed="true"], .flow.f-v > .node.uv[aria-pressed="true"], .flow.f-r > .node.ur[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent), var(--lift); }
+
   /* The page has no framework: a hidden element stays hidden. */
   [hidden] { display: none !important; }
 </style>
@@ -439,13 +467,11 @@
       <ul class="side-list">
         <li><button type="button" class="side-link" data-sec="workflow" aria-pressed="true">Workflow</button></li>
           <li><button type="button" class="side-link" data-sec="aim" aria-pressed="false">Aim</button></li>
-          <li><button type="button" class="side-link" data-sec="prod" aria-pressed="false">Production-level: four parts</button></li>
-          <li><button type="button" class="side-link" data-sec="qual" aria-pressed="false">High-quality: four parts</button></li>
-          <li><button type="button" class="side-link" data-sec="ph" aria-pressed="false">Principles</button></li>
-          <li><button type="button" class="side-link" data-sec="unit" aria-pressed="false">Units and definition of done</button></li>
-          <li><button type="button" class="side-link" data-sec="why" aria-pressed="false">Four units: the reasons</button></li>
+          <li><button type="button" class="side-link" data-sec="scope" aria-pressed="false">Scope</button></li>
           <li><button type="button" class="side-link" data-sec="def" aria-pressed="false">Definitions</button></li>
-          <li><button type="button" class="side-link" data-sec="scope" aria-pressed="false">Scope and trade-off</button></li>
+          <li><button type="button" class="side-link" data-sec="unit" aria-pressed="false">Units and definition of done</button></li>
+          <li><button type="button" class="side-link" data-sec="ph" aria-pressed="false">Principles</button></li>
+          <li><button type="button" class="side-link" data-sec="trade" aria-pressed="false">Trade-off</button></li>
       </ul>
     </div>
   </nav>
@@ -628,65 +654,34 @@
     <h2 id="aim-title">Aim</h2>
     <dl class="principles">
       <div><dt>Zero lines of code</dt><dd>The developer writes zero lines of code. The human gives the intent in natural language: answers, decisions and approvals.</dd><dd class="by">Design choices: points 1, 3, 7, 11, 15, 20, 41</dd></div>
-      <div><dt>Production-level</dt><dd>Not a prototype or a demo. People other than the author depend on the software for a real purpose. The author does not control the conditions, and the author is not there. Production-level does not mean zero bugs. The software fails rarely, it fails visibly, and it does not destroy what the user has.</dd><dd class="by">Design choices: points 6, 10, 25, 26, 30, 41, 43, 45, 47</dd></div>
-      <div><dt>High-quality</dt><dd>Correct, readable, tested and maintainable. The software does what the spec says, and the tests show when it does not. A reader who did not write the code can understand it and change it. This stays true while the software grows: the code that is there does not make the next change slower. High-quality does not mean that the spec is right. It also does not mean only that the tests pass.</dd><dd class="by">Design choices: points 1, 2, 4, 7, 10, 14, 15, 20, 21, 22, 23, 24, 25, 27, 28, 31, 32, 33, 37, 41, 43, 45, 47</dd></div>
+      <div><dt>Production-level</dt><dd>Not a prototype or a demo. People other than the author depend on the software for a real purpose. The author does not control the conditions, and the author is not there. Production-level does not mean zero bugs. The software fails rarely, it fails visibly, and it does not destroy what the user has.</dd><dd class="by">Design choices: points 6, 10, 25, 26, 30, 41, 43, 45, 47</dd>
+        <dd class="parts"><details><summary><h3>Four parts</h3></summary>
+          <dl class="principles">
+            <div><dt>Dependence</dt><dd>A failure costs somebody other than the author. The cost is money, time, data or trust.</dd><dd class="by">The spec step asks who depends on the software, and what a failure costs (point 6).</dd></div>
+            <div><dt>Absence</dt><dd>The author is not there. The software explains itself, and it fails with a clear message.</dd><dd class="by">The spec step asks how the software explains itself, and how it fails (point 6).</dd></div>
+            <div><dt>Conditions</dt><dd>The input, the machine and the load are those of the user.</dd><dd class="by">The spec step asks about the input and the machine of the user (point 6).</dd></div>
+            <div><dt>Time</dt><dd>The software runs for months or years. The data of the user survives a crash and an update.</dd><dd class="by">The spec step asks about the operation for months or years, and how the data of the user survives a crash and an update (point 6). For software that keeps data of the user, the release checks prove the data after an update, after the first release (point 47).</dd></div>
+          </dl>
+        </details></dd>
+      </div>
+      <div><dt>High-quality</dt><dd>Correct, readable, tested and maintainable. The software does what the spec says, and the tests show when it does not. A reader who did not write the code can understand it and change it. This stays true while the software grows: the code that is there does not make the next change slower. High-quality does not mean that the spec is right. It also does not mean only that the tests pass.</dd><dd class="by">Design choices: points 1, 2, 4, 7, 10, 14, 15, 20, 21, 22, 23, 24, 25, 27, 28, 31, 32, 33, 37, 41, 43, 45, 47</dd>
+        <dd class="parts"><details><summary><h3>Four parts</h3></summary>
+          <p>Quality has two sides. A user meets the behavior. The spec states it, also for speed, security and reliability, and "correct" covers it. No user meets the structure of the code and its tests. The structure sets the cost of each later change, and "readable", "tested" and "maintainable" cover it.</p>
+          <dl class="principles">
+            <div><dt>Correct</dt><dd>The code does all that each requirement of the spec says, with no stub. It does that for all valid input and not only for the input of the tests. It does not break what an earlier milestone built, and no code hides an error.</dd><dd class="by">Design choices that name this part: points 27, 32, 33, 37, 45</dd></div>
+            <div><dt>Readable</dt><dd>Each function is short and simple, and it does one thing. Its name says what it does. All the code has one style, which a tool sets. A public function has a documentation comment that says how to call it. Any other comment says why, not what, and a comment that disagrees with the code is a fault.</dd><dd class="by">Design choices that name this part: points 27, 32</dd></div>
+            <div><dt>Tested</dt><dd>Each requirement has a test, or a human test where no tool can prove the result. A session that did not write the code writes the test from the spec. The test fails when the code is wrong, and only then. It gives the same result in each run.</dd><dd class="by">Design choices that name this part: points 31, 33, 47</dd></div>
+            <div><dt>Maintainable</dt><dd>Each module has one task and keeps the boundary that the design gives it. The dependencies go in one direction. One problem has one solution in the project, so no logic is in two places. The code has no part that no requirement needs, and no abstraction that only one place uses. Thus a change stays in the module that owns it.</dd><dd class="by">Design choices that name this part: points 27, 28, 32</dd></div>
+          </dl>
+        </details></dd>
+      </div>
     </dl>
   </section>
 
-  <section id="sec-prod" hidden class="philosophy" aria-labelledby="prod-title">
-    <h2 id="prod-title">Production-level: four parts</h2>
-    <dl class="principles">
-      <div><dt>Dependence</dt><dd>A failure costs somebody other than the author. The cost is money, time, data or trust.</dd><dd class="by">The spec step asks who depends on the software, and what a failure costs (point 6).</dd></div>
-      <div><dt>Absence</dt><dd>The author is not there. The software explains itself, and it fails with a clear message.</dd><dd class="by">The spec step asks how the software explains itself, and how it fails (point 6).</dd></div>
-      <div><dt>Conditions</dt><dd>The input, the machine and the load are those of the user.</dd><dd class="by">The spec step asks about the input and the machine of the user (point 6).</dd></div>
-      <div><dt>Time</dt><dd>The software runs for months or years. The data of the user survives a crash and an update.</dd><dd class="by">The spec step asks about the operation for months or years, and how the data of the user survives a crash and an update (point 6). For software that keeps data of the user, the release checks prove the data after an update, after the first release (point 47).</dd></div>
-    </dl>
-  </section>
-
-  <section id="sec-qual" hidden class="philosophy" aria-labelledby="qual-title">
-    <h2 id="qual-title">High-quality: four parts</h2>
-    <p>Quality has two sides. A user meets the behavior. The spec states it, also for speed, security and reliability, and "correct" covers it. No user meets the structure of the code and its tests. The structure sets the cost of each later change, and "readable", "tested" and "maintainable" cover it.</p>
-    <dl class="principles">
-      <div><dt>Correct</dt><dd>The code does all that each requirement of the spec says, with no stub. It does that for all valid input and not only for the input of the tests. It does not break what an earlier milestone built, and no code hides an error.</dd><dd class="by">Design choices that name this part: points 27, 32, 33, 37, 45</dd></div>
-      <div><dt>Readable</dt><dd>Each function is short and simple, and it does one thing. Its name says what it does. All the code has one style, which a tool sets. A public function has a documentation comment that says how to call it. Any other comment says why, not what, and a comment that disagrees with the code is a fault.</dd><dd class="by">Design choices that name this part: points 27, 32</dd></div>
-      <div><dt>Tested</dt><dd>Each requirement has a test, or a human test where no tool can prove the result. A session that did not write the code writes the test from the spec. The test fails when the code is wrong, and only then. It gives the same result in each run.</dd><dd class="by">Design choices that name this part: points 31, 33, 47</dd></div>
-      <div><dt>Maintainable</dt><dd>Each module has one task and keeps the boundary that the design gives it. The dependencies go in one direction. One problem has one solution in the project, so no logic is in two places. The code has no part that no requirement needs, and no abstraction that only one place uses. Thus a change stays in the module that owns it.</dd><dd class="by">Design choices that name this part: points 27, 28, 32</dd></div>
-    </dl>
-  </section>
-
-  <section id="sec-ph" hidden class="philosophy" aria-labelledby="ph-title">
-    <h2 id="ph-title">Principles</h2>
-    <dl class="principles">
-      <div><dt>1. Intent</dt><dd>The human owns the intent: what to build and when to release it. The AI writes the spec from that intent. A spec, or a change to it, counts only after the human approves it.</dd><dd class="by">Design choices: points 2, 4, 6, 7, 10, 11, 13, 16, 17, 18, 23, 24, 26, 33, 34, 39, 43</dd></div>
-      <div><dt>2. Method</dt><dd>The AI writes the design, the plan, the tests and the code, and builds the software.</dd><dd class="by">Design choices: points 1, 3, 15</dd></div>
-      <div><dt>3. Proof</dt><dd>A result counts only when a deterministic check confirms it.</dd><dd class="by">Design choices: points 4, 6, 7, 10, 14, 15, 17, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 35, 37, 39, 40, 43, 45, 47</dd></div>
-      <div><dt>4. Independence</dt><dd>No session checks its own work. One session writes the tests, one writes the code, and one reviews it.</dd><dd class="by">Design choices: points 2, 14, 16, 20, 22, 24, 30, 31, 32, 33, 37, 45</dd></div>
-      <div><dt>5. Autonomy</dt><dd>The human approves before a run and reviews after it. During a run, the AI works alone, with zero stops and zero interruptions, even if that costs more time and more tokens.</dd><dd class="by">Design choices: points 6, 7, 10, 11, 13, 14, 16, 17, 18, 20, 21, 26, 30, 31, 33, 34, 35, 37, 39, 43, 47</dd></div>
-      <div><dt>6. Cost</dt><dd>Proof comes before time and tokens. For the same proof, the shortest time wins.</dd><dd class="by">Design choices: points 10, 15, 20, 23, 25, 30, 31, 32, 33, 35, 37, 41, 47</dd></div>
-      <div><dt>7. Simplicity</dt><dd>Do not over-engineer. Thin evidence (one case, or none) makes no general rule. Repair the case, and wait for a second one.</dd><dd class="by">Design choices: points 1, 21, 40, 48</dd></div>
-      <div><dt>8. Measurement</dt><dd>Sherpa measures each run: its stops, its bugs, its time and its tokens. A change to Sherpa is an improvement only when a measure shows it. This is an engineering approach, and it guides the design of Sherpa.</dd><dd class="by">Design choices: points 20, 39, 40, 41, 48</dd></div>
-    </dl>
-  </section>
-
-  <section id="sec-unit" hidden class="philosophy" aria-labelledby="unit-title">
-    <h2 id="unit-title">Units and definition of done</h2>
-    <p>A release has several versions, a version has several milestones and review sessions, and a milestone has several sessions. The checks become deeper with each unit.</p>
-    <dl class="principles">
-      <div><dt>Session</dt><dd>One run of the AI with its own context.</dd><dd class="by">Done: the check of its step passes. The tests fail for a valid reason, the code passes them, or a review gives its report.</dd></div>
-      <div><dt>Milestone</dt><dd>A set of sessions that builds a few requirements, with their tests and code.</dd><dd class="by">Done: the fast checks pass. These are the static checks, all <code>unit</code> tests, and the other tests of its change.</dd></div>
-      <div><dt>Version</dt><dd>A set of milestones that builds one approved scope of the spec.</dd><dd class="by">Done: the full checks pass, run one time. These are all tests, and reviews by sessions that did not write the code.</dd></div>
-      <div><dt>Release</dt><dd>A set of versions that the users get. These units are the target: today, one release ends one version.</dd><dd class="by">Done: the real-world checks pass (the installed package and the live services), and the human gives a go.</dd></div>
-    </dl>
-  </section>
-
-  <section id="sec-why" hidden class="philosophy" aria-labelledby="why-title">
-    <h2 id="why-title">Four units: the reasons</h2>
-    <dl class="principles">
-      <div><dt>Independence</dt><dd>A milestone has separate sessions, so no session checks its own work.</dd></div>
-      <div><dt>Cost</dt><dd>The fast checks keep each milestone short, and the deep checks run one time for each version.</dd></div>
-      <div><dt>Proof</dt><dd>Some faults show only when the parts work together, or with a real service. The version and the release find them.</dd></div>
-      <div><dt>Intent</dt><dd>The human owns each release, so the human ends it.</dd></div>
-    </dl>
+  <section id="sec-scope" hidden class="philosophy" aria-labelledby="scope-title">
+    <h2 id="scope-title">Scope</h2>
+    <p>Sherpa is for Claude Code only. It uses the features of Claude Code: skills, rules files, permissions, hooks and headless sessions. It does not support a different AI coding assistant, and nobody adds that support unless the developer asks. The one exception today is the test session: the setting <code>test_writer</code> can name a different assistant. The method (spec, design, plan, checks) stays free of Claude-specific words where that costs nothing.</p>
+    <p>Sherpa does not depend on a programming language, on a library or on a type of software. The software can be a business application, a mobile app, a game or a different type. The workflow is the same for each one. Only the design of a project selects its language, its libraries and its tools.</p>
   </section>
 
   <section id="sec-def" hidden class="philosophy" aria-labelledby="def-title">
@@ -705,12 +700,42 @@
     </dl>
   </section>
 
-  <section id="sec-scope" hidden class="philosophy" aria-labelledby="scope-title">
-    <h2 id="scope-title">Scope and trade-off</h2>
+  <section id="sec-unit" hidden class="philosophy" aria-labelledby="unit-title">
+    <h2 id="unit-title">Units and definition of done</h2>
+    <p>A release has several versions, a version has several milestones and review sessions, and a milestone has several sessions. The checks become deeper with each unit.</p>
     <dl class="principles">
-      <div><dt>Scope</dt><dd>Sherpa is for Claude Code only. It uses the features of Claude Code: skills, rules files, permissions, hooks and headless sessions. It does not support a different AI coding assistant, and nobody adds that support unless the developer asks. The one exception today is the test session: the setting <code>test_writer</code> can name a different assistant. The method (spec, design, plan, checks) stays free of Claude-specific words where that costs nothing.</dd><dd style="margin-top: 8px">Sherpa does not depend on a programming language, on a library or on a type of software. The software can be a business application, a mobile app, a game or a different type. The workflow is the same for each one. Only the design of a project selects its language, its libraries and its tools.</dd></div>
-      <div><dt>Trade-off</dt><dd>If a run costs much time and many tokens, it must not stop at all, and the quality of its result must be very high. Cost, stops and quality are one trade. Sherpa accepts a high cost only when the run gives two things for it: no stop, and very high quality. This rule gives no number for a high cost. A run that finds a question for the human does not wait. It records the question, continues with the other work, and gives the question to the human at the end.</dd></div>
+      <div><dt>Session</dt><dd>One run of the AI with its own context.</dd><dd class="by">Done: the check of its step passes. The tests fail for a valid reason, the code passes them, or a review gives its report.</dd></div>
+      <div><dt>Milestone</dt><dd>A set of sessions that builds a few requirements, with their tests and code.</dd><dd class="by">Done: the fast checks pass. These are the static checks, all <code>unit</code> tests, and the other tests of its change.</dd></div>
+      <div><dt>Version</dt><dd>A set of milestones that builds one approved scope of the spec.</dd><dd class="by">Done: the full checks pass, run one time. These are all tests, and reviews by sessions that did not write the code.</dd></div>
+      <div><dt>Release</dt><dd>A set of versions that the users get. These units are the target: today, one release ends one version.</dd><dd class="by">Done: the real-world checks pass (the installed package and the live services), and the human gives a go.</dd></div>
     </dl>
+    <div class="parts wide"><details><summary><h3>Four units: the reasons</h3></summary>
+      <dl class="principles">
+        <div><dt>Independence</dt><dd>A milestone has separate sessions, so no session checks its own work.</dd></div>
+        <div><dt>Cost</dt><dd>The fast checks keep each milestone short, and the deep checks run one time for each version.</dd></div>
+        <div><dt>Proof</dt><dd>Some faults show only when the parts work together, or with a real service. The version and the release find them.</dd></div>
+        <div><dt>Intent</dt><dd>The human owns each release, so the human ends it.</dd></div>
+      </dl>
+    </details></div>
+  </section>
+
+  <section id="sec-ph" hidden class="philosophy" aria-labelledby="ph-title">
+    <h2 id="ph-title">Principles</h2>
+    <dl class="principles">
+      <div><dt>1. Intent</dt><dd>The human owns the intent: what to build and when to release it. The AI writes the spec from that intent. A spec, or a change to it, counts only after the human approves it.</dd><dd class="by">Design choices: points 2, 4, 6, 7, 10, 11, 13, 16, 17, 18, 23, 24, 26, 33, 34, 39, 43</dd></div>
+      <div><dt>2. Method</dt><dd>The AI writes the design, the plan, the tests and the code, and builds the software.</dd><dd class="by">Design choices: points 1, 3, 15</dd></div>
+      <div><dt>3. Proof</dt><dd>A result counts only when a deterministic check confirms it.</dd><dd class="by">Design choices: points 4, 6, 7, 10, 14, 15, 17, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 35, 37, 39, 40, 43, 45, 47</dd></div>
+      <div><dt>4. Independence</dt><dd>No session checks its own work. One session writes the tests, one writes the code, and one reviews it.</dd><dd class="by">Design choices: points 2, 14, 16, 20, 22, 24, 30, 31, 32, 33, 37, 45</dd></div>
+      <div><dt>5. Autonomy</dt><dd>The human approves before a run and reviews after it. During a run, the AI works alone, with zero stops and zero interruptions, even if that costs more time and more tokens.</dd><dd class="by">Design choices: points 6, 7, 10, 11, 13, 14, 16, 17, 18, 20, 21, 26, 30, 31, 33, 34, 35, 37, 39, 43, 47</dd></div>
+      <div><dt>6. Cost</dt><dd>Proof comes before time and tokens. For the same proof, the shortest time wins.</dd><dd class="by">Design choices: points 10, 15, 20, 23, 25, 30, 31, 32, 33, 35, 37, 41, 47</dd></div>
+      <div><dt>7. Simplicity</dt><dd>Do not over-engineer. Thin evidence (one case, or none) makes no general rule. Repair the case, and wait for a second one.</dd><dd class="by">Design choices: points 1, 21, 40, 48</dd></div>
+      <div><dt>8. Measurement</dt><dd>Sherpa measures each run: its stops, its bugs, its time and its tokens. A change to Sherpa is an improvement only when a measure shows it. This is an engineering approach, and it guides the design of Sherpa.</dd><dd class="by">Design choices: points 20, 39, 40, 41, 48</dd></div>
+    </dl>
+  </section>
+
+  <section id="sec-trade" hidden class="philosophy" aria-labelledby="trade-title">
+    <h2 id="trade-title">Trade-off</h2>
+    <p>If a run costs much time and many tokens, it must not stop at all, and the quality of its result must be very high. Cost, stops and quality are one trade. Sherpa accepts a high cost only when the run gives two things for it: no stop, and very high quality. This rule gives no number for a high cost. A run that finds a question for the human does not wait. It records the question, continues with the other work, and gives the question to the human at the end.</p>
   </section>
 
   <p class="src">This page shows the target workflow. The rules are in <code>docs/principles.md</code> and <code>docs/design-choices.md</code>, and a point number on this page is a point of <code>design-choices.md</code>. If the page and the documents disagree, the documents are right.</p>
