@@ -58,6 +58,21 @@
   }
   main { width: 100%; }
   h1 { font-size: clamp(1.4rem, 3vw, 2rem); line-height: 1.15; color: var(--head); text-wrap: balance; margin-bottom: 22px; }
+  .head { display: flex; align-items: center; gap: 16px; margin-bottom: 22px; }
+  .head h1 { margin-bottom: 0; }
+  /* The Sherpa mark. The line and two of the facets follow the theme. */
+  :root { --logo-line: #1b2768; --logo-p: #c4f4ff; --logo-w: #ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --logo-line: #e8f6ff; --logo-p: #3a6bc4; --logo-w: #27389a; }
+  }
+  :root[data-theme="dark"] { --logo-line: #e8f6ff; --logo-p: #3a6bc4; --logo-w: #27389a; }
+  .logo { display: block; flex: none; width: clamp(56px, 7vw, 84px); height: auto; }
+  .logo g { stroke: var(--logo-line); stroke-width: 3.2; stroke-linejoin: round; stroke-linecap: round; }
+  .logo .base { fill: none; }
+  .logo .g { fill: #5eb6e4; }
+  .logo .i { fill: #7fe7ff; }
+  .logo .p { fill: var(--logo-p); }
+  .logo .w { fill: var(--logo-w); }
   button { font: inherit; color: inherit; }
 
   .legend { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-bottom: 32px; color: var(--muted); font-size: .9rem; }
@@ -233,16 +248,62 @@
     .node { min-height: 0; }
   }
   @media (prefers-reduced-motion: reduce) { .node, .panel summary::after { transition: none; } }
+
+  /* The arrows between the cards: a 2 px shaft and a solid head, as long as the gap, so that each
+     arrow touches both cards. */
+  .arrow .ar { display: block; position: relative; }
+  .arrow .ar::before, .arrow .ar::after { content: ""; position: absolute; }
+  .arrow.right, .arrow.left { justify-self: stretch; }
+  .arrow.right .ar, .arrow.left .ar { width: 100%; height: 12px; }
+  .arrow.right .ar::before, .arrow.left .ar::before { left: 0; right: 9px; top: 5px; height: 2px; background: currentColor; }
+  .arrow.right .ar::after, .arrow.left .ar::after { right: 0; top: 0; border-block: 6px solid transparent; border-left: 10px solid currentColor; }
+  .arrow.left .ar { transform: scaleX(-1); }
+  /* Down: it fills the row and the two gaps around it. */
+  .flow > .arrow.down { align-self: stretch; margin-block: -10px; }
+  .arrow.down .ar { width: 12px; height: 100%; }
+  .arrow.down .ar::before { top: 0; bottom: 9px; left: 5px; width: 2px; background: currentColor; }
+  .arrow.down .ar::after { bottom: 0; left: 0; border-inline: 6px solid transparent; border-top: 10px solid currentColor; }
+  /* A narrow window: one column, and each arrow points down. */
+  @media (max-width: 900px) {
+    .arrow.right, .arrow.left, .flow > .arrow.down { justify-self: center; align-self: stretch; margin-block: -8px; transform: none; }
+    .arrow.right .ar, .arrow.left .ar { width: 12px; height: 28px; transform: none; }
+    .arrow.right .ar::before, .arrow.left .ar::before { left: 5px; right: auto; top: 0; bottom: 9px; width: 2px; height: auto; }
+    .arrow.right .ar::after, .arrow.left .ar::after { right: auto; top: auto; bottom: 0; left: 0; border: 0; border-inline: 6px solid transparent; border-top: 10px solid currentColor; }
+    .arrow.down .ar { height: 28px; }
+  }
+
+  /* Human boxes: the cards where the human acts are pale yellow. */
+  :root { --human: #fffbe9; --human-line: #ebe3b4; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --human: #28251a; --human-line: #4a4426; } }
+  :root[data-theme="dark"] { --human: #28251a; --human-line: #4a4426; }
+  .node.human { background: var(--human); border-color: var(--human-line); }
+  .node.human:hover, .node.human[aria-pressed="true"] { border-color: var(--accent); }
+  .legend .human .icon { box-sizing: content-box; padding: 1px; background: var(--human); border: 1px solid var(--human-line); border-radius: 6px; }
+
+  /* The principles are a plain list, not cards: the term on the left, its text on the right. */
+  .principles { display: block; }
+  .principles > div { display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr); column-gap: 28px; padding: 12px 0; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+  .principles > div:last-child { border-bottom: 1px solid var(--line); }
+  .principles dt { grid-column: 1; grid-row: 1 / span 3; margin: 0; }
+  .principles dd { grid-column: 2; max-width: 80ch; }
+  @media (max-width: 700px) {
+    .principles > div { grid-template-columns: minmax(0, 1fr); }
+    .principles dt { grid-row: auto; margin-bottom: 2px; }
+    .principles dd { grid-column: 1; }
+  }
 </style>
 </head>
 <body>
 
 <main>
-  <h1>Sherpa SDD workflow</h1>
+  <div class="head">
+    <svg class="logo" viewBox="0 0 244 152" role="img" aria-label="Sherpa logo: a faceted mountain"><g><polygon class="g" points="10,120 40,82 56,94 56,120"/><polygon class="i" points="56,94 84,50 70,100"/><polygon class="p" points="56,94 70,100 92,120 56,120"/><polygon class="g" points="84,50 98,64 112,92 70,100"/><polygon class="i" points="70,100 112,92 92,120"/><polygon class="p" points="98,64 130,12 122,50 112,92"/><polygon class="g" points="130,12 160,54 146,70 122,50"/><polygon class="w" points="122,50 146,70 128,120 112,92"/><polygon class="i" points="112,92 128,120 92,120"/><polygon class="i" points="160,54 188,40 172,84 146,70"/><polygon class="g" points="146,70 172,84 166,120 128,120"/><polygon class="p" points="188,40 232,120 204,120 172,84"/><polygon class="w" points="172,84 204,120 166,120"/><path class="base" d="M2 120H242M30 131H88M100 131H214M64 142H132M144 142H184"/></g></svg>
+    <h1>Sherpa SDD workflow</h1>
+  </div>
   <p class="lead">The human decides what to build. The AI builds it. The checks decide when it is done.</p>
 
   <div class="legend" aria-label="Who does the step">
-    <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>Human approves</span>
+    <span class="human"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>Human approves</span>
     <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>AI writes</span>
     <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>Script or hook enforces</span>
   </div>
@@ -263,27 +324,27 @@
         <b>Constitution</b>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
       </button>
-      <div class="arrow right" style="grid-area: a1" aria-hidden="true">&rarr;</div>
+      <div class="arrow right" style="grid-area: a1" aria-hidden="true"><span class="ar"></span></div>
 
-      <button type="button" class="node duo" data-step="version" aria-pressed="false" aria-controls="panel" style="grid-area: ver">
+      <button type="button" class="node duo human" data-step="version" aria-pressed="false" aria-controls="panel" style="grid-area: ver">
         <b>Version</b>
         <span class="who">
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
         </span>
       </button>
-      <div class="arrow right" style="grid-area: a2" aria-hidden="true">&rarr;</div>
+      <div class="arrow right" style="grid-area: a2" aria-hidden="true"><span class="ar"></span></div>
 
-      <button type="button" class="node duo" data-step="spec" aria-pressed="false" aria-controls="panel" style="grid-area: spec">
+      <button type="button" class="node duo human" data-step="spec" aria-pressed="false" aria-controls="panel" style="grid-area: spec">
         <b>Spec draft</b>
         <span class="who">
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
         </span>
       </button>
-      <div class="arrow right" style="grid-area: a3" aria-hidden="true">&rarr;<span class="tag">Drafted</span></div>
+      <div class="arrow right" style="grid-area: a3" aria-hidden="true"><span class="ar"></span><span class="tag">Drafted</span></div>
 
-      <button type="button" class="node duo" data-step="ui" aria-pressed="false" aria-controls="panel" style="grid-area: ui">
+      <button type="button" class="node duo human" data-step="ui" aria-pressed="false" aria-controls="panel" style="grid-area: ui">
         <b>UI design</b>
         <span class="note">Only with a user interface</span>
         <span class="who">
@@ -291,52 +352,52 @@
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
         </span>
       </button>
-      <div class="arrow down" style="grid-area: d1" aria-hidden="true">&darr;<span class="tag">Screens done</span></div>
+      <div class="arrow down" style="grid-area: d1" aria-hidden="true"><span class="ar"></span><span class="tag">Screens done</span></div>
 
-      <button type="button" class="node duo" data-step="specreview" aria-pressed="false" aria-controls="panel" style="grid-area: srev">
+      <button type="button" class="node duo human" data-step="specreview" aria-pressed="false" aria-controls="panel" style="grid-area: srev">
         <b>Spec review</b>
         <span class="who">
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
         </span>
       </button>
-      <div class="arrow left" style="grid-area: a4" aria-hidden="true">&larr;<span class="tag">Approved</span></div>
+      <div class="arrow left" style="grid-area: a4" aria-hidden="true"><span class="ar"></span><span class="tag">Approved</span></div>
 
-      <button type="button" class="node duo" data-step="design" aria-pressed="false" aria-controls="panel" style="grid-area: des">
+      <button type="button" class="node duo human" data-step="design" aria-pressed="false" aria-controls="panel" style="grid-area: des">
         <b>Design</b>
         <span class="who">
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
         </span>
       </button>
-      <div class="arrow left" style="grid-area: a5" aria-hidden="true">&larr;</div>
+      <div class="arrow left" style="grid-area: a5" aria-hidden="true"><span class="ar"></span></div>
 
-      <button type="button" class="node duo" data-step="designreview" aria-pressed="false" aria-controls="panel" style="grid-area: dsr">
+      <button type="button" class="node duo human" data-step="designreview" aria-pressed="false" aria-controls="panel" style="grid-area: dsr">
         <b>Design review</b>
         <span class="who">
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
         </span>
       </button>
-      <div class="arrow left" style="grid-area: a6" aria-hidden="true">&larr;<span class="tag">Approved</span></div>
+      <div class="arrow left" style="grid-area: a6" aria-hidden="true"><span class="ar"></span><span class="tag">Approved</span></div>
 
       <button type="button" class="node" data-step="plan" aria-pressed="false" aria-controls="panel" style="grid-area: plan">
         <b>Plan</b>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
-      <div class="arrow down after" style="grid-area: d2" aria-hidden="true">&darr;<span class="tag">Runner started</span></div>
+      <div class="arrow down after" style="grid-area: d2" aria-hidden="true"><span class="ar"></span><span class="tag">Runner started</span></div>
 
       <button type="button" class="node" data-step="tests" aria-pressed="false" aria-controls="panel" style="grid-area: test">
         <b>Tests first</b>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
-      <div class="arrow right" style="grid-area: a7" aria-hidden="true">&rarr;<span class="tag">Fail</span></div>
+      <div class="arrow right" style="grid-area: a7" aria-hidden="true"><span class="ar"></span><span class="tag">Fail</span></div>
 
       <button type="button" class="node" data-step="code" aria-pressed="false" aria-controls="panel" style="grid-area: code">
         <b>Code</b>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
-      <div class="arrow right" style="grid-area: a8" aria-hidden="true">&rarr;</div>
+      <div class="arrow right" style="grid-area: a8" aria-hidden="true"><span class="ar"></span></div>
 
       <button type="button" class="node duo" data-step="check" aria-pressed="false" aria-controls="panel" style="grid-area: check">
         <b>Check &amp; commit</b>
@@ -345,15 +406,15 @@
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
         </span>
       </button>
-      <div class="arrow right" style="grid-area: a9" aria-hidden="true">&rarr;<span class="tag">Pass</span></div>
+      <div class="arrow right" style="grid-area: a9" aria-hidden="true"><span class="ar"></span><span class="tag">Pass</span></div>
 
       <button type="button" class="node" data-step="review" aria-pressed="false" aria-controls="panel" style="grid-area: review">
         <b>Review</b>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
-      <div class="arrow down" style="grid-area: d3" aria-hidden="true">&darr;<span class="tag">Reviewed</span></div>
+      <div class="arrow down" style="grid-area: d3" aria-hidden="true"><span class="ar"></span><span class="tag">Reviewed</span></div>
 
-      <button type="button" class="node duo script" data-step="merge" aria-pressed="false" aria-controls="panel" style="grid-area: merge">
+      <button type="button" class="node duo script human" data-step="merge" aria-pressed="false" aria-controls="panel" style="grid-area: merge">
         <b>Merge &amp; push</b>
         <span class="who">
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>

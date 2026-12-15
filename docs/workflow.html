@@ -187,18 +187,18 @@
   .actor { display: flex; align-items: center; gap: 10px; font-size: .92rem; color: var(--ink); }
   .actor .icon { width: 1.4rem; height: 1.4rem; }
   /* Each section of the panel folds. The first one is open when a card opens the panel. */
-  #p-body { display: flex; flex-direction: column; }
-  .panel details { border-top: 1px solid var(--line); }
-  .panel details:last-child { border-bottom: 1px solid var(--line); }
-  .panel summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 4px 11px 0; border-radius: 6px; cursor: pointer; list-style: none; }
-  .panel summary::-webkit-details-marker { display: none; }
-  .panel summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: -4px 4px 0; border: solid var(--faint); border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); transition: transform .15s; }
-  .panel details[open] > summary::after { margin-top: 4px; transform: rotate(-135deg); }
-  .panel summary:hover h3 { color: var(--head); }
-  .panel summary:hover::after { border-color: var(--accent); }
-  .panel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .panel summary h3 { font-size: .72rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-  .panel details[open] > summary h3 { color: var(--head); }
+  .p-body { display: flex; flex-direction: column; }
+  .panel details, .side details { border-top: 1px solid var(--line); }
+  .panel details:last-child, .side details:last-child { border-bottom: 1px solid var(--line); }
+  .panel summary, .side summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 4px 11px 0; border-radius: 6px; cursor: pointer; list-style: none; }
+  .panel summary::-webkit-details-marker, .side summary::-webkit-details-marker { display: none; }
+  .panel summary::after, .side summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: -4px 4px 0; border: solid var(--faint); border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); transition: transform .15s; }
+  .panel details[open] > summary::after, .side details[open] > summary::after { margin-top: 4px; transform: rotate(-135deg); }
+  .panel summary:hover h3, .side summary:hover h3 { color: var(--head); }
+  .panel summary:hover::after, .side summary:hover::after { border-color: var(--accent); }
+  .panel summary:focus-visible, .side summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .panel summary h3, .side summary h3 { font-size: .72rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .panel details[open] > summary h3, .side details[open] > summary h3 { color: var(--head); }
   .fold { padding-bottom: 14px; }
   .fold :is(p, ol, ul) { font-size: .95rem; max-width: 62ch; }
   .fold :is(p, ol, ul) + :is(p, ol, ul) { margin-top: 8px; }
@@ -206,7 +206,7 @@
   .fold li + li { margin-top: 4px; }
   .fold li::marker { color: var(--accent); }
   .fold ol li::marker { font-weight: 600; font-variant-numeric: tabular-nums; }
-  .backdrop { display: none; }
+  .backdrop { display: none; border: 0; padding: 0; cursor: default; }
 
   .layout.open .panel {
     display: block;
@@ -221,12 +221,12 @@
   .layout.open .backdrop { display: block; position: fixed; inset: 0; z-index: 15; background: var(--shadow); }
 
   @media (min-width: 1200px) {
-    .layout.open { grid-template-columns: minmax(0, 1fr) 380px; }
-    .layout.open .panel {
+    .shell.folded .layout.open { grid-template-columns: minmax(0, 1fr) 380px; }
+    .shell.folded .layout.open .panel {
       position: sticky; top: 16px; z-index: 1; align-self: start; width: auto; max-height: calc(100vh - 32px);
       padding: 22px; border: 1px solid var(--line); border-radius: 12px; box-shadow: none;
     }
-    .layout.open .backdrop { display: none; }
+    .shell.folded .layout.open .backdrop { display: none; }
   }
 
   /* Narrow cards (a small window, or the panel docked): the icons go under the title. */
@@ -254,24 +254,227 @@
     .node { min-height: 0; }
   }
   @media (prefers-reduced-motion: reduce) { .node, .panel summary::after { transition: none; } }
+
+  /* Left panel: the contents. It folds to a rail, and each of its groups folds too. */
+  .shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); column-gap: 20px; align-items: start; }
+  .shell.folded { grid-template-columns: 44px minmax(0, 1fr); }
+  .side { position: sticky; top: 16px; z-index: 1; max-height: calc(100vh - 32px); overflow-y: auto; padding: 6px 10px 6px 6px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+  .shell.folded .side { padding: 0; overflow: visible; background: transparent; border: 0; }
+  .side-toggle { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; }
+  .side-toggle:hover { color: var(--head); border-color: var(--accent); }
+  .side-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .shell.folded .side-toggle { justify-content: center; width: 44px; padding: 0; border-color: var(--line); background: var(--card); }
+  .chev { flex: none; width: 1.2rem; height: 1.2rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s; }
+  .shell.folded .chev { transform: rotate(180deg); }
+  .side-title { font-size: .72rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; }
+  .shell.folded .side-title, .shell.folded .side-body { display: none; }
+  .side-body { display: flex; flex-direction: column; margin-top: 6px; }
+  .side-list { list-style: none; padding: 6px 0 8px; border-top: 1px solid var(--line); }
+  .side-link { display: flex; align-items: center; width: 100%; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: .92rem; line-height: 1.25; text-align: left; text-decoration: none; cursor: pointer; }
+  .side-link:hover { background: var(--tint); color: var(--head); }
+  .side-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .side-link[aria-pressed="true"] { background: var(--tint); color: var(--head); font-weight: 600; }
+  /* The title stays frozen at the top while the page scrolls. The docked step panel starts under it. */
+  main h1 { position: sticky; top: 0; z-index: 5; margin: -14px 0 12px; padding: 14px 0 10px; background: var(--bg); }
+  @media (min-width: 1200px) {
+    .shell.folded .layout.open .panel { top: 58px; max-height: calc(100vh - 74px); }
+  }
+  .philosophy h2 { scroll-margin-top: 16px; }
+  @media (max-width: 900px) {
+    .shell, .shell.folded { grid-template-columns: minmax(0, 1fr); row-gap: 14px; }
+    .side { position: static; max-height: 40vh; }
+    .shell.folded .side-toggle { width: auto; padding: 0 14px; border-color: var(--line); }
+    .shell.folded .side-title { display: inline; }
+    .shell.folded .chev { transform: rotate(-90deg); }
+    .chev { transform: rotate(90deg); }
+  }
+  @media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
+
+  /* A selected section shows alone: the legend and the diagram are hidden. */
+  .shell.sec-view .legend, .shell.sec-view .layout { display: none; }
+  .shell.sec-view .philosophy { margin-top: 8px; }
+
+  /* Compact flow: the title, the legend and the whole diagram fit in one screen. */
+  .loop-up { display: none; }
+  @media (min-width: 901px) {
+    body { padding-block: 16px 8px; }
+    main h1 { font-size: clamp(1.2rem, 2vw, 1.5rem); margin: -10px 0 4px; padding: 10px 0 6px; }
+    .legend { margin-bottom: 10px; gap: 4px 20px; font-size: .82rem; }
+    .legend .icon { width: 1.1rem; height: 1.1rem; }
+    .flow { grid-template-rows: auto 12px auto 30px auto 30px auto 28px auto 42px auto 34px auto 12px auto; row-gap: 10px; }
+    .src { margin-top: 10px; padding-top: 8px; font-size: .76rem; }
+    .icon { width: 1.3rem; height: 1.3rem; }
+    .node { min-height: 0; padding: 8px 12px; gap: 3px; justify-content: flex-start; }
+    .node b { font-size: clamp(.9rem, 1.25cqw, 1.02rem); padding-right: 2.3rem; }
+    .node.duo b { padding-right: 3.6rem; }
+    .node.trio b { padding-right: 5.2rem; }
+    .node .note { margin-top: 0; font-size: .76rem; line-height: 1.25; }
+    .who { top: 8px; right: 10px; gap: 4px; }
+    .node.bar { padding: 7px 52px 7px 14px; gap: 2px 12px; }
+    .node.bar.duo { padding-right: 76px; }
+    .node.bar b { padding-right: 0; font-size: clamp(.95rem, 1.2vw, 1.05rem); }
+    .node.bar .desc { font-size: .82rem; line-height: 1.3; }
+    .arrow { font-size: 1.4rem; }
+    .arrow.route { font-size: 1rem; }
+    .tag { font-size: .62rem; }
+    .arrow .tag { padding: 1px 6px; font-size: .7rem; bottom: calc(100% + 4px); }
+    .arrow.down .tag { bottom: auto; }
+    .arrow.up .tag { bottom: auto; }
+    .bracket { margin: -7px; border-radius: 12px; }
+    .bracket.review { grid-area: 11 / 7 / 12 / 8; }
+    /* The way back, in two boxes: up to Tests (row 10), then from the middle of Review and repair (row 11). */
+    .loop { grid-area: 11 / 1 / 12 / 8; margin: 0; }
+    .loop::before { left: calc((100% - 252px) / 8); right: calc((100% - 252px) / 4 + 7px); top: -2px; bottom: 50%; border-radius: 0 0 0 22px; }
+    .loop::after { display: none; }
+    .loop .tag { left: 45%; bottom: calc(50% - 8px); }
+    .loop-up { display: block; grid-area: 10 / 1 / 11 / 2; align-self: stretch; position: relative; margin: 2px 0 -10px; pointer-events: none; z-index: 2; }
+    .loop-up::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; border-left: 2px solid var(--accent); }
+    .loop-up::after { content: ""; position: absolute; left: calc(50% - 5px); top: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 9px solid var(--accent); }
+    @container (max-width: 1000px) {
+      .node:not(.bar) { padding: 8px 12px; }
+    }
+  }
+  /* A short window: the whole diagram shrinks to keep it in one screen. */
+  @media (min-width: 901px) and (max-height: 890px) { .flow { zoom: .93; } }
+  @media (min-width: 901px) and (max-height: 840px) { .flow { zoom: .86; } }
+  @media (min-width: 901px) and (max-height: 790px) { .flow { zoom: .79; } }
+  @media (min-width: 901px) and (max-height: 740px) { .flow { zoom: .72; } }
+  @media (min-width: 901px) and (max-height: 690px) { .flow { zoom: .66; } }
+  @media (min-width: 901px) and (max-height: 640px) { .flow { zoom: .6; } }
+  @media (min-width: 901px) and (max-height: 590px) { .flow { zoom: .54; } }
+
+  /* Sections: a plain list, no cards. */
+  .principles { display: block; }
+  .principles > div { display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr); column-gap: 28px; padding: 12px 0; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
+  .principles > div:last-child { border-bottom: 1px solid var(--line); }
+  .principles dt { grid-column: 1; grid-row: 1 / span 3; margin: 0; }
+  .principles dd { grid-column: 2; max-width: 80ch; }
+  .principles dd.by { margin-top: 4px; }
+  @media (max-width: 700px) {
+    .principles > div { grid-template-columns: minmax(0, 1fr); }
+    .principles dt { grid-column: 1; grid-row: auto; margin-bottom: 2px; }
+    .principles dd { grid-column: 1; }
+  }
+
+  /* Top alignment: the title strip and the left panel start at the top edge of the page, and the
+     toggle and the title share one centre line. */
+  body { padding-top: 0; }
+  main h1 { display: flex; align-items: center; min-height: 52px; margin: 0 0 6px; padding: 0; }
+  .side { top: 0; max-height: 100vh; padding-top: 4px; border-top: 0; border-radius: 0 0 12px 12px; }
+  .shell.folded .side-toggle { margin-top: 4px; }
+  @media (min-width: 901px) {
+    body { padding-block: 0 8px; }
+    main h1 { margin: 0 0 6px; padding: 0; }
+  }
+  @media (min-width: 1200px) {
+    .shell.folded .layout.open .panel { top: 58px; max-height: calc(100vh - 74px); }
+  }
+  @media (max-width: 900px) {
+    .side { position: static; max-height: 40vh; border-top: 1px solid var(--line); border-radius: 12px; padding-top: 6px; }
+  }
+  main h1 { gap: 12px; }
+
+  /* The arrows between the cards: the style of the way-back line. */
+  .arrow .ar { display: block; position: relative; }
+  .arrow .ar::before, .arrow .ar::after { content: ""; position: absolute; }
+  /* Across: it fills the column between two cards, from edge to edge. */
+  .arrow.right, .arrow.left { justify-self: stretch; }
+  .arrow.right .ar, .arrow.left .ar { width: 100%; height: 12px; }
+  .arrow.right .ar::before, .arrow.left .ar::before { left: 0; right: 9px; top: 5px; height: 2px; background: currentColor; }
+  .arrow.right .ar::after, .arrow.left .ar::after { right: 0; top: 0; border-block: 6px solid transparent; border-left: 10px solid currentColor; }
+  .arrow.left .ar { transform: scaleX(-1); }
+  /* Down and up: they fill the row and the two gaps around it, from edge to edge. */
+  .flow > .arrow.down, .flow > .pair { align-self: stretch; margin-block: -10px; }
+  .pair > .arrow { align-self: stretch; }
+  .flow > .arrow.off { justify-self: end; margin-right: 26px; }
+  .arrow.down .ar, .arrow.up .ar { width: 12px; height: 100%; }
+  .arrow.down .ar::before, .arrow.up .ar::before { top: 0; bottom: 9px; left: 5px; width: 2px; background: currentColor; }
+  .arrow.down .ar::after, .arrow.up .ar::after { bottom: 0; left: 0; border-inline: 6px solid transparent; border-top: 10px solid currentColor; }
+  .arrow.up .ar { transform: scaleY(-1); }
+  /* A narrow window: one column, and each arrow points down. */
+  @media (max-width: 900px) {
+    .arrow.right, .arrow.left, .flow > .arrow.down, .flow > .arrow.off { justify-self: center; align-self: stretch; margin-block: -8px; margin-right: 0; transform: none; }
+    .arrow.right .ar, .arrow.left .ar { width: 12px; height: 28px; transform: none; }
+    .arrow.right .ar::before, .arrow.left .ar::before { left: 5px; right: auto; top: 0; bottom: 9px; width: 2px; height: auto; }
+    .arrow.right .ar::after, .arrow.left .ar::after { right: auto; top: auto; bottom: 0; left: 0; border: 0; border-inline: 6px solid transparent; border-top: 10px solid currentColor; }
+    .arrow.down .ar { height: 28px; }
+  }
+
+  /* Human boxes: the cards where the human acts are pale yellow. */
+  :root { --human: #fffbe9; --human-line: #ebe3b4; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --human: #28251a; --human-line: #4a4426; } }
+  :root[data-theme="dark"] { --human: #28251a; --human-line: #4a4426; }
+  .node.human { background: var(--human); border-color: var(--human-line); }
+  .node.human:hover, .node.human[aria-pressed="true"] { border-color: var(--accent); }
+  /* The unit switch: it sits at the right end of the legend row. A unit lights its own steps and dims the rest. */
+  :root { --on-accent: #ffffff; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --on-accent: #0d1520; } }
+  :root[data-theme="dark"] { --on-accent: #0d1520; }
+  .legend .units { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; }
+  .unit-btn { padding: 3px 13px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: .9em; line-height: 1.4; cursor: pointer; }
+  .unit-btn:hover { color: var(--head); background: var(--tint); }
+  .unit-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .unit-btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  @media (min-width: 901px) {
+    .legend .units { padding: 1px; }
+    .unit-btn { padding: 0 11px; line-height: 1.3; font-size: .95em; }
+  }
+  .node { transition: border-color .15s, box-shadow .15s, background-color .15s, opacity .15s; }
+  .flow > .arrow, .flow > .pair, .flow > .bracket, .flow > .loop, .flow > .loop-up { transition: opacity .15s; }
+  .flow.f-m > :not(.um), .flow.f-v > :not(.uv), .flow.f-r > :not(.ur) { opacity: .4; }
+  .flow.f-m > .node:hover, .flow.f-v > .node:hover, .flow.f-r > .node:hover, .flow > .node:focus-visible { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .node, .flow > * { transition: none; } }
+  .legend .human .icon { box-sizing: content-box; padding: 1px; background: var(--human); border: 1px solid var(--human-line); border-radius: 6px; }
+  /* The Sherpa mark. The line and two of the facets follow the theme. */
+  :root { --logo-line: #1b2768; --logo-p: #c4f4ff; --logo-w: #ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --logo-line: #e8f6ff; --logo-p: #3a6bc4; --logo-w: #27389a; }
+  }
+  :root[data-theme="dark"] { --logo-line: #e8f6ff; --logo-p: #3a6bc4; --logo-w: #27389a; }
+  .logo { display: block; flex: none; width: 56px; height: auto; }
+  .logo g { stroke: var(--logo-line); stroke-width: 3.2; stroke-linejoin: round; stroke-linecap: round; }
+  .logo .base { fill: none; }
+  .logo .g { fill: #5eb6e4; }
+  .logo .i { fill: #7fe7ff; }
+  .logo .p { fill: var(--logo-p); }
+  .logo .w { fill: var(--logo-w); }
+
+  /* The page has no framework: a hidden element stays hidden. */
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
-
+<div class="shell nav-open" id="shell">
+  <nav class="side" aria-label="Contents">
+    <button type="button" class="side-toggle" id="side-toggle" aria-expanded="true" aria-controls="side-body" aria-label="Fold the contents panel"><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span class="side-title">Contents</span></button>
+    <div class="side-body" id="side-body">
+      <ul class="side-list">
+        <li><button type="button" class="side-link" data-sec="workflow" aria-pressed="true">Workflow</button></li>
+          <li><button type="button" class="side-link" data-sec="aim" aria-pressed="false">Aim</button></li>
+          <li><button type="button" class="side-link" data-sec="prod" aria-pressed="false">Production-level: four parts</button></li>
+          <li><button type="button" class="side-link" data-sec="qual" aria-pressed="false">High-quality: four parts</button></li>
+          <li><button type="button" class="side-link" data-sec="ph" aria-pressed="false">Principles</button></li>
+          <li><button type="button" class="side-link" data-sec="unit" aria-pressed="false">Units and definition of done</button></li>
+          <li><button type="button" class="side-link" data-sec="why" aria-pressed="false">Four units: the reasons</button></li>
+          <li><button type="button" class="side-link" data-sec="def" aria-pressed="false">Definitions</button></li>
+          <li><button type="button" class="side-link" data-sec="scope" aria-pressed="false">Scope and trade-off</button></li>
+      </ul>
+    </div>
+  </nav>
 <main>
-  <h1>Sherpa SDD workflow</h1>
-  <p class="lead">The human says what to build. The AI builds it in six steps, and it runs the last three alone. A result counts only when a deterministic check confirms it.</p>
+  <h1><svg class="logo" viewBox="0 0 244 152" aria-hidden="true"><g><polygon class="g" points="10,120 40,82 56,94 56,120"/><polygon class="i" points="56,94 84,50 70,100"/><polygon class="p" points="56,94 70,100 92,120 56,120"/><polygon class="g" points="84,50 98,64 112,92 70,100"/><polygon class="i" points="70,100 112,92 92,120"/><polygon class="p" points="98,64 130,12 122,50 112,92"/><polygon class="g" points="130,12 160,54 146,70 122,50"/><polygon class="w" points="122,50 146,70 128,120 112,92"/><polygon class="i" points="112,92 128,120 92,120"/><polygon class="i" points="160,54 188,40 172,84 146,70"/><polygon class="g" points="146,70 172,84 166,120 128,120"/><polygon class="p" points="188,40 232,120 204,120 172,84"/><polygon class="w" points="172,84 204,120 166,120"/><path class="base" d="M2 120H242M30 131H88M100 131H214M64 142H132M144 142H184"/></g></svg>Sherpa SDD workflow</h1>
 
   <div class="legend" aria-label="Who does the step">
-    <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>Human decides and approves</span>
+    <span class="human"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>Human decides and approves</span>
     <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>AI writes and reviews</span>
     <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>Script or hook proves and enforces</span>
+    <div class="units" role="group" aria-label="Show the steps of one unit"><button type="button" class="unit-btn" title="A set of sessions that builds a few requirements, with their tests and code. Done: the fast checks pass." data-unit="milestone" aria-pressed="false">Milestone</button><button type="button" class="unit-btn" title="A set of milestones that builds one approved scope of the spec. Done: the full checks pass, run one time." data-unit="version" aria-pressed="false">Version</button><button type="button" class="unit-btn" title="A set of versions that the users get. Done: the real-world checks pass, and the human gives a go." data-unit="release" aria-pressed="false">Release</button><button type="button" class="unit-btn" title="Show every step." data-unit="all" aria-pressed="true">All</button></div>
   </div>
 
   <div class="layout" id="layout">
-    <div class="flow" role="group" aria-label="Project start, then the steps of each version before the run: Spec, Screens (only with a user interface), Spec approval, Design, Design approval, Plan and Start gate. /sherpa is the way into each step. Then the runner drives the run. For each milestone, in its own branch: a test session writes the tests, the runner checks and locks them, a build session writes the code, the runner runs the fast checks, a review session reviews the change, and a test session and a repair session take its findings. Repeated for the next milestone and for each fix milestone. After the last milestone of a version come the version checks, and a fix milestone from them goes back to the tests. After the run come the release checks, the run report with the human tests, and the release. Sherpa measures each run.">
+    <div class="flow" id="flow" role="group" aria-label="Project start, then the steps of each version before the run: Spec, Screens (only with a user interface), Spec approval, Design, Design approval, Plan and Start gate. /sherpa is the way into each step. Then the runner drives the run. For each milestone, in its own branch: a test session writes the tests, the runner checks and locks them, a build session writes the code, the runner runs the fast checks, a review session reviews the change, and a test session and a repair session take its findings. Repeated for the next milestone and for each fix milestone. After the last milestone of a version come the version checks, and a fix milestone from them goes back to the tests. After the run come the release checks, the run report with the human tests, and the release. Sherpa measures each run.">
 
-      <button type="button" class="node bar duo" data-step="sherpa" aria-pressed="false" aria-controls="panel" style="grid-area: sherpa">
+      <button type="button" class="node bar duo human" data-step="sherpa" aria-pressed="false" aria-controls="panel" style="grid-area: sherpa">
         <b>/sherpa</b>
         <span class="desc">The way in. It reads the state of the docs and what the human asks, names the next step, and starts the skill of that step.</span>
         <span class="who">
@@ -279,64 +482,64 @@
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
         </span>
       </button>
-      <div class="arrow route" style="grid-area: r1" aria-hidden="true">&darr;</div>
-      <div class="arrow route extra" style="grid-area: r2" aria-hidden="true">&darr;</div>
-      <div class="arrow route extra" style="grid-area: r3" aria-hidden="true">&darr;</div>
+      <div class="arrow route uv" style="grid-area: r1" aria-hidden="true">↓</div>
+      <div class="arrow route extra uv" style="grid-area: r2" aria-hidden="true">↓</div>
+      <div class="arrow route extra uv" style="grid-area: r3" aria-hidden="true">↓</div>
 
       <button type="button" class="node" data-step="start" aria-pressed="false" aria-controls="panel" style="grid-area: start">
         <b>Project start</b>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
-      <div class="arrow right" style="grid-area: a1" aria-hidden="true">&rarr;</div>
+      <div class="arrow right uv" style="grid-area: a1" aria-hidden="true"><span class="ar"></span></div>
 
-      <button type="button" class="node trio" data-step="spec" aria-pressed="false" aria-controls="panel" style="grid-area: spec">
+      <button type="button" class="node trio human uv" data-step="spec" aria-pressed="false" aria-controls="panel" style="grid-area: spec">
         <b>Spec</b>
-        <span class="note">Step 1 &middot; What must the software do?</span>
+        <span class="note">Step 1 · What must the software do?</span>
         <span class="who">
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
         </span>
       </button>
-      <div class="arrow right" style="grid-area: a2" aria-hidden="true">&rarr;<span class="tag">Draft</span></div>
+      <div class="arrow right uv" style="grid-area: a2" aria-hidden="true"><span class="ar"></span><span class="tag">Draft</span></div>
 
-      <button type="button" class="node" data-step="ui" aria-pressed="false" aria-controls="panel" style="grid-area: ui">
+      <button type="button" class="node uv" data-step="ui" aria-pressed="false" aria-controls="panel" style="grid-area: ui">
         <b>Screens</b>
         <span class="note">Only with a user interface</span>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
-      <div class="arrow right" style="grid-area: a3" aria-hidden="true">&rarr;</div>
+      <div class="arrow right uv" style="grid-area: a3" aria-hidden="true"><span class="ar"></span></div>
 
-      <button type="button" class="node" data-step="specok" aria-pressed="false" aria-controls="panel" style="grid-area: sok">
+      <button type="button" class="node human uv" data-step="specok" aria-pressed="false" aria-controls="panel" style="grid-area: sok">
         <b>Spec approval</b>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
       </button>
-      <div class="arrow down" style="grid-area: d1" aria-hidden="true">&darr;<span class="tag">Approved</span></div>
+      <div class="arrow down uv" style="grid-area: d1" aria-hidden="true"><span class="ar"></span><span class="tag">Approved</span></div>
 
-      <button type="button" class="node duo" data-step="design" aria-pressed="false" aria-controls="panel" style="grid-area: des">
+      <button type="button" class="node duo human uv" data-step="design" aria-pressed="false" aria-controls="panel" style="grid-area: des">
         <b>Design</b>
-        <span class="note">Step 2 &middot; How does the AI build it?</span>
+        <span class="note">Step 2 · How does the AI build it?</span>
         <span class="who">
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
         </span>
       </button>
-      <div class="arrow left" style="grid-area: a4" aria-hidden="true">&larr;</div>
+      <div class="arrow left uv" style="grid-area: a4" aria-hidden="true"><span class="ar"></span></div>
 
-      <button type="button" class="node" data-step="designok" aria-pressed="false" aria-controls="panel" style="grid-area: dok">
+      <button type="button" class="node human uv" data-step="designok" aria-pressed="false" aria-controls="panel" style="grid-area: dok">
         <b>Design approval</b>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
       </button>
-      <div class="arrow left" style="grid-area: a5" aria-hidden="true">&larr;<span class="tag">Approved</span></div>
+      <div class="arrow left uv" style="grid-area: a5" aria-hidden="true"><span class="ar"></span><span class="tag">Approved</span></div>
 
-      <button type="button" class="node" data-step="plan" aria-pressed="false" aria-controls="panel" style="grid-area: plan">
+      <button type="button" class="node uv" data-step="plan" aria-pressed="false" aria-controls="panel" style="grid-area: plan">
         <b>Plan</b>
-        <span class="note">Step 3 &middot; In which order?</span>
+        <span class="note">Step 3 · In which order?</span>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
-      <div class="arrow left" style="grid-area: a6" aria-hidden="true">&larr;</div>
+      <div class="arrow left uv" style="grid-area: a6" aria-hidden="true"><span class="ar"></span></div>
 
-      <button type="button" class="node trio" data-step="gate" aria-pressed="false" aria-controls="panel" style="grid-area: gate">
+      <button type="button" class="node trio human" data-step="gate" aria-pressed="false" aria-controls="panel" style="grid-area: gate">
         <b>Start gate</b>
         <span class="who">
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
@@ -344,62 +547,62 @@
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
         </span>
       </button>
-      <div class="arrow down after" style="grid-area: d2" aria-hidden="true">&darr;<span class="tag">Human starts the run</span></div>
+      <div class="arrow down after" style="grid-area: d2" aria-hidden="true"><span class="ar"></span><span class="tag">Human starts the run</span></div>
 
       <button type="button" class="node bar plain" data-step="runner" aria-pressed="false" aria-controls="panel" style="grid-area: runner">
         <b>Runner</b>
         <span class="desc">The script that drives the run. It starts each session, runs each check itself, and reads the exit code. No session checks its own work.</span>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
       </button>
-      <div class="arrow route" style="grid-area: q1" aria-hidden="true">&darr;</div>
-      <div class="arrow route extra" style="grid-area: q2" aria-hidden="true">&darr;</div>
-      <div class="arrow route extra" style="grid-area: q3" aria-hidden="true">&darr;</div>
-      <div class="arrow route extra" style="grid-area: q4" aria-hidden="true">&darr;</div>
+      <div class="arrow route um" style="grid-area: q1" aria-hidden="true">↓</div>
+      <div class="arrow route extra um" style="grid-area: q2" aria-hidden="true">↓</div>
+      <div class="arrow route extra um" style="grid-area: q3" aria-hidden="true">↓</div>
+      <div class="arrow route extra um" style="grid-area: q4" aria-hidden="true">↓</div>
 
-      <button type="button" class="node" data-step="tests" aria-pressed="false" aria-controls="panel" style="grid-area: tests">
+      <button type="button" class="node um" data-step="tests" aria-pressed="false" aria-controls="panel" style="grid-area: tests">
         <b>Tests</b>
-        <span class="note">Step 4 &middot; What shows that the code is right?</span>
+        <span class="note">Step 4 · What shows that the code is right?</span>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
-      <div class="arrow right" style="grid-area: a7" aria-hidden="true">&rarr;</div>
+      <div class="arrow right um" style="grid-area: a7" aria-hidden="true"><span class="ar"></span></div>
 
-      <button type="button" class="node" data-step="testcheck" aria-pressed="false" aria-controls="panel" style="grid-area: tchk">
+      <button type="button" class="node um" data-step="testcheck" aria-pressed="false" aria-controls="panel" style="grid-area: tchk">
         <b>Test check and lock</b>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
       </button>
-      <div class="arrow right" style="grid-area: a8" aria-hidden="true">&rarr;<span class="tag">Fail first</span></div>
+      <div class="arrow right um" style="grid-area: a8" aria-hidden="true"><span class="ar"></span><span class="tag">Fail first</span></div>
 
-      <button type="button" class="node duo" data-step="build" aria-pressed="false" aria-controls="panel" style="grid-area: build">
+      <button type="button" class="node duo um" data-step="build" aria-pressed="false" aria-controls="panel" style="grid-area: build">
         <b>Build</b>
-        <span class="note">Step 5 &middot; Which code passes the tests?</span>
+        <span class="note">Step 5 · Which code passes the tests?</span>
         <span class="who">
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
         </span>
       </button>
-      <div class="arrow right" style="grid-area: a9" aria-hidden="true">&rarr;</div>
+      <div class="arrow right um" style="grid-area: a9" aria-hidden="true"><span class="ar"></span></div>
 
-      <button type="button" class="node" data-step="fast" aria-pressed="false" aria-controls="panel" style="grid-area: fast">
+      <button type="button" class="node um" data-step="fast" aria-pressed="false" aria-controls="panel" style="grid-area: fast">
         <b>Fast checks</b>
         <span class="note">After the build, and before each commit</span>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
       </button>
-      <div class="arrow down" style="grid-area: d3" aria-hidden="true">&darr;<span class="tag">Pass</span></div>
+      <div class="arrow down off um" style="grid-area: d3" aria-hidden="true"><span class="ar"></span><span class="tag">Pass</span></div>
 
-      <button type="button" class="node duo" data-step="review" aria-pressed="false" aria-controls="panel" style="grid-area: review">
+      <button type="button" class="node duo um" data-step="review" aria-pressed="false" aria-controls="panel" style="grid-area: review">
         <b>Review and repair</b>
-        <span class="note">Step 6 &middot; What did the tests miss?</span>
+        <span class="note">Step 6 · What did the tests miss?</span>
         <span class="who">
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
         </span>
       </button>
-      <div class="pair" style="grid-area: d4" aria-hidden="true">
-        <span class="arrow down">&darr;<span class="tag">Last milestone</span></span>
-        <span class="arrow up">&uarr;<span class="tag">Fix milestone</span></span>
+      <div class="pair um uv" style="grid-area: d4" aria-hidden="true">
+        <span class="arrow down"><span class="ar"></span><span class="tag">Last milestone</span></span>
+        <span class="arrow up"><span class="ar"></span><span class="tag">Fix milestone</span></span>
       </div>
 
-      <button type="button" class="node duo" data-step="version" aria-pressed="false" aria-controls="panel" style="grid-area: ver">
+      <button type="button" class="node duo uv" data-step="version" aria-pressed="false" aria-controls="panel" style="grid-area: ver">
         <b>Version checks</b>
         <span class="note">Full checks, mutation tests, security scan, hidden scenarios</span>
         <span class="who">
@@ -407,9 +610,9 @@
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
         </span>
       </button>
-      <div class="arrow left" style="grid-area: a10" aria-hidden="true">&larr;<span class="tag">Run ends</span></div>
+      <div class="arrow left uv ur" style="grid-area: a10" aria-hidden="true"><span class="ar"></span><span class="tag">Run ends</span></div>
 
-      <button type="button" class="node duo" data-step="prerelease" aria-pressed="false" aria-controls="panel" style="grid-area: rchk">
+      <button type="button" class="node duo ur" data-step="prerelease" aria-pressed="false" aria-controls="panel" style="grid-area: rchk">
         <b>Release checks</b>
         <span class="note">A fault becomes a fix milestone</span>
         <span class="who">
@@ -417,9 +620,9 @@
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
         </span>
       </button>
-      <div class="arrow left" style="grid-area: a11" aria-hidden="true">&larr;</div>
+      <div class="arrow left ur" style="grid-area: a11" aria-hidden="true"><span class="ar"></span></div>
 
-      <button type="button" class="node trio" data-step="report" aria-pressed="false" aria-controls="panel" style="grid-area: report">
+      <button type="button" class="node trio human" data-step="report" aria-pressed="false" aria-controls="panel" style="grid-area: report">
         <b>Run report</b>
         <span class="note">The human answers and tests one time</span>
         <span class="who">
@@ -428,19 +631,19 @@
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
         </span>
       </button>
-      <div class="arrow left" style="grid-area: a12" aria-hidden="true">&larr;<span class="tag">Human starts</span></div>
+      <div class="arrow left ur" style="grid-area: a12" aria-hidden="true"><span class="ar"></span><span class="tag">Human starts</span></div>
 
-      <button type="button" class="node duo" data-step="release" aria-pressed="false" aria-controls="panel" style="grid-area: release">
+      <button type="button" class="node duo human ur" data-step="release" aria-pressed="false" aria-controls="panel" style="grid-area: release">
         <b>Release</b>
         <span class="who">
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
           <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
         </span>
       </button>
-      <div class="arrow route" style="grid-area: m1" aria-hidden="true">&darr;</div>
-      <div class="arrow route extra" style="grid-area: m2" aria-hidden="true">&darr;</div>
-      <div class="arrow route extra" style="grid-area: m3" aria-hidden="true">&darr;</div>
-      <div class="arrow route extra" style="grid-area: m4" aria-hidden="true">&darr;</div>
+      <div class="arrow route ur" style="grid-area: m1" aria-hidden="true">↓</div>
+      <div class="arrow route extra" style="grid-area: m2" aria-hidden="true">↓</div>
+      <div class="arrow route extra ur" style="grid-area: m3" aria-hidden="true">↓</div>
+      <div class="arrow route extra uv" style="grid-area: m4" aria-hidden="true">↓</div>
 
       <button type="button" class="node bar plain" data-step="measure" aria-pressed="false" aria-controls="panel" style="grid-area: measure">
         <b>Measures</b>
@@ -448,10 +651,11 @@
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
       </button>
 
-      <div class="bracket test" aria-hidden="true"><span class="tag">Test session</span></div>
-      <div class="bracket build" aria-hidden="true"><span class="tag">Build session</span></div>
-      <div class="bracket review" aria-hidden="true"><span class="tag">Review and repair sessions</span></div>
-      <div class="loop" aria-hidden="true"><span class="tag">Next milestone or fix milestone &middot; its own branch and new sessions</span></div>
+      <div class="bracket test um" aria-hidden="true"><span class="tag">Test session</span></div>
+      <div class="bracket build um" aria-hidden="true"><span class="tag">Build session</span></div>
+      <div class="bracket review um" aria-hidden="true"><span class="tag">Review and repair sessions</span></div>
+      <div class="loop um" aria-hidden="true"><span class="tag">Next milestone or fix milestone · its own branch and new sessions</span></div>
+      <div class="loop-up um" aria-hidden="true"></div>
     </div>
 
     <aside class="panel" id="panel" aria-label="Step details" hidden>
@@ -464,13 +668,13 @@
           <button type="button" class="close" id="p-close" aria-label="Close details">&times;</button>
         </header>
         <div class="actors" id="p-actors"></div>
-        <div id="p-body"></div>
+        <div class="p-body" id="p-body"></div>
       </div>
     </aside>
     <div class="backdrop" id="backdrop" aria-hidden="true"></div>
   </div>
 
-  <section class="philosophy" aria-labelledby="aim-title">
+  <section id="sec-aim" hidden class="philosophy" aria-labelledby="aim-title">
     <h2 id="aim-title">Aim</h2>
     <dl class="principles">
       <div><dt>Zero lines of code</dt><dd>The developer writes zero lines of code. The human gives the intent in natural language: answers, decisions and approvals.</dd><dd class="by">Design choices: points 1, 3, 7, 9, 11, 15, 20, 41</dd></div>
@@ -479,7 +683,7 @@
     </dl>
   </section>
 
-  <section class="philosophy" aria-labelledby="prod-title">
+  <section id="sec-prod" hidden class="philosophy" aria-labelledby="prod-title">
     <h2 id="prod-title">Production-level: four parts</h2>
     <dl class="principles">
       <div><dt>Dependence</dt><dd>A failure costs somebody other than the author. The cost is money, time, data or trust.</dd><dd class="by">The spec step asks who depends on the software, and what a failure costs (points 5 and 6).</dd></div>
@@ -489,7 +693,7 @@
     </dl>
   </section>
 
-  <section class="philosophy" aria-labelledby="qual-title">
+  <section id="sec-qual" hidden class="philosophy" aria-labelledby="qual-title">
     <h2 id="qual-title">High-quality: four parts</h2>
     <p>Quality has two sides. A user meets the behavior. The spec states it, also for speed, security and reliability, and "correct" covers it. No user meets the structure of the code and its tests. The structure sets the cost of each later change, and "readable", "tested" and "maintainable" cover it.</p>
     <dl class="principles">
@@ -500,7 +704,7 @@
     </dl>
   </section>
 
-  <section class="philosophy" aria-labelledby="ph-title">
+  <section id="sec-ph" hidden class="philosophy" aria-labelledby="ph-title">
     <h2 id="ph-title">Principles</h2>
     <dl class="principles">
       <div><dt>1. Intent</dt><dd>The human owns the intent: what to build and when to release it. The AI writes the spec from that intent. A spec, or a change to it, counts only after the human approves it.</dd><dd class="by">Design choices: points 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 18, 26, 29, 33, 34, 43</dd></div>
@@ -514,7 +718,7 @@
     </dl>
   </section>
 
-  <section class="philosophy" aria-labelledby="unit-title">
+  <section id="sec-unit" hidden class="philosophy" aria-labelledby="unit-title">
     <h2 id="unit-title">Units and definition of done</h2>
     <p>A release has several versions, a version has several milestones and review sessions, and a milestone has several sessions. The checks become deeper with each unit.</p>
     <dl class="principles">
@@ -525,7 +729,7 @@
     </dl>
   </section>
 
-  <section class="philosophy" aria-labelledby="why-title">
+  <section id="sec-why" hidden class="philosophy" aria-labelledby="why-title">
     <h2 id="why-title">Four units: the reasons</h2>
     <dl class="principles">
       <div><dt>Independence</dt><dd>A milestone has separate sessions, so no session checks its own work.</dd></div>
@@ -535,7 +739,7 @@
     </dl>
   </section>
 
-  <section class="philosophy" aria-labelledby="def-title">
+  <section id="sec-def" hidden class="philosophy" aria-labelledby="def-title">
     <h2 id="def-title">Definitions</h2>
     <dl class="principles">
       <div><dt>Check</dt><dd>A check examines a result.</dd></div>
@@ -551,7 +755,7 @@
     </dl>
   </section>
 
-  <section class="philosophy" aria-labelledby="scope-title">
+  <section id="sec-scope" hidden class="philosophy" aria-labelledby="scope-title">
     <h2 id="scope-title">Scope and trade-off</h2>
     <dl class="principles">
       <div><dt>Scope</dt><dd>Sherpa is for Claude Code only. It uses the features of Claude Code: skills, rules files, permissions, hooks and headless sessions. It does not support a different AI coding assistant, and nobody adds that support unless the developer asks. The one exception today is the test session: the setting <code>test_writer</code> can name a different assistant. The method (spec, design, plan, checks) stays free of Claude-specific words where that costs nothing.</dd></div>
@@ -559,8 +763,9 @@
     </dl>
   </section>
 
-  <p class="src">This page shows the target workflow. The rules are in <code>docs/principles.md</code> and <code>docs/design-choices.md</code>, and a point number on this page is a point of <code>design-choices.md</code>. If the page and the documents disagree, the documents are right. The page of the older workflow is <code>skills/project-init/assets/docs/workflow.html</code>.</p>
+  <p class="src">This page shows the target workflow. The rules are in <code>docs/principles.md</code> and <code>docs/design-choices.md</code>, and a point number on this page is a point of <code>design-choices.md</code>. If the page and the documents disagree, the documents are right.</p>
 </main>
+</div>
 
 <script>
 (function () {
@@ -1581,16 +1786,25 @@
     }
   };
 
+  // The state of the page: the open step, the selected section, the contents panel and the unit.
+  var UNIT_CLASS = { milestone: 'f-m', version: 'f-v', release: 'f-r', all: '' };
+  var shell = document.getElementById('shell');
   var layout = document.getElementById('layout');
+  var flow = document.getElementById('flow');
   var panel = document.getElementById('panel');
   var title = document.getElementById('p-title');
   var eyebrow = document.getElementById('p-eyebrow');
   var actors = document.getElementById('p-actors');
   var body = document.getElementById('p-body');
+  var toggle = document.getElementById('side-toggle');
   var nodes = Array.prototype.slice.call(document.querySelectorAll('.node'));
-  var current = null;
+  var links = Array.prototype.slice.call(document.querySelectorAll('.side-link'));
+  var sections = Array.prototype.slice.call(document.querySelectorAll('.philosophy'));
+  var unitButtons = Array.prototype.slice.call(document.querySelectorAll('.unit-btn'));
+  var state = { step: null, section: null, navOpen: true, unit: 'all' };
+  var shown = null;
 
-  function render(id) {
+  function fill(id) {
     var s = STEPS[id];
     eyebrow.textContent = s.eyebrow;
     title.textContent = s.title;
@@ -1603,32 +1817,54 @@
     }).join('');
   }
 
-  function open(id) {
-    current = id;
-    render(id);
-    panel.hidden = false;
-    layout.classList.add('open');
-    nodes.forEach(function (n) { n.setAttribute('aria-pressed', n.dataset.step === id ? 'true' : 'false'); });
-    panel.scrollTop = 0;
+  function sync() {
+    shell.className = 'shell ' + (state.navOpen ? 'nav-open' : 'folded') + (state.section ? ' sec-view' : '');
+    toggle.setAttribute('aria-expanded', state.navOpen ? 'true' : 'false');
+    toggle.setAttribute('aria-label', state.navOpen ? 'Fold the contents panel' : 'Open the contents panel');
+    links.forEach(function (l) {
+      l.setAttribute('aria-pressed', (l.dataset.sec === 'workflow' ? state.section === null : l.dataset.sec === state.section) ? 'true' : 'false');
+    });
+    sections.forEach(function (s) { s.hidden = s.id !== 'sec-' + state.section; });
+    unitButtons.forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.unit === state.unit ? 'true' : 'false'); });
+    flow.className = ('flow ' + UNIT_CLASS[state.unit]).trim();
+    nodes.forEach(function (n) { n.setAttribute('aria-pressed', n.dataset.step === state.step ? 'true' : 'false'); });
+    layout.classList.toggle('open', state.step !== null);
+    panel.hidden = state.step === null;
+    if (state.step !== shown) {
+      shown = state.step;
+      if (shown) { fill(shown); panel.scrollTop = 0; }
+    }
+  }
+
+  function setState(change) {
+    Object.keys(change).forEach(function (k) { state[k] = change[k]; });
+    sync();
   }
 
   function close(returnFocus) {
-    var node = nodes.find(function (n) { return n.dataset.step === current; });
-    current = null;
-    panel.hidden = true;
-    layout.classList.remove('open');
-    nodes.forEach(function (n) { n.setAttribute('aria-pressed', 'false'); });
+    var node = nodes.find(function (n) { return n.dataset.step === state.step; });
+    setState({ step: null });
     if (returnFocus && node) node.focus();
   }
 
   nodes.forEach(function (n) {
     n.addEventListener('click', function () {
-      if (current === n.dataset.step) close(false); else open(n.dataset.step);
+      setState({ step: state.step === n.dataset.step ? null : n.dataset.step });
     });
   });
+  links.forEach(function (l) {
+    l.addEventListener('click', function () {
+      setState({ section: l.dataset.sec === 'workflow' ? null : l.dataset.sec, step: null });
+    });
+  });
+  unitButtons.forEach(function (b) {
+    b.addEventListener('click', function () { setState({ unit: b.dataset.unit }); });
+  });
+  toggle.addEventListener('click', function () { setState({ navOpen: !state.navOpen }); });
   document.getElementById('p-close').addEventListener('click', function () { close(true); });
   document.getElementById('backdrop').addEventListener('click', function () { close(false); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && current) close(true); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && state.step) close(true); });
+  sync();
 })();
 </script>
 

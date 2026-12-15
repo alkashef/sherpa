@@ -227,6 +227,28 @@ GO = "M6 3.5L10.5 8 6 12.5"
 MISSES = "M8 3.5v5.5M8 12.2v.3"
 NO_TARGET = "M4 8h8"
 PRINCIPLES_LIST = re.compile(r"<dl class=[\"']principles[\"']>(.*?)</dl>", re.DOTALL)
+
+# The mark of Sherpa: a faceted mountain. Each facet is a class (g, i, p or w) and its points.
+LOGO_FACETS = (
+    ("g", "10,120 40,82 56,94 56,120"),
+    ("i", "56,94 84,50 70,100"),
+    ("p", "56,94 70,100 92,120 56,120"),
+    ("g", "84,50 98,64 112,92 70,100"),
+    ("i", "70,100 112,92 92,120"),
+    ("p", "98,64 130,12 122,50 112,92"),
+    ("g", "130,12 160,54 146,70 122,50"),
+    ("w", "122,50 146,70 128,120 112,92"),
+    ("i", "112,92 128,120 92,120"),
+    ("i", "160,54 188,40 172,84 146,70"),
+    ("g", "146,70 172,84 166,120 128,120"),
+    ("p", "188,40 232,120 204,120 172,84"),
+    ("w", "172,84 204,120 166,120"),
+)
+LOGO = (
+    "<svg class='logo' viewBox='0 0 244 152' aria-hidden='true'><g>"
+    + "".join(f"<polygon class='{kind}' points='{points}'/>" for kind, points in LOGO_FACETS)
+    + "<path class='base' d='M2 120H242M30 131H88M100 131H214M64 142H132M144 142H184'/></g></svg>"
+)
 PRINCIPLE = re.compile(r"<dt>(.*?)</dt>\s*<dd>(.*?)</dd>", re.DOTALL)
 OUTSIDE = "Not in the design"  # the group of a file of src/ that no module of the table holds
 
@@ -2000,7 +2022,7 @@ def panel(version: Version, stages: list[Stage], current: str, releases: int) ->
     )
     return (
         "<aside id='panel' aria-label='Stages'><div class='bar'><div>"
-        "<span class='label'>Sherpa Dashboard</span>"
+        f"<span class='brand'>{LOGO}<span class='label'>Sherpa Dashboard</span></span>"
         f"<h1>{escape(ROOT.name)}</h1>"
         f"<span class='read'>Read at {time.strftime('%Y-%m-%d %H:%M:%S')}</span></div>"
         "<button type='button' class='fold' data-fold='panel' title='Fold the panel' "
@@ -2100,6 +2122,16 @@ svg { flex: none; }
 .stage.shown, .link.shown, .part-link.shown { background: #fff; color: #0f1115;
   border-color: #e5e7eb; font-weight: 600; box-shadow: 0 1px 3px rgba(16, 24, 40, 0.08); }
 .stage.current.shown { color: #3730a3; }
+.stage:has(.person) { background: #fffbe9; border-color: #ebe3b4; }
+.stage:has(.person).shown { border-color: #d9cc85; }
+.brand { display: flex; align-items: center; gap: 8px; }
+.logo { width: 44px; height: auto; }
+.logo g { stroke: #1b2768; stroke-width: 3.2; stroke-linejoin: round; stroke-linecap: round; }
+.logo .base { fill: none; }
+.logo .g { fill: #5eb6e4; }
+.logo .i { fill: #7fe7ff; }
+.logo .p { fill: #c4f4ff; }
+.logo .w { fill: #fff; }
 .mark { width: 18px; height: 18px; flex: none; display: flex; align-items: center;
   justify-content: center; }
 .done .mark { border-radius: 50%; background: #dcfce7; color: #15803d; }
