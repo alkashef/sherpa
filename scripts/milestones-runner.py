@@ -14,6 +14,8 @@ that one, and never this one. The copy differs only in these parts:
 - The prompts name no skill of a project, because this repository has none.
 - The usage limit of the account is an outage: the runner waits until the limit ends, up to six
   hours, and the wait is not a retry.
+- A test that a rebuild or repair session calls wrong goes one time to a test session, as for a
+  build session, and only then blocks the milestone.
 - One session may run 180 minutes, not 90: the suite of sherpa takes about five minutes.
 
 The text below is that of the original. Where it says src/, read skills/.
@@ -4621,44 +4623,73 @@ def run_sessions(session: Session, running: Running, entry: str) -> tuple[Claude
     run, verdict = run_claude_session(session, running, build_job(session, running), build_resumes)
     running.decisions += len(decision_lines(run.lines))
     if verdict.outcome == OUTCOME_BLOCKED and fault_lines(running.blocking):
-        return repair_test_faults(session, running, run, verdict)
+        again = partial(build_again, session, running)
+        return repair_test_faults(session, running, (run, verdict), again)
     return run, verdict
 
 
+def keep_tests(session: Session, running: Running) -> None:
+    """Save the hashes of the tests that a test session changed, for the checks that follow."""
+    running.saved = SavedTests(running.block, snapshot_tests(session.paths.root))
+    save_tests(session.paths.tests_file(running.row.id), running.saved)
+
+
 def repair_test_faults(
-    session: Session, running: Running, build: ClaudeRun, blocked: Verdict
+    session: Session,
+    running: Running,
+    blocked: tuple[ClaudeRun, Verdict],
+    again: Callable[[], tuple[ClaudeRun, Verdict]],
 ) -> tuple[ClaudeRun, Verdict]:
-    """Give the test faults of a build session to a test session, then build again (RUN-21).
+    """Give the test faults of a session to a test session, then run `again` (RUN-21).
 
     The test session does not see the code. When it changes no test (it disagrees), or the
-    second build finds a test fault again, the milestone is blocked by the TESTFAULT lines, and
-    the user decides. A milestone gets one such test session in a run.
+    second session finds a test fault again, the milestone is blocked by the lines of the faults,
+    and the user decides. A milestone gets one such test session before its review, and one after
+    it. Before the build commit, the changed tests are compared with the base branch.
     """
-    root, row, faults = session.paths.root, running.row, running.blocking
+    root, faults = session.paths.root, running.blocking
     if running.test_faults_sent:
-        return build, blocked
+        return blocked
     running.test_faults_sent = True
     before = snapshot_tests(root)
-    prompt = partial(faults_prompt, row, faults)
-    task = WriterTask(SESSION_TEST_FAULT, prompt, session.base, blocks=False)
+    lines = [line.replace("BLOCKED:", "TESTFAULT:", 1) for line in faults]
+    prompt = partial(faults_prompt, running.row, lines)
+    reference = session.base if fault_lines(faults) else "HEAD"
+    task = WriterTask(SESSION_TEST_FAULT, prompt, reference, blocks=False)
     run, verdict = run_attempts(session, running, partial(writer_try, session, running, task))
     if verdict.outcome != OUTCOME_DONE:
         return run, verdict
     if snapshot_tests(root) == before:
         running.blocking = faults
-        return run, blocked
-    return build_after_faults(session, running)
-
-
-def build_after_faults(session: Session, running: Running) -> tuple[ClaudeRun, Verdict]:
-    """Save the tests that the test session changed, then run the build session again."""
-    root, row = session.paths.root, running.row
+        return run, blocked[1]
     running.blocking = []
-    running.saved = SavedTests(running.block, snapshot_tests(root))
-    save_tests(session.paths.tests_file(row.id), running.saved)
+    keep_tests(session, running)
+    return again()
+
+
+def build_again(session: Session, running: Running) -> tuple[ClaudeRun, Verdict]:
+    """Run the build session again, after a test session changed the tests that it called wrong."""
     run, verdict = run_claude_session(session, running, build_job(session, running), True)
     running.decisions += len(decision_lines(run.lines))
     return run, verdict
+
+
+def repair_again(session: Session, running: Running, job: Job) -> tuple[ClaudeRun, Verdict]:
+    """Make the changed tests pass and commit them, then go on with the findings of a repair."""
+    rebuild = rebuild_job(session, running)
+    run, verdict = run_claude_session(session, running, rebuild, True)
+    if job.kind == SESSION_REBUILD or verdict.outcome != OUTCOME_DONE:
+        return run, verdict
+    return run_claude_session(session, running, job, True)
+
+
+def run_repair(session: Session, running: Running, job: Job) -> tuple[ClaudeRun, Verdict]:
+    """Run a rebuild or repair session; a test that it calls wrong goes to a test session."""
+    run, verdict = run_claude_session(session, running, job)
+    if verdict.outcome != OUTCOME_BLOCKED:
+        return run, verdict
+    again = partial(repair_again, session, running, job)
+    return repair_test_faults(session, running, (run, verdict), again)
 
 
 def tests_before_build(
@@ -4680,13 +4711,12 @@ def retest(session: Session, running: Running) -> tuple[ClaudeRun, Verdict]:
     decision and changes a test only when the decision says so. Then the runner saves the new
     hashes of tests/.
     """
-    root, row = session.paths.root, running.row
+    row = running.row
     prompt = partial(retest_prompt, row, approval_entry(session, row))
     task = WriterTask(SESSION_RETEST, prompt, session.base, blocks=False)
     run, verdict = run_attempts(session, running, partial(writer_try, session, running, task))
     if verdict.outcome == OUTCOME_DONE:
-        running.saved = SavedTests(running.block, snapshot_tests(root))
-        save_tests(session.paths.tests_file(row.id), running.saved)
+        keep_tests(session, running)
     return run, verdict
 
 
@@ -4733,9 +4763,8 @@ def repair_tests(
     running.decisions += len(decision_lines(run.lines))
     if verdict.outcome != OUTCOME_DONE or not changed_test_files(root, "HEAD"):
         return run, verdict
-    running.saved = SavedTests(running.block, snapshot_tests(root))
-    save_tests(session.paths.tests_file(row.id), running.saved)
-    return run_claude_session(session, running, rebuild_job(session, running))
+    keep_tests(session, running)
+    return run_repair(session, running, rebuild_job(session, running))
 
 
 def repair_findings(
@@ -4748,8 +4777,7 @@ def repair_findings(
     if test_findings:
         run, verdict = repair_tests(session, running, test_findings)
     if verdict.outcome == OUTCOME_DONE and code_findings:
-        job = repair_job(session, running, code_findings)
-        run, verdict = run_claude_session(session, running, job)
+        run, verdict = run_repair(session, running, repair_job(session, running, code_findings))
     return run, verdict
 
 
@@ -4765,6 +4793,7 @@ def review_milestone(session: Session, running: Running) -> tuple[ClaudeRun, Ver
         The run of the last session, and its verdict: done, failed, or blocked.
     """
     running.steps.enter(STEP_REVIEW)
+    running.test_faults_sent = False
     if running.approved:
         return review_approved(session, running)
     run, verdict = run_review(session, running, SESSION_REVIEW)

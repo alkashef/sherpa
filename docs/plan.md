@@ -10,10 +10,12 @@ Run it on the branch `rebuild`, in a terminal:
 
 ```bash
 conda activate sherpa
-python scripts/milestones-runner.py --end 16
+python scripts/milestones-runner.py --end 17
 python scripts/milestones-runner.py
 ```
 
+- M1 is small on purpose. It is the first proof that the runner can take a milestone to its merge
+  and its push. If a fault of the runner stops M1, repair the runner before the next run.
 - The first call ends with a human test: a real run of the new workflow. The second call builds the
   rest.
 - Do not edit the repository during a run.
@@ -21,55 +23,65 @@ python scripts/milestones-runner.py
 - A `blocked` milestone has a question in its block. `workflow.md` says how to answer it.
 - You can change a model or an effort in the table before a run.
 
-**Next milestone number: M26**
+**Next milestone number: M27**
 
 ## Milestones at a glance
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M1** Shared modules | One parser of the documents, one log of the run, and the old runner leaves | opus | high | no | open |
-| **M2** Small dashboard | The parts of the dashboard that no requirement asks for leave | sonnet | high | no | open |
-| **M3** Tools table and reports | The scripts read each command from the design, and JUnit XML and LCOV | sonnet | high | no | open |
-| **M4** Checks with no language | `check.py` runs the Tools table, each check one time for the same files | opus | high | no | open |
-| **M5** Installer with no language | A new project has no file for a language and no conda environment | opus | high | no | open |
-| **M6** Spec step | The launch checklist, and a script that refuses a spec with a gap | sonnet | high | no | open |
-| **M7** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | open |
-| **M8** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | open |
-| **M9** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
-| **M10** Guard | A session cannot keep a change outside its role | opus | high | no | open |
-| **M11** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
-| **M12** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
-| **M13** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
-| **M14** Mutants and new tests | No test counts without a valid failure | opus | high | no | open |
-| **M15** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
-| **M16** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
-| **M17** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
-| **M18** Clean machine, update and live checks | The proofs that need another machine, an old release or a real service | opus | high | no | open |
-| **M19** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | open |
-| **M20** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
-| **M21** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
-| **M22** Run report | One page has all that needs the human | sonnet | high | no | open |
-| **M23** Release | The release refuses a package with no proof | opus | high | no | open |
-| **M24** Measures and causes | Each measure of point 41 has a value | sonnet | high | no | open |
-| **M25** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
+| **M1** Log of a run | One module adds a record to the log and reads the log | sonnet | high | no | open |
+| **M2** Shared modules | One parser of the documents, one way to run a command, and the old runner leaves | opus | high | no | open |
+| **M3** Small dashboard | The parts of the dashboard that no requirement asks for leave | sonnet | high | no | open |
+| **M4** Tools table and reports | The scripts read each command from the design, and JUnit XML and LCOV | sonnet | high | no | open |
+| **M5** Checks with no language | `check.py` runs the Tools table, each check one time for the same files | opus | high | no | open |
+| **M6** Installer with no language | A new project has no file for a language and no conda environment | opus | high | no | open |
+| **M7** Spec step | The launch checklist, and a script that refuses a spec with a gap | sonnet | high | no | open |
+| **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | open |
+| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | open |
+| **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
+| **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
+| **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
+| **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
+| **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
+| **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | open |
+| **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
+| **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
+| **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
+| **M19** Clean machine, update and live checks | The proofs that need another machine, an old release or a real service | opus | high | no | open |
+| **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | open |
+| **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
+| **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
+| **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
+| **M24** Release | The release refuses a package with no proof | opus | high | no | open |
+| **M25** Measures and causes | Each measure of point 41 has a value | sonnet | high | no | open |
+| **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
 
-### M1 — Shared modules
+### M1 — Log of a run
 
-- **Refs:** INIT-001, DOC-001, LOG-001, CMD-001; DEC-007
-- **Owner:** `S/sherpa/documents.py`, `S/sherpa/records.py`, `S/sherpa/commands.py` and
-  `P/build_instance.py`
-- **Tests first:** in `tests/test_documents.py`, `tests/test_records.py`, `tests/test_commands.py`
-  and `tests/test_build_instance.py`
+- **Refs:** LOG-001; DEC-007
+- **Owner:** `S/sherpa/records.py`
+- **Tests first:** in `tests/test_records.py`
+  - `test_log_001_records_from_two_threads_keep_each_line`: 2 threads with 200 lines each give 400
+    lines.
+  - `test_log_001_broken_last_line_is_skipped`: a crash in the middle of a write does not break
+    `read`, and the next `add` is not lost.
+- **Old tests:** none.
+- **Build:** `add` and `read` of `docs/design.md`, sections 3.5 and 4, and `S/sherpa/__init__.py`.
+  No other module, and no change of the installer.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M1` pass.
+
+### M2 — Shared modules
+
+- **Refs:** INIT-001, DOC-001, CMD-001; DEC-007
+- **Owner:** `S/sherpa/documents.py`, `S/sherpa/commands.py` and `P/build_instance.py`
+- **Tests first:** in `tests/test_documents.py`, `tests/test_commands.py` and
+  `tests/test_build_instance.py`
   - `test_doc_001_table_reads_rows_by_column`: a cell `a \| b` gives `a | b`, and a heading can have
     a number.
   - `test_doc_001_table_of_a_missing_heading_is_empty`
   - `test_doc_001_set_cell_changes_only_one_cell`
-  - `test_log_001_records_from_two_threads_keep_each_line`: 2 threads with 200 lines each give 400
-    lines.
-  - `test_log_001_broken_last_line_is_skipped`: a crash in the middle of a write does not break
-    `read`.
   - `test_cmd_001_run_stops_the_tree_at_the_time_limit`: the child process does not exist after it.
   - `test_cmd_001_run_in_a_folder_with_a_space_and_an_accent`
   - `test_init_001_new_project_has_the_shared_modules`: a script of the new project can import
@@ -77,31 +89,31 @@ python scripts/milestones-runner.py
 - **Old tests:** `tests/test_runner.py` and `tests/test_live_checks.py` leave. Each test of another
   file that reads `milestones-runner.py` or `live_checks.py` of the assets leaves too. A test that
   copies one shipped script into a folder also copies the folder `sherpa`, if it is there.
-- **Build:** make the three modules of `docs/design.md`, section 4, and `S/sherpa/__init__.py`.
+- **Build:** make `documents.py` and `commands.py` of `docs/design.md`, section 4.
   - The installer copies the folder `scripts/sherpa/` into each new project.
   - `check.py`, `dashboard.py`, `release.py` and `spec_coverage.py` use `table` in place of their
     own parsers, where the result is the same.
   - Delete `S/milestones-runner.py` and `S/live_checks.py`, with their names in the installer and in
-    `A/.claude/settings.json`. M16 and M18 make the new ones. The old runner stays as a source in
+    `A/.claude/settings.json`. M17 and M19 make the new ones. The old runner stays as a source in
     `scripts/milestones-runner.py`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M1` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M2` pass.
 
-### M2 — Small dashboard
+### M3 — Small dashboard
 
 - **Refs:** DASH-001, NFR-001
 - **Owner:** `S/dashboard.py`
 - **Tests first:** in `tests/test_dashboard.py`
-  - `test_nfr_001_dashboard_names_no_language`: no word of the list of M4 is in the file.
+  - `test_nfr_001_dashboard_names_no_language`: no word of the list of M5 is in the file.
   - `test_dash_001_removed_parts_are_not_on_a_page`: no page has the code map, the trace, the check
     budget or the part with the principles.
 - **Old tests:** each test of `tests/test_dashboard.py` about these parts leaves. The tests of the
   times, the tokens, the measures and the stops leave too, because they read the CSV files.
 - **Build:** delete these parts, their readers of the CSV files and the imports that nothing uses.
   - The pages of the spec, the design, the plan, the build and the release stay, with the server.
-  - M16 adds the live table, M22 adds the run report, and M24 adds the measures.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M2` pass.
+  - M17 adds the live table, M23 adds the run report, and M25 adds the measures.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M3` pass.
 
-### M3 — Tools table and reports
+### M4 — Tools table and reports
 
 - **Refs:** TOOL-001, TOOL-002; DEC-002, DEC-003, DEC-011
 - **Owner:** `S/sherpa/documents.py` and `S/sherpa/reports.py`
@@ -116,9 +128,9 @@ python scripts/milestones-runner.py
 - **Old tests:** none.
 - **Build:** `Tool` and `tools` in `documents.py`, and `reports.py`, by `docs/design.md`, sections
   3.1 and 4. `branch_share` gives None if the report has no branch.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M3` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M4` pass.
 
-### M4 — Checks with no language
+### M5 — Checks with no language
 
 - **Refs:** CHK-001, CHK-002, CHK-003, CHK-004, CHK-005, CHK-006, CHK-007, NFR-001; DEC-001,
   DEC-002, DEC-003
@@ -138,7 +150,7 @@ python scripts/milestones-runner.py
     `pytest`, `ruff`, `mypy`, `npm`, `eslint`, `tsc`, `playwright`, `conda`. It skips the files of
     `NOT_YET`, and `scripts/release.py` is the only one there now.
 - **Old tests:** all tests of `tests/test_checks.py` leave, but not the ones about an edit during a
-  run (M10 replaces them), the line ends and the commit hook that the installer turns on. In
+  run (M11 replaces them), the line ends and the commit hook that the installer turns on. In
   `tests/test_assets.py`, the tests of `ste_lint.py` and `cleanup.py` leave.
 - **Build:** write `S/check.py` again, with the five modes of `docs/design.md`, section 4.
   - The static checks run at the same time. The tests start only if all of them pass.
@@ -146,15 +158,15 @@ python scripts/milestones-runner.py
     into `.claude/logs/passed.json` with this hash.
   - `--commit` runs nothing. It compares the hash of the staged files with the last pass.
   - If the Tools table has no row, each mode passes. Such a project has no code yet.
-  - `--before-edit` of `S/run-check.sh` gives the same answer as today, until M10.
+  - `--before-edit` of `S/run-check.sh` gives the same answer as today, until M11.
   - `A/.githooks/pre-commit` calls `--commit`. `S/run-check.sh` takes the first of `python3`,
     `python` and `py -3` that is 3.12 or later.
   - Delete the Python and JavaScript stacks, the parsers of imports, the timed tests, the lint of
     the prose, `S/ste_lint.py` and `S/cleanup.py`, with their names in the installer and the
     settings.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M4` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M5` pass.
 
-### M5 — Installer with no language
+### M6 — Installer with no language
 
 - **Refs:** INIT-001, INIT-002, GUARD-001, NFR-001, NFR-002; DEC-001
 - **Owner:** `P/build_instance.py` and `P/init_project.py`
@@ -162,7 +174,7 @@ python scripts/milestones-runner.py
   `tests/test_assets.py`
   - `test_init_001_new_project_has_no_file_for_a_language`: the list of all files is equal to a
     fixed list.
-  - `test_nfr_001_new_project_names_no_language`: the words of M4, in all its files, but not in
+  - `test_nfr_001_new_project_names_no_language`: the words of M5, in all its files, but not in
     `NOT_YET`. The set gets `docs/workflow.md`, `docs/workflow.html` and the skills that still name
     one.
   - `test_guard_001_each_shell_rule_is_there_for_the_two_shells`
@@ -180,9 +192,9 @@ python scripts/milestones-runner.py
     tool. `A/.claude/settings.json` has each rule for `Bash` and for `PowerShell`.
   - Delete the rules files, the tool configs, `A/.vscode/`, `A/.github/workflows/`, `A/docs/bugs.md`
     and `K/find-bugs/`. `skills/project-init/SKILL.md` names no module.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M5` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M6` pass.
 
-### M6 — Spec step
+### M7 — Spec step
 
 - **Refs:** SPEC-001, SPEC-002, SPEC-003
 - **Owner:** `S/spec_coverage.py`
@@ -206,9 +218,9 @@ python scripts/milestones-runner.py
   - `K/write-ui/SKILL.md` writes one static page for each screen, and its requirements go into the
     spec.
   - Delete the second copy of the template in `K/write-spec/assets/`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M6` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M7` pass.
 
-### M7 — Design and plan step
+### M8 — Design and plan step
 
 - **Refs:** DES-001, DES-002, PLAN-001, PLAN-002, PLAN-003; DEC-002
 - **Owner:** `S/sherpa/documents.py` and `S/spec_coverage.py`
@@ -234,13 +246,13 @@ python scripts/milestones-runner.py
     runs `check.py --clean`.
   - After the first release, `K/write-design/` asks for a `DEC-NNN` with the transition when a
     change breaks the data or an interface of a released version.
-  - `spec_coverage.py` loses the mode `M<n>` and the list of the states. The gate (M15) and the
-    release (M23) read the reports of the tests in their place.
+  - `spec_coverage.py` loses the mode `M<n>` and the list of the states. The gate (M16) and the
+    release (M24) read the reports of the tests in their place.
   - Delete the copy of the template in `K/write-design/assets/`, the table Rules modules and the
     build in a chat. The two skills leave `NOT_YET`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M7` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M8` pass.
 
-### M8 — Approvals
+### M9 — Approvals
 
 - **Refs:** APPR-001, APPR-002, APPR-003, APPR-004; DEC-006
 - **Owner:** `S/sherpa/documents.py` and `S/dashboard.py`
@@ -260,9 +272,9 @@ python scripts/milestones-runner.py
   - An approval writes `docs/approvals.json` and commits it with the document.
   - The server takes a POST only with the random token of its page.
   - `K/write-spec/SKILL.md` and `K/write-design/SKILL.md` send the human to the page.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M8` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M9` pass.
 
-### M9 — Sessions
+### M10 — Sessions
 
 - **Refs:** CMD-001, SES-001, SES-002, SES-003; DEC-007, DEC-008
 - **Owner:** `S/sherpa/sessions.py`
@@ -288,9 +300,9 @@ python scripts/milestones-runner.py
     `plugin.json`. They are in `~/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.2/`.
     The installer copies them.
   - The tests of the words skip this folder.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M9` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M10` pass.
 
-### M10 — Guard
+### M11 — Guard
 
 - **Refs:** GUARD-002, GUARD-003, GUARD-004; DEC-011
 - **Owner:** `S/sherpa/guard.py` and `S/sherpa/sessions.py`
@@ -306,15 +318,15 @@ python scripts/milestones-runner.py
   - For a role, the hook refuses a change outside its files, a path outside the project and the
     temporary folder, a git command that changes something, and an install with the program of the
     `install` row. With no role, it refuses an edit during a run.
-  - A test writer that is not Claude has no hook. Its folder (M13) and the repair protect the
+  - A test writer that is not Claude has no hook. Its folder (M14) and the repair protect the
     project.
   - A shell command can go around the hook. So `run_session` calls `snapshot` before a session and
     `restore` after it, and it records each path as `refused`.
   - `A/.claude/settings.json` starts `guard.py` before each tool. `--before-edit` leaves `check.py`
     and `run-check.sh`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M10` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M11` pass.
 
-### M11 — Question gate
+### M12 — Question gate
 
 - **Refs:** GATE-001, WAY-001, WAY-002; DEC-010
 - **Owner:** `S/sherpa/sessions.py` and `S/milestones-runner.py`
@@ -333,9 +345,9 @@ python scripts/milestones-runner.py
     the answers into the spec or the design.
   - `K/sherpa/SKILL.md` has the order above. After an approval, a new wish becomes one line of
     `docs/unapproved-ideas.md`. Only a fix of a behavior that the spec states goes to the plan.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M11` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M12` pass.
 
-### M12 — Start checks
+### M13 — Start checks
 
 - **Refs:** START-001, START-002, START-003; DEC-001
 - **Owner:** `S/sherpa/start_checks.py`
@@ -353,9 +365,9 @@ python scripts/milestones-runner.py
     device or a browser that does not start, no Python 3.12, no sign-in of `claude` or `gh`, no
     Tools table, and files with no commit.
   - Then run the fast checks. A failure becomes the first fix milestone, with `add_milestone`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M12` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M13` pass.
 
-### M13 — Folder of a test session
+### M14 — Folder of a test session
 
 - **Refs:** TEST-001, TEST-002
 - **Owner:** `S/sherpa/new_tests.py`
@@ -371,9 +383,9 @@ python scripts/milestones-runner.py
     and the files of Sherpa that the session needs.
   - The result is a set of changed files, and it stays outside the project until the build.
   - If a test file changed after the folder was made, `git merge-file` joins the two.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M13` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M14` pass.
 
-### M14 — Mutants and new tests
+### M15 — Mutants and new tests
 
 - **Refs:** TEST-003, TEST-004, MUT-001; DEC-004, DEC-005
 - **Owner:** `S/sherpa/mutants.py` and `S/sherpa/new_tests.py`
@@ -401,9 +413,9 @@ python scripts/milestones-runner.py
   - A mutant is always in a worktree, never in the project. Thus no other check sees it.
   - `K/write-tests/SKILL.md` names no tool of a language, and it tells how to write each ID in the
     name of a test. It leaves `NOT_YET`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M14` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M15` pass.
 
-### M15 — Build lane
+### M16 — Build lane
 
 - **Refs:** LANE-001, LANE-002, LANE-003, LANE-004, LANE-005; DEC-004
 - **Owner:** `S/sherpa/repository.py` and `S/sherpa/lanes.py`
@@ -432,9 +444,9 @@ python scripts/milestones-runner.py
   - For `CANNOT`, the requirement and its tests move to a new milestone, and the others continue.
   - No step raises an exception for the fault of one milestone. An exception that nobody expects is
     a `stop` record and a failed `Outcome` for its milestone only.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M15` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M16` pass.
 
-### M16 — Two lanes and the runner
+### M17 — Two lanes and the runner
 
 - **Refs:** DASH-002, LANE-006, LANE-007, RUN-001, RUN-002; DEC-007, DEC-009
 - **Owner:** `S/sherpa/lanes.py`, `S/milestones-runner.py` and `S/dashboard.py`
@@ -461,14 +473,14 @@ python scripts/milestones-runner.py
   - `trials/two_milestones.py <folder>` makes a small Python project with the installer. It has an
     approved spec and design, a Tools table, a local bare repository as its remote, and two
     milestones that do not depend on each other.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M16` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M17` pass.
 - **Human test:** a real run of the new workflow, with real sessions, in a second terminal.
   - Run `conda activate sherpa`, then `python trials/two_milestones.py C:\temp\two-milestones`.
   - Run `cd C:\temp\two-milestones`, then `python scripts/milestones-runner.py`.
   - Expected: the last line says 0 stops. `git log version/v1` has the two milestones, and `git log
     main` has no new commit.
 
-### M17 — Installed package
+### M18 — Installed package
 
 - **Refs:** PKG-001, PKG-002, PKG-003
 - **Owner:** `S/sherpa/package.py`, `S/sherpa/faults.py` and `S/milestones-runner.py`
@@ -484,9 +496,9 @@ python scripts/milestones-runner.py
     that folder.
   - If the package does not build, install or start, one fix milestone comes first. It is not a part
     of the round.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M17` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M18` pass.
 
-### M18 — Clean machine, update and live checks
+### M19 — Clean machine, update and live checks
 
 - **Refs:** RUN-002, CLEAN-001, UPD-001, LIVE-001; DEC-012
 - **Owner:** `S/sherpa/package.py` and `S/sherpa/live_checks.py`
@@ -506,9 +518,9 @@ python scripts/milestones-runner.py
     new one. The test that reads the data is an `e2e` test.
   - Each `live` test runs two times: with the fake, and with the real service under the ceiling of
     its row in Approved parts. Two different results are a fault of the fake.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M18` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M19` pass.
 
-### M19 — Mutation tests and reviews
+### M20 — Mutation tests and reviews
 
 - **Refs:** MUT-002, REV-001, REV-002, REV-003; DEC-005
 - **Owner:** `S/sherpa/version_checks.py` and `S/milestones-runner.py`
@@ -532,9 +544,9 @@ python scripts/milestones-runner.py
     `correct`, `readable`, `tested`, `maintainable` or `spec gap`.
   - `K/code-review-sherpa/` gets the reviewer prompt of superpowers (`requesting-code-review`) and
     the list of point 32. It names no tool of a language, and it leaves `NOT_YET`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M19` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M20` pass.
 
-### M20 — Use and hidden scenarios
+### M21 — Use and hidden scenarios
 
 - **Refs:** SCEN-001, SCEN-002, USE-001
 - **Owner:** `S/sherpa/scenarios.py`, `S/sherpa/version_checks.py` and `S/sherpa/guard.py`
@@ -558,9 +570,9 @@ python scripts/milestones-runner.py
     symptom, and never the text of the scenario.
   - The session `use` gets the folder of the installed package, the examples and the settings with
     the fakes. It uses the servers of `.mcp.json` for the screens.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M20` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M21` pass.
 
-### M21 — One round of fixes
+### M22 — One round of fixes
 
 - **Refs:** FIX-001, FIX-002, FIX-003, FIX-004
 - **Owner:** `S/sherpa/fixes.py` and `S/milestones-runner.py`
@@ -583,9 +595,9 @@ python scripts/milestones-runner.py
     the lines of the round, and one review reads its diff.
   - A fault that is left becomes a milestone of the next run and a question. A `spec gap` is only a
     question. A finding that stays gets a decision record.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M21` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M22` pass.
 
-### M22 — Run report
+### M23 — Run report
 
 - **Refs:** REP-001, REP-002; DEC-013
 - **Owner:** `S/sherpa/run_report.py` and `S/dashboard.py`
@@ -602,9 +614,9 @@ python scripts/milestones-runner.py
     package. Fail adds a fix milestone.
   - `K/sherpa/SKILL.md` reads the questions, writes each answer into the spec or the design, and
     sends the human to the approval.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M22` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M23` pass.
 
-### M23 — Release
+### M24 — Release
 
 - **Refs:** REL-001, REL-002, REL-003
 - **Owner:** `S/release.py`
@@ -623,9 +635,9 @@ python scripts/milestones-runner.py
   - Then it publishes, merges into `main`, tags, pushes and adds the row to `docs/releases.md`. Each
     step first looks if it is already done, so a second call continues after a failure.
   - The file leaves `NOT_YET`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M23` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M24` pass.
 
-### M24 — Measures and causes
+### M25 — Measures and causes
 
 - **Refs:** MEAS-001, MEAS-002; DEC-007
 - **Owner:** `S/sherpa/measures.py` and `S/dashboard.py`
@@ -642,9 +654,9 @@ python scripts/milestones-runner.py
   - The record `run` has the versions of Sherpa, of the plugin and of the models.
   - A stop has a cause key, such as `usage-limit` or `session-failed`. The dashboard counts each key
     over all runs, and it marks a key with a count of two or more as a change to Sherpa.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M24` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M25` pass.
 
-### M25 — Documents
+### M26 — Documents
 
 - **Refs:** WAY-001, NFR-001, NFR-003
 - **Owner:** `A/docs/workflow.md`, `A/docs/workflow.html`, `README.md`, `A/README.md` and
@@ -662,7 +674,7 @@ python scripts/milestones-runner.py
     `docs/references/sherpa-design/workflow.html`, with no history of Sherpa. The page gets its new
     hash last.
   - `CLAUDE.md` loses the paragraph "Redesign", because the target and the code agree.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M25` pass.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M26` pass.
 
 ## Trial projects
 

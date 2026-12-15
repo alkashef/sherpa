@@ -7,7 +7,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import pytest
 from helpers import REPO
@@ -151,3 +152,65 @@ def test_a_test_does_not_see_the_run_that_builds_sherpa(tmp_path: Path) -> None:
         check=False,
     )
     assert done.returncode == 0, done.stdout
+
+
+DONE = runner.Verdict(runner.OUTCOME_DONE, "")
+BLOCKED = runner.Verdict(runner.OUTCOME_BLOCKED, "a wrong test")
+
+
+def milestone_after_its_review(root: Path) -> tuple[SimpleNamespace, SimpleNamespace]:
+    """Return a run and its milestone, whose repair session calls a test wrong."""
+    paths = SimpleNamespace(root=root, tests_file=lambda number: root / f"M{number}.json")
+    running = SimpleNamespace(
+        row=runner.Row(1, "A title", "opus", "high", "open"),
+        blocking=["BLOCKED: test_one | it returns Any | Change it?"],
+        test_faults_sent=False,
+        saved=None,
+        block=[],
+    )
+    return SimpleNamespace(paths=paths, base="rebuild"), running
+
+
+@pytest.fixture
+def started(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Put fakes in place of the sessions. The list gets the kind of each one that starts."""
+    kinds: list[str] = []
+
+    def run_claude(_session: object, _running: object, job: Any, resume: bool = False) -> Any:
+        kinds.append(job.kind)
+        return runner.ClaudeRun([], 0), DONE if resume else BLOCKED
+
+    def run_writer(*_: object) -> Any:
+        kinds.append("test-fault")
+        return runner.ClaudeRun([], 0), DONE
+
+    monkeypatch.setattr(runner, "run_claude_session", run_claude)
+    monkeypatch.setattr(runner, "run_attempts", run_writer)
+    return kinds
+
+
+@pytest.mark.parametrize(
+    ("kind", "changed", "after"),
+    [
+        ("rebuild", True, ["rebuild"]),
+        ("repair", True, ["rebuild", "repair"]),
+        ("rebuild", False, []),
+    ],
+)
+def test_a_test_that_a_repair_calls_wrong_goes_to_a_test_session(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    started: list[str],
+    *,
+    kind: str,
+    changed: bool,
+    after: list[str],
+) -> None:
+    session, running = milestone_after_its_review(tmp_path)
+    hashes = iter([{"a": "1"}, {"a": "2" if changed else "1"}, {"a": "2"}])
+    monkeypatch.setattr(runner, "snapshot_tests", lambda _root: next(hashes))
+    job = runner.Job(kind, lambda *_: "", lambda _run: DONE)
+    verdict = runner.run_repair(session, running, job)[1]
+    assert started == [kind, "test-fault", *after]
+    assert verdict == (DONE if changed else BLOCKED)
+    assert bool(running.blocking) is not changed

@@ -67,30 +67,30 @@ flowchart LR
 
 | File in `S` | Its one task | Made by |
 | --- | --- | --- |
-| `sherpa/documents.py` | Read and change the spec, the design, the plan and the approvals | M1, M3, M7, M8 |
+| `sherpa/documents.py` | Read and change the spec, the design, the plan and the approvals | M2, M4, M8, M9 |
 | `sherpa/records.py` | Add and read the lines of `run.jsonl` | M1 |
-| `sherpa/commands.py` | Run one command with a time limit, and stop its process tree | M1 |
-| `sherpa/reports.py` | Read JUnit XML and LCOV | M3 |
-| `check.py` | The fast, full, edited, commit and clean checks | M4 |
-| `spec_coverage.py` | The problems of the spec, and the consistency of the documents | M6, M7 |
-| `dashboard.py` | The pages for the human | M2, M8, M16, M22, M24 |
-| `sherpa/sessions.py` | Start one session with its role, its prompt and its skills | M9, M11 |
-| `sherpa/guard.py` | The hook that refuses a tool call outside the role, and the repair of locked files | M10 |
-| `milestones-runner.py` | The command line, and the order of the run | M11, M16 |
-| `sherpa/start_checks.py` | The start checks (point 17) | M12 |
-| `sherpa/new_tests.py` | The folder of a test session, and the check of its tests | M13, M14 |
-| `sherpa/mutants.py` | Make a mutant, run it, and say if a test kills it | M14 |
-| `sherpa/repository.py` | Git: branches, commits, merges, worktrees | M15 |
-| `sherpa/lanes.py` | The build lane and the test lane | M15, M16 |
-| `sherpa/faults.py` | What a fault is | M17 |
-| `sherpa/package.py` | Build, install, start and update the package, and the clean machines | M17, M18 |
-| `sherpa/live_checks.py` | The live tests, with the real services and with the fakes | M18 |
-| `sherpa/version_checks.py` | The checks and the reviews after the last milestone | M19 |
-| `sherpa/scenarios.py` | The hidden scenarios: their folder, their run and their faults | M20 |
-| `sherpa/fixes.py` | Fix milestones and the one round | M21 |
-| `sherpa/run_report.py` | The content of the run report | M22 |
-| `release.py` | The proofs and the steps of a release | M23 |
-| `sherpa/measures.py` | The measures of point 41 and the cause list | M24 |
+| `sherpa/commands.py` | Run one command with a time limit, and stop its process tree | M2 |
+| `sherpa/reports.py` | Read JUnit XML and LCOV | M4 |
+| `check.py` | The fast, full, edited, commit and clean checks | M5 |
+| `spec_coverage.py` | The problems of the spec, and the consistency of the documents | M7, M8 |
+| `dashboard.py` | The pages for the human | M3, M9, M17, M23, M25 |
+| `sherpa/sessions.py` | Start one session with its role, its prompt and its skills | M10, M12 |
+| `sherpa/guard.py` | The hook that refuses a tool call outside the role, and the repair of locked files | M11 |
+| `milestones-runner.py` | The command line, and the order of the run | M12, M17 |
+| `sherpa/start_checks.py` | The start checks (point 17) | M13 |
+| `sherpa/new_tests.py` | The folder of a test session, and the check of its tests | M14, M15 |
+| `sherpa/mutants.py` | Make a mutant, run it, and say if a test kills it | M15 |
+| `sherpa/repository.py` | Git: branches, commits, merges, worktrees | M16 |
+| `sherpa/lanes.py` | The build lane and the test lane | M16, M17 |
+| `sherpa/faults.py` | What a fault is | M18 |
+| `sherpa/package.py` | Build, install, start and update the package, and the clean machines | M18, M19 |
+| `sherpa/live_checks.py` | The live tests, with the real services and with the fakes | M19 |
+| `sherpa/version_checks.py` | The checks and the reviews after the last milestone | M20 |
+| `sherpa/scenarios.py` | The hidden scenarios: their folder, their run and their faults | M21 |
+| `sherpa/fixes.py` | Fix milestones and the one round | M22 |
+| `sherpa/run_report.py` | The content of the run report | M23 |
+| `release.py` | The proofs and the steps of a release | M24 |
+| `sherpa/measures.py` | The measures of point 41 and the cause list | M25 |
 
 ### 2.3 Settings
 
@@ -423,10 +423,12 @@ def values(root: Path) -> dict[str, list[float | None]]          # one value for
   build.
 - `tests/conftest.py` removes each variable `SHERPA_*` of the run that builds Sherpa. A test that
   needs one sets it.
+- A test that needs the ID of an ended process keeps the process object until the test ends. Without
+  it, Windows can give the ID to a new process.
 - No test waits longer than one second. A wait of the runner is a value that the test makes short.
 - An older test that the new behavior replaces leaves the suite or changes, also when the entry Old
   tests does not name it. Do not make a test weaker for another reason.
-- Before M25, a test that compares a skill, a template or a script with `A/docs/workflow.md` or its
+- Before M26, a test that compares a skill, a template or a script with `A/docs/workflow.md` or its
   page leaves the suite in the milestone that changes that file.
 - The set `NOT_YET` in `tests/helpers.py` holds the shipped files that still name a tool of a
   language. A milestone that changes such a file removes it from the set.
@@ -435,7 +437,7 @@ def values(root: Path) -> dict[str, list[float | None]]          # one value for
 
 `unit` calls the code with its files and starts no other program. `e2e` runs a script, a program or
 a whole flow. No requirement needs a `ui` or a `live` test: the dashboard tests read the page as
-text, and the human test of M16 uses the real service.
+text, and the human test of M17 uses the real service.
 
 | Requirement | Level | Real part or fake |
 | --- | --- | --- |
@@ -537,8 +539,8 @@ None.
 - Each function obeys the limits of point 27, and it has type hints and a documentation comment.
 - The built `CLAUDE.md` of a new project has fewer than 200 lines.
 - All prose is in ASD-STE100: short sentences, active voice, and one name for one thing.
-- **One exception to `CLAUDE.md`:** before M25, no milestone changes `A/docs/workflow.md` and its
-  page. M25 writes the two one time.
+- **One exception to `CLAUDE.md`:** before M26, no milestone changes `A/docs/workflow.md` and its
+  page. M26 writes the two one time.
 - The files in `scripts/` at the root of this repository run the rebuild. No milestone changes them.
   `scripts/milestones-runner.py` is also the source of the code that the new runner keeps: move a
   function from it where it fits, and change it only where a requirement asks for it.
@@ -548,8 +550,8 @@ None.
 
 The spec implies these cases, and they are the most probable ones to hurt a user:
 
-1. The usage limit or an outage in the middle of a run: the run waits and continues (M9).
-2. A tool that ends with exit code 0 but ran no test or wrote no report: a failure (M4).
-3. A crash or Ctrl+C: the next start loses nothing that passed (M16).
-4. Two milestones that change the same test file: no test disappears (M13).
-5. A path with a space or an accent, and a `|` in a cell of a table (M1, M4).
+1. The usage limit or an outage in the middle of a run: the run waits and continues (M10).
+2. A tool that ends with exit code 0 but ran no test or wrote no report: a failure (M5).
+3. A crash or Ctrl+C: the next start loses nothing that passed (M17).
+4. Two milestones that change the same test file: no test disappears (M14).
+5. A path with a space or an accent, and a `|` in a cell of a table (M2, M5).

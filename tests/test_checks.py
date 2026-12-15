@@ -87,11 +87,17 @@ def write_lock(folder: Path, pid: int) -> None:
     lock.write_text(f"{pid}\n", encoding="utf-8")
 
 
-def ended_pid() -> int:
-    """Return the process ID of a process that ended."""
+@pytest.fixture
+def ended_pid() -> Iterator[int]:
+    """Give the process ID of a process that ended.
+
+    The fixture keeps the process object until the test ends. With no open handle, Windows can give
+    the ID to a new process, and the suite starts many.
+    """
     child = subprocess.Popen([sys.executable, "-c", ""])
     child.wait()
-    return child.pid
+    yield child.pid
+    del child
 
 
 def check_only(folder: Path) -> Path:
@@ -118,7 +124,7 @@ def test_an_edit_is_refused_while_the_runner_works(tmp_path: Path, runner_pid: i
 
 
 def test_an_edit_is_let_through_with_no_working_runner_or_by_its_session(
-    tmp_path: Path, runner_pid: int
+    tmp_path: Path, runner_pid: int, ended_pid: int
 ) -> None:
     folder = check_only(tmp_path)
     hook_input = edited(folder / "notes.md")
@@ -130,7 +136,7 @@ def test_an_edit_is_let_through_with_no_working_runner_or_by_its_session(
     done = run(command, folder, session, stdin=hook_input)
     assert (done.returncode, done.stdout) == (0, "")
     # A lock whose process ended counts as no lock.
-    write_lock(folder, ended_pid())
+    write_lock(folder, ended_pid)
     assert check(folder, "--before-edit", stdin=hook_input) == (0, "")
     assert check(folder, "--runner") == (0, "No milestone runner works in this project.\n")
 

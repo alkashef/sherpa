@@ -8,7 +8,7 @@ apply. The workflow that a new project gets is a different file:
 
 | File | Role | Who changes it |
 | --- | --- | --- |
-| [references/sherpa-design/](references/sherpa-design/) | The agreed design of Sherpa and its reasons: `principles.md`, `design-choices.md` and the page `workflow.html` | The user decides. The AI changes it in a chat, with the approval of the user |
+| [references/sherpa-design/](references/sherpa-design/) | The agreed design of Sherpa and its reasons: `principles.md`, `design-choices.md` and the page `workflow.html`. The two files `sherpa-review-*.md` are proposals, not approved | The user decides. The AI changes it in a chat, with the approval of the user |
 | [spec.md](spec.md) | What Sherpa must do: requirements with IDs, and their examples | The same |
 | [design.md](design.md) | How to build it: decisions, files, formats, interfaces, test design | The AI. Only the user makes a decision `Decided` |
 | [plan.md](plan.md) | What is left: only the milestones that are not built | The AI. The user adds approvals |

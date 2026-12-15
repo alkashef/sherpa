@@ -35,7 +35,9 @@ STATIC_CHECKS: Final = {
     "ruff format": ("ruff", "format", "--check", *CODE),
     "mypy scripts": ("mypy", "scripts"),
     "mypy skill": ("mypy", *CODE[1:]),
-    "mypy tests": ("mypy", "tests"),
+    # As the runner checks the tests with no code: a fault that it cannot see there must not stop
+    # the build, which may not change a test.
+    "mypy tests": ("mypy", "--disable-error-code", "no-any-return", "tests"),
 }
 
 

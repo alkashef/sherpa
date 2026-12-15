@@ -82,9 +82,9 @@ support for Linux or macOS unless asked. But keep `check.py` and what it runs po
 - `docs/references/sherpa-design/`: the reference, which says why. `principles.md` holds the aims,
   the definitions, the units and the principles: the fixed part of sherpa. `design-choices.md` holds
   how sherpa serves them, as numbered points with their sources. `workflow.html` shows the two.
-- `docs/references/`: also the two redesign proposals of December 6, 2026, which are not approved
-  (`design-choices.md` holds what was taken from them), and `sent-out-v1/`, the SDD report,
-  presentation and demo of the first workflow.
+  `sherpa-review-claude.md` and `sherpa-review-gemini.md` are the redesign proposals of December 6,
+  2026. They are not approved, and `design-choices.md` holds what was taken from them.
+- `docs/references/sent-out-v1/`: the SDD report, presentation and demo of the first workflow.
 - `docs/`: the execution of the agreed design, with the files that each sherpa project has.
   `workflow.md` says how sherpa itself is built. `spec.md` holds the requirements, each with the
   point that it comes from. `design.md` holds the decisions, files, formats, interfaces and test

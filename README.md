@@ -185,7 +185,8 @@ docs/
   plan.md                       the milestones that are left
   unapproved-ideas.md           the open ideas
   references/sherpa-design/     the agreed design and its reasons: principles.md,
-                                design-choices.md and the page workflow.html
+                                design-choices.md and the page workflow.html; also the two
+                                proposals of December 6, 2026, which are not approved
   references/sent-out-v1/       SDD report, presentation and demo of the first workflow
 skills/project-init/            the skill. Install by copying this folder.
   SKILL.md                      what Claude reads: steps, questions, failure handling
