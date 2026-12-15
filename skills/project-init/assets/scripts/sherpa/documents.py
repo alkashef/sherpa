@@ -17,6 +17,9 @@ BAR: Final = re.compile(r"(?<!\\)\|")
 ESCAPED_BAR: Final = "\\|"
 EMPTY_ROW: Final = "-: "  # a row with only these characters is the line below the header
 CELL_PARTS: Final = 3  # the key of the row, the column and the value
+# A line with its end. Markdown ends a line only at LF, CR or CRLF (DEC-016), not at each break of
+# str.splitlines, such as U+2028, which can be in a value of a cell.
+LINE: Final = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+\Z")
 
 
 @dataclass(frozen=True)
@@ -84,7 +87,8 @@ def table(root: Path, document: str, title: str) -> list[dict[str, str]]:
     path = path_of(root, document)
     if not path.is_file():
         return []
-    found = find(path.read_text(encoding="utf-8-sig").splitlines(), title)
+    text = path.read_text(encoding="utf-8-sig")  # each line end is LF now
+    found = find(text.split("\n"), title)
     return [dict(zip(found.header, row, strict=True)) for _, row in found.rows]
 
 
@@ -123,7 +127,7 @@ def set_cell(root: Path, document: str, title: str, *cell: str) -> None:
     if "\n" in value or "\r" in value:
         raise ValueError("A value of a cell cannot have a line end.")
     path = path_of(root, document)
-    lines = path.read_bytes().decode("utf-8").splitlines(keepends=True)  # keeps each line end
+    lines = LINE.findall(path.read_bytes().decode("utf-8"))  # keeps each line end
     found = find([line.rstrip("\r\n").lstrip("﻿") for line in lines], title)
     line, index = place(found, key, column, f"The table {title} of {path.name}")
     text = lines[line].rstrip("\r\n")

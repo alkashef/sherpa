@@ -25,6 +25,7 @@ The user approved these decisions on December 15, 2026.
 | DEC-013 | Decided | The run report has one list of the human tests, not a script. | `principles.md`: a script is a file of commands |
 | DEC-014 | Proposed | `set_cell` takes the key, the column and the value as `*cell`, so that a call with six positional values stays the same. | The limit of four arguments of point 27 refuses six named arguments. Auto-decided in M2, review |
 | DEC-015 | Proposed | `commands.run` starts the command with no shell. On Windows, the system splits the text of the command, and on Linux `shlex` splits it. A command of the Tools table that needs a shell names it, such as `cmd /c npm test`. | No shell is the safer default, and the lint rule refuses a shell. Auto-decided in M2, review |
+| DEC-016 | Proposed | A line end of a document is a line end of Markdown: LF, CR or CRLF. `set_cell` refuses a value with one (`ValueError`) and leaves the file as it was. A value with another break of `str.splitlines` (such as U+2028) is refused, or `table` gives it back whole. | Markdown ends a line only at LF, CR or CRLF, and the tests ask for no more than the design says. Auto-decided in M2, review |
 
 ## 2. Architecture
 

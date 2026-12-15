@@ -4,10 +4,16 @@ The command is one text, such as a command of the Tools table. It runs with no s
 the system splits the text, and on the other systems `shlex` splits it. This module imports no
 other module of Sherpa.
 
+On Windows, the command runs in a job of the system: a process that it starts goes into the job too,
+and stays in it when its parent ends. So a stop of the job reaches a child of a parent that ended,
+which `taskkill /T` does not find (EX-005).
+
 S603 is ignored on the two calls of `subprocess` on purpose: this module exists to run the
 commands of the project, and no command goes through a shell.
 """
 
+import ctypes
+import functools
 import os
 import shlex
 import subprocess
@@ -21,6 +27,7 @@ from typing import Final
 KILL_WAIT_SECONDS: Final = 10.0  # the wait for the output after the tree is stopped
 KILLED: Final = 9
 NO_CODE: Final = -1  # the exit code when the process did not end after the stop
+PROCESS_JOIN: Final = 0x0100 | 0x0001  # PROCESS_SET_QUOTA and PROCESS_TERMINATE: what a job needs
 
 
 @dataclass(frozen=True)
@@ -33,14 +40,58 @@ class Done:
     timed_out: bool
 
 
-def stop_tree(process: subprocess.Popen[str]) -> None:
+@functools.cache
+def _kernel() -> ctypes.CDLL:
+    """Return kernel32 of Windows, with the types of the calls that a job needs."""
+    if sys.platform == "win32":
+        kernel = ctypes.WinDLL("kernel32")
+        handle, number = ctypes.c_void_p, ctypes.c_ulong
+        kernel.CreateJobObjectW.argtypes = [handle, ctypes.c_wchar_p]
+        kernel.CreateJobObjectW.restype = handle
+        kernel.OpenProcess.argtypes = [number, ctypes.c_int, number]
+        kernel.OpenProcess.restype = handle
+        kernel.AssignProcessToJobObject.argtypes = [handle, handle]
+        kernel.TerminateJobObject.argtypes = [handle, ctypes.c_uint]
+        kernel.CloseHandle.argtypes = [handle]
+        return kernel
+    else:  # with this form, mypy finds no unreachable line on each system
+        raise OSError("A job of the system exists only on Windows.")
+
+
+def _join_job(process: subprocess.Popen[str]) -> int | None:
+    """On Windows, put the process into a new job, and return the handle of the job.
+
+    A child that the process starts before it joins is not in the job, but `taskkill /T` reaches it
+    while its parent works.
+
+    Returns:
+        The handle of the job, or None on the other systems or if the system refuses the job.
+    """
+    if sys.platform == "win32":
+        kernel = _kernel()
+        job = kernel.CreateJobObjectW(None, None)
+        handle = kernel.OpenProcess(PROCESS_JOIN, False, process.pid)
+        joined = bool(job and handle and kernel.AssignProcessToJobObject(job, handle))
+        if handle:
+            kernel.CloseHandle(handle)
+        if job and not joined:
+            kernel.CloseHandle(job)
+        return int(job) if joined else None
+    else:  # with this form, mypy finds no unreachable line on each system
+        return None
+
+
+def stop_tree(process: subprocess.Popen[str], job: int | None = None) -> None:
     """Stop a process and each process that it started.
 
     On Windows, a stop of the process alone leaves its children, which hold its output open, so a
     read of the output waits until they end (a session of a real run went on for 139 minutes after
-    its limit of 90). `taskkill /T` stops the whole tree.
+    its limit of 90). The stop of the job reaches each process in it, and `taskkill /T` stops the
+    tree of a process that works.
     """
     if sys.platform == "win32":
+        if job is not None:
+            _kernel().TerminateJobObject(job, KILLED)
         taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "taskkill.exe"
         subprocess.run(  # noqa: S603
             [str(taskkill), "/T", "/F", "/PID", str(process.pid)],
@@ -76,7 +127,7 @@ def start(command: str, folder: Path, extra: Mapping[str, str] | None) -> subpro
     )
 
 
-def wait(process: subprocess.Popen[str], seconds: float) -> tuple[str, bool]:
+def wait(process: subprocess.Popen[str], seconds: float, job: int | None) -> tuple[str, bool]:
     """Wait for the end of the process, up to the seconds, and stop its tree at the limit.
 
     Returns:
@@ -85,14 +136,14 @@ def wait(process: subprocess.Popen[str], seconds: float) -> tuple[str, bool]:
     try:
         output, _ = process.communicate(timeout=seconds)
     except subprocess.TimeoutExpired:
-        stop_tree(process)
+        stop_tree(process, job)
         try:
             output, _ = process.communicate(timeout=KILL_WAIT_SECONDS)
         except subprocess.TimeoutExpired:
             output = ""
         return output or "", True
     except KeyboardInterrupt:
-        stop_tree(process)  # Ctrl+C stops the command with its caller
+        stop_tree(process, job)  # Ctrl+C stops the command with its caller
         raise
     return output or "", False
 
@@ -114,6 +165,11 @@ def run(command: str, folder: Path, seconds: float, extra: Mapping[str, str] | N
     """
     began = time.monotonic()
     process = start(command, folder, extra)
-    output, timed_out = wait(process, seconds)
+    job = _join_job(process)
+    try:
+        output, timed_out = wait(process, seconds, job)
+    finally:
+        if job is not None:
+            _kernel().CloseHandle(job)
     code = NO_CODE if process.returncode is None else process.returncode
     return Done(code, output, time.monotonic() - began, timed_out)

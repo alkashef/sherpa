@@ -25,6 +25,21 @@ print("child started", flush=True)
 time.sleep({NEVER})
 """
 
+# A command that starts a child that never ends and holds the output of the command, writes the ID
+# of the child, and ends when the test has opened the child (the file go), before the time limit.
+LEAVER = f"""
+import subprocess, sys, time
+from pathlib import Path
+code = "import time; time.sleep({NEVER})"
+child = subprocess.Popen([sys.executable, "-S", "-c", code], stdout=sys.stdout, stderr=sys.stderr)
+Path("child.pid").write_text(str(child.pid), encoding="utf-8")
+print("child started", flush=True)
+end = time.monotonic() + {NEVER}
+while not Path("go").is_file() and time.monotonic() < end:
+    time.sleep(0.01)
+"""
+LEAVER_LIMIT = 3.0  # seconds: the parent ends well before this limit, and its child does not
+
 # A command that shows its folder and its extra setting, and ends with the exit code 3.
 SHOW = """
 import os, sys
@@ -79,10 +94,14 @@ class Process:
 @contextmanager
 def child_of(pid_file: Path, worker: threading.Thread) -> Iterator[Process]:
     """Wait for the ID of the child while the command works, and hold the child until the end."""
-    while not pid_file.is_file() or not pid_file.read_text(encoding="utf-8").strip():
-        assert worker.is_alive(), "the command ended before it started its child"
+    while True:
+        alive = worker.is_alive()  # before the read: an ended command wrote all it will write
+        text = pid_file.read_text(encoding="utf-8").strip() if pid_file.is_file() else ""
+        if text:
+            break
+        assert alive, "the command ended before it started its child"
         time.sleep(0.01)
-    process = Process(int(pid_file.read_text(encoding="utf-8")))
+    process = Process(int(text))
     try:
         yield process
     finally:
@@ -106,6 +125,29 @@ def test_cmd_001_run_stops_the_tree_at_the_time_limit(tmp_path: Path) -> None:
     [done] = results
     assert done.timed_out
     assert LIMIT * 0.9 <= done.seconds < NEVER / 2
+
+
+def test_cmd_001_run_stops_the_child_of_a_parent_that_ended(tmp_path: Path) -> None:
+    """EX-005: the parent ends before the limit, but its child never ends and holds the output.
+
+    The child must not exist when run returns: stopping the tree by the ID of the parent that
+    ended does not find the child.
+    """
+    (tmp_path / "leaver.py").write_text(LEAVER, encoding="utf-8")
+    command = f'"{sys.executable}" -S "{tmp_path / "leaver.py"}"'
+    results: list[Done] = []
+    worker = threading.Thread(target=lambda: results.append(run(command, tmp_path, LEAVER_LIMIT)))
+    worker.daemon = True
+    worker.start()
+
+    with child_of(tmp_path / "child.pid", worker) as child:
+        (tmp_path / "go").write_text("", encoding="utf-8")  # the parent ends now
+        worker.join(timeout=NEVER / 2)
+        assert not worker.is_alive(), "run did not return at the time limit"
+        assert child.ended(seconds=1.0), "the child process exists after the time limit"
+
+    [done] = results
+    assert done.seconds < NEVER / 2
 
 
 def test_cmd_001_run_in_a_folder_with_a_space_and_an_accent(tmp_path: Path) -> None:

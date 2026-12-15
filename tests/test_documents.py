@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from sherpa.documents import set_cell, table
 
 PARTS = """# Design
@@ -61,11 +63,32 @@ The user approved these decisions.
 """
 
 
-def write_document(root: Path, name: str, text: str) -> Path:
-    """Write docs/<name>.md below root, with LF line ends, and give its path."""
+OLD_ROW = "| DEC-002 | Proposed | Two | Point 2 |"
+NEW_ROW = "| DEC-002 | Superseded | Two | Point 2 |"
+
+
+def characters(codes_list: list[list[int]]) -> tuple[list[str], list[str]]:
+    """Give the texts of the codes and their names (codes, so the file holds no invisible text)."""
+    texts = ["".join(chr(code) for code in codes) for codes in codes_list]
+    names = ["+".join(f"U+{code:04X}" for code in codes) for codes in codes_list]
+    return texts, names
+
+
+# The line ends of Markdown (LF, CR, CRLF; DEC-016). A value with one would split its row.
+LINE_ENDS, LINE_END_NAMES = characters([[0x0A], [0x0D], [0x0D, 0x0A]])
+
+# The other line ends of str.splitlines. Markdown does not end a line there (DEC-016), but a
+# value with one must not break its row either: set_cell refuses it, or table gives it back.
+OTHER_BREAKS, OTHER_BREAK_NAMES = characters(
+    [[0x0B], [0x0C], [0x1C], [0x1D], [0x1E], [0x85], [0x2028], [0x2029]]
+)
+
+
+def write_document(root: Path, name: str, text: str, newline: str = "\n") -> Path:
+    """Write docs/<name>.md below root, with the line ends of newline, and give its path."""
     path = root / "docs" / f"{name}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8", newline="\n")
+    path.write_text(text, encoding="utf-8", newline=newline)
     return path
 
 
@@ -92,7 +115,7 @@ def test_doc_001_table_of_a_missing_heading_is_empty(tmp_path: Path) -> None:
 
 
 def test_doc_001_set_cell_changes_only_one_cell(tmp_path: Path) -> None:
-    """One cell of one row of one table changes, and each other character of the file stays.
+    """One cell of one row of one table changes, and each other byte of the file stays.
 
     A second case: a value with a `|` stays one cell, and the table gives the value back.
     """
@@ -100,11 +123,8 @@ def test_doc_001_set_cell_changes_only_one_cell(tmp_path: Path) -> None:
 
     set_cell(tmp_path, "design", "Decisions", "DEC-002", "Status", "Superseded")
 
-    old_row = "| DEC-002 | Proposed | Two | Point 2 |"
-    new_row = "| DEC-002 | Superseded | Two | Point 2 |"
-    assert path.is_file()
-    changed = DECISIONS.replace(old_row, new_row, 1)
-    assert path.read_text(encoding="utf-8") == changed
+    changed = DECISIONS.replace(OLD_ROW, NEW_ROW, 1)
+    assert path.read_bytes() == changed.encode("utf-8")  # the bytes: no line end changes
 
     before = table(tmp_path, "design", "Decisions")
     set_cell(tmp_path, "design", "Decisions", "DEC-003", "Decision", "x | y")
@@ -113,8 +133,57 @@ def test_doc_001_set_cell_changes_only_one_cell(tmp_path: Path) -> None:
         *before[:2],
         {**before[2], "Decision": "x | y"},
     ]
-    lines = path.read_text(encoding="utf-8").splitlines()
-    assert len(lines) == len(changed.splitlines())
+    lines = path.read_bytes().decode("utf-8").splitlines(keepends=True)
+    expected = changed.splitlines(keepends=True)
+    assert len(lines) == len(expected)
     assert [line for line in lines if "DEC-003" not in line] == [
-        line for line in changed.splitlines() if "DEC-003" not in line
+        line for line in expected if "DEC-003" not in line
+    ]
+    [new_line] = [line for line in lines if "DEC-003" in line]
+    assert new_line.endswith("|\n")
+    assert not new_line.endswith("\r\n")
+
+
+def test_doc_001_set_cell_keeps_crlf_line_ends(tmp_path: Path) -> None:
+    """A document with CRLF line ends keeps each of them, and only the one cell changes."""
+    path = write_document(tmp_path, "design", DECISIONS, newline="\r\n")
+
+    set_cell(tmp_path, "design", "Decisions", "DEC-002", "Status", "Superseded")
+
+    changed = DECISIONS.replace(OLD_ROW, NEW_ROW, 1).replace("\n", "\r\n")
+    assert path.read_bytes() == changed.encode("utf-8")
+    assert table(tmp_path, "design", "Decisions")[1]["Status"] == "Superseded"
+
+
+@pytest.mark.parametrize("line_end", LINE_ENDS, ids=LINE_END_NAMES)
+def test_doc_001_set_cell_refuses_a_value_with_a_line_end(tmp_path: Path, line_end: str) -> None:
+    """A value with a line end would split its row, so set_cell refuses it and changes nothing."""
+    path = write_document(tmp_path, "design", DECISIONS)
+
+    with pytest.raises(ValueError, match=r".+"):
+        set_cell(tmp_path, "design", "Decisions", "DEC-002", "Decision", f"one{line_end}two")
+
+    assert path.read_bytes() == DECISIONS.encode("utf-8")
+    assert len(table(tmp_path, "design", "Decisions")) == 3
+
+
+@pytest.mark.parametrize("other_break", OTHER_BREAKS, ids=OTHER_BREAK_NAMES)
+def test_doc_001_set_cell_keeps_the_row_of_a_value_with_another_break(
+    tmp_path: Path, other_break: str
+) -> None:
+    """A value with another break of str.splitlines is refused, or it reads back whole."""
+    path = write_document(tmp_path, "design", DECISIONS)
+    before = table(tmp_path, "design", "Decisions")
+    value = f"one{other_break}two"
+
+    try:
+        set_cell(tmp_path, "design", "Decisions", "DEC-002", "Decision", value)
+    except ValueError:
+        assert path.read_bytes() == DECISIONS.encode("utf-8")
+        return
+
+    assert table(tmp_path, "design", "Decisions") == [
+        before[0],
+        {**before[1], "Decision": value},
+        before[2],
     ]
