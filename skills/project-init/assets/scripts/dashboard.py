@@ -5,7 +5,7 @@ comes from its owner. It writes two files, which git ignores: `dashboard.html` a
 (the page), and `.claude/dashboard.json` (the port and the process of the server).
 
 The page is light. It has a left panel that folds: the project, the time of the last read,
-Refresh, the stages of the current version, the links Project and Older versions, and the files
+Refresh, the stages of the current version, the link Older versions, and the files
 docs/spec.md, docs/design.md, docs/plan.md and docs/unapproved-ideas.md, which open in a new
 browser tab. A stage opens in the main window. The stage of the user is the first true row of:
 
@@ -405,7 +405,7 @@ def stages_of(version: Version) -> list[Stage]:
     return [stage for stage in STAGES if stage.key != "ui" or version.ui_design != "no"]
 
 
-# --- the plan, the releases and the trace --------------------------------------------------------
+# --- the plan and the releases --------------------------------------------------------
 
 
 def plan_rows() -> list[list[str]]:
@@ -461,16 +461,13 @@ def release_rows() -> list[Row]:
     return documents.table(ROOT, "releases", "Releases")
 
 
-def milestone_commits(since_last_release: bool = False) -> list[tuple[str, str, str]]:
+def milestone_commits() -> list[tuple[str, str, str]]:
     """Return the hash, the milestone and the subject of each commit that finished a milestone.
 
-    The newest commit comes first. With since_last_release, only the commits after the last
-    release tag.
+    The newest commit comes first. Only the commits after the last release tag.
     """
-    span = ["HEAD"]
-    if since_last_release:
-        tag = run(["git", "describe", "--tags", "--abbrev=0", "--match", RELEASE_TAG_GLOB, "HEAD"])
-        span = [f"{tag.stdout.strip()}..HEAD"] if tag.returncode == 0 else ["HEAD"]
+    tag = run(["git", "describe", "--tags", "--abbrev=0", "--match", RELEASE_TAG_GLOB, "HEAD"])
+    span = [f"{tag.stdout.strip()}..HEAD"] if tag.returncode == 0 else ["HEAD"]
     commits: list[tuple[str, str, str]] = []
     for line in run(["git", "log", "--format=%H%x09%s", *span]).stdout.splitlines():
         sha, _, subject = line.partition("\t")
@@ -509,18 +506,14 @@ def inline(text: str) -> str:
     return re.sub(r"`([^`]+)`", r"<code>\1</code>", escape(text))
 
 
-def table(header: list[str], rows: list[list[str]], empty: str, kind: str = "") -> str:
-    """Render rows as an HTML table, or a muted sentence when there is none.
-
-    kind is the class of the table: "nowrap" keeps each cell on one line, and the table scrolls.
-    """
+def table(header: list[str], rows: list[list[str]], empty: str) -> str:
+    """Render rows as an HTML table, or a muted sentence when there is none."""
     if not rows:
         return quiet(empty)
     head = "".join(f"<th>{inline(cell)}</th>" for cell in header)
     body = "".join("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in row) + "</tr>" for row in rows)
     rows_html = f"<thead><tr>{head}</tr></thead><tbody>{body}</tbody>"
-    css = f" class='{kind}'" if kind else ""
-    return f"<div class='wide'><table{css}>{rows_html}</table></div>"
+    return f"<div class='wide'><table>{rows_html}</table></div>"
 
 
 def markdown(lines: list[str]) -> str:
@@ -732,7 +725,7 @@ def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
         named(row.get("ID", "")) for row in design.decisions if row.get("Status") == "Proposed"
     ]
     rows, problems = plan_rows(), consistency_problems()
-    commits = milestone_commits(since_last_release=True)
+    commits = milestone_commits()
     last = commits[0][1] if commits else "M<n>"
     plan_header = ["Milestone", "Description", "Model", "Effort", "Human test", "Status"]
     plan_table = table(plan_header, rows, "No milestone is planned.")
@@ -924,7 +917,7 @@ def facts_of(spec: Spec, design: Design, releases: list[Row]) -> Facts:
         design_older=last_change("docs/design.md") < last_change("docs/spec.md"),
         proposed=sum(1 for row in design.decisions if row.get("Status") == "Proposed"),
         milestone_rows=len(plan_rows()),
-        new_commits=len(milestone_commits(since_last_release=True)),
+        new_commits=len(milestone_commits()),
         released=any(row.get("Name") == spec.version.name for row in releases),
     )
 
@@ -1043,7 +1036,6 @@ code { font: 12.5px ui-monospace, Consolas, monospace; padding: 1px 6px; border-
 .terms dd { margin: 0; }
 .terms ul { margin: 0; padding-left: 20px; }
 .wide { overflow-x: auto; margin: 8px 0 16px; border: 1px solid #ececf0; border-radius: 12px; }
-table.nowrap td, td.nowrap { white-space: nowrap; }
 table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 14px; }
 th { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
   color: #6b7280; text-align: left; padding: 10px 14px; background: #fafafb;
