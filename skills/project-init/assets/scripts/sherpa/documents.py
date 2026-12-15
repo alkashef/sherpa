@@ -17,10 +17,10 @@ BAR: Final = re.compile(r"(?<!\\)\|")
 ESCAPED_BAR: Final = "\\|"
 EMPTY_ROW: Final = "-: "  # a row with only these characters is the line below the header
 CELL_PARTS: Final = 3  # the key of the row, the column and the value
-# A line with its end. Markdown ends a line only at LF, CR or CRLF (DEC-016), not at each break of
-# str.splitlines, such as U+2028, which can be in a value of a cell.
 TOOLS_TITLE: Final = "Tools"
 NOT_APPLICABLE: Final = re.compile(r"^not applicable\s*(?::\s*(.*))?$", re.IGNORECASE | re.DOTALL)
+# A line with its end. Markdown ends a line only at LF, CR or CRLF (DEC-016), not at each break of
+# str.splitlines, such as U+2028, which can be in a value of a cell.
 LINE: Final = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+\Z")
 
 
