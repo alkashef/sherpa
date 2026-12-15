@@ -171,10 +171,22 @@ checked with ruff 0.17.0 and mypy 2.4.0 using the configs in `assets/`.
 CLAUDE.md                       instructions for working on this repository
 .github/workflows/suite.yml     runs the suite and the checks on a clean Windows machine
 requirements-dev.txt            the pinned tools for the suite and the checks
+ruff.toml, mypy.ini, pytest.ini the configs of sherpa itself
+.githooks/pre-commit            runs scripts/check.py before each commit
+scripts/                        the rebuild of sherpa: no part of the skill
+  milestones-runner.py          builds the milestones of docs/plan.md unattended
+  run-settings.json             the rules of its sessions
+  check.py                      the linters, the type checks and the suite
+  spec_coverage.py              checks docs/plan.md, and the tests of a milestone
 docs/
-  plan.md                       the approved work on sherpa and its status
-  unapproved-ideas.md           the objective and the open ideas in order, with their details
-  v1/                           SDD report, presentation and demo of the first workflow
+  workflow.md                   how sherpa itself is built: the files, the loop, the run
+  spec.md                       what sherpa must do: requirements with IDs, and examples
+  design.md                     how to build it: decisions, files, formats, interfaces, test design
+  plan.md                       the milestones that are left
+  unapproved-ideas.md           the open ideas
+  references/sherpa-design/     the agreed design and its reasons: principles.md,
+                                design-choices.md and the page workflow.html
+  references/sent-out-v1/       SDD report, presentation and demo of the first workflow
 skills/project-init/            the skill. Install by copying this folder.
   SKILL.md                      what Claude reads: steps, questions, failure handling
   scripts/
@@ -618,25 +630,31 @@ system that sherpa supports (Approach, "Which system").
 
 ### Lint and type checks
 
-Use the configs that new projects get, in `assets/`. Run the checks for
-`assets/scripts/cleanup.py` from inside `assets/`, where it sits as it will in a new project. From
-anywhere else, the `scripts/**` exception for `print` does not match it. The same goes for
-`assets/scripts/check.py`, `assets/scripts/milestones-runner.py`, `assets/scripts/live_checks.py`
-and `assets/scripts/release.py`, whose `S603` exceptions (they run the check tools, git, claude,
-pytest and node) are in `ruff.toml`. One
-line in `init_project.py` carries `# noqa: S603` (it exists to run git and gh).
+From the repository root, in the environment `sherpa`:
 
 ```bash
-# from skills/project-init/
-conda run -n sherpa ruff check --config assets/ruff.toml scripts
-conda run -n sherpa ruff format --check --config assets/ruff.toml scripts assets/scripts
-conda run -n sherpa mypy --config-file assets/mypy.ini scripts assets/scripts
-# from skills/project-init/assets/
-conda run -n sherpa ruff check --config ruff.toml scripts
-# from the repository root (bash; MYPYPATH lets mypy find the scripts the tests import)
-conda run -n sherpa ruff check --config skills/project-init/assets/ruff.toml tests
-MYPYPATH="skills/project-init/scripts;tests" conda run -n sherpa mypy --config-file skills/project-init/assets/mypy.ini tests
+python scripts/check.py
 ```
+
+It runs ruff (lint and format) and mypy on `scripts/`, on the scripts of the skill, on the scripts
+in `assets/` and on `tests/`, all at the same time. If they pass, it runs the suite with
+`pytest-xdist`. A pass counts for the same files and the same packages, so a second call runs
+nothing. The configs are `ruff.toml`, `mypy.ini` and `pytest.ini` at the root. A new project gets
+the ones in `assets/`.
+
+The commit hook runs the same script. Turn it on one time in a clone:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+### The runner of the rebuild
+
+`scripts/milestones-runner.py` builds the milestones of `docs/plan.md` on the branch `rebuild`. It is
+a copy of the runner that a new project gets, and the top of the file lists the differences. Its
+sessions get the rules of `scripts/run-settings.json`. `scripts/spec_coverage.py` checks the plan
+before a run, and the tests of each milestone after its test session. `docs/plan.md` says how to
+start a run.
 
 ### Checked in real Claude Code sessions
 

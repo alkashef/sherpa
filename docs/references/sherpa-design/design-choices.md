@@ -86,14 +86,16 @@ model and the module boundaries [15]. It also has three tables:
   budget ceiling for each service that costs money. A row is the approval of the human.
 - **Test levels:** one level for each requirement. It is the lowest level that can prove the
   requirement [16], because a lower level gives the same proof in less time.
-- **Tools:** the tool that does each check (points 25, 27, 28 and 31) in the language of the
-  project. If a language has no tool for a check, the row says "not applicable" with a reason. Then
-  the review looks for the faults of that check (point 32). The table also names the commands that
+- **Tools:** the tool that does each check (points 25, 27 and 28) in the language of the project.
+  If a language has no tool for a check, the row says "not applicable" with a reason. Then the
+  review looks for the faults of that check (point 32). The table also names the commands that
   build, install, start and publish the package (point 47), and the setting that selects a fake or
-  the real service (point 30).
+  the real service (point 30). It names the files of the tests and the locked files (point 24).
 
-The plan step writes the configuration of each tool from the third table. The test levels are those
-of Microsoft [16], with four names:
+The scripts of Sherpa read each command from the third table, so no second file repeats it. Each
+test command writes its result as a JUnit XML report, and the `unit` command also writes its
+coverage in the LCOV format. The plan step writes the configuration of each tool. The test levels
+are those of Microsoft [16], with four names:
 
 | Level  | Microsoft | What the test runs                                                                         | When it runs                                                          |
 | ------ | --------- | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
@@ -133,14 +135,16 @@ design, a fresh session that wrote none of the three documents reads the spec, t
 plan. It lists each probable cause of a stop [6, 23, 24, 25]: an unclear requirement, a missing
 dependency, or a decision that a session must take alone. The human answers the list one time. The
 AI writes each answer into the spec or the design and updates the plan. Then the human approves
-these changes together with the design (point 11) and can start the run immediately.
+these changes together with the design (point 11) and can start the run immediately. A version with
+no new requirement, such as a version of fix milestones, does not need this gate.
 
 _Aims: none directly · Principles: Autonomy, Intent, Independence._
 
 **11. One approval for each document.** The human approves the whole spec one time, then the whole
 design one time [3, 17], on a local page (the dashboard). The page of the design also shows each
-change that an answer of point 16 made in the spec. The plan needs no approval: the start of the run
-is the go.
+change that an answer of point 16 made in the spec. Only the dashboard records an approval, with the
+hash of the document. A document with a different hash has a change with no approval. The plan needs
+no approval: the start of the run is the go.
 
 _Aims: zero lines of code · Principles: Intent, Autonomy._
 
@@ -163,6 +167,8 @@ the problems at one time, while the human is there. The run does not start in th
 - The spec, the design and the plan disagree on an ID.
 - A library, a service, a credential, a permission or a tool of the design is not available.
 - A device, a browser or an engine that the `ui` tests need does not start.
+- The machine has no Python for the scripts of Sherpa. They need one in each project, with no
+  library and no special environment.
 
 The runner also does the fast checks on the branch of the version, if they did not pass on the same
 files and the same installed packages. A failure there does not stop the start: it becomes the first
@@ -221,11 +227,12 @@ _Aims: high-quality · Principles: Independence, Proof._
 
 **23. Tests checked before the build.** A script checks the tests of a milestone before its build.
 Each requirement and each acceptance example of the milestone has a test, or a human test in the
-plan [45]. Each new or changed test fails for a valid reason [22]: a wrong result, or a part of the
-design that does not exist yet. A test of a behavior that exists passes immediately, so it counts
-only if it fails on a mutant of the code that it runs. A test with a fault goes back to the test
-session one time, and then point 35 applies. The other tests do not run here, because they passed on
-the same code at the last milestone.
+plan [45]. The name of a test holds the ID. At the gate, that test must be in the report of the
+tests that passed. Each new or changed test fails for a valid reason [22]: a wrong result, or a part
+of the design that does not exist yet. A test of a behavior that exists passes immediately, so it
+counts only if it fails on a mutant of the code that it runs. A test with a fault goes back to the
+test session one time, and then point 35 applies. The other tests do not run here, because they
+passed on the same code at the last milestone.
 
 _Aims: high-quality · Principles: Proof, Intent, Cost._
 
@@ -306,6 +313,11 @@ do. An example is a library that does not install. Then the session records the 
 the other requirements. The runner moves that requirement and its tests to a new milestone of the
 plan, so it delays only itself.
 
+The usage limit of the AI service or an outage is not a try. The runner waits, then starts the same
+session again, and it records the cause and the time. After six hours, the run ends as a stop, and
+the milestones that are left stay in the plan. After a crash, the next start continues from the
+branch of the version.
+
 _Aims: none directly · Principles: Autonomy, Cost, Proof._
 
 <p align="right"><a href="#contents">↑ Up</a></p>
@@ -330,11 +342,11 @@ milestone is not a part of the round of fixes (point 33).
 The release checks add two proofs:
 
 - **Clean machines:** all tests of the project run a second time, in a random order, on a clean
-  machine of each type that the spec names [61]. If the spec names no type, one clean machine does
-  this. It installs the project from its dependency files. Thus the run proves that no result
-  depends on the machine of the developer, on the order or on chance. If the machine is a service,
-  the design names it (point 10). The runner pushes the branch of the version to it, and no other
-  branch.
+  machine of each type that the spec names [61]. If the spec names no type, one clean Linux machine
+  of GitHub does this. It installs the project from its dependency files. Thus the run proves that
+  no result depends on the machine of the developer, on the order or on chance. If the machine is a
+  service, the design names it (point 10). The runner pushes the branch of the version to it, and no
+  other branch.
 - **Update:** after the first release, and if the software keeps data of the user, the runner
   installs the last release and lets it write data. Then it updates it to the new package. A test
   proves that the data is still correct.
@@ -366,12 +378,14 @@ scenarios, for the requirements that it builds or repairs.
 
 _Aims: high-quality (correct) · Principles: Proof, Independence, Autonomy, Cost._
 
-**31. Mutation tests on the changed lines.** A tool runs mutation tests on the lines that the
-version changed, with a limit on the mutants for each line [49] and a time limit. The review of the
-milestone gets each mutant that survives on its lines (point 32). If the mutant changes a behavior
-of the spec, the review reports a missing test. A test session gets that behavior, not the code, and
-writes the test from the spec [50]. The script checks that the new test kills the mutant. A low
-mutation score does not stop the run.
+**31. Mutation tests on the changed lines.** A script of Sherpa runs mutation tests on the lines
+that the version changed, with a limit on the mutants for each line [49] and a time limit. Each
+mutant is a small change of the text of one line, so the script is the same for each language. A
+mutant that does not compile does not count. The review of the milestone gets each mutant that
+survives on its lines (point 32). If the mutant changes a behavior of the spec, the review reports a
+missing test. A test session gets that behavior, not the code, and writes the test from the spec
+[50]. The script checks that the new test kills the mutant. A low mutation score does not stop the
+run.
 
 _Aims: high-quality (tested) · Principles: Proof, Independence, Autonomy, Cost._
 
@@ -439,7 +453,7 @@ all that needs a human, at one time:
 - The three counts [62]: the interruptions with their cause, the requirements that stay in the plan,
   and the questions.
 - Each decision (point 34) and each finding that stays (point 33).
-- One script with the human tests of all milestones, each with its steps and its expected result. A
+- One list of the human tests of all milestones, each with its steps and its expected result. A
   human test that fails becomes a fix milestone (point 15).
 - The results of the version checks and the release checks.
 
@@ -464,9 +478,10 @@ transition.
 
 _Aims: production-level, high-quality · Principles: Intent, Proof, Autonomy._
 
-**41. Table of measures.** The runner and the scripts record each number, so a measure costs no
-session. The dashboard shows each measure with its value, its target and its trend over the
-milestones [2, 62]:
+**41. Table of measures.** The runner and the scripts record each number in one log of the run, so a
+measure costs no session. The live table (point 20), the run report (point 39) and the decision
+record (point 34) come from the same log. The dashboard shows each measure with its value, its
+target and its trend over the milestones [2, 62]:
 
 | Group                      | Measure                                                                                             | Target         |
 | -------------------------- | --------------------------------------------------------------------------------------------------- | -------------- |
@@ -534,8 +549,8 @@ points:
 
 ## References
 
-The sources of the design choices. A source keeps its number, and a new source goes to the end. Under
-each source, one line for each point that cites it says what the point takes from it.
+The sources of the design choices. A source keeps its number, and a new source goes to the end.
+Under each source, one line for each point that cites it says what the point takes from it.
 
 - [1] GitHub, "Spec Kit": https://github.com/github/spec-kit
   - Point 1: `specify init`.
@@ -715,8 +730,8 @@ each source, one line for each point that cites it says what the point takes fro
   https://www.anthropic.com/engineering/harness-design-long-running-apps
   - Point 32: agents "reliably skew positive when grading their own work". The author moved the
     evaluator "to a single pass at the end of the run rather than grading per sprint".
-  - Point 41: each part of a harness is an assumption about what the model cannot do alone, and those
-    assumptions "are worth stress testing".
+  - Point 41: each part of a harness is an assumption about what the model cannot do alone, and
+    those assumptions "are worth stress testing".
   - Point 45: an evaluator session that uses the running app.
 - [52] Anthropic, AI code migration, July 2026: https://claude.com/blog/ai-code-migration
   - Point 32: two reviewers in separate contexts.

@@ -1,10 +1,16 @@
 """Fixtures shared by the tests."""
 
+import os
 from pathlib import Path
 
 import pytest
 from build_instance import optional_flags
 from helpers import Sandbox, build, make_sandbox
+
+# A run of scripts/milestones-runner.py sets these variables. A test that reads one of them would
+# see the run of this repository, and not its own project.
+for name in [name for name in os.environ if name.startswith("SHERPA_")]:
+    del os.environ[name]
 
 
 @pytest.fixture

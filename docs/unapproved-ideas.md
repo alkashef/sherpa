@@ -1,6 +1,12 @@
 # Unapproved ideas
 
-The ideas for sherpa that wait for the user, in the order of the objective. The approved work is in
-`plan.md`. What is decided or rejected leaves this file. The git history keeps it.
+Ideas for Sherpa that nobody approved. An idea is not a requirement and not a decision: never design,
+plan, test or build from this file.
 
-No idea is open.
+- To note an idea, add one line: `- <YYYY-MM-DD>: <the idea>`. Use the words of the user.
+- When the user approves an idea, it goes into the reference and the spec, and its line leaves this
+  file. A rejected idea leaves too. The git history keeps it.
+
+## Ideas
+
+None yet.

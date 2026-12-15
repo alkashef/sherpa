@@ -21,16 +21,17 @@ The software a developer builds with sherpa must be:
 - Production-level: no prototype or demo software.
 - High-quality: correct, readable, tested, maintainable.
 
-`docs/principles.md`, Aim, defines production-level and high-quality.
+`principles.md`, Aim, defines production-level and high-quality. It is in
+`docs/references/sherpa-design/`, with `design-choices.md` and the page `workflow.html`.
 
 sherpa builds the planned milestones without interrupting the developer, as fast as possible, with
 no loss of quality:
 
-- Smoother: a run has zero stops and zero interruptions (`docs/principles.md`, Autonomy).
+- Smoother: a run has zero stops and zero interruptions (`principles.md`, Autonomy).
 - Faster: a run spends less time on tests, repairs and its own checks.
 - Measures: stops per run, and run time per milestone.
-- Order: zero stops and quality come before time and tokens (`docs/principles.md`, principles 5
-  and 6, and Trade-off).
+- Order: zero stops and quality come before time and tokens (`principles.md`, principles 5 and 6,
+  and Trade-off).
 
 ## Approach
 
@@ -39,10 +40,11 @@ then plan, then one milestone at a time. Deterministic checks (tests, linters, t
 bound the probabilistic AI generation, so a rule a tool can enforce goes into that tool's config,
 not into prose.
 
-**Redesign (since December 5, 2026).** `docs/principles.md` and `docs/design-choices.md` are the
-target. The skill, the runner and `assets/` are the older workflow, and they change to match the
-target. Where the two disagree, the documents are right. Do not defend a part because it exists,
-and rebuild a part only when the user approves that work.
+**Redesign (since December 5, 2026).** `principles.md` and `design-choices.md` are the agreed design,
+and the standard documents in `docs/` (spec, design, plan) implement it. The skill, the runner and
+`assets/` are the older workflow, and they change to match. Where they disagree with the documents,
+the documents are right. Do not defend a part because it exists, and rebuild a part only when the
+user approves that work.
 
 The ideal is a framework that works with any AI coding assistant (Claude, Gemini, etc.). The
 current choice is to limit it to Claude Code: the skill, the rules files, the permissions, the hooks
@@ -58,7 +60,7 @@ idea, and wait for a second case.
 gave the evidence. Do not fit sherpa to one project: a time budget, a test level or a rule that
 comes from the numbers of one project alone (for example unison) waits for a case from a second
 project of another type. Run the new version on other projects to get that case
-(`docs/design-choices.md`, point 48). A fault or a general practice needs no second project. Keep
+(`design-choices.md`, point 48). A fault or a general practice needs no second project. Keep
 the sherpa tests complete, but no test locks the numbers of one project into sherpa. Decided on
 December 3, 2026.
 
@@ -77,18 +79,24 @@ support for Linux or macOS unless asked. But keep `check.py` and what it runs po
 - `tests/`: the test suite. It is not installed with the skill.
 - `trials/test-writers/`: the two trials of the test writers (November 21 and 23, 2026), with
   the kits, the scorer and the results. The suite does not collect it.
-- `docs/`: `principles.md` holds the aims, the definitions, the units and the principles: the
-  fixed part of sherpa. `design-choices.md` holds how sherpa serves them, as numbered points with
-  their sources. `references/` holds the two redesign proposals of December 6, 2026. They are not
-  approved, and `design-choices.md` holds what was taken from them. `v1/` holds the SDD report,
-  presentation and demo of the first workflow, before the test session.
-  `plan.md` holds the approved work and its status: change it in the commit that changes a
-  status, and delete a row in the commit that finishes it. `unapproved-ideas.md` holds the open
-  ideas, in the order of the objective, with their details: change it in the commit that
-  adds, approves, builds or rejects an idea. Never implement an idea without the user's approval.
-  What is finished, decided or rejected leaves both files; the git history keeps it (the
+- `docs/references/sherpa-design/`: the reference, which says why. `principles.md` holds the aims,
+  the definitions, the units and the principles: the fixed part of sherpa. `design-choices.md` holds
+  how sherpa serves them, as numbered points with their sources. `workflow.html` shows the two.
+- `docs/references/`: also the two redesign proposals of December 6, 2026, which are not approved
+  (`design-choices.md` holds what was taken from them), and `sent-out-v1/`, the SDD report,
+  presentation and demo of the first workflow.
+- `docs/`: the execution of the agreed design, with the files that each sherpa project has.
+  `workflow.md` says how sherpa itself is built. `spec.md` holds the requirements, each with the
+  point that it comes from. `design.md` holds the decisions, files, formats, interfaces and test
+  design. `plan.md` holds the milestones that `scripts/milestones-runner.py` builds on the branch
+  `rebuild`: a milestone leaves it in the commit that finishes it. `unapproved-ideas.md` holds the
+  open ideas. Never implement an idea without the user's approval.
+  What is finished, decided or rejected leaves the plan and the ideas. The git history keeps it (the
   completion plan, the status table, the audit and `v2/` to `v5/` are there, up to the tag
   `v2026.12.02`).
+- `scripts/`: the tools of the rebuild, not a part of the skill: the runner, the rules of its
+  sessions, `check.py` and `spec_coverage.py`. No milestone changes them. During a run, do not edit
+  the repository.
 - `README.md`: the full description, usage, contribution and test guide. Read it before changing
   what new projects get.
 
@@ -100,9 +108,9 @@ repository. Do not use `base`, another project's environment, or the system Pyth
 Run commands in it with `conda run -n sherpa <command>`, for example
 `conda run -n sherpa python -m pytest` (the suite) or
 `conda run -n sherpa python skills/project-init/scripts/build_instance.py <folder> --dry-run`.
-The lint and type-check commands are in README, "How to test". The tools are pinned in
-`requirements-dev.txt`. At each push, `.github/workflows/suite.yml` runs the suite and those
-checks on a clean Windows machine of GitHub.
+`python scripts/check.py` runs the linters, the type checks and the suite, and the commit hook runs
+it too (`git config core.hooksPath .githooks`). The tools are pinned in `requirements-dev.txt`. At
+each push, `.github/workflows/suite.yml` runs the same script on a clean Windows machine of GitHub.
 
 ## Rules for changing the skill
 
@@ -133,6 +141,8 @@ checks on a clean Windows machine of GitHub.
   from a summary or from memory.
 - `principles.md` holds no limit of a tool and no source. A limit and its source go into
   `design-choices.md`.
+- In `spec.md`, a requirement and an example keep their IDs. When a point changes, change its
+  requirements in the same commit, with the user's approval.
 
 ## Git
 

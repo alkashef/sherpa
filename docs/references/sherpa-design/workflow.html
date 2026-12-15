@@ -13,7 +13,7 @@
      check, Build, Fast checks). Row 4 goes right to left after the last milestone (Version checks,
      Review, Release checks, Round of fixes). Row 5 is the human at the end (Run report, Release).
      The Measures bar is the last one. A card opens a docked right panel. The text follows
-     docs/principles.md and docs/design-choices.md, which own the rules. */
+     principles.md and design-choices.md, which own the rules. */
   :root {
     --bg: #f3f5f8;
     --card: #ffffff;
@@ -747,7 +747,7 @@
 
   <section id="sec-refs" hidden class="philosophy" aria-labelledby="refs-title">
     <h2 id="refs-title">References</h2>
-    <p>The sources of the design choices. The small text says what each point of <code>docs/design-choices.md</code> takes from the source.</p>
+    <p>The sources of the design choices. The small text says what each point of <code>design-choices.md</code> takes from the source.</p>
     <dl class="principles refs">
       <div><dt>1. GitHub</dt><dd><a href="https://github.com/github/spec-kit" target="_blank" rel="noopener">"Spec Kit"</a></dd><dd class="by">Point 1: <code>specify init</code>.<br>Point 2: spec, plan and tasks.</dd></div>
       <div><dt>2. OpenAI</dt><dd><a href="https://openai.com/index/harness-engineering/" target="_blank" rel="noopener">"Harness engineering: leveraging Codex in an agent-first world", February 2026</a></dd><dd class="by">Point 1: the specs, the plans and the rules live in the repository.<br>Point 14: execution plans in the repository.<br>Point 25: lint errors give the agent the remediation.<br>Point 28: custom linters and structural tests for the architecture.<br>Point 35: few gates that block a merge.<br>Point 40: "we promote the rule into code".<br>Point 41: <code>QUALITY_SCORE.md</code>: a grade and a trend for each layer.</dd></div>
@@ -824,7 +824,7 @@
     </dl>
   </section>
 
-  <p class="src">This page shows the target workflow. The rules are in <code>docs/principles.md</code> and <code>docs/design-choices.md</code>, and a point number on this page is a point of <code>design-choices.md</code>. If the page and the documents disagree, the documents are right.</p>
+  <p class="src">This page shows the target workflow. The rules are in <code>principles.md</code> and <code>design-choices.md</code>, and a point number on this page is a point of <code>design-choices.md</code>. If the page and the documents disagree, the documents are right.</p>
 </main>
 </div>
 
@@ -838,7 +838,7 @@
 
   // The panel text. A section is a title, then its parts: p() is a paragraph, ol() a numbered list
   // and ul() a bullet list. Use ol() only where the order matters. A pair of backticks marks code.
-  // The last section of each step, Serves, lists each point of docs/design-choices.md that the text
+  // The last section of each step, Serves, lists each point of design-choices.md that the text
   // of the step names, with the aims and the principles that those points name.
   function fmt(text) { return text.replace(/`([^`]+)`/g, '<code>$1</code>'); }
   function p(text) { return '<p>' + fmt(text) + '</p>'; }
@@ -997,7 +997,7 @@
           ul([
             'Approved parts: each library, external service and permission that the run needs, with a budget ceiling for each service that costs money. A row is the approval of the human.',
             'Test levels: for each requirement, the lowest level that can prove it.',
-            'Tools: the tool that does each check in the language of the project. If no tool exists, the row says "not applicable" with a reason, and the review looks for the faults of that check. The table also names the commands that build, install, start and publish the package.'
+            'Tools: the tool that does each check in the language of the project. If no tool exists, the row says "not applicable" with a reason, and the review looks for the faults of that check. The table also names the commands that build, install, start and publish the package. The scripts of Sherpa read each command from it.'
           ])],
         ['The test levels of Microsoft, with four names (point 10)',
           ul([
@@ -1116,7 +1116,8 @@
             'The spec or the design has an open question, or a change with no approval.',
             'The spec, the design and the plan disagree on an ID.',
             'A library, a service, a credential, a permission or a tool of the design is not available.',
-            'A device, a browser or an engine that the `ui` tests need does not start.'
+            'A device, a browser or an engine that the `ui` tests need does not start.',
+            'The machine has no Python for the scripts of Sherpa.'
           ]),
           p('The runner also does the fast checks on the branch of the version, if they did not pass on the same files and the same installed packages. A failure there becomes the first fix milestone of the run.')],
         ['After the start (principle 5)',
@@ -1164,7 +1165,8 @@
             'The record holds the decision, the reason and the cost if it is wrong.',
             'A session that fails, or a milestone whose gate fails, gets one more try in a fresh session.',
             'If that try also fails, the milestone stays in the plan with the reason. Only the milestones that depend on its requirements wait with it.',
-            'A requirement that needs a thing that the session cannot get moves to a new milestone of the plan. It delays only itself.'
+            'A requirement that needs a thing that the session cannot get moves to a new milestone of the plan. It delays only itself.',
+            'The usage limit of the AI service or an outage is not a try. The runner waits, then starts the same session again. After six hours, the run ends as a stop.'
           ])],
         ['Guard rails (points 24 and 26)',
           ul([
@@ -1228,7 +1230,7 @@
       sections: [
         ['Tests checked before the build (point 23)',
           ul([
-            'Each requirement and each acceptance example of the milestone has a test, or a human test in the plan.',
+            'Each requirement and each acceptance example of the milestone has a test, or a human test in the plan. The name of a test holds the ID.',
             'Each new or changed test fails for a valid reason: a wrong result, or a part of the design that does not exist yet.',
             'A test of a behavior that exists passes immediately. It counts only if it fails on a mutant of the code that it runs.',
             'A test with a fault goes back to the test session one time.',
@@ -1357,7 +1359,7 @@
           ])],
         ['Mutation tests on the changed lines (point 31)',
           ol([
-            'A tool runs mutation tests on the lines that the version changed, with a limit for each line and a time limit.',
+            'A script of Sherpa runs mutation tests on the lines that the version changed, with a limit for each line and a time limit. Each mutant is a small change of the text of one line.',
             'The review of the milestone gets each mutant that survives.',
             'A test session writes the missing test from the spec.',
             'The script checks that the new test kills the mutant.'
@@ -1422,7 +1424,7 @@
       sections: [
         ['Clean machines and the update (point 47)',
           ul([
-            'Clean machines: all tests run a second time, in a random order, on a clean machine of each type that the spec names. If the spec names no type, one clean machine does this.',
+            'Clean machines: all tests run a second time, in a random order, on a clean machine of each type that the spec names. If the spec names no type, one clean Linux machine of GitHub does this.',
             'This run proves that no result depends on the machine of the developer, on the order or on chance.',
             'Update: after the first release, the last release writes data, and the new package updates it. A test proves that the data is still correct.',
             'A checksum identifies the package that passed. A new build ends the proof.'
@@ -1485,7 +1487,7 @@
           ul([
             'The three counts: the interruptions with their cause, the requirements that stay in the plan, and the questions',
             'Each decision, and each finding that stays',
-            'One script with the human tests of all milestones, each with its steps and its expected result',
+            'One list of the human tests of all milestones, each with its steps and its expected result',
             'The results of the version checks and the release checks'
           ])],
         ['What the human does next',

@@ -1,0 +1,555 @@
+# Design of Sherpa
+
+How to build what [spec.md](spec.md) says. [plan.md](plan.md) gives the order of the work. Each
+session of the run reads this file in full, because a milestone leaves the plan when it is built. If
+this file and the spec disagree, the spec is right.
+
+## 1. Decisions
+
+The user approved these decisions on December 15, 2026.
+
+| ID | Status | Decision | Why |
+| --- | --- | --- | --- |
+| DEC-001 | Decided | The scripts of Sherpa use the Python 3.12 or later on the PATH, also in a project with no Python. The start checks look for it. No conda environment is necessary. | Point 17. One runtime for the scripts, in each language |
+| DEC-002 | Decided | The Tools table of the design holds the commands, and the scripts read them there. No second file repeats them. | Points 2 and 10. Each fact is in one file |
+| DEC-003 | Decided | Each test command writes a JUnit XML report, and the `unit` command also writes an LCOV report. | Point 10. Tools of many languages write these two |
+| DEC-004 | Decided | The name of a test holds the ID, as `SYNC-001` or `sync_001`. Before the build, the script looks for the ID in the text of the test files. At the gate, the ID must be in the name of a test that passed, in the JUnit report. | Point 23 |
+| DEC-005 | Decided | One script of Sherpa makes the mutants, with changes of text on one line. A mutant that does not compile does not count. The Tools table has no row for it. | Points 23, 31 and 33 run one mutant again later, in each language |
+| DEC-006 | Decided | An approval is a row in `docs/approvals.json` with the SHA-256 of the document. A different hash is a change with no approval. Only the dashboard writes this file. | Point 11 |
+| DEC-007 | Decided | Each run adds JSON lines to `.claude/logs/run.jsonl`. This one file feeds the live table, the run report, the measures and the decision record. | Points 34, 39 and 41 |
+| DEC-008 | Decided | At the usage limit or an outage, the runner waits and starts the same session again. The wait is not a try, and its record has the cause and the time. After six hours, the run ends as a stop. | Point 35 |
+| DEC-009 | Decided | After a crash or Ctrl+C, the next start continues from the branch of the version. A milestone that did not pass its gate starts again from its tests. | Point 35 |
+| DEC-010 | Decided | The question gate runs for each version with a new requirement. A version with only fix milestones does not need it. | Point 16 |
+| DEC-011 | Decided | The Tools table names the files of the tests and the locked files. All other files of the project, with no docs and no Sherpa files, belong to the build session. | Points 10 and 24 |
+| DEC-012 | Decided | If the spec names no type of clean machine, the machine is `ubuntu-latest` on GitHub. | Point 47 |
+| DEC-013 | Decided | The run report has one list of the human tests, not a script. | `principles.md`: a script is a file of commands |
+
+## 2. Architecture
+
+### 2.1 Components
+
+```mermaid
+flowchart LR
+  human([Human]) --> skills[Skills of a project]
+  human --> dashboard[dashboard.py]
+  skills --> documents[(spec, design, plan)]
+  dashboard --> approvals[(approvals.json)]
+  human --> runner[milestones-runner.py]
+  documents --> runner
+  approvals --> runner
+  runner --> start[Start checks]
+  runner --> lanes[Test lane and build lane]
+  runner --> version[Version checks and release checks]
+  runner --> fixes[One round of fixes]
+  lanes --> sessions[Sessions with a guard]
+  version --> sessions
+  fixes --> lanes
+  lanes --> check[check.py]
+  version --> check
+  runner --> log[(run.jsonl)]
+  log --> dashboard
+  human --> release[release.py]
+  log --> release
+```
+
+- The skills talk with the human and write the three documents.
+- The runner is a plain script. It starts each session, reads its report lines and runs each check.
+- `run.jsonl` is the one log of a run. The dashboard and the release only read it.
+
+### 2.2 Files
+
+| Short | Folder |
+| --- | --- |
+| `A` | `skills/project-init/assets` |
+| `S` | `skills/project-init/assets/scripts` |
+| `K` | `skills/project-init/assets/.claude/skills` |
+| `P` | `skills/project-init/scripts` |
+
+| File in `S` | Its one task | Made by |
+| --- | --- | --- |
+| `sherpa/documents.py` | Read and change the spec, the design, the plan and the approvals | M1, M3, M7, M8 |
+| `sherpa/records.py` | Add and read the lines of `run.jsonl` | M1 |
+| `sherpa/commands.py` | Run one command with a time limit, and stop its process tree | M1 |
+| `sherpa/reports.py` | Read JUnit XML and LCOV | M3 |
+| `check.py` | The fast, full, edited, commit and clean checks | M4 |
+| `spec_coverage.py` | The problems of the spec, and the consistency of the documents | M6, M7 |
+| `dashboard.py` | The pages for the human | M2, M8, M16, M22, M24 |
+| `sherpa/sessions.py` | Start one session with its role, its prompt and its skills | M9, M11 |
+| `sherpa/guard.py` | The hook that refuses a tool call outside the role, and the repair of locked files | M10 |
+| `milestones-runner.py` | The command line, and the order of the run | M11, M16 |
+| `sherpa/start_checks.py` | The start checks (point 17) | M12 |
+| `sherpa/new_tests.py` | The folder of a test session, and the check of its tests | M13, M14 |
+| `sherpa/mutants.py` | Make a mutant, run it, and say if a test kills it | M14 |
+| `sherpa/repository.py` | Git: branches, commits, merges, worktrees | M15 |
+| `sherpa/lanes.py` | The build lane and the test lane | M15, M16 |
+| `sherpa/faults.py` | What a fault is | M17 |
+| `sherpa/package.py` | Build, install, start and update the package, and the clean machines | M17, M18 |
+| `sherpa/live_checks.py` | The live tests, with the real services and with the fakes | M18 |
+| `sherpa/version_checks.py` | The checks and the reviews after the last milestone | M19 |
+| `sherpa/scenarios.py` | The hidden scenarios: their folder, their run and their faults | M20 |
+| `sherpa/fixes.py` | Fix milestones and the one round | M21 |
+| `sherpa/run_report.py` | The content of the run report | M22 |
+| `release.py` | The proofs and the steps of a release | M23 |
+| `sherpa/measures.py` | The measures of point 41 and the cause list | M24 |
+
+### 2.3 Settings
+
+The runner gives these variables to a session, a hook or a test.
+
+| Setting | Value | Meaning |
+| --- | --- | --- |
+| `SHERPA_RUN` | The ID of the run | It is in each record. With no value, a person works |
+| `SHERPA_ROLE` | A role of section 3.6 | The guard reads it |
+| `SHERPA_PACKAGE` | The folder of the installed package | The `e2e` and `ui` tests of the full checks use it |
+
+### 2.4 Module boundaries
+
+- `documents.py`, `records.py`, `commands.py` and `reports.py` import no other module of Sherpa.
+- No import goes in a circle. `milestones-runner.py` is at the top, and no module imports it.
+- A module of `sherpa/` can import `check` and `spec_coverage`.
+
+### 2.5 Libraries
+
+None. The shipped scripts and the installer use only the standard library of Python. The tools of
+the test suite are in `requirements-dev.txt`.
+
+| Library | Why | How it is used |
+| --- | --- | --- |
+
+### 2.6 External services
+
+| Service | Data it gets | Cost |
+| --- | --- | --- |
+| Claude Code (`claude`) | The files of the project, through a session | The subscription of the human |
+| GitHub (`gh` and git) | The repository of the project | Free within the quota of the account |
+
+### 2.7 Facts from a probe
+
+Five headless sessions with Claude Code 2.1.318 on December 15, 2026, in the mode
+`bypassPermissions` on Windows, gave these facts:
+
+- A `deny` rule holds. An `ask` rule also refuses, and the session continues.
+- The shell tool was PowerShell, so a rule for `Bash(...)` alone did nothing. Each shell rule needs
+  the two names.
+- A hook before a tool can refuse a read, a shell command and a skill. It sees the environment
+  variables that the runner sets.
+- `--plugin-dir` loads a copy of a plugin, with only the skills in that folder.
+- Three sessions at the same time work.
+- The usage limit ends a session with exit code 1. The JSON has `"is_error": true`,
+  `"api_error_status": 429`, `"terminal_reason": "api_error"`, `"api_error": "usage_limit_reached"`
+  and a `result` that starts with `You've hit your`.
+
+### 2.8 Parts that leave Sherpa
+
+No requirement asks for these parts, and the user approved their removal:
+
+- The 14 project modules, their rules files, the 12 tool configs and the conda environment. The plan
+  step of a project writes the configs that the project needs (point 10).
+- `ste_lint.py`, `cleanup.py`, `docs/bugs.md`, the skill `/find-bugs`, `mutation.yml` and
+  `check.yml`.
+- In the runner: the stops for an approval, the review before each merge, the pause for a human
+  test, the chat steps `--tests-only` and `--review-only`, the table in the terminal and the timed
+  tests.
+- In the dashboard: the code map, the trace, the check budget and the part with the principles.
+- The IDs `SCN-NNN` in the spec.
+
+## 3. Data and formats
+
+### 3.1 The Tools table
+
+It is in `docs/design.md` of a project, with the columns Check, Command, Files and Report. Two
+checks with one command share a row (`lint, complexity`). A check with no tool has `not applicable:
+<reason>` as its command. These are all the names:
+
+| Group | Names |
+| --- | --- |
+| Project | `install`, `versions`, `test-files`, `locked-files`, `missing-part`, `real-services` |
+| Static | `fix`, `lint`, `complexity`, `format`, `types`, `boundaries`, `duplicates` |
+| Tests | `unit`, `e2e`, `ui`, `live`, `random`, `coverage` |
+| Security | `dependencies`, `secrets`, `security` |
+| Package | `build`, `install-package`, `start`, `update`, `publish` |
+
+- `{files}` in a command gets the selected files, and `{folder}` gets the folder of the package.
+- `missing-part` holds a pattern in place of a command. It finds the messages that say "this part
+  does not exist yet", such as `ModuleNotFoundError|Cannot find module`.
+- `real-services` holds `NAME=value`, the setting that selects the real services.
+
+### 3.2 The other tables of a project
+
+| Table | Document | Columns |
+| --- | --- | --- |
+| Launch checklist | spec | Part, Requirements, Reason |
+| Approved parts | design | Part, Kind, Why, Ceiling, Check |
+| Test levels | design | Requirement, Level, Real part or fake |
+| Milestones at a glance | plan | Milestone, Description, Model, Effort, Human test, Status |
+
+- **Launch checklist:** the Requirements cell has IDs, or `not applicable`, and then the reason is
+  necessary. The ten parts are: Capacity and performance, Reliability and failover, Monitoring,
+  Security, External dependencies, Release and rollback, Messages and failures, Input and machine of
+  the user, Operation for years, Data after a crash and an update.
+- **Approved parts:** the kind is `library`, `service`, `permission` or `device`. Check is a command
+  that ends with 0 if the part is available.
+- **Milestones at a glance:** the status is `open`, or `stays` when the run kept the milestone.
+
+### 3.3 The block of a milestone in a project
+
+```markdown
+### M<n> — <title>
+
+- **Refs:** <requirement IDs, EX-NNN and DEC-NNN>
+- **Module:** <the module that owns the change>
+- **Depends on:** <requirement IDs, or none>
+- **Build:** <the steps>
+- **Human test:** <the steps and the expected result; only if no tool can prove it>
+- **Fixes:** <M-numbers; only in a fix milestone>
+- **Stays:** <the reason; only the runner writes it>
+```
+
+### 3.4 The lines of a session report
+
+The runner reads only these lines. All other text of a report is not data.
+
+```text
+DECISION: <decision> | <reason> | <cost if it is wrong>
+TESTFAULT: <test> | <requirement ID> | <reason from the spec>
+CANNOT: <requirement ID> | <reason>
+FINDING: <what it breaks> | <file:line> | <fault> | <simplest repair>
+QUESTION: <question> | <document and ID> | <what can stop> | <best answer>
+```
+
+### 3.5 The records of a run
+
+Each line of `run.jsonl` has `at`, `run` and `kind`, and then the fields of its kind. The run is the
+value of the variable `SHERPA_RUN`, which the runner sets.
+
+| Kind | Fields |
+| --- | --- |
+| `run` | `event` (start or end), `sherpa`, `plugin`, `models` |
+| `session` | `milestone`, `role`, `state`, `seconds`, `tokens`, `model` |
+| `check` | `milestone` (0 after the last one), `name`, `state`, `detail`, `seconds`, `cached` |
+| `milestone` | `milestone`, `state` (passed, failed or waits), `tries`, `seconds`, `reason` |
+| `stop`, `wait` | `cause`, `reason`, `seconds` |
+| `decision` | `milestone`, `decision`, `reason`, `cost` |
+| `refused` | `milestone`, `role`, `path` |
+| `broken` | `milestone`, `text`: a report line with too few parts |
+| `fault` | `fault` (its kind), `text`, `source`, `requirement`, `module`, `stays` |
+| `mutant` | `file`, `line`, `state` (killed, survived or not run) |
+| `human` | `requirement`, `state` (passed or failed), `sha256` |
+
+### 3.6 Roles, branches and commits
+
+| Role | Files that it can change | Skills |
+| --- | --- | --- |
+| `test` | The files of `test-files` | `/write-tests`, or `/write-scenarios` |
+| `build` | All files, but no test file, no locked file, no `docs/` except `docs/user/`, no `.claude/`, `.githooks/`, `.github/` or `scripts/`, and no `CLAUDE.md` | The two skills of the plugin |
+| `review` | None | `/code-review-sherpa` |
+| `use` | None | `/use-software` |
+| `questions` | None | None |
+
+- The runner gives the role in `SHERPA_ROLE`.
+- A version has the branch `version/<name>`, and a milestone has `milestone/M<n>`.
+- The runner writes each commit of a milestone, with the trailers `Sherpa-Run`, `Sherpa-Milestone`,
+  `Sherpa-Module` and `Sherpa-Refs`. A commit with no `Sherpa-Run` is the work of a person.
+
+## 4. Interfaces
+
+A milestone makes exactly these names. A later milestone and its tests use them. No name starts with
+`test_` or `Test`, because pytest would collect it as a test.
+
+```python
+# sherpa/documents.py
+def table(root: Path, document: str, title: str) -> list[dict[str, str]]
+    # the rows below the heading `title` of docs/<document>.md, by column name; `\|` is a `|`
+def set_cell(root: Path, document: str, title: str, key: str, column: str, value: str) -> None
+@dataclass(frozen=True)
+class Tool: check: str; command: str; files: tuple[str, ...]; report: str; reason: str
+def tools(root: Path) -> dict[str, Tool]
+@dataclass(frozen=True)
+class Milestone:
+    id: int; title: str; model: str; effort: str
+    requirements: tuple[str, ...]; examples: tuple[str, ...]; module: str
+    depends_on: tuple[str, ...]; build: tuple[str, ...]; human_test: tuple[str, ...]
+    fixes: tuple[int, ...]; stays: str
+def milestones(root: Path) -> list[Milestone]
+def add_milestone(root: Path, milestone: Milestone) -> int      # gives the number
+def remove_milestone(root: Path, number: int) -> None
+def keep_milestone(root: Path, number: int, reason: str) -> None
+def waits_for(milestone: Milestone, staying: Sequence[Milestone]) -> str   # a requirement, or ""
+def approve(root: Path, document: str) -> None
+def is_approved(root: Path, document: str) -> bool        # the hash of today is the approved hash
+def change_since_approval(root: Path, document: str) -> str       # a diff, or ""
+
+# sherpa/records.py
+def add(root: Path, kind: str, **fields: str | int | float) -> None      # safe for two threads
+def read(root: Path, kind: str = "", run: str = "") -> list[dict[str, Any]]
+
+# sherpa/commands.py
+@dataclass(frozen=True)
+class Done: code: int; output: str; seconds: float; timed_out: bool
+def run(command: str, folder: Path, seconds: float, extra: Mapping[str, str] | None = None) -> Done
+
+# sherpa/reports.py
+@dataclass(frozen=True)
+class CaseResult: name: str; state: str; message: str   # passed, failed, error or skipped
+def case_results(report: Path) -> list[CaseResult]
+def covered_lines(report: Path) -> dict[str, dict[int, int]]      # file, line, count
+def branch_share(report: Path) -> float | None
+
+# check.py: --fast [--changed COMMIT] | --full | --edited FILE | --commit | --clean
+@dataclass(frozen=True)
+class CheckResult: name: str; state: str; detail: str; seconds: float; cached: bool
+def run_checks(root: Path, names: Sequence[str], files: Sequence[str] = ()) -> list[CheckResult]
+def input_hash(root: Path, tool: Tool, staged: bool = False) -> str
+
+# spec_coverage.py: --spec | --consistency
+def spec_problems(root: Path) -> list[str]
+def consistency_problems(root: Path) -> list[str]
+
+# sherpa/sessions.py
+@dataclass(frozen=True)
+class SessionReport:
+    state: str            # finished, failed or timed out
+    lines: dict[str, list[tuple[str, ...]]]      # by the word before the colon
+    tokens: int; model: str; seconds: float; refused: tuple[str, ...]
+def run_session(root: Path, role: str, prompt: str, milestone: Milestone | None,
+                folder: Path | None = None) -> SessionReport
+def ask_questions(root: Path) -> list[str]                # the QUESTION lines
+
+# sherpa/guard.py
+def may_change(root: Path, role: str, path: str) -> bool
+def refusal(root: Path, role: str, tool: str, data: Mapping[str, Any]) -> str    # a reason, or ""
+def snapshot(root: Path, role: str) -> dict[str, bytes]      # each file outside the role
+def restore(root: Path, role: str, before: Mapping[str, bytes]) -> list[str]
+    # puts back each file that is different, deletes each new one, and gives the paths
+
+# sherpa/start_checks.py
+def start_problems(root: Path) -> list[str]
+def first_fix(root: Path) -> Milestone | None
+
+# sherpa/new_tests.py
+@dataclass(frozen=True)
+class ChangedTests: milestone: int; base: str; files: dict[str, bytes | None]   # None: deleted
+def make_folder(root: Path, commit: str, earlier: Sequence[ChangedTests]) -> Path
+def read_change(folder: Path, milestone: int, commit: str) -> ChangedTests
+def apply_change(root: Path, change: ChangedTests) -> list[str]      # the files that do not join
+def change_problems(root: Path, milestone: Milestone, change: ChangedTests) -> list[str]
+
+# sherpa/mutants.py
+@dataclass(frozen=True)
+class Mutant: file: str; line: int; old: str; new: str
+def make_mutants(root: Path, lines: Mapping[str, Sequence[int]]) -> list[Mutant]
+def is_killed(worktree: Path, mutant: Mutant, tests: Sequence[str]) -> bool | None
+    # None: the mutant does not compile, so the report has no test
+
+# sherpa/repository.py
+def start_version(root: Path) -> str                      # makes or finds version/<name>
+def start_milestone(root: Path, number: int) -> str       # a clean milestone/M<n> from the version
+def commit_milestone(root: Path, milestone: Milestone) -> str       # the commit, with its trailers
+def merge_milestone(root: Path, number: int) -> None      # into the version; deletes the branch
+def worktree(root: Path, commit: str) -> AbstractContextManager[Path]
+def built_by(root: Path, requirement: str) -> tuple[int, str]      # milestone and module, or (0, "")
+
+# sherpa/lanes.py
+@dataclass(frozen=True)
+class Outcome: state: str; reason: str       # passed, failed or waits
+def gate(root: Path, milestone: Milestone) -> Outcome
+def build_milestone(root: Path, milestone: Milestone, change: ChangedTests) -> Outcome
+def run_milestones(root: Path) -> list[Outcome]           # the two lanes
+
+# milestones-runner.py: (no option: the run) | --questions
+def run_version(root: Path) -> int           # the exit code
+
+# sherpa/faults.py
+@dataclass(frozen=True)
+class Fault:
+    kind: str; text: str; source: str; requirement: str = ""; module: str = ""
+    mutant: Mutant | None = None       # only for a missing test
+
+# sherpa/fixes.py
+def fix_milestones(root: Path, faults: Sequence[Fault]) -> list[Milestone]
+def run_round(root: Path, faults: Sequence[Fault]) -> list[Fault]      # the faults that are left
+
+# sherpa/package.py
+@dataclass(frozen=True)
+class Package: path: Path; sha256: str; commit: str
+def build_package(root: Path) -> Package | Fault
+def installed(root: Path, package: Package) -> AbstractContextManager[Path]
+def clean_machine_faults(root: Path) -> list[Fault]
+def update_faults(root: Path, package: Package) -> list[Fault]
+
+# sherpa/live_checks.py
+def live_faults(root: Path) -> list[Fault]
+
+# sherpa/version_checks.py
+def version_faults(root: Path, package: Package) -> list[Fault]
+def is_valid_finding(root: Path, parts: Sequence[str]) -> bool
+
+# sherpa/scenarios.py
+def write_scenarios(root: Path, milestones: Sequence[Milestone]) -> None
+def scenario_faults(root: Path, package: Package) -> list[Fault]
+
+# sherpa/run_report.py
+@dataclass(frozen=True)
+class Report:
+    stops: tuple[str, ...]; staying: tuple[Milestone, ...]; questions: tuple[str, ...]
+    decisions: tuple[str, ...]; findings: tuple[Fault, ...]; human_tests: tuple[str, ...]
+    checks: tuple[CheckResult, ...]
+def run_report(root: Path, run: str) -> Report
+
+# release.py [--without ID ...]
+def release_problems(root: Path, without: Sequence[str]) -> list[str]
+
+# sherpa/measures.py
+def values(root: Path) -> dict[str, list[float | None]]          # one value for each run
+```
+
+## 5. Test design
+
+### 5.1 Rules for the tests
+
+- The tests of a module are in `tests/test_<module>.py`. The test names of the plan are exact, and
+  each name starts with the ID of its requirement. One test can have more than one case.
+- A test imports a module of Sherpa at the top of its file, as `from sherpa.records import add` or
+  `import check`.
+- A new test must fail with a wrong result, or because its module or its name is missing. Thus a
+  test runs a script that does not exist yet as a command and asserts the exit code. It asserts that
+  a file exists before it reads the file.
+- No test uses the network, the real `claude` or the real `gh`. `tests/fake_claude.py` and
+  `tests/fake_gh.py` take their place, and a milestone can give them a new state.
+- Each test works in `tmp_path`. `tests/helpers.py` makes the projects. A sample project has a Tools
+  table with commands that run in less than one second, such as a small Python script that writes a
+  report.
+- A change of `tests/helpers.py` or of a fake keeps the older test files green, also before the
+  build.
+- `tests/conftest.py` removes each variable `SHERPA_*` of the run that builds Sherpa. A test that
+  needs one sets it.
+- No test waits longer than one second. A wait of the runner is a value that the test makes short.
+- An older test that the new behavior replaces leaves the suite or changes, also when the entry Old
+  tests does not name it. Do not make a test weaker for another reason.
+- Before M25, a test that compares a skill, a template or a script with `A/docs/workflow.md` or its
+  page leaves the suite in the milestone that changes that file.
+- The set `NOT_YET` in `tests/helpers.py` holds the shipped files that still name a tool of a
+  language. A milestone that changes such a file removes it from the set.
+
+### 5.2 Level of each requirement
+
+`unit` calls the code with its files and starts no other program. `e2e` runs a script, a program or
+a whole flow. No requirement needs a `ui` or a `live` test: the dashboard tests read the page as
+text, and the human test of M16 uses the real service.
+
+| Requirement | Level | Real part or fake |
+| --- | --- | --- |
+| INIT-001 | `e2e` | Real git, the fake `gh` |
+| INIT-002 | `e2e` | Real git, the fake `gh` |
+| DOC-001 | `unit` | Real files |
+| LOG-001 | `unit` | Real files |
+| CMD-001 | `e2e` | Real processes |
+| DASH-001 | `unit` | Real files |
+| DASH-002 | `unit` | Real files |
+| TOOL-001 | `unit` | Real files |
+| TOOL-002 | `unit` | Real reports of two tools |
+| CHK-001 | `e2e` | Real git, small commands |
+| CHK-002 | `e2e` | Real git |
+| CHK-003 | `e2e` | Small commands |
+| CHK-004 | `e2e` | Small commands |
+| CHK-005 | `e2e` | Real git, small commands |
+| CHK-006 | `e2e` | Small commands |
+| CHK-007 | `e2e` | Small commands |
+| SPEC-001 | `e2e` | Real files |
+| SPEC-002 | `e2e` | Real files |
+| SPEC-003 | `e2e` | Real files |
+| DES-001 | `unit` | Real files |
+| DES-002 | `unit` | Real files |
+| PLAN-001 | `unit` | Real files |
+| PLAN-002 | `unit` | Real files |
+| PLAN-003 | `e2e` | Real files |
+| APPR-001 | `e2e` | Real git |
+| APPR-002 | `e2e` | Real server on 127.0.0.1 |
+| APPR-003 | `e2e` | Real server on 127.0.0.1 |
+| APPR-004 | `unit` | Real files |
+| SES-001 | `e2e` | The fake `claude` |
+| SES-002 | `e2e` | The fake `claude` |
+| SES-003 | `e2e` | The fake `claude` |
+| GUARD-001 | `unit` | Real files |
+| GUARD-002 | `e2e` | Real git |
+| GUARD-003 | `e2e` | Real git, the fake `claude` |
+| GUARD-004 | `e2e` | Real processes |
+| GATE-001 | `e2e` | The fake `claude` |
+| WAY-001 | `unit` | Real files |
+| WAY-002 | `unit` | Real files |
+| START-001 | `e2e` | The fakes of `claude` and `gh` |
+| START-002 | `e2e` | Small commands |
+| START-003 | `e2e` | Real git, small commands |
+| TEST-001 | `e2e` | Real git |
+| TEST-002 | `e2e` | Real git |
+| TEST-003 | `e2e` | Small commands |
+| TEST-004 | `unit` | Real files |
+| MUT-001 | `e2e` | Real git, small commands |
+| MUT-002 | `e2e` | Real git, small commands |
+| LANE-001 | `e2e` | Real git, the fake `claude` |
+| LANE-002 | `e2e` | Real git, the fake `claude` |
+| LANE-003 | `e2e` | Real git, the fake `claude` |
+| LANE-004 | `e2e` | Real git, small commands |
+| LANE-005 | `e2e` | Real git, the fake `claude` |
+| LANE-006 | `e2e` | Real git, the fake `claude` |
+| LANE-007 | `e2e` | Real git, the fake `claude` |
+| RUN-001 | `e2e` | Real git, real processes |
+| RUN-002 | `e2e` | Real git, the fake `gh` |
+| PKG-001 | `e2e` | A small package |
+| PKG-002 | `e2e` | A small package |
+| PKG-003 | `e2e` | Real git, a small package |
+| CLEAN-001 | `e2e` | The fake `gh` |
+| UPD-001 | `e2e` | Two small packages |
+| LIVE-001 | `e2e` | A local server in place of the service |
+| REV-001 | `e2e` | Real git, the fake `claude` |
+| REV-002 | `e2e` | The fake `claude` |
+| REV-003 | `unit` | Real files |
+| SCEN-001 | `e2e` | Real git, the fake `claude` |
+| SCEN-002 | `e2e` | The fake `claude` |
+| USE-001 | `e2e` | The fake `claude`, a small package |
+| FIX-001 | `e2e` | Real git |
+| FIX-002 | `unit` | Real files |
+| FIX-003 | `e2e` | Real git, the fake `claude` |
+| FIX-004 | `e2e` | Real git, small commands |
+| REP-001 | `unit` | Real files |
+| REP-002 | `e2e` | Real server on 127.0.0.1 |
+| REL-001 | `e2e` | Real git, the fake `gh` |
+| REL-002 | `e2e` | Real git, the fake `gh` |
+| REL-003 | `e2e` | Real git, the fake `gh` |
+| MEAS-001 | `e2e` | Real git, a log of a fake run |
+| MEAS-002 | `unit` | Logs of two fake runs |
+| NFR-001 | `unit` | Real files |
+| NFR-002 | `unit` | Real files |
+| NFR-003 | `unit` | Real files |
+
+## 6. Open design questions
+
+None.
+
+## 7. Rules for each milestone
+
+- `spec.md`, `workflow.md` and the folder `references/` do not change during the run.
+- The work is on the branch `rebuild`. `main` gets it after the trial projects (`plan.md`). The
+  installed skill is a copy, so the user keeps the old version until then.
+- A shipped script names no language and no library, and it imports only the standard library of
+  Python 3.12 and the package `sherpa`.
+- Windows is the only target, but `check.py` and the modules that it imports also run on Linux.
+- Each function obeys the limits of point 27, and it has type hints and a documentation comment.
+- The built `CLAUDE.md` of a new project has fewer than 200 lines.
+- All prose is in ASD-STE100: short sentences, active voice, and one name for one thing.
+- **One exception to `CLAUDE.md`:** before M25, no milestone changes `A/docs/workflow.md` and its
+  page. M25 writes the two one time.
+- The files in `scripts/` at the root of this repository run the rebuild. No milestone changes them.
+  `scripts/milestones-runner.py` is also the source of the code that the new runner keeps: move a
+  function from it where it fits, and change it only where a requirement asks for it.
+- Delete a file with `git rm`. A rule refuses `rm -r`, an install and a push.
+
+## 8. Cases to look for in a review
+
+The spec implies these cases, and they are the most probable ones to hurt a user:
+
+1. The usage limit or an outage in the middle of a run: the run waits and continues (M9).
+2. A tool that ends with exit code 0 but ran no test or wrote no report: a failure (M4).
+3. A crash or Ctrl+C: the next start loses nothing that passed (M16).
+4. Two milestones that change the same test file: no test disappears (M13).
+5. A path with a space or an accent, and a `|` in a cell of a table (M1, M4).

@@ -1,0 +1,41 @@
+# Ruff configuration of sherpa itself: scripts/, the scripts of the skill, and tests/.
+# scripts/check.py uses it. skills/project-init/assets/ruff.toml is the one that a new project gets.
+# Never disable a rule to make a change pass. Correct the code.
+
+line-length = 100
+target-version = "py312"
+src = ["."]
+
+[lint]
+preview = true
+explicit-preview-rules = true
+select = [
+    "E", "W", "F", "I", "N", "D", "ANN", "UP", "B", "C90", "PLR", "PLW", "T20", "BLE", "TRY", "S",
+    "PTH", "ERA", "FIX", "SIM", "TID", "ASYNC", "G", "PT", "RUF", "PLW1514", "PLC0415",
+]
+ignore = ["TRY003"]  # long messages in exceptions are fine
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.mccabe]
+max-complexity = 8
+
+[lint.pylint]
+max-args = 4
+max-positional-args = 4
+max-statements = 15  # proxy for "20 lines or fewer": ruff has no line-count rule
+
+[lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[lint.isort]
+# A test imports the package before its code exists, so the order must not depend on the files.
+known-first-party = ["src", "sherpa"]
+
+[lint.per-file-ignores]
+"tests/**" = ["D", "ANN", "S101", "S603", "PLR2004", "PLR0913"]
+"**/scripts/**" = ["T20"]  # the scripts print their output
+# They run git, claude and the tools of a project with no shell, and read the JUnit XML of a test tool.
+"scripts/**" = ["S603", "S314"]
+"skills/project-init/assets/scripts/**" = ["S603", "S314"]
