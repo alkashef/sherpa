@@ -45,9 +45,9 @@
        valid input and not only for the input of the tests. It does not break what an earlier
        milestone built, and no code hides an error.
      - Readable: each function is short and simple, and it does one thing. Its name says what it
-       does. All the code has one style, which a tool sets. A public function has a docstring
-       that says how to call it, so a reader does not need its body. A comment says why, not
-       what, and a comment that disagrees with the code is a fault.
+       does. All the code has one style, which a tool sets. A public function has a
+       documentation comment that says how to call it, so a reader does not need its body. Any
+       other comment says why, not what, and a comment that disagrees with the code is a fault.
      - Tested: each requirement has a test, or a human test where no tool can prove the result. A
        session that did not write the code writes the test from the spec. The test fails when
        the code is wrong, and only then. It gives the same result in each run.

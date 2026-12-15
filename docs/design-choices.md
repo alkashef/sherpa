@@ -275,8 +275,8 @@ _Aims: production-level · Principles: Intent, Autonomy, Proof._
 
 **27. Limits for each function.** A linter refuses a function with a cyclomatic complexity over 8, a
 cognitive complexity over 15 [39, 40], more than 4 parameters, or more than 20 lines [41, 42]. It
-also checks the names and the docstrings. It refuses an error handler that does nothing [66], and an
-import or a variable that nothing uses [67].
+also checks the names and the documentation comments. It refuses an error handler that does nothing
+[66], and an import or a variable that nothing uses [67].
 
 _Aims: high-quality (correct, readable, maintainable) · Principles: Proof._
 

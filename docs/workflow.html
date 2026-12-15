@@ -648,7 +648,7 @@
     <p>Quality has two sides. A user meets the behavior. The spec states it, also for speed, security and reliability, and "correct" covers it. No user meets the structure of the code and its tests. The structure sets the cost of each later change, and "readable", "tested" and "maintainable" cover it.</p>
     <dl class="principles">
       <div><dt>Correct</dt><dd>The code does all that each requirement of the spec says, with no stub. It does that for all valid input and not only for the input of the tests. It does not break what an earlier milestone built, and no code hides an error.</dd><dd class="by">Design choices that name this part: points 27, 32, 33, 37, 45</dd></div>
-      <div><dt>Readable</dt><dd>Each function is short and simple, and it does one thing. Its name says what it does. All the code has one style, which a tool sets. A public function has a docstring that says how to call it. A comment says why, not what, and a comment that disagrees with the code is a fault.</dd><dd class="by">Design choices that name this part: points 27, 32</dd></div>
+      <div><dt>Readable</dt><dd>Each function is short and simple, and it does one thing. Its name says what it does. All the code has one style, which a tool sets. A public function has a documentation comment that says how to call it. Any other comment says why, not what, and a comment that disagrees with the code is a fault.</dd><dd class="by">Design choices that name this part: points 27, 32</dd></div>
       <div><dt>Tested</dt><dd>Each requirement has a test, or a human test where no tool can prove the result. A session that did not write the code writes the test from the spec. The test fails when the code is wrong, and only then. It gives the same result in each run.</dd><dd class="by">Design choices that name this part: points 31, 33, 47</dd></div>
       <div><dt>Maintainable</dt><dd>Each module has one task and keeps the boundary that the design gives it. The dependencies go in one direction. One problem has one solution in the project, so no logic is in two places. The code has no part that no requirement needs, and no abstraction that only one place uses. Thus a change stays in the module that owns it.</dd><dd class="by">Design choices that name this part: points 27, 28, 32</dd></div>
     </dl>
@@ -1197,7 +1197,7 @@
             'A cognitive complexity of 15 or less',
             '4 parameters or fewer',
             '20 lines or fewer',
-            'Correct names and docstrings',
+            'Correct names and documentation comments',
             'No error handler that does nothing, and no import or variable that nothing uses'
           ])],
         ['Limits for the structure (point 28)',
