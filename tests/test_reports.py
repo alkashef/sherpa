@@ -159,6 +159,59 @@ def test_tool_002_covered_lines_and_branch_share_come_from_lcov(tmp_path: Path) 
     assert branch_share(tmp_path / "missing.info") is None
 
 
+LCOV_UNCOVERED_FILE = """TN:
+SF:src/never.py
+DA:1,0
+DA:2,0
+LF:2
+LH:0
+end_of_record
+TN:
+SF:src/reader.py
+DA:1,1
+end_of_record
+"""
+
+# One file in two records, as a merge of two runs gives it: the counts of a line add up.
+LCOV_REPEATED_FILE = """TN:
+SF:src/reader.py
+DA:1,2
+DA:2,0
+DA:3,0
+end_of_record
+TN:
+SF:src/other.py
+DA:1,1
+end_of_record
+TN:
+SF:src/reader.py
+DA:1,3
+DA:2,4
+DA:4,1
+end_of_record
+"""
+
+
+def test_tool_002_covered_lines_of_an_uncovered_file(tmp_path: Path) -> None:
+    """DEC-018: a file with no line of a count of 1 or more has no covered line.
+
+    The file may be absent or may have no line, but it never has a line.
+    """
+    result = covered_lines(write_report(tmp_path, "lcov.info", LCOV_UNCOVERED_FILE))
+
+    assert result["src/reader.py"] == {1: 1}
+    assert result.get("src/never.py", {}) == {}
+    assert set(result) <= {"src/never.py", "src/reader.py"}
+
+
+def test_tool_002_covered_lines_add_the_counts_of_a_repeated_file(tmp_path: Path) -> None:
+    """A second record of the same file adds to the counts of the first, not replacing them."""
+    result = covered_lines(write_report(tmp_path, "lcov.info", LCOV_REPEATED_FILE))
+
+    assert result["src/reader.py"] == {1: 5, 2: 4, 4: 1}
+    assert result["src/other.py"] == {1: 1}
+
+
 @pytest.mark.parametrize(
     "text",
     [
@@ -169,7 +222,14 @@ def test_tool_002_covered_lines_and_branch_share_come_from_lcov(tmp_path: Path) 
         '<?xml version="1.0"?><testsuites><testsuite name="empty" tests="0"/></testsuites>',
         None,
     ],
-    ids=["text", "empty", "cut short", "xml of another kind", "no test", "no file"],
+    ids=[
+        "text",
+        "empty",
+        "cut short",
+        "xml of another kind",
+        "no test",
+        "no file",
+    ],
 )
 def test_tool_002_report_that_is_not_xml_has_no_result(tmp_path: Path, text: str | None) -> None:
     """A report with no test gives no result, and no error: the check decides what it means."""
@@ -177,4 +237,5 @@ def test_tool_002_report_that_is_not_xml_has_no_result(tmp_path: Path, text: str
     if text is not None:
         write_report(tmp_path, "report.xml", text)
 
+    # A report that cannot be read must give no result. An error of any kind fails this test.
     assert case_results(report) == []

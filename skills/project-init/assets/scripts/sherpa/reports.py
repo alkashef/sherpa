@@ -69,6 +69,7 @@ def covered_lines(report: Path) -> dict[str, dict[int, int]]:
     """Return the lines that a test ran, by file and line number, with their counts.
 
     A line with a count of 0 is not a covered line. The file name is as the LCOV file writes it.
+    A file that the report gives in more than one record gets the sum of the counts of each line.
     """
     covered: dict[str, dict[int, int]] = {}
     current: dict[int, int] | None = None
@@ -79,7 +80,7 @@ def covered_lines(report: Path) -> dict[str, dict[int, int]]:
             number, _, rest = line.removeprefix(LINE).partition(",")
             count = to_int(rest.split(",")[0])  # a third value is a checksum
             if (at := to_int(number)) is not None and count is not None and count >= 1:
-                current[at] = count
+                current[at] = current.get(at, 0) + count  # a repeated file adds its counts
     return covered
 
 

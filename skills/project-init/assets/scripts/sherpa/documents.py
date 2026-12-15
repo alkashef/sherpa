@@ -20,7 +20,7 @@ CELL_PARTS: Final = 3  # the key of the row, the column and the value
 # A line with its end. Markdown ends a line only at LF, CR or CRLF (DEC-016), not at each break of
 # str.splitlines, such as U+2028, which can be in a value of a cell.
 TOOLS_TITLE: Final = "Tools"
-NOT_APPLICABLE: Final = re.compile(r"^not applicable\s*:?\s*(.*)$", re.IGNORECASE | re.DOTALL)
+NOT_APPLICABLE: Final = re.compile(r"^not applicable\s*(?::\s*(.*))?$", re.IGNORECASE | re.DOTALL)
 LINE: Final = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+\Z")
 
 
@@ -119,7 +119,7 @@ def tool_of(check: str, row: dict[str, str]) -> Tool:
         command="" if not_applicable else command,
         files=names_in(row.get("Files", "")),
         report=row.get("Report", "").strip(),
-        reason=not_applicable[1].strip() if not_applicable else "",
+        reason=(not_applicable[1] or "").strip() if not_applicable else "",
     )
 
 
@@ -128,10 +128,15 @@ def tools(root: Path) -> dict[str, Tool]:
 
     A row that names two checks (`lint, complexity`) gives each of them the same command. A project
     with no such table, or with no row in it, has no tool.
+
+    Raises:
+        ValueError: If one check is named twice, as it would have two commands.
     """
     found: dict[str, Tool] = {}
     for row in table(root, "design", TOOLS_TITLE):
         for check in names_in(row.get("Check", "")):
+            if check in found:
+                raise ValueError(f"The Tools table names the check {check} more than once.")
             found[check] = tool_of(check, row)
     return found
 

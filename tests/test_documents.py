@@ -258,6 +258,48 @@ def test_tool_001_not_applicable_keeps_its_reason(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
+    "command",
+    [
+        "not applicable-linter {files}",
+        "not applicable_linter {files}",
+        "not applicables {files}",
+        "not applicable.py {files}",
+    ],
+)
+def test_tool_001_command_that_starts_with_the_words_not_applicable_stays_a_command(
+    tmp_path: Path, command: str
+) -> None:
+    """DEC-017: only `not applicable: <reason>` has no command. Another command is run."""
+    text = TOOLS_HEADER.join(["# Design\n\n### 2.5 Tools\n\n", f"| lint | {command} | | |\n"])
+    write_document(tmp_path, "design", text)
+
+    assert tools(tmp_path)["lint"] == Tool(
+        check="lint", command=command, files=(), report="", reason=""
+    )
+
+
+def test_tool_001_repeated_check_name_is_refused(tmp_path: Path) -> None:
+    """A check named in two rows has two commands: tools refuses it, and does not drop one."""
+    text = (
+        "# Design\n\n### 2.5 Tools\n\n"
+        + TOOLS_HEADER
+        + "| lint | python lint_a.py | | |\n| unit | python unit.py | | |\n"
+        + "| lint | python lint_b.py | | |\n"
+    )
+    write_document(tmp_path, "design", text)
+
+    refusal: ValueError | None = None
+    result: object = None
+    try:
+        result = tools(tmp_path)
+    except ValueError as error:
+        refusal = error
+
+    assert refusal is not None, f"tools returned {result!r} and did not refuse the repeated name"
+    assert str(refusal) != ""
+
+
+@pytest.mark.parametrize(
     "text",
     [
         "# Design\n\n## 1. Decisions\n\nNo tools here.\n",
