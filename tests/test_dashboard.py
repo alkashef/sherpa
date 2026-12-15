@@ -230,8 +230,71 @@ REMOVED_TEXTS = (
 )
 
 
+# The values of the CSV files that the runner no longer feeds to the page. Each one is a value that
+# no other text of a page holds, so a page that still read the files would show it.
+CSV_VALUES = (
+    "918273",  # tokens
+    "4321.5",  # seconds of a session
+    "8642.25",  # seconds of a full check
+    "7654.5",  # seconds of a slow test
+    "context-overflow-zz",  # a stop cause
+    "stall-cause-qq",  # a stop cause
+    "flaky-detail-9f3a1c",  # the detail of an event
+    "0.6137",  # a coverage figure, as it is written
+    "61.37",  # the same, as a percent
+    "61.4",
+    "0.4829",
+    "48.29",
+    "48.3",
+    "4737",  # the budget of the full checks, in minutes
+)
+CSV_FILES = {
+    "timings.csv": (
+        ["start", "milestone", "kind", "seconds", "tokens"],
+        [["2026-12-01T10:00:00", "M2", "build", "4321.5", "918273"]],
+    ),
+    "sessions.csv": (
+        ["start", "milestone", "kind", "seconds", "tokens", "cause", "stops"],
+        [
+            ["2026-12-01T10:00:00", "M2", "build", "4321.5", "918273", "context-overflow-zz", "1"],
+            ["2026-12-01T11:00:00", "M2", "review", "4321.5", "918273", "stall-cause-qq", "1"],
+        ],
+    ),
+    "checks.csv": (
+        ["start", "seconds", "result", "caller", "ruff", "mypy", "pytest", "eslint"],
+        [["2026-12-01T10:00:00", "8642.25", "passed", "session", "1.5", "2.5", "7654.5", ""]],
+    ),
+    "slowest.csv": (
+        ["start", "test", "seconds"],
+        [["2026-12-01T10:00:00", "tests/unit/test_pay.py::test_pay_001", "7654.5"]],
+    ),
+    "events.csv": (
+        ["start", "event", "detail"],
+        [["2026-12-01T10:00:00", "flaky", "flaky-detail-9f3a1c"]],
+    ),
+    "coverage.csv": (
+        ["start", "branches", "requirements"],
+        [["2026-12-01T10:00:00", "0.6137", "0.4829"]],
+    ),
+}
+
+
+def write_csv_logs(folder: Path) -> None:
+    """Write each CSV file that an older runner wrote, with rows, and a budget in the config."""
+    logs = folder / ".claude" / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    for name, (header, rows) in CSV_FILES.items():
+        lines = [",".join(header), *(",".join(row) for row in rows)]
+        (logs / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    config = folder / "config" / "sherpa.json"
+    settings = json.loads(config.read_text(encoding="utf-8"))
+    settings["check_budget_minutes"] = 4737
+    config.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+
+
 def test_dash_001_removed_parts_are_not_on_a_page(project: Sandbox) -> None:
     # EX-006: a project with a built milestone (M2 left the plan with its commit).
+    write_csv_logs(project.folder)
     page = page_html(project)
     text = visible(page)
     # The pages of the documents, the build and the release stay.
@@ -239,6 +302,8 @@ def test_dash_001_removed_parts_are_not_on_a_page(project: Sandbox) -> None:
         assert f"data-view='{key}'" in page, key
     assert [part for part in REMOVED_TEXTS if part in text] == []
     assert "principle-" not in page
+    # No value of a CSV file or of the budget is on any page, whatever label it would have.
+    assert [value for value in CSV_VALUES if value in page] == []
 
 
 # --- the stage rules -----------------------------------------------------------------------------
