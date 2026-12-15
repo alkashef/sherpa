@@ -12,17 +12,19 @@ S603 is ignored on the two calls of `subprocess` on purpose: this module exists 
 commands of the project, and no command goes through a shell.
 """
 
+import contextlib
 import ctypes
 import functools
 import os
 import shlex
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import IO, Final
 
 KILL_WAIT_SECONDS: Final = 10.0  # the wait for the output after the tree is stopped
 KILLED: Final = 9
@@ -85,8 +87,8 @@ def stop_tree(process: subprocess.Popen[str], job: int | None = None) -> None:
     """Stop a process and each process that it started.
 
     On Windows, a stop of the process alone leaves its children, which hold its output open, so a
-    read of the output waits until they end (a session of a real run went on for 139 minutes after
-    its limit of 90). The stop of the job reaches each process in it, and `taskkill /T` stops the
+    read of the output waits until they end (a session of a real run went on 49 minutes after its
+    limit of 90). The stop of the job reaches each process in it, and `taskkill /T` stops the
     tree of a process that works.
     """
     if sys.platform == "win32":
@@ -127,25 +129,44 @@ def start(command: str, folder: Path, extra: Mapping[str, str] | None) -> subpro
     )
 
 
+def _collect(stream: IO[str], lines: list[str]) -> None:
+    """Add each line of the output to the list when it comes, up to the end of the output."""
+    for line in stream:
+        lines.append(line)
+
+
+def _ended(process: subprocess.Popen[str], reader: threading.Thread, seconds: float) -> bool:
+    """Wait up to the seconds for the end of the process and its output. True if both ended."""
+    end = time.monotonic() + seconds
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=seconds)
+        reader.join(max(0.0, end - time.monotonic()))
+    return not reader.is_alive() and process.poll() is not None
+
+
 def wait(process: subprocess.Popen[str], seconds: float, job: int | None) -> tuple[str, bool]:
-    """Wait for the end of the process, up to the seconds, and stop its tree at the limit.
+    """Wait for the end of the process and its output, up to the seconds, and stop its tree then.
+
+    A thread reads the output line by line, so the output up to the stop stays, also when a
+    process that holds the output does not end. `communicate` on Windows gives nothing then.
 
     Returns:
         The output, and True if the limit stopped the process.
     """
+    lines: list[str] = []
+    reader = threading.Thread(target=_collect, args=(process.stdout, lines), daemon=True)
+    reader.start()
     try:
-        output, _ = process.communicate(timeout=seconds)
-    except subprocess.TimeoutExpired:
-        stop_tree(process, job)
-        try:
-            output, _ = process.communicate(timeout=KILL_WAIT_SECONDS)
-        except subprocess.TimeoutExpired:
-            output = ""
-        return output or "", True
+        timed_out = not _ended(process, reader, seconds)
     except KeyboardInterrupt:
         stop_tree(process, job)  # Ctrl+C stops the command with its caller
         raise
-    return output or "", False
+    if timed_out:
+        stop_tree(process, job)
+        _ended(process, reader, KILL_WAIT_SECONDS)
+    if not reader.is_alive() and process.stdout is not None:
+        process.stdout.close()
+    return "".join(list(lines)), timed_out
 
 
 def run(command: str, folder: Path, seconds: float, extra: Mapping[str, str] | None = None) -> Done:

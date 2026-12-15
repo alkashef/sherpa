@@ -112,9 +112,7 @@ STATE_LINE = re.compile(r"^([A-Z][A-Z0-9]*-\d{3,})\s+(tested|manual|planned|miss
 PLAN_ROW = re.compile(r"^\|\s*\*\*M(\d+)\*\*\s*([^|]*)\|")
 MILESTONE_COMMIT = re.compile(r"^M(\d+): (?!blocked$|partial work$|review repairs$|test repairs$)")
 RELEASE_TAG_GLOB = "v[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*"
-HEADING = re.compile(r"^(#{1,6})\s+(?:[\d.]+\s+)?(.*?)\s*$")
 FENCE = "```"
-CELL_SPLIT = re.compile(r"(?<!\\)\|")
 STATUS = re.compile(r"^Status:\s*`?(\w+)`?\s*$")
 ENTRY = re.compile(r"^- \*\*(Name|UI design|In scope|Out of scope):\*\*\s*(.*?)\s*$")
 SUB_ITEM = re.compile(r"^\s+- (.*?)\s*$")
@@ -407,55 +405,19 @@ def script_output(name: str, *args: str) -> subprocess.CompletedProcess[str] | N
 
 
 def section_of(lines: list[str], title: str) -> list[str]:
-    """Return the lines under the first heading with this text, up to a heading of its level.
-
-    The number of a heading ("## 4. User scenarios") is not part of its text. A line in a code
-    block is never a heading.
-    """
-    found: list[str] = []
-    level = 0
-    in_code = False
-    for line in lines:
-        in_code ^= line.lstrip().startswith(FENCE)
-        match = None if in_code else HEADING.match(line)
-        if level:
-            if match and len(match[1]) <= level:
-                break
-            found.append(line)
-        elif match and match[2].lower() == title.lower():
-            level = len(match[1])
-    return found
+    """Return the lines under the first heading with this title (`documents.section`)."""
+    return [lines[index] for index in documents.section(lines, title)]
 
 
-def cells(line: str) -> list[str]:
-    """Return the cells of a table line. A bar after a backslash stays in its cell."""
-    inner = line.strip().removeprefix("|").removesuffix("|")
-    return [cell.strip().replace("\\|", "|") for cell in CELL_SPLIT.split(inner)]
+def first_table(lines: list[str], title: str) -> tuple[list[str], list[list[str]]]:
+    """Return the header and the rows of the table below the heading (`documents.find`)."""
+    found = documents.find(lines, title)
+    return found.header, [row for _, row in found.rows]
 
 
-def first_table(lines: list[str]) -> tuple[list[str], list[list[str]]]:
-    """Return the header and the rows of the first table of the lines.
-
-    A row with no text (only spaces and `-`) is left out, and each row has one cell per column.
-    """
-    header: list[str] = []
-    rows: list[list[str]] = []
-    for line in lines:
-        if not line.lstrip().startswith("|"):
-            if header:
-                break
-            continue
-        row = cells(line)
-        if not header:
-            header = row
-        elif "".join(row).strip("-: "):
-            rows.append((row + [""] * len(header))[: len(header)])
-    return header, rows
-
-
-def table_rows(lines: list[str]) -> list[Row]:
-    """Return each row of the first table of the lines, by the header of each column."""
-    header, rows = first_table(lines)
+def table_rows(lines: list[str], title: str) -> list[Row]:
+    """Return each row of the table below the heading, by the header of each column."""
+    header, rows = first_table(lines, title)
     return [dict(zip(header, row, strict=True)) for row in rows]
 
 
@@ -505,15 +467,15 @@ def read_spec() -> Spec:
     scenarios = tuple((match[1], match[2]) for match in map(SCENARIO.match, lines) if match)
     functional = [
         row
-        for row in documents.table(ROOT, "spec", "Functional requirements")
+        for row in table_rows(lines, "Functional requirements")
         if row.get("Status", "").lower() != "withdrawn"
     ]
     non_functional = [
         row
-        for row in documents.table(ROOT, "spec", "Non-functional requirements")
+        for row in table_rows(lines, "Non-functional requirements")
         if row.get("Status", "").lower() != "withdrawn"
     ]
-    _, questions = first_table(section_of(lines, "Open questions"))
+    _, questions = first_table(lines, "Open questions")
     return Spec(
         status.lower() == "approved",
         read_version(lines),
@@ -527,16 +489,14 @@ def read_spec() -> Spec:
 def read_design() -> Design:
     """Read the decisions, the open questions, the architecture tables and the diagrams."""
     lines = read("docs/design.md")
-    questions = [
-        row.get("Question", "") for row in documents.table(ROOT, "design", "Open design questions")
-    ]
+    questions = [row.get("Question", "") for row in table_rows(lines, "Open design questions")]
     return Design(
-        tuple(documents.table(ROOT, "design", "Decisions")),
+        tuple(table_rows(lines, "Decisions")),
         tuple(question for question in questions if question.strip("- ")),
-        first_table(section_of(lines, "Directory structure")),
-        first_table(section_of(lines, "Rules modules")),
-        first_table(section_of(lines, "Libraries")),
-        first_table(section_of(lines, "External services")),
+        first_table(lines, "Directory structure"),
+        first_table(lines, "Rules modules"),
+        first_table(lines, "Libraries"),
+        first_table(lines, "External services"),
         blocks_from_first(section_of(lines, "Components")),
         blocks_from_first(section_of(lines, "Data model")),
     )
@@ -602,14 +562,14 @@ def plan_rows() -> list[list[str]]:
     for line in read("docs/plan.md"):
         match = PLAN_ROW.match(line)
         if match:
-            row = cells(line)
+            row = documents.cells(line)
             rows.append([f"{named('M' + match[1])}: {match[2].strip()}", *map(with_names, row[1:])])
     return rows
 
 
 def known_bugs() -> tuple[list[str], list[list[str]]]:
     """Return the header and the rows of the table of docs/bugs.md (RUN-54)."""
-    return first_table(read("docs/bugs.md"))
+    return first_table(read("docs/bugs.md"), "Known bugs")
 
 
 def blocked_milestones() -> list[str]:
@@ -1244,7 +1204,7 @@ def consistency_problems() -> list[str]:
 
 def release_rows() -> list[Row]:
     """Return each row of docs/releases.md, by the header of each column."""
-    return table_rows(read("docs/releases.md"))
+    return documents.table(ROOT, "releases", "Releases")
 
 
 def milestone_commits(since_last_release: bool = False) -> list[tuple[str, str, str]]:
@@ -1385,9 +1345,9 @@ def module_citations(files: list[SourceFile]) -> dict[str, list[str]]:
 def boundary_table() -> dict[str, set[str]]:
     """Return each module of the table "Module boundaries" of the design, and what it may import."""
     table: dict[str, set[str]] = {}
-    for line in section_of(read("docs/design.md"), "Module boundaries"):
-        if line.startswith("|") and "`" in line:
-            row = [cell.strip("`") for cell in cells(line)]
+    _, rows = first_table(read("docs/design.md"), "Module boundaries")
+    for row in rows:
+        if "`" in "".join(row):
             table[dotted(row[0])] = {dotted(name) for name in row[1].split(",")} - {"", "none"}
     return table
 

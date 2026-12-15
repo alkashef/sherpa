@@ -134,6 +134,8 @@ from pathlib import Path
 from typing import NamedTuple
 from xml.etree import ElementTree
 
+from sherpa import documents
+
 ROOT = Path(__file__).resolve().parent.parent
 FAILED = 2
 JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts"}
@@ -169,7 +171,7 @@ STE_OPTIONS = (
 REPLACEMENT_CHARACTER = chr(0xFFFD)  # what a decoder puts in place of a byte it cannot read
 BINARY_PROBE = 8000  # git counts a file as binary when a NUL byte is in its first 8000 bytes
 BOUNDARIES = "module boundaries"
-BOUNDARIES_HEADING = "### 2.4 Module boundaries"
+BOUNDARIES_HEADING = "Module boundaries"
 # A file that JavaScript names in an import: after `from`, `import`, `import(` or `require(`.
 SCRIPT_IMPORT = re.compile(
     r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(["'])([^"'\n]+)\1"""
@@ -658,18 +660,6 @@ def one_class_result() -> Result:
     return problems_result(ONE_CLASS, class_problems(files))
 
 
-def table_rows(text: str, heading: str) -> list[list[str]]:
-    """Return the cells of each table row under a heading, up to the next heading."""
-    rows: list[list[str]] = []
-    inside = False
-    for line in (raw.strip() for raw in text.splitlines()):
-        if line.startswith("#"):
-            inside = line == heading
-        elif inside and line.startswith("|"):
-            rows.append([cell.strip().strip("`") for cell in line.strip("|").split("|")])
-    return rows
-
-
 def dotted(path: str) -> str:
     """Return a module path of the design (`src/payments`) as a dotted name (`src.payments`).
 
@@ -693,16 +683,16 @@ def boundaries() -> dict[str, set[str]] | None:
     Returns:
         The rows of the table, with dotted names. None when the design has no such table.
     """
-    design = ROOT / "docs" / "design.md"
+    design = documents.path_of(ROOT, "design")
     text = design.read_text(encoding="utf-8") if design.is_file() else ""
-    rows = table_rows(text, BOUNDARIES_HEADING)
-    if not rows or "Module" not in rows[0] or "May import" not in rows[0]:
+    found = documents.find(text.splitlines(), BOUNDARIES_HEADING)
+    if "Module" not in found.header or "May import" not in found.header:
         return None
-    module, allowed = rows[0].index("Module"), rows[0].index("May import")
+    module, allowed = found.header.index("Module"), found.header.index("May import")
     table: dict[str, set[str]] = {}
-    for row in rows[1:]:
-        name = dotted(row[module]) if len(row) > max(module, allowed) else ""
-        if name.strip("-:"):  # not an empty cell, and not the line under the header
+    for _, row in found.rows:
+        name = dotted(row[module])
+        if name:
             table[name] = permitted(row[allowed])
     return table
 

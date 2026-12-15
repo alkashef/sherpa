@@ -57,6 +57,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from sherpa import documents
+
 logger = logging.getLogger("spec_coverage")
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -90,16 +92,13 @@ WITHDRAWN = "withdrawn"
 PROPOSED = "proposed"
 STATUS_CELL = 1  # the cells of a decision row: ID, Status, Decision, Why
 
-# The design's section "5. Test design" ends at the next heading of its level. Its table gives each
-# requirement a test level, in the second cell of a row.
-TEST_DESIGN_HEADING = re.compile(r"^## (?:\d+\.\s*)?Test design", re.IGNORECASE)
-SECTION_HEADING = re.compile(r"^#{1,2} ")
+# The table of the design's section "5. Test design" gives each requirement a test level, in the
+# second cell of a row.
+TEST_DESIGN = "Test design"
 TEST_LEVEL = re.compile(r"\b(?:unit|e2e|ui|live)\b", re.IGNORECASE)
 
-# The spec's table "Open questions" (section 8.2) ends at the next heading. The Status line is
-# near the top of the spec.
-OPEN_QUESTIONS_HEADING = re.compile(r"^#{2,3} (?:[\d.]+\s*)?Open questions\s*$", re.IGNORECASE)
-ANY_SPEC_HEADING = re.compile(r"^#{1,6} ")
+# The spec's table "Open questions" is in section 8.2. The Status line is near the top of the spec.
+OPEN_QUESTIONS = "Open questions"
 APPROVED_STATUS = re.compile(r"^Status:\s*`?Approved`?\s*$", re.IGNORECASE)
 
 # What a named ID must be. Each text ends the message of a consistency problem.
@@ -194,14 +193,14 @@ def ids_with_prefix(text: str, prefix: str) -> list[str]:
     return [spec_id for spec_id in named_ids(text) if prefix_of(spec_id) == prefix]
 
 
-def cells_of(line: str) -> list[str]:
-    """Return the cells of a table row that starts with `|`."""
-    return [cell.strip() for cell in line.split("|")[1:]]
-
-
 def id_rows(lines: list[str]) -> list[list[str]]:
     """Return the cells of each table row whose first cell is an ID."""
-    return [cells_of(line) for line in lines if SPEC_ROW.match(line)]
+    return [documents.cells(line) for line in lines if SPEC_ROW.match(line)]
+
+
+def _table_cells(lines: list[str], title: str) -> list[list[str]]:
+    """Return the cells of each row of the table below the heading (`documents.find`)."""
+    return [row for _, row in documents.find(lines, title).rows]
 
 
 def is_withdrawn(cells: list[str]) -> bool:
@@ -456,8 +455,7 @@ def proposed_problems(blocks: dict[int, list[str]], proposed: list[str]) -> list
 
 def level_rows(design_lines: list[str]) -> list[list[str]]:
     """Return the cells of each table row in the design's section "Test design"."""
-    section = section_lines(design_lines, TEST_DESIGN_HEADING, SECTION_HEADING)
-    return [cells_of(line) for line in section if line.startswith("|")]
+    return _table_cells(design_lines, TEST_DESIGN)
 
 
 def design_problems(levels: list[list[str]], spec_rows: list[str]) -> list[str]:
@@ -496,9 +494,7 @@ def open_question_rows(spec_lines: list[str]) -> list[list[str]]:
 
     The header row and the separator row are left out, and so is a row with no text.
     """
-    section = section_lines(spec_lines, OPEN_QUESTIONS_HEADING, ANY_SPEC_HEADING)
-    rows = [cells_of(line) for line in section if line.startswith("|")][2:]
-    return [cells for cells in rows if any(cells)]
+    return _table_cells(spec_lines, OPEN_QUESTIONS)
 
 
 def open_question_problems(spec_lines: list[str]) -> list[str]:

@@ -44,6 +44,8 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from sherpa import documents
+
 logger = logging.getLogger("release")
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,7 +60,6 @@ SHORT_ID_LENGTH = 7
 MILESTONE_ARGUMENT = re.compile(r"M(\d+)", re.IGNORECASE)
 MILESTONE_COMMIT = re.compile(r"M(\d+): (.+)")
 VERSION_NAME = re.compile(r"^- \*\*Name:\*\*\s*`?([^`<>]*?)`?\s*$")
-CELL_SPLIT = re.compile(r"(?<!\\)\|")
 BLOCKED = "blocked"
 # What follows `M<k>: ` in a commit that does not carry the title of the milestone.
 NOT_TITLES = (BLOCKED, "review repairs", "partial work")
@@ -256,21 +257,13 @@ def version_name(root: Path) -> str:
     return names[0]
 
 
-def table_cells(line: str) -> list[str]:
-    """Return the cells of a table line. A bar after a backslash stays in its cell."""
-    return [cell.strip() for cell in CELL_SPLIT.split(line.strip().strip("|"))]
-
-
 def require_new_name(root: Path, name: str) -> None:
     """Stop the release when docs/releases.md already has a release of the version name."""
-    lines = (root / RELEASES_PATH).read_text(encoding="utf-8").splitlines()
-    table = [line for line in lines if line.lstrip().startswith("|")]
-    header = table_cells(table[0]) if table else []
-    column = header.index("Name") if "Name" in header else None
-    for row in map(table_cells, table[2:] if column is not None else []):
-        if column is not None and len(row) > column and row[column] == name:
+    for row in documents.table(root, "releases", "Releases"):
+        if row.get("Name") == name:
             raise ReleaseStoppedError(
-                f"Version {name} already has the release {row[0]}. One release ends a version: "
+                f"Version {name} already has the release {next(iter(row.values()))}. "
+                "One release ends a version: "
                 "a fix after it goes into the next version. Write the next version in section 1 "
                 "of docs/spec.md (/write-spec)."
             )
