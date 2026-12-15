@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M4** Tools table and reports | The scripts read each command from the design, and JUnit XML and LCOV | sonnet | high | no | blocked |
 | **M5** Checks with no language | `check.py` runs the Tools table, each check one time for the same files | opus | high | no | open |
 | **M6** Installer with no language | A new project has no file for a language and no conda environment | opus | high | no | open |
 | **M7** Spec step | The launch checklist, and a script that refuses a spec with a gap | sonnet | high | no | open |
@@ -54,31 +53,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M4 — Tools table and reports
-
-- **Refs:** TOOL-001, TOOL-002; DEC-002, DEC-003, DEC-011
-- **Owner:** `S/sherpa/documents.py` and `S/sherpa/reports.py`
-- **Tests first:** in `tests/test_documents.py` and `tests/test_reports.py`
-  - `test_tool_001_tools_gives_one_tool_for_each_name`: a row `lint, complexity` gives two tools.
-  - `test_tool_001_not_applicable_keeps_its_reason`
-  - `test_tool_001_project_with_no_tools_table_has_no_tool`
-  - `test_tool_002_case_results_read_each_state`: passed, failed, error and skipped, from the
-    reports of two tools with a different form.
-  - `test_tool_002_covered_lines_and_branch_share_come_from_lcov`
-  - `test_tool_002_report_that_is_not_xml_has_no_result`
-- **Old tests:** none.
-- **Build:** `Tool` and `tools` in `documents.py`, and `reports.py`, by `docs/design.md`, sections
-  3.1 and 4. `branch_share` gives None if the report has no branch.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M4` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | tests/test_reports.py:271 | TOOL-002, DEC-018: `to_int` uses `int()`, which takes `1_0`, `+3` and non-ASCII digits, so `DA:1_0,3` is read as line 10 and `BRF:١٠` as 10. No test catches it. Add a test of malformed `DA`, `BRF` and `BRH` values, then read digits only (`isascii() and isdigit()`) in `reports.py:to_int` | (requirement TOOL-002 in docs/spec.md)
-  - FINDING: medium | tests/test_reports.py:242 | TOOL-002, DEC-018: `covered_lines` does not reset `current` at `end_of_record`, so a stray `DA:` between records is added to the previous file. Add a test of a `DA:` after `end_of_record`, then set `current = None` at `end_of_record` in `reports.py` | (requirement TOOL-002 in docs/spec.md)
-  - FINDING: medium | tests/test_reports.py:141 | TOOL-002, DEC-018: `lcov_lines` decodes with plain `utf-8`, so a BOM keeps `\ufeff` on the first line. A report whose first line is `SF:` loses every `DA:` of its first file. Add a test of a report with a BOM, then decode with `utf-8-sig` in `reports.py` | (requirement TOOL-002 in docs/spec.md)
-  - FINDING: medium | tests/test_reports.py:141 | TOOL-002, DEC-018: `branch_share` sums `BRH` and `BRF` over the whole file, with no link to a record. A report with `BRH` above `BRF`, or a `BRH` with no `BRF`, gives a share above 1.0 or a skewed share. Add a test, then count only complete records or give `None` for an inconsistent one | (requirement TOOL-002 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
 
 ### M5 — Checks with no language
 

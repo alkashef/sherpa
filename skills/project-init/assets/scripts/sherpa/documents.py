@@ -19,6 +19,8 @@ EMPTY_ROW: Final = "-: "  # a row with only these characters is the line below t
 CELL_PARTS: Final = 3  # the key of the row, the column and the value
 # A line with its end. Markdown ends a line only at LF, CR or CRLF (DEC-016), not at each break of
 # str.splitlines, such as U+2028, which can be in a value of a cell.
+TOOLS_TITLE: Final = "Tools"
+NOT_APPLICABLE: Final = re.compile(r"^not applicable\s*:?\s*(.*)$", re.IGNORECASE | re.DOTALL)
 LINE: Final = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+\Z")
 
 
@@ -90,6 +92,48 @@ def table(root: Path, document: str, title: str) -> list[dict[str, str]]:
     text = path.read_text(encoding="utf-8-sig")  # each line end is LF now
     found = find(text.split("\n"), title)
     return [dict(zip(found.header, row, strict=True)) for _, row in found.rows]
+
+
+@dataclass(frozen=True)
+class Tool:
+    """The tool of one check, from one row of the Tools table (section 3.1 of the design)."""
+
+    check: str
+    command: str
+    files: tuple[str, ...]
+    report: str
+    reason: str
+
+
+def names_in(cell: str) -> tuple[str, ...]:
+    """Return the items of a cell that a comma separates, with the spaces cut and no empty item."""
+    return tuple(item for item in (part.strip() for part in cell.split(",")) if item)
+
+
+def tool_of(check: str, row: dict[str, str]) -> Tool:
+    """Return the tool of one check from its row. `not applicable: <reason>` has no command."""
+    command = row.get("Command", "").strip()
+    not_applicable = NOT_APPLICABLE.match(command)
+    return Tool(
+        check=check,
+        command="" if not_applicable else command,
+        files=names_in(row.get("Files", "")),
+        report=row.get("Report", "").strip(),
+        reason=not_applicable[1].strip() if not_applicable else "",
+    )
+
+
+def tools(root: Path) -> dict[str, Tool]:
+    """Return one tool for each check of the Tools table of `docs/design.md` (TOOL-001, DEC-017).
+
+    A row that names two checks (`lint, complexity`) gives each of them the same command. A project
+    with no such table, or with no row in it, has no tool.
+    """
+    found: dict[str, Tool] = {}
+    for row in table(root, "design", TOOLS_TITLE):
+        for check in names_in(row.get("Check", "")):
+            found[check] = tool_of(check, row)
+    return found
 
 
 def with_cell(line: str, index: int, value: str) -> str:

@@ -1,10 +1,10 @@
-"""Tests of sherpa/documents.py: the tables of the documents (DOC-001, EX-003)."""
+"""Tests of sherpa/documents.py: the tables of the documents (DOC-001, TOOL-001, EX-003, EX-008)."""
 
 from pathlib import Path
 
 import pytest
 
-from sherpa.documents import set_cell, table
+from sherpa.documents import Tool, set_cell, table, tools
 
 PARTS = """# Design
 
@@ -187,3 +187,87 @@ def test_doc_001_set_cell_keeps_the_row_of_a_value_with_another_break(
         {**before[1], "Decision": value},
         before[2],
     ]
+
+
+TOOLS_HEADER = "| Check | Command | Files | Report |\n| --- | --- | --- | --- |\n"
+
+TOOLS_DESIGN = """# Design
+
+## 2. Architecture
+
+| Check | Command | Files | Report |
+| --- | --- | --- | --- |
+| not | the Tools table is not this one | x | y |
+
+### 2.5 Tools
+
+The tool of each check.
+
+| Check | Command | Files | Report |
+| --- | --- | --- | --- |
+| lint, complexity | python lint.py {files} | src/*.py, lib/*.py | |
+| unit | python run_unit.py \\| tee out.txt | tests/unit/*.py | .claude/logs/unit.xml |
+| install | python install.py | | |
+| types | not applicable: the language has no type checker | | |
+
+## 3. Other tables
+
+| Check | Command | Files | Report |
+| --- | --- | --- | --- |
+| e2e | not this table | | |
+"""
+
+
+def test_tool_001_tools_gives_one_tool_for_each_name(tmp_path: Path) -> None:
+    """EX-008: a row `lint, complexity` with one command gives two tools with this command."""
+    write_document(tmp_path, "design", TOOLS_DESIGN)
+
+    found = tools(tmp_path)
+
+    lint_files = ("src/*.py", "lib/*.py")
+    assert found["lint"] == Tool(
+        check="lint", command="python lint.py {files}", files=lint_files, report="", reason=""
+    )
+    assert found["complexity"] == Tool(
+        check="complexity", command="python lint.py {files}", files=lint_files, report="", reason=""
+    )
+    assert found["unit"] == Tool(
+        check="unit",
+        command="python run_unit.py | tee out.txt",  # `\|` is a `|`
+        files=("tests/unit/*.py",),
+        report=".claude/logs/unit.xml",
+        reason="",
+    )
+    assert found["install"] == Tool(
+        check="install", command="python install.py", files=(), report="", reason=""
+    )
+    # One tool for each name of each row of the table below the heading `Tools`, and no other.
+    assert sorted(found) == ["complexity", "install", "lint", "types", "unit"]
+
+
+def test_tool_001_not_applicable_keeps_its_reason(tmp_path: Path) -> None:
+    """A check with no tool has no command, and its tool keeps the reason of the design."""
+    write_document(tmp_path, "design", TOOLS_DESIGN)
+
+    tool = tools(tmp_path)["types"]
+
+    assert tool.check == "types"
+    assert tool.command == ""
+    assert tool.reason == "the language has no type checker"
+    assert tools(tmp_path)["lint"].reason == ""
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# Design\n\n## 1. Decisions\n\nNo tools here.\n",
+        "# Design\n\n### 2.5 Tools\n\n" + TOOLS_HEADER,
+        TOOLS_DESIGN.replace("### 2.5 Tools", "### 2.5 Other things"),
+    ],
+    ids=["no heading", "a heading with no row", "another heading"],
+)
+def test_tool_001_project_with_no_tools_table_has_no_tool(tmp_path: Path, text: str) -> None:
+    """A project with no Tools table, or one with no row, has no tool: a new project has no code."""
+    write_document(tmp_path, "design", text)
+
+    assert tools(tmp_path) == {}
