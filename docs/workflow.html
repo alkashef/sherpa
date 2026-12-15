@@ -6,14 +6,14 @@
 <meta name="description" content="The target Sherpa spec-driven development workflow: who does each step, what it makes, and which check proves it.">
 <title>Sherpa SDD Workflow: the target</title>
 <style>
-  /* Layout: three slim bars and four rows of cards that snake. The /sherpa bar is the way into the
-     steps before the run. Rows 1 and 2 are those steps: left to right (Project start, Spec,
-     Screens, Spec approval), then right to left (Design, Design approval, Plan, Start gate). The
-     Runner bar drives the run. Row 3 is the milestone loop, left to right (Tests, Test check and
-     lock, Build, Fast checks), with Review and repair under Fast checks. Row 4 goes right to left
-     (Version checks, Release checks, Run report, Release). The Measures bar is the last one. A
-     card opens a docked right panel. The text follows docs/principles.md and
-     docs/design-choices.md, which own the rules. */
+  /* Layout: three slim bars and five rows of cards. The /sherpa bar is the way into the steps before
+     the run. Rows 1 and 2 are those steps: left to right (Project start, Spec, Spec approval,
+     Design), then right to left (Plan, Question gate, Design approval, Start checks). The Runner bar
+     drives the run. Row 3 is the milestone loop in its two lanes, left to right (Tests, then Test
+     check, Build, Fast checks). Row 4 goes right to left after the last milestone (Version checks,
+     Review, Release checks, Round of fixes). Row 5 is the human at the end (Run report, Release).
+     The Measures bar is the last one. A card opens a docked right panel. The text follows
+     docs/principles.md and docs/design-choices.md, which own the rules. */
   :root {
     --bg: #f3f5f8;
     --card: #ffffff;
@@ -75,18 +75,18 @@
     grid-template-areas:
       ".       .       sherpa  sherpa  sherpa  sherpa  sherpa"
       ".       .       r1      .       r2      .       r3"
-      "start   a1      spec    a2      ui      a3      sok"
+      "start   a1      spec    a2      sok     a3      des"
       ".       .       .       .       .       .       d1"
-      "gate    a6      plan    a5      dok     a4      des"
+      "gate    a6      dok     a5      ask     a4      plan"
       "d2      .       .       .       .       .       ."
       "runner  runner  runner  runner  runner  runner  runner"
       "q1      .       q2      .       q3      .       q4"
       "tests   a7      tchk    a8      build   a9      fast"
-      ".       .       .       .       .       .       d3"
-      ".       .       .       .       .       .       review"
-      ".       .       .       .       .       .       d4"
-      "release a12     report  a11     rchk    a10     ver"
-      "m1      .       m2      .       m3      .       m4"
+      "f1      .       .       .       .       .       d3"
+      "fix     a12     rchk    a11     review  a10     ver"
+      "d4      .       .       .       .       .       ."
+      "report  report  report  a13     release release release"
+      "m1      .       .       .       m2      .       ."
       "measure measure measure measure measure measure measure";
     grid-template-rows: auto 20px auto 56px auto 56px auto 40px auto 56px auto 56px auto 20px auto;
     row-gap: 10px;
@@ -137,25 +137,23 @@
   .arrow .tag { padding: 2px 7px; border: 1px solid var(--accent); border-radius: 999px; background: var(--tint); color: var(--accent); font-size: .76rem; font-weight: 600; letter-spacing: 0; text-transform: none; bottom: calc(100% + 8px); }
   .arrow.down .tag { left: auto; right: calc(100% + 10px); bottom: auto; top: 50%; transform: translateY(-50%); }
   .arrow.down.after .tag { right: auto; left: calc(100% + 10px); }
-  /* Two arrows in one cell: down to the version checks, and back for a fix milestone. */
-  .pair { display: flex; justify-content: center; gap: 18px; }
   .arrow.up .tag { left: calc(100% + 10px); bottom: auto; top: 50%; transform: translateY(-50%); }
 
-  /* A dashed box marks the sessions of a milestone: the test session, the build session, and the
-     review session with the sessions that repair. The name sits on the top edge. */
+  /* A dashed box marks the steps that run at the same time: the two lanes of the milestone loop, and
+     the checks after the last milestone. The name sits on the top edge. */
   .bracket { align-self: stretch; margin: -12px; border: 1.5px dashed var(--rule); border-radius: 16px; pointer-events: none; position: relative; z-index: 0; }
   .bracket.test { grid-area: 9 / 1 / 10 / 2; }
-  .bracket.build { grid-area: 9 / 5 / 10 / 6; }
-  .bracket.review { grid-area: 11 / 7 / 12 / 8; }
+  .bracket.build { grid-area: 9 / 3 / 10 / 8; }
+  .bracket.deep { grid-area: 11 / 3 / 12 / 8; }
   .bracket .tag { left: 14px; bottom: auto; top: 0; transform: translateY(-50%); padding: 0 6px; background: var(--bg); }
 
-  /* The way back: from the left side of Review and repair, along the bottom, then up to Tests. A
-     node column is (100% - 252px) / 4 wide: the flow less its three arrow columns. The line stops
-     at the dashed box of that card, 12px outside it. */
-  .loop { grid-area: 10 / 1 / 12 / 8; align-self: stretch; margin-top: -10px; position: relative; pointer-events: none; z-index: 2; }
-  .loop::before { content: ""; position: absolute; left: calc((100% - 252px) / 8); right: calc((100% - 252px) / 4 + 12px); top: 0; bottom: 45px; border: 2px solid var(--accent); border-top: 0; border-right: 0; border-radius: 0 0 0 28px; }
-  .loop::after { content: ""; position: absolute; left: calc((100% - 252px) / 8 - 6px); top: -3px; border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 10px solid var(--accent); }
-  .loop .tag { left: 45%; bottom: 37px; transform: translateX(-50%); padding: 0 10px; background: var(--bg); }
+  /* The way back to the next milestone: from Fast checks, under the row, up to Tests. A node column is
+     (100% - 252px) / 4 wide: the flow less its three arrow columns. The line starts at 10% of the
+     last column and ends at 90% of the first one, so it crosses no arrow. */
+  .loop { --col: calc((100% - 252px) / 4); grid-area: 10 / 1 / 11 / 8; align-self: stretch; position: relative; pointer-events: none; z-index: 2; }
+  .loop::before { content: ""; position: absolute; left: calc(var(--col) * .9); right: calc(var(--col) * .9); top: 0; bottom: 50%; border: 2px solid var(--accent); border-top: 0; border-radius: 0 0 16px 16px; }
+  .loop::after { content: ""; position: absolute; left: calc(var(--col) * .9 - 5px); top: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 9px solid var(--accent); }
+  .loop .tag { left: 50%; bottom: 50%; transform: translate(-50%, 50%); padding: 0 10px; background: var(--bg); }
 
   /* The philosophy: one sentence under the title, and the aim, the principles, the units and the
      definitions under the flow. */
@@ -243,7 +241,7 @@
     .node:not(.bar) .who { position: absolute; }
     .flow {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: "start" "a1" "sherpa" "r1" "spec" "a2" "ui" "a3" "sok" "d1" "des" "a4" "dok" "a5" "plan" "a6" "gate" "d2" "runner" "q1" "tests" "a7" "tchk" "a8" "build" "a9" "fast" "d3" "review" "d4" "ver" "a10" "rchk" "a11" "report" "a12" "release" "m1" "measure";
+      grid-template-areas: "start" "a1" "sherpa" "r1" "spec" "a2" "sok" "a3" "des" "d1" "plan" "a4" "ask" "a5" "dok" "a6" "gate" "d2" "runner" "q1" "tests" "a7" "tchk" "a8" "build" "a9" "fast" "d3" "ver" "a10" "review" "a11" "rchk" "a12" "fix" "d4" "report" "a13" "release" "m1" "measure";
       grid-template-rows: none;
       row-gap: 8px;
     }
@@ -295,13 +293,12 @@
   .shell.sec-view .philosophy { margin-top: 8px; }
 
   /* Compact flow: the title, the legend and the whole diagram fit in one screen. */
-  .loop-up { display: none; }
   @media (min-width: 901px) {
     body { padding-block: 16px 8px; }
     main h1 { font-size: clamp(1.2rem, 2vw, 1.5rem); margin: -10px 0 4px; padding: 10px 0 6px; }
     .legend { margin-bottom: 10px; gap: 4px 20px; font-size: .82rem; }
     .legend .icon { width: 1.1rem; height: 1.1rem; }
-    .flow { grid-template-rows: auto 12px auto 30px auto 30px auto 28px auto 42px auto 34px auto 12px auto; row-gap: 10px; }
+    .flow { grid-template-rows: auto 12px auto 30px auto 30px auto 28px auto 48px auto 32px auto 12px auto; row-gap: 10px; }
     .src { margin-top: 10px; padding-top: 8px; font-size: .76rem; }
     .icon { width: 1.3rem; height: 1.3rem; }
     .node { min-height: 0; padding: 8px 12px; gap: 3px; justify-content: flex-start; }
@@ -321,15 +318,6 @@
     .arrow.down .tag { bottom: auto; }
     .arrow.up .tag { bottom: auto; }
     .bracket { margin: -7px; border-radius: 12px; }
-    .bracket.review { grid-area: 11 / 7 / 12 / 8; }
-    /* The way back, in two boxes: up to Tests (row 10), then from the middle of Review and repair (row 11). */
-    .loop { grid-area: 11 / 1 / 12 / 8; margin: 0; }
-    .loop::before { left: calc((100% - 252px) / 8); right: calc((100% - 252px) / 4 + 7px); top: -2px; bottom: 50%; border-radius: 0 0 0 22px; }
-    .loop::after { display: none; }
-    .loop .tag { left: 45%; bottom: calc(50% - 8px); }
-    .loop-up { display: block; grid-area: 10 / 1 / 11 / 2; align-self: stretch; position: relative; margin: 2px 0 -10px; pointer-events: none; z-index: 2; }
-    .loop-up::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; border-left: 2px solid var(--accent); }
-    .loop-up::after { content: ""; position: absolute; left: calc(50% - 5px); top: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 9px solid var(--accent); }
     @container (max-width: 1000px) {
       .node:not(.bar) { padding: 8px 12px; }
     }
@@ -384,16 +372,16 @@
   .arrow.right .ar::after, .arrow.left .ar::after { right: 0; top: 0; border-block: 6px solid transparent; border-left: 10px solid currentColor; }
   .arrow.left .ar { transform: scaleX(-1); }
   /* Down and up: they fill the row and the two gaps around it, from edge to edge. */
-  .flow > .arrow.down, .flow > .pair { align-self: stretch; margin-block: -10px; }
-  .pair > .arrow { align-self: stretch; }
-  .flow > .arrow.off { justify-self: end; margin-right: 26px; }
+  .flow > .arrow.down, .flow > .arrow.up { align-self: stretch; margin-block: -10px; }
+  .flow > .arrow.down.off { justify-self: end; margin-right: 12%; }
+  .flow > .arrow.up { justify-self: start; margin-left: 12%; }
   .arrow.down .ar, .arrow.up .ar { width: 12px; height: 100%; }
   .arrow.down .ar::before, .arrow.up .ar::before { top: 0; bottom: 9px; left: 5px; width: 2px; background: currentColor; }
   .arrow.down .ar::after, .arrow.up .ar::after { bottom: 0; left: 0; border-inline: 6px solid transparent; border-top: 10px solid currentColor; }
   .arrow.up .ar { transform: scaleY(-1); }
   /* A narrow window: one column, and each arrow points down. */
   @media (max-width: 900px) {
-    .arrow.right, .arrow.left, .flow > .arrow.down, .flow > .arrow.off { justify-self: center; align-self: stretch; margin-block: -8px; margin-right: 0; transform: none; }
+    .arrow.right, .arrow.left, .flow > .arrow.down, .flow > .arrow.down.off { justify-self: center; align-self: stretch; margin-block: -8px; margin-right: 0; transform: none; }
     .arrow.right .ar, .arrow.left .ar { width: 12px; height: 28px; transform: none; }
     .arrow.right .ar::before, .arrow.left .ar::before { left: 5px; right: auto; top: 0; bottom: 9px; width: 2px; height: auto; }
     .arrow.right .ar::after, .arrow.left .ar::after { right: auto; top: auto; bottom: 0; left: 0; border: 0; border-inline: 6px solid transparent; border-top: 10px solid currentColor; }
@@ -420,7 +408,7 @@
     .unit-btn { padding: 0 11px; line-height: 1.3; font-size: .95em; }
   }
   .node { transition: border-color .15s, box-shadow .15s, background-color .15s, opacity .15s; }
-  .flow > .arrow, .flow > .pair, .flow > .bracket, .flow > .loop, .flow > .loop-up { transition: opacity .15s; }
+  .flow > .arrow, .flow > .bracket, .flow > .loop { transition: opacity .15s; }
   .flow.f-m > :not(.um), .flow.f-v > :not(.uv), .flow.f-r > :not(.ur) { opacity: .4; }
   .flow.f-m > .node:hover, .flow.f-v > .node:hover, .flow.f-r > .node:hover, .flow > .node:focus-visible { opacity: 1; }
   @media (prefers-reduced-motion: reduce) { .node, .flow > * { transition: none; } }
@@ -472,15 +460,12 @@
   </div>
 
   <div class="layout" id="layout">
-    <div class="flow" id="flow" role="group" aria-label="Project start, then the steps of each version before the run: Spec, Screens (only with a user interface), Spec approval, Design, Design approval, Plan and Start gate. /sherpa is the way into each step. Then the runner drives the run. For each milestone, in its own branch: a test session writes the tests, the runner checks and locks them, a build session writes the code, the runner runs the fast checks, a review session reviews the change, and a test session and a repair session take its findings. Repeated for the next milestone and for each fix milestone. After the last milestone of a version come the version checks, and a fix milestone from them goes back to the tests. After the run come the release checks, the run report with the human tests, and the release. Sherpa measures each run.">
+    <div class="flow" id="flow" role="group" aria-label="Project start, then the steps of each version before the run: Spec, Spec approval, Design, Plan, Question gate and Design approval. /sherpa is the way into each step. The human starts the run, and the runner does the start checks. Then the runner drives the run with no human. For each milestone, in its own branch: a test session writes the tests, the runner checks and locks them, a build session writes the code, and the runner runs the fast checks. The test lane and the build lane work at the same time. After the last milestone come the version checks, the reviews and the release checks. All their faults go into one round of fixes, which uses the milestone loop. Then comes the run report, where the human answers, does the human tests and gives the go, and the release. Sherpa measures each run.">
 
       <button type="button" class="node bar duo human" data-step="sherpa" aria-pressed="false" aria-controls="panel" style="grid-area: sherpa">
         <b>/sherpa</b>
         <span class="desc">The way in. It reads the state of the docs and what the human asks, names the next step, and starts the skill of that step.</span>
-        <span class="who">
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
-        </span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
       </button>
       <div class="arrow route uv" style="grid-area: r1" aria-hidden="true">↓</div>
       <div class="arrow route extra uv" style="grid-area: r2" aria-hidden="true">↓</div>
@@ -488,66 +473,53 @@
 
       <button type="button" class="node" data-step="start" aria-pressed="false" aria-controls="panel" style="grid-area: start">
         <b>Project start</b>
+        <span class="note">One time for each project</span>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
       <div class="arrow right uv" style="grid-area: a1" aria-hidden="true"><span class="ar"></span></div>
-
       <button type="button" class="node trio human uv" data-step="spec" aria-pressed="false" aria-controls="panel" style="grid-area: spec">
         <b>Spec</b>
         <span class="note">Step 1 · What must the software do?</span>
-        <span class="who">
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
-        </span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
       </button>
       <div class="arrow right uv" style="grid-area: a2" aria-hidden="true"><span class="ar"></span><span class="tag">Draft</span></div>
-
-      <button type="button" class="node uv" data-step="ui" aria-pressed="false" aria-controls="panel" style="grid-area: ui">
-        <b>Screens</b>
-        <span class="note">Only with a user interface</span>
-        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
-      </button>
-      <div class="arrow right uv" style="grid-area: a3" aria-hidden="true"><span class="ar"></span></div>
-
       <button type="button" class="node human uv" data-step="specok" aria-pressed="false" aria-controls="panel" style="grid-area: sok">
         <b>Spec approval</b>
+        <span class="note">On the dashboard</span>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
       </button>
-      <div class="arrow down uv" style="grid-area: d1" aria-hidden="true"><span class="ar"></span><span class="tag">Approved</span></div>
-
+      <div class="arrow right uv" style="grid-area: a3" aria-hidden="true"><span class="ar"></span><span class="tag">Approved</span></div>
       <button type="button" class="node duo human uv" data-step="design" aria-pressed="false" aria-controls="panel" style="grid-area: des">
         <b>Design</b>
         <span class="note">Step 2 · How does the AI build it?</span>
-        <span class="who">
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
-        </span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
       </button>
-      <div class="arrow left uv" style="grid-area: a4" aria-hidden="true"><span class="ar"></span></div>
-
-      <button type="button" class="node human uv" data-step="designok" aria-pressed="false" aria-controls="panel" style="grid-area: dok">
-        <b>Design approval</b>
-        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
-      </button>
-      <div class="arrow left uv" style="grid-area: a5" aria-hidden="true"><span class="ar"></span><span class="tag">Approved</span></div>
+      <div class="arrow down uv" style="grid-area: d1" aria-hidden="true"><span class="ar"></span><span class="tag">Draft</span></div>
 
       <button type="button" class="node uv" data-step="plan" aria-pressed="false" aria-controls="panel" style="grid-area: plan">
         <b>Plan</b>
         <span class="note">Step 3 · In which order?</span>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
-      <div class="arrow left uv" style="grid-area: a6" aria-hidden="true"><span class="ar"></span></div>
-
-      <button type="button" class="node trio human" data-step="gate" aria-pressed="false" aria-controls="panel" style="grid-area: gate">
-        <b>Start gate</b>
-        <span class="who">
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
-        </span>
+      <div class="arrow left uv" style="grid-area: a4" aria-hidden="true"><span class="ar"></span></div>
+      <button type="button" class="node duo human uv" data-step="ask" aria-pressed="false" aria-controls="panel" style="grid-area: ask">
+        <b>Question gate</b>
+        <span class="note">A fresh session asks all the questions</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
       </button>
-      <div class="arrow down after" style="grid-area: d2" aria-hidden="true"><span class="ar"></span><span class="tag">Human starts the run</span></div>
+      <div class="arrow left uv" style="grid-area: a5" aria-hidden="true"><span class="ar"></span><span class="tag">Answers</span></div>
+      <button type="button" class="node human uv" data-step="designok" aria-pressed="false" aria-controls="panel" style="grid-area: dok">
+        <b>Design approval</b>
+        <span class="note">With the changes of the answers</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
+      </button>
+      <div class="arrow left uv" style="grid-area: a6" aria-hidden="true"><span class="ar"></span><span class="tag">Human starts</span></div>
+      <button type="button" class="node duo human uv" data-step="gate" aria-pressed="false" aria-controls="panel" style="grid-area: gate">
+        <b>Start checks</b>
+        <span class="note">All the problems at one time</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+      <div class="arrow down after uv" style="grid-area: d2" aria-hidden="true"><span class="ar"></span><span class="tag">All pass: the human can leave</span></div>
 
       <button type="button" class="node bar plain" data-step="runner" aria-pressed="false" aria-controls="panel" style="grid-area: runner">
         <b>Runner</b>
@@ -565,85 +537,64 @@
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
       <div class="arrow right um" style="grid-area: a7" aria-hidden="true"><span class="ar"></span></div>
-
       <button type="button" class="node um" data-step="testcheck" aria-pressed="false" aria-controls="panel" style="grid-area: tchk">
-        <b>Test check and lock</b>
+        <b>Test check</b>
+        <span class="note">Each new test fails first</span>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
       </button>
-      <div class="arrow right um" style="grid-area: a8" aria-hidden="true"><span class="ar"></span><span class="tag">Fail first</span></div>
-
-      <button type="button" class="node duo um" data-step="build" aria-pressed="false" aria-controls="panel" style="grid-area: build">
+      <div class="arrow right um" style="grid-area: a8" aria-hidden="true"><span class="ar"></span><span class="tag">Locked</span></div>
+      <button type="button" class="node um" data-step="build" aria-pressed="false" aria-controls="panel" style="grid-area: build">
         <b>Build</b>
         <span class="note">Step 5 · Which code passes the tests?</span>
-        <span class="who">
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
-        </span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
       <div class="arrow right um" style="grid-area: a9" aria-hidden="true"><span class="ar"></span></div>
-
       <button type="button" class="node um" data-step="fast" aria-pressed="false" aria-controls="panel" style="grid-area: fast">
         <b>Fast checks</b>
-        <span class="note">After the build, and before each commit</span>
+        <span class="note">The gate: then the runner merges</span>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
       </button>
-      <div class="arrow down off um" style="grid-area: d3" aria-hidden="true"><span class="ar"></span><span class="tag">Pass</span></div>
+      <div class="arrow down off um uv" style="grid-area: d3" aria-hidden="true"><span class="ar"></span><span class="tag">Last milestone</span></div>
 
-      <button type="button" class="node duo um" data-step="review" aria-pressed="false" aria-controls="panel" style="grid-area: review">
-        <b>Review and repair</b>
-        <span class="note">Step 6 · What did the tests miss?</span>
-        <span class="who">
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
-        </span>
-      </button>
-      <div class="pair um uv" style="grid-area: d4" aria-hidden="true">
-        <span class="arrow down"><span class="ar"></span><span class="tag">Last milestone</span></span>
-        <span class="arrow up"><span class="ar"></span><span class="tag">Fix milestone</span></span>
-      </div>
-
-      <button type="button" class="node duo uv" data-step="version" aria-pressed="false" aria-controls="panel" style="grid-area: ver">
+      <button type="button" class="node uv" data-step="version" aria-pressed="false" aria-controls="panel" style="grid-area: ver">
         <b>Version checks</b>
-        <span class="note">Full checks, mutation tests, security scan, hidden scenarios</span>
-        <span class="who">
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
-        </span>
+        <span class="note">All tests on the installed package, hidden scenarios, mutation tests, security scan</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
       </button>
-      <div class="arrow left uv ur" style="grid-area: a10" aria-hidden="true"><span class="ar"></span><span class="tag">Run ends</span></div>
-
-      <button type="button" class="node duo ur" data-step="prerelease" aria-pressed="false" aria-controls="panel" style="grid-area: rchk">
+      <div class="arrow left uv" style="grid-area: a10" aria-hidden="true"><span class="ar"></span></div>
+      <button type="button" class="node uv" data-step="review" aria-pressed="false" aria-controls="panel" style="grid-area: review">
+        <b>Review</b>
+        <span class="note">Step 6 · What did the tests miss?</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
+      </button>
+      <div class="arrow left uv ur" style="grid-area: a11" aria-hidden="true"><span class="ar"></span></div>
+      <button type="button" class="node ur" data-step="relcheck" aria-pressed="false" aria-controls="panel" style="grid-area: rchk">
         <b>Release checks</b>
-        <span class="note">A fault becomes a fix milestone</span>
-        <span class="who">
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
-        </span>
+        <span class="note">Clean machines, update, live services</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
       </button>
-      <div class="arrow left ur" style="grid-area: a11" aria-hidden="true"><span class="ar"></span></div>
+      <div class="arrow left uv ur" style="grid-area: a12" aria-hidden="true"><span class="ar"></span><span class="tag">Faults</span></div>
+      <button type="button" class="node duo uv ur" data-step="fix" aria-pressed="false" aria-controls="panel" style="grid-area: fix">
+        <b>Round of fixes</b>
+        <span class="note">One fix milestone for each module</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+      <div class="arrow up um uv ur" style="grid-area: f1" aria-hidden="true"><span class="ar"></span><span class="tag">One round</span></div>
+      <div class="arrow down after ur" style="grid-area: d4" aria-hidden="true"><span class="ar"></span><span class="tag">No fault, or after the round</span></div>
 
-      <button type="button" class="node trio human" data-step="report" aria-pressed="false" aria-controls="panel" style="grid-area: report">
+      <button type="button" class="node duo human ur" data-step="report" aria-pressed="false" aria-controls="panel" style="grid-area: report">
         <b>Run report</b>
-        <span class="note">The human answers and tests one time</span>
-        <span class="who">
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
-        </span>
+        <span class="note">One page: the human answers, does the human tests and gives the go, all at one time</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
       </button>
-      <div class="arrow left ur" style="grid-area: a12" aria-hidden="true"><span class="ar"></span><span class="tag">Human starts</span></div>
-
-      <button type="button" class="node duo human ur" data-step="release" aria-pressed="false" aria-controls="panel" style="grid-area: release">
+      <div class="arrow right ur" style="grid-area: a13" aria-hidden="true"><span class="ar"></span><span class="tag">Human go</span></div>
+      <button type="button" class="node ur" data-step="release" aria-pressed="false" aria-controls="panel" style="grid-area: release">
         <b>Release</b>
-        <span class="who">
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
-          <svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>
-        </span>
+        <span class="note">A script publishes the package that passed</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
       </button>
       <div class="arrow route ur" style="grid-area: m1" aria-hidden="true">↓</div>
-      <div class="arrow route extra" style="grid-area: m2" aria-hidden="true">↓</div>
-      <div class="arrow route extra ur" style="grid-area: m3" aria-hidden="true">↓</div>
-      <div class="arrow route extra uv" style="grid-area: m4" aria-hidden="true">↓</div>
+      <div class="arrow route extra ur" style="grid-area: m2" aria-hidden="true">↓</div>
 
       <button type="button" class="node bar plain" data-step="measure" aria-pressed="false" aria-controls="panel" style="grid-area: measure">
         <b>Measures</b>
@@ -651,11 +602,10 @@
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
       </button>
 
-      <div class="bracket test um" aria-hidden="true"><span class="tag">Test session</span></div>
-      <div class="bracket build um" aria-hidden="true"><span class="tag">Build session</span></div>
-      <div class="bracket review um" aria-hidden="true"><span class="tag">Review and repair sessions</span></div>
-      <div class="loop um" aria-hidden="true"><span class="tag">Next milestone or fix milestone · its own branch and new sessions</span></div>
-      <div class="loop-up um" aria-hidden="true"></div>
+      <div class="bracket test um" aria-hidden="true"><span class="tag">Test lane</span></div>
+      <div class="bracket build um" aria-hidden="true"><span class="tag">Build lane</span></div>
+      <div class="bracket deep uv ur" aria-hidden="true"><span class="tag">After the last milestone</span></div>
+      <div class="loop um" aria-hidden="true"><span class="tag">Next milestone · new sessions, its own branch</span></div>
     </div>
 
     <aside class="panel" id="panel" aria-label="Step details" hidden>
@@ -677,19 +627,19 @@
   <section id="sec-aim" hidden class="philosophy" aria-labelledby="aim-title">
     <h2 id="aim-title">Aim</h2>
     <dl class="principles">
-      <div><dt>Zero lines of code</dt><dd>The developer writes zero lines of code. The human gives the intent in natural language: answers, decisions and approvals.</dd><dd class="by">Design choices: points 1, 3, 7, 9, 11, 15, 20, 41</dd></div>
-      <div><dt>Production-level</dt><dd>Not a prototype or a demo. People other than the author depend on the software for a real purpose. The author does not control the conditions, and the author is not there. Production-level does not mean zero bugs. The software fails rarely, it fails visibly, and it does not destroy what the user has.</dd><dd class="by">Design choices: points 5, 6, 8, 10, 26, 30, 36, 38, 41, 42, 43, 45, 47</dd></div>
-      <div><dt>High-quality</dt><dd>Correct, readable, tested and maintainable. The software does what the spec says, and the tests show when it does not. A reader who did not write the code can understand it and change it. This stays true while the software grows: the code that is there does not make the next change slower. High-quality does not mean that the spec is right. It also does not mean only that the tests pass.</dd><dd class="by">Design choices: points 1, 2, 4, 7, 10, 14, 15, 20, 21, 22, 23, 24, 25, 27, 28, 29, 31, 32, 33, 37, 41, 42, 43, 44, 45</dd></div>
+      <div><dt>Zero lines of code</dt><dd>The developer writes zero lines of code. The human gives the intent in natural language: answers, decisions and approvals.</dd><dd class="by">Design choices: points 1, 3, 7, 11, 15, 20, 41</dd></div>
+      <div><dt>Production-level</dt><dd>Not a prototype or a demo. People other than the author depend on the software for a real purpose. The author does not control the conditions, and the author is not there. Production-level does not mean zero bugs. The software fails rarely, it fails visibly, and it does not destroy what the user has.</dd><dd class="by">Design choices: points 6, 10, 25, 26, 30, 41, 43, 45, 47</dd></div>
+      <div><dt>High-quality</dt><dd>Correct, readable, tested and maintainable. The software does what the spec says, and the tests show when it does not. A reader who did not write the code can understand it and change it. This stays true while the software grows: the code that is there does not make the next change slower. High-quality does not mean that the spec is right. It also does not mean only that the tests pass.</dd><dd class="by">Design choices: points 1, 2, 4, 7, 10, 14, 15, 20, 21, 22, 23, 24, 25, 27, 28, 31, 32, 33, 37, 41, 43, 45, 47</dd></div>
     </dl>
   </section>
 
   <section id="sec-prod" hidden class="philosophy" aria-labelledby="prod-title">
     <h2 id="prod-title">Production-level: four parts</h2>
     <dl class="principles">
-      <div><dt>Dependence</dt><dd>A failure costs somebody other than the author. The cost is money, time, data or trust.</dd><dd class="by">The spec step asks who depends on the software, and what a failure costs (points 5 and 6).</dd></div>
+      <div><dt>Dependence</dt><dd>A failure costs somebody other than the author. The cost is money, time, data or trust.</dd><dd class="by">The spec step asks who depends on the software, and what a failure costs (point 6).</dd></div>
       <div><dt>Absence</dt><dd>The author is not there. The software explains itself, and it fails with a clear message.</dd><dd class="by">The spec step asks how the software explains itself, and how it fails (point 6).</dd></div>
       <div><dt>Conditions</dt><dd>The input, the machine and the load are those of the user.</dd><dd class="by">The spec step asks about the input and the machine of the user (point 6).</dd></div>
-      <div><dt>Time</dt><dd>The software runs for months or years. The data of the user survives a crash and an update.</dd><dd class="by">The spec step asks about the operation for months or years, and how the data of the user survives a crash and an update (point 6). For software that keeps data of the user, the release script proves the data after an update, after the first release (point 47).</dd></div>
+      <div><dt>Time</dt><dd>The software runs for months or years. The data of the user survives a crash and an update.</dd><dd class="by">The spec step asks about the operation for months or years, and how the data of the user survives a crash and an update (point 6). For software that keeps data of the user, the release checks prove the data after an update, after the first release (point 47).</dd></div>
     </dl>
   </section>
 
@@ -699,7 +649,7 @@
     <dl class="principles">
       <div><dt>Correct</dt><dd>The code does all that each requirement of the spec says, with no stub. It does that for all valid input and not only for the input of the tests. It does not break what an earlier milestone built, and no code hides an error.</dd><dd class="by">Design choices that name this part: points 27, 32, 33, 37, 45</dd></div>
       <div><dt>Readable</dt><dd>Each function is short and simple, and it does one thing. Its name says what it does. All the code has one style, which a tool sets. A public function has a docstring that says how to call it. A comment says why, not what, and a comment that disagrees with the code is a fault.</dd><dd class="by">Design choices that name this part: points 27, 32</dd></div>
-      <div><dt>Tested</dt><dd>Each requirement has a test, or a human test where no tool can prove the result. A session that did not write the code writes the test from the spec. The test fails when the code is wrong, and only then. It gives the same result in each run.</dd><dd class="by">Design choices that name this part: points 31, 33, 44</dd></div>
+      <div><dt>Tested</dt><dd>Each requirement has a test, or a human test where no tool can prove the result. A session that did not write the code writes the test from the spec. The test fails when the code is wrong, and only then. It gives the same result in each run.</dd><dd class="by">Design choices that name this part: points 31, 33, 47</dd></div>
       <div><dt>Maintainable</dt><dd>Each module has one task and keeps the boundary that the design gives it. The dependencies go in one direction. One problem has one solution in the project, so no logic is in two places. The code has no part that no requirement needs, and no abstraction that only one place uses. Thus a change stays in the module that owns it.</dd><dd class="by">Design choices that name this part: points 27, 28, 32</dd></div>
     </dl>
   </section>
@@ -707,14 +657,14 @@
   <section id="sec-ph" hidden class="philosophy" aria-labelledby="ph-title">
     <h2 id="ph-title">Principles</h2>
     <dl class="principles">
-      <div><dt>1. Intent</dt><dd>The human owns the intent: what to build and when to release it. The AI writes the spec from that intent. A spec, or a change to it, counts only after the human approves it.</dd><dd class="by">Design choices: points 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 18, 26, 29, 33, 34, 43</dd></div>
+      <div><dt>1. Intent</dt><dd>The human owns the intent: what to build and when to release it. The AI writes the spec from that intent. A spec, or a change to it, counts only after the human approves it.</dd><dd class="by">Design choices: points 2, 4, 6, 7, 10, 11, 13, 16, 17, 18, 23, 24, 26, 33, 34, 39, 43</dd></div>
       <div><dt>2. Method</dt><dd>The AI writes the design, the plan, the tests and the code, and builds the software.</dd><dd class="by">Design choices: points 1, 3, 15</dd></div>
-      <div><dt>3. Proof</dt><dd>A result counts only when a deterministic check confirms it.</dd><dd class="by">Design choices: points 1, 4, 7, 8, 10, 14, 15, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 35, 36, 37, 38, 40, 42, 43, 44, 45, 46, 47</dd></div>
-      <div><dt>4. Independence</dt><dd>No session checks its own work. One session writes the tests, one writes the code, and one reviews it.</dd><dd class="by">Design choices: points 2, 14, 16, 20, 22, 24, 30, 31, 32, 33, 37, 42, 45</dd></div>
-      <div><dt>5. Autonomy</dt><dd>The human approves before a run and reviews after it. During a run, the AI works alone, with zero stops and zero interruptions, even if that costs more time and more tokens.</dd><dd class="by">Design choices: points 6, 7, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21, 26, 30, 31, 34, 35, 37, 39, 43, 46</dd></div>
-      <div><dt>6. Cost</dt><dd>Proof comes before time and tokens. For the same proof, the shortest time wins.</dd><dd class="by">Design choices: points 10, 23, 25, 30, 31, 35, 37</dd></div>
-      <div><dt>7. Simplicity</dt><dd>Do not over-engineer. Thin evidence (one case, or none) makes no general rule. Repair the case, and wait for a second one.</dd><dd class="by">Design choices: points 21, 40, 48</dd></div>
-      <div><dt>8. Measurement</dt><dd>Sherpa measures each run: its stops, its bugs, its time and its tokens. A change to Sherpa is an improvement only when a measure shows it. This is an engineering approach, and it guides the design of Sherpa.</dd><dd class="by">Design choices: points 20, 39, 40, 41, 44, 48</dd></div>
+      <div><dt>3. Proof</dt><dd>A result counts only when a deterministic check confirms it.</dd><dd class="by">Design choices: points 4, 6, 7, 10, 14, 15, 17, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 31, 32, 33, 35, 37, 39, 40, 43, 45, 47</dd></div>
+      <div><dt>4. Independence</dt><dd>No session checks its own work. One session writes the tests, one writes the code, and one reviews it.</dd><dd class="by">Design choices: points 2, 14, 16, 20, 22, 24, 30, 31, 32, 33, 37, 45</dd></div>
+      <div><dt>5. Autonomy</dt><dd>The human approves before a run and reviews after it. During a run, the AI works alone, with zero stops and zero interruptions, even if that costs more time and more tokens.</dd><dd class="by">Design choices: points 6, 7, 10, 11, 13, 14, 16, 17, 18, 20, 21, 26, 30, 31, 33, 34, 35, 37, 39, 43, 47</dd></div>
+      <div><dt>6. Cost</dt><dd>Proof comes before time and tokens. For the same proof, the shortest time wins.</dd><dd class="by">Design choices: points 10, 15, 20, 23, 25, 30, 31, 32, 33, 35, 37, 41, 47</dd></div>
+      <div><dt>7. Simplicity</dt><dd>Do not over-engineer. Thin evidence (one case, or none) makes no general rule. Repair the case, and wait for a second one.</dd><dd class="by">Design choices: points 1, 21, 40, 48</dd></div>
+      <div><dt>8. Measurement</dt><dd>Sherpa measures each run: its stops, its bugs, its time and its tokens. A change to Sherpa is an improvement only when a measure shows it. This is an engineering approach, and it guides the design of Sherpa.</dd><dd class="by">Design choices: points 20, 39, 40, 41, 48</dd></div>
     </dl>
   </section>
 
@@ -792,9 +742,8 @@
       actors: [['ai', 'reads the state and names the next step'], ['human', 'asks']],
       sections: [
         ['One way in (point 3)',
-          p('One skill, `/sherpa`, is the one way in:'),
           ol([
-            'It reads the state of the docs and what the human asks.',
+            'One skill, `/sherpa`, reads the state of the docs and what the human asks.',
             'It names the next step.',
             'It starts the skill of that step.'
           ])],
@@ -806,64 +755,45 @@
             'Each fact is in one file only.',
             'Git keeps the finished work, not the docs.'
           ])],
-        ['Why three documents, and not one',
+        ['New wishes wait for the next version (point 13)',
           ul([
-            'Intent: the human owns the spec, so the spec is apart from all that the AI decides.',
-            'Quality: the design states the architecture decisions. The human examines and approves it separately.',
-            'Independence: the test session writes the tests from the spec and the design. Thus the build steps are in the plan.',
-            'Life: the spec and the design stay for the life of the product. The plan holds only the work that is left.'
-          ]),
-          p('The spec-driven development (SDD) loop revolves mainly around the first three steps and their documents. All of these are iterative.')],
-        ['No going back (point 12)',
-          ul([
-            'A stage that the human approved does not open again for a new wish.',
-            'The wish goes to the unapproved ideas, for the next version.'
-          ])],
-        ['Unapproved ideas (point 13)',
-          ul([
-            'One file, `docs/unapproved-ideas.md`, holds each idea that nobody approved.',
-            'The AI adds an idea in one line when the human asks.',
-            'The AI also adds each wish that comes after the approval of its stage.',
-            'Nobody designs, plans, tests or builds from an idea.',
-            'An idea becomes work only through the spec, the design or the plan step, with the approval of that step.',
-            'The skill that uses an idea deletes its entry.'
+            'Before its approval, a document changes as frequently as the human wants.',
+            'After its approval, a new wish does not open it again.',
+            'The wish goes in one line to `docs/unapproved-ideas.md`.',
+            'The next version goes through the spec, the design and the plan again.',
+            'An idea becomes work only through the spec step or the design step, with the approval of that step.',
+            'Only a fix of a behavior that the spec states goes directly to the plan.'
           ])],
         ['Serves',
           ul([
             'Aims: zero lines of code, high-quality',
             'Principles: Intent, Method, Independence, Autonomy',
-            'Design choices: points 2, 3, 12, 13'
+            'Design choices: points 2, 3, 13'
           ])]
       ]
     },
     start: {
-      eyebrow: 'Once per project · before the run',
+      eyebrow: 'One time for each project · before the run',
       title: 'Project start',
       actors: [['ai', 'a skill sets up the folder']],
       sections: [
         ['What happens (point 1)',
-          p('A skill sets up an empty folder as a new project.'),
           ul([
-            'It writes the rules, the docs, the skills and the tool configs.',
+            'A skill sets up an empty folder as a new project.',
+            'It writes the rules, the docs, the skills, the runner and the dashboard.',
             'These files are the same in every project.',
-            'It creates a conda environment.',
             'It creates a GitHub repository.'
           ])],
-        ['Why',
+        ['Each language and each type of software',
           ul([
-            'A rule that a tool can enforce goes into the configuration of that tool, not into prose.',
-            'The human writes no code and no test.'
-          ])],
-        ['Scope',
-          ul([
-            'Sherpa is for Claude Code only.',
-            'It uses the features of Claude Code: skills, rules files, permissions, hooks and headless sessions.',
-            'The one exception today is the test session: the setting `test_writer` can name a different assistant.'
+            'The skill writes no file for a language or for a type of software.',
+            'The design selects the language and its tools (point 10).',
+            'Thus a business application, a mobile app and a game use the same workflow.'
           ])],
         ['Serves',
           ul([
             'Aims: zero lines of code, high-quality',
-            'Principles: Method, Proof',
+            'Principles: Method, Simplicity',
             'Design choices: point 1'
           ])]
       ]
@@ -875,33 +805,20 @@
       sections: [
         ['Step 1 of 6',
           p('The spec (`spec.md`) answers one question: what must the software do?'),
-          ul([
-            'The AI writes the spec from the answers of the human.',
-            'The human approves it.'
-          ])],
+          p('The AI writes it from the answers of the human, and the human approves it.')],
         ['Spec by interview, in EARS (point 7)',
           ul([
             'The AI interviews the human, one question at a time.',
             'Each requirement is one EARS statement that a test can check without the design.',
-            'The acceptance examples give the most likely cases first, then the edge cases.',
-            'Each functional requirement has one acceptance example or more.',
-            'Thus the AI writes one concrete case for the requirement and asks the human about each gap.',
-            'A non-functional requirement (`NFR-NNN`) needs no example, because it states its limit.',
-            'A glossary gives each term one name.'
+            'Each functional requirement has one acceptance example or more, with the most likely case first.',
+            'A non-functional requirement states its limit, so it needs no example.',
+            'A glossary gives each term one name.',
+            'For software with screens, the AI also makes one static page for each screen. The requirements that a screen needs go into the spec.'
           ])],
         ['Check (point 7)',
-          p('A script refuses a spec in which a functional requirement has no acceptance example.')],
-        ['Stable IDs (point 4)',
-          ul([
-            'Each requirement has an ID: `AREA-NNN` or `NFR-NNN`.',
-            'Each acceptance example has an `EX-NNN`.',
-            'Each design decision has a `DEC-NNN`.',
-            'Nobody renumbers or reuses an ID.',
-            'The plan, the tests and the code name these IDs.'
-          ])],
-        ['Three requirements and the launch checklist (points 5 and 6)',
-          p('For each project, Sherpa collects three requirements: who depends on the software, what the pressure is, and what a failure costs.'),
-          p('The AI first asks the human who depends on the software, and what a failure costs. Then it asks about each of these parts of the pressure:'),
+          p('Before the human approves the spec, a script refuses it if a functional requirement has no example.')],
+        ['Launch checklist (point 6)',
+          p('The AI first asks three things: who depends on the software, what the pressure is, and what a failure costs. The pressure has these parts:'),
           ul([
             'Capacity and performance',
             'Reliability and failover',
@@ -910,49 +827,26 @@
             'External dependencies',
             'Release and rollback'
           ]),
-          p('It also asks about the parts of the definition of production that this list does not cover:'),
+          p('The AI also asks about these parts:'),
           ul([
-            'How the software explains itself',
-            'How it fails',
+            'How the software explains itself, and how it fails',
             'The input and the machine of the user',
             'The operation for months or years',
             'How the data of the user survives a crash and an update'
           ]),
-          p('Each answer becomes a requirement, or "not applicable" with a reason.')],
-        ['Pressure limits (point 8)',
-          p('Each spec states its pressure limits as requirements, with a number where a number is possible.')],
-        ['The human owns the intent (principle 1)',
+          p('Each answer becomes a requirement, with a number where a number is possible, or "not applicable" with a reason.')],
+        ['Stable IDs (point 4)',
           ul([
-            'The human owns the intent: what to build and when to release it.',
-            'The AI writes the spec from that intent.',
-            'A session that finds a gap or a fault in the spec does not correct it. The session reports it, and the human decides.',
-            'The runner refuses each edit of the spec (point 26).'
+            'Each requirement has an ID: `AREA-NNN` or `NFR-NNN`.',
+            'Each acceptance example has an `EX-NNN`, and each design decision a `DEC-NNN`.',
+            'Nobody renumbers or reuses an ID.',
+            'The plan and the tests name these IDs.'
           ])],
         ['Serves',
           ul([
             'Aims: zero lines of code, production-level, high-quality',
             'Principles: Intent, Proof, Autonomy',
-            'Design choices: points 4, 5, 6, 7, 8, 26'
-          ])]
-      ]
-    },
-    ui: {
-      eyebrow: 'Each version · before the run · only with a user interface',
-      title: 'Screens',
-      actors: [['ai', 'designs each screen']],
-      sections: [
-        ['Screens before the approval (point 9)',
-          ul([
-            'This step is only for an app with a user interface.',
-            'The AI designs each screen as one plain HTML file, on the draft spec.',
-            'The requirements that a screen needs go into the spec.',
-            'The screens come before the approval of the spec.'
-          ])],
-        ['Serves',
-          ul([
-            'Aims: zero lines of code',
-            'Principles: Intent',
-            'Design choices: point 9'
+            'Design choices: points 4, 6, 7'
           ])]
       ]
     },
@@ -963,27 +857,19 @@
       sections: [
         ['One approval (point 11)',
           ul([
-            'The human approves the whole spec one time.',
-            'The whole spec includes the requirements that the screens need.',
-            'The approval is on a local page, the dashboard.',
+            'The human approves the whole spec one time, on a local page (the dashboard).',
             'A spec, or a change to it, counts only after the human approves it (principle 1).'
           ])],
-        ['Limit (principle 3)',
+        ['After the approval (points 11 and 13)',
           ul([
-            'A proof shows only that the result agrees with the check.',
-            'No proof shows that the spec is what the human wants.',
-            'An approval is also not a proof. It is a decision of the human.'
-          ])],
-        ['No going back (point 12)',
-          ul([
-            'After the approval, the spec does not open again for a new wish.',
-            'The wish goes to `docs/unapproved-ideas.md`, for the next version.'
+            'A new wish does not open the spec again. It waits for the next version.',
+            'Only an answer of the human at the question gate or after the run report changes the spec. The human approves that change.'
           ])],
         ['Serves',
           ul([
             'Aims: zero lines of code',
             'Principles: Intent, Autonomy',
-            'Design choices: points 11, 12'
+            'Design choices: points 11, 13'
           ])]
       ]
     },
@@ -994,30 +880,57 @@
       sections: [
         ['Step 2 of 6',
           p('The design (`design.md`) answers one question: how does the AI build the software?'),
-          ul([
-            'It covers the modules, the interfaces, the data and the test levels.',
-            'The AI writes the design from the decisions of the human.',
-            'The human approves it.'
-          ])],
+          p('The AI writes it from the decisions of the human, and the human approves it.')],
         ['Design with named parts (point 10)',
+          p('The design shows the components and their interfaces, the data model and the module boundaries. It has three tables:'),
           ul([
-            'The design shows the components and their interfaces, the data model and the module boundaries.',
-            'It names each library and each external service in a table. A row is the approval of the human.',
-            'It gives each requirement a test level: `unit`, `e2e`, `ui` or `live`.',
-            'The level is the lowest one that can prove the requirement, because a lower level gives the same proof in less time.'
+            'Approved parts: each library, external service and permission that the run needs, with a budget ceiling for each service that costs money. A row is the approval of the human.',
+            'Test levels: for each requirement, the lowest level that can prove it.',
+            'Tools: the tool that does each check in the language of the project. If no tool exists, the row says "not applicable" with a reason, and the review looks for the faults of that check. The table also names the commands that build, install, start and publish the package.'
           ])],
-        ['Stable IDs (point 4)',
+        ['The test levels of Microsoft, with four names (point 10)',
           ul([
-            'Each design decision has a `DEC-NNN`.',
-            'Nobody renumbers or reuses an ID.'
-          ])],
-        ['For the run (principle 5)',
-          p('The design names each library, service and permission that the run needs.')],
+            '`unit` (L0 and L1): the code alone, with no other dependency. All of them run at each milestone.',
+            '`e2e` (L2 and L3): the software with its real local parts and its fakes, through an interface with no screen.',
+            '`ui` (L3): the started software, through its screens.',
+            '`live` (L4): the installed software with the real external services. They run at the release checks.'
+          ]),
+          p('A new or changed `e2e` or `ui` test runs at its milestone. All of them run at the version.')],
         ['Serves',
           ul([
             'Aims: production-level, high-quality',
             'Principles: Intent, Proof, Autonomy, Cost',
-            'Design choices: points 4, 10'
+            'Design choices: point 10'
+          ])]
+      ]
+    },
+    ask: {
+      eyebrow: 'Each version · before the run',
+      title: 'Question gate',
+      actors: [['ai', 'a fresh session lists each probable cause of a stop'], ['human', 'answers the list one time']],
+      sections: [
+        ['All the questions before the run (point 16)',
+          p('A fresh session that wrote none of the three documents reads the spec, the design and the plan. It lists each probable cause of a stop:'),
+          ul([
+            'An unclear requirement',
+            'A missing dependency',
+            'A decision that a session must take alone'
+          ]),
+          ol([
+            'The human answers the list one time.',
+            'The AI writes each answer into the spec or the design, and updates the plan.',
+            'The human approves these changes together with the design, and can start the run immediately.'
+          ])],
+        ['Why here',
+          ul([
+            'The human takes all decisions for a run before it starts (principle 5).',
+            'The gate comes before the approval of the design, so one approval covers the design and the answers.'
+          ])],
+        ['Serves',
+          ul([
+            'Aims: zero lines of code',
+            'Principles: Intent, Independence, Autonomy',
+            'Design choices: points 11, 16'
           ])]
       ]
     },
@@ -1028,289 +941,200 @@
       sections: [
         ['One approval (point 11)',
           ul([
-            'The human approves the whole design one time, after the spec.',
-            'The approval is on a local page, the dashboard.'
+            'The human approves the whole design one time, on the dashboard.',
+            'The page also shows each change that an answer of the question gate made in the spec.',
+            'One approval covers the design and these changes.'
           ])],
-        ['Why the design has its own approval',
+        ['What the approval includes (point 10)',
           ul([
-            'The design is the explicit statement of the architecture decisions.',
-            'It is apart from the spec, so the human examines and approves it separately.',
-            'From the design, the human also judges the quality of the software that the AI builds.'
-          ])],
-        ['Limit (principle 3)',
-          ul([
-            'A proof shows only that the result agrees with the check.',
-            'An approval is also not a proof. It is a decision of the human.'
-          ])],
-        ['No going back (point 12)',
-          ul([
-            'After the approval, the design does not open again for a new wish.',
-            'The wish goes to `docs/unapproved-ideas.md`, for the next version.'
+            'Each library, external service and permission that the run needs',
+            'The budget ceiling of each service that costs money'
           ])],
         ['Serves',
           ul([
-            'Aims: zero lines of code',
-            'Principles: Intent, Autonomy',
-            'Design choices: points 11, 12'
+            'Aims: zero lines of code, production-level, high-quality',
+            'Principles: Intent, Proof, Autonomy, Cost',
+            'Design choices: points 10, 11'
           ])]
       ]
     },
     plan: {
       eyebrow: 'Each version · before the run · step 3 of 6',
       title: 'Plan',
-      actors: [['ai', 'writes the plan']],
+      actors: [['ai', 'writes the plan and the configuration of each tool']],
       sections: [
         ['Step 3 of 6',
           p('The plan (`plan.md`) answers one question: in which order does the AI build the software?'),
-          ul([
-            'It holds the milestones and their build steps.',
-            'The AI writes the plan.',
-            'The plan holds only the work that is left, and it ends with its version.'
-          ])],
+          p('The plan holds only the work that is left, and it ends with its version.')],
         ['Plan of milestones (point 14)',
-          p('The plan divides the work into milestones. Each milestone names these items:'),
+          p('Each milestone names these items:'),
           ul([
-            'Its requirement IDs',
+            'Its requirement IDs and their acceptance examples',
             'The module that owns the change',
-            'Its tests',
-            'Its build',
-            'Its gate',
-            'The milestones that it depends on'
+            'Its build steps',
+            'The requirement IDs that it depends on',
+            'The model and the effort of its sessions',
+            'A human test, only when no tool can prove the result'
           ]),
-          ul([
-            'A milestone gets a human test only when no tool can prove its result.',
-            'A milestone that fails holds only the milestones that depend on it.',
-            'The tests part names requirement IDs and acceptance examples, and it holds no test code.',
-            'The test session writes the tests from the spec and the design.'
-          ])],
+          p('The plan holds no test code. It names no gate, because the gate is the same for each milestone.')],
         ['Each fix is a milestone (point 15)',
           ul([
-            'A fix, also a small one, is a milestone.',
-            'Its first test fails while the fault is there.'
+            'A fault that a check, a review or the human finds goes through the milestone loop.',
+            'A test fails while the fault is there, and then a build session repairs the code.',
+            'All the faults of one module go into one fix milestone.',
+            'A bug that a user finds after a release starts a new version, which can have only fix milestones.'
           ])],
         ['No approval (point 11)',
-          ul([
-            'The plan needs no approval.',
-            'The start of the run is the go.'
-          ])],
+          p('The plan needs no approval. The start of the run is the go.')],
         ['Serves',
           ul([
-            'Aims: zero lines of code, high-quality',
-            'Principles: Intent, Method, Proof, Independence, Autonomy',
-            'Design choices: points 11, 14, 15'
+            'Aims: zero lines of code, production-level, high-quality',
+            'Principles: Intent, Method, Proof, Independence, Autonomy, Cost',
+            'Design choices: points 10, 11, 14, 15'
           ])]
       ]
     },
     gate: {
-      eyebrow: 'Each run · before the run',
-      title: 'Start gate',
-      actors: [['ai', 'a fresh session lists each probable cause of a stop'], ['human', 'answers the list one time'], ['script', 'proves that each library, service, credential and permission of the design is available']],
+      eyebrow: 'Each run · the human starts it',
+      title: 'Start checks',
+      actors: [['human', 'starts the run'], ['script', 'the runner does all the start checks before the first session']],
       sections: [
-        ['Question gate (point 16)',
-          p('The run does not start in these cases:'),
+        ['Start checks (point 17)',
+          p('The runner installs each library of the design that is missing. Then it shows all the problems at one time, while the human is there. The run does not start in these cases:'),
           ul([
-            'The spec or the design has an open question.',
-            'The spec, the design and the plan disagree on an ID.'
+            'The spec or the design has an open question, or a change with no approval.',
+            'The spec, the design and the plan disagree on an ID.',
+            'A library, a service, a credential, a permission or a tool of the design is not available.',
+            'A device, a browser or an engine that the `ui` tests need does not start.'
           ]),
-          p('Before the gate, a fresh session that wrote none of the three documents reads them. It lists each probable cause of a stop:'),
+          p('The runner also does the fast checks on the branch of the version, if they did not pass on the same files and the same installed packages. A failure there becomes the first fix milestone of the run.')],
+        ['After the start (principle 5)',
           ul([
-            'An unclear requirement',
-            'A missing dependency',
-            'A decision that a session must take alone'
-          ]),
-          p('The human answers the list one time, before the run starts.')],
-        ['Preflight check (point 17)',
-          ul([
-            'A script proves that each library, service, credential and permission of the design is available.',
-            'It starts each browser of the `ui` tests.',
-            'It runs the checks on the base branch.'
-          ])],
-        ['No action that needs a confirmation (point 18)',
-          ul([
-            'The run works on its own branch.',
-            'The run does not push, merge or publish.'
-          ])],
-        ['Why (principles 1 and 5)',
-          ul([
-            'A spec, or a change to it, counts only after the human approves it.',
-            'The human takes all decisions and gives all approvals for a run before it starts.',
-            'After the start, the workflow has no step that interrupts the human.',
+            'The workflow has no step that interrupts the human.',
             'The build never waits for a human.'
           ])],
         ['Serves',
           ul([
             'Aims: none directly',
-            'Principles: Intent, Independence, Autonomy',
-            'Design choices: points 16, 17, 18'
+            'Principles: Intent, Proof, Autonomy',
+            'Design choices: point 17'
           ])]
       ]
     },
     runner: {
       eyebrow: 'Each run · the driver',
       title: 'Runner',
-      actors: [['script', 'starts each session and runs each check']],
+      actors: [['script', 'starts each session, runs each check and does the git work']],
       sections: [
-        ['Script as the driver (point 19)',
+        ['The runner is the driver (point 20)',
           ul([
-            'A script starts each session and sets its time limit.',
+            'Sherpa keeps its runner, `scripts/milestones-runner.py`. It changes the runner only where a point asks for it.',
+            'A script, and not an AI, starts each session and sets its time limit.',
             'The script runs each check and reads its exit code.',
-            'The report of a session is not a result (principle 3).'
+            'The dashboard shows a live table of the run.'
           ])],
-        ['The existing runner (point 20)',
-          p('Sherpa keeps its runner, `scripts/milestones-runner.py`, and changes it only where an agreed point asks for it. The human starts it from a terminal. The runner does these steps:'),
-          ol([
-            'It runs the start checks before the first milestone.',
-            'It runs the milestones of the plan in order, each in its own branch.',
-            'For each milestone, it starts headless sessions with the model and the effort that the plan gives.',
-            'It runs the checks itself between the sessions.'
-          ]),
+        ['Two lanes at the same time (point 20)',
           ul([
-            'The sessions are the test session, the build session, the review session and the repair sessions.',
-            'The runner stops a session that passes its time limit.',
-            'It tries a session again when the session did not finish.',
-            'It shows a live table of the run.',
-            'It writes the time and the tokens of each session to logs.'
+            'Test lane: the test sessions write the tests of the milestones, in the order of the plan.',
+            'Build lane: for each milestone with tests, the runner checks the tests, starts the build session and runs the fast checks.',
+            'The proof is the same as with one lane. A test session does not see the code, so it does not have to wait for it.'
           ])],
-        ['The last three steps',
-          p('In the last three steps, the AI runs the plan alone. Each step is a new session.')],
-        ['No action that needs a confirmation (point 18)',
+        ['The git work (point 18)',
           ul([
-            'The run works on its own branch.',
-            'The run does not push, merge or publish.'
+            'A session does not commit, push, merge or publish.',
+            'Each milestone has its own branch.',
+            'The runner merges that branch into the branch of the version when the gate passes.',
+            'The run does not change `main`. Only the release does that, after the go of the human.',
+            'The runner pushes only for a check on a different machine (point 47).'
           ])],
-        ['Checks on a clean machine (point 38)',
+        ['Zero stops (points 34 and 35)',
           ul([
-            'At each push, GitHub installs the project on a clean machine of each type that the spec names.',
-            'It installs the project from its dependency files and runs all checks.',
-            'If the spec names no type, one clean machine does this.'
+            'A session does not ask a question. It selects the most conservative option and records the decision.',
+            'The record holds the decision, the reason and the cost if it is wrong.',
+            'A session that fails, or a milestone whose gate fails, gets one more try in a fresh session.',
+            'If that try also fails, the milestone stays in the plan with the reason. Only the milestones that depend on its requirements wait with it.',
+            'A requirement that needs a thing that the session cannot get moves to a new milestone of the plan. It delays only itself.'
           ])],
-        ['Zero stops (principle 5)',
+        ['Guard rails (points 24 and 26)',
           ul([
-            'During the run, a session does not ask a question.',
-            'For each open decision, it selects the most conservative option, records the decision and continues.',
-            'A hook or a permission refuses a forbidden action before it occurs. Then the run continues with other work.',
-            'A blocked task does not drop its requirement. The requirement stays in the plan.',
-            'A run does not skip a requirement.',
-            'A stop that occurs in a run counts against the target. The run records it with its cause.',
-            'Today, the target is the minimum: a run interrupts the human the minimum number of times, and the human waits the minimum time.',
-            'Sherpa measures the two and improves them toward zero.'
-          ])],
-        ['Guard rails (point 26)',
-          ul([
-            'Permission rules refuse a forbidden action, a way around the hooks, a read of the secrets file and an install.',
-            'The runner refuses each edit of the spec.',
+            'A session can change only the files of its role.',
+            'Permission rules refuse a forbidden action, a way around the hooks and a read of the secrets file.',
+            'They also refuse an install of a library that the design does not name.',
             'A session loads only the settings and the servers of the project.',
             'A hook refuses an edit in a chat while a run works.'
           ])],
-        ['Decision record (point 34)',
-          p('Each decision of a session gets a record with the decision, the reason and the cost if it is wrong.')],
-        ['Retry, then keep in the plan (point 35)',
-          ul([
-            'Each repair loop has a cap.',
-            'A task that fails gets a second try in a fresh session.',
-            'A milestone gets at most two reviews.',
-            'At a cap, the run continues with other work, and the task stays in the plan.',
-            'The gate decides what waits.',
-            'A milestone whose gate fails at the cap does not count. Only the milestones that depend on it wait with it.',
-            'A finding that stays while the gate passes does not hold the milestone. It gets a decision record, and the human reads it after the run.'
-          ])],
         ['Skills of the superpowers plugin (point 21)',
-          p('Sherpa uses a skill of the superpowers plugin where it fits a step. It keeps its own skill where superpowers breaks an agreed point. These fit:'),
           ul([
-            '`systematic-debugging` for each failure',
-            '`verification-before-completion` before the report of a build or repair session',
-            'The reviewer prompt in the review session',
+            '`systematic-debugging` in a build session, for each failure',
+            '`verification-before-completion` in a build session, before its report',
+            'The reviewer prompt in a review session',
             'The rulings in the decision record'
           ]),
-          p('These do not fit:'),
-          ul([
-            '`test-driven-development` in the build session, because that session cannot change a test',
-            '`finishing-a-development-branch`, because its menu asks the human',
-            '`brainstorming`, because a headless session waits for a human who does not answer',
-            'The start hook of the plugin and its controller skills (`subagent-driven-development`, `executing-plans` and `using-git-worktrees`), because the script is the driver'
-          ]),
-          ul([
-            'The runner gives each session only the skills of its role. Thus a setting keeps a skill out of a session, and not prose.',
-            'Each project holds one pinned version of the plugin, and the runner loads it.'
-          ])],
+          p('A skill that breaks a point stays out of a run. The runner gives each session only the skills of its role. Each project holds one pinned version of the plugin.')],
         ['Serves',
           ul([
             'Aims: zero lines of code, production-level, high-quality',
             'Principles: Intent, Proof, Independence, Autonomy, Cost, Simplicity, Measurement',
-            'Design choices: points 18, 19, 20, 21, 26, 34, 35, 38'
+            'Design choices: points 18, 20, 21, 24, 26, 34, 35'
           ])]
       ]
     },
     tests: {
       eyebrow: 'Each milestone · during the run · step 4 of 6',
       title: 'Tests',
-      actors: [['ai', 'the test session writes the tests']],
+      actors: [['ai', 'the test session writes the tests and the fakes']],
       sections: [
         ['Step 4 of 6',
-          p('The test step answers one question: what shows that the code is right?'),
-          p('A session writes the tests from the spec and the design, before the code exists.')],
+          p('The test step answers one question: what shows that the code is right?')],
         ['Test session without the code (point 22)',
           ul([
             'A session writes the tests of a milestone from the spec and the design, before the code.',
-            'It works in a temporary folder with no `src/` and no `.git`.',
-            'The runner gives it the requirement IDs and the acceptance examples of the milestone.',
-            'The runner never gives it the build steps of the plan.',
+            'It works in a temporary folder that holds the spec, the design and the earlier tests.',
+            'The folder does not hold the code or the git history.',
+            'The runner gives it the requirement IDs and the acceptance examples, and never the build steps.',
             'A different AI can write the tests. The setting `test_writer` names it.'
           ])],
         ['Real local parts and fakes (point 30)',
           ul([
-            'A milestone uses real local parts, such as a database file in a temporary folder.',
-            'It uses a fake only for an external service.',
-            'It calls no live service and uses no real user data.',
-            'A test session writes each fake.',
-            'The build session cannot change a fake.'
+            'A test uses the real local parts, such as a data file in a temporary folder.',
+            'It uses a fake only for an external service. The test session writes each fake.',
+            'No milestone calls a live service or uses real user data.'
           ])],
-        ['Why (principle 4)',
-          ul([
-            'A session that checks its own work repeats its own error.',
-            'Example: the spec says "round to 2 decimals", and the build session truncates the number.',
-            'If that session writes the test, the test expects the truncated value and passes.',
-            'A separate test session takes the expected value from the spec. Thus the test fails until the code is correct.'
-          ])],
+        ['The test lane (point 20)',
+          p('The test session of the next milestone does not wait for the build of this one.')],
         ['Serves',
           ul([
-            'Aims: production-level, high-quality',
-            'Principles: Proof, Independence, Autonomy, Cost',
-            'Design choices: points 22, 30'
+            'Aims: zero lines of code, production-level, high-quality',
+            'Principles: Proof, Independence, Autonomy, Cost, Measurement',
+            'Design choices: points 20, 22, 30'
           ])]
       ]
     },
     testcheck: {
       eyebrow: 'Each milestone · during the run',
-      title: 'Test check and lock',
-      actors: [['script', 'checks the tests and hashes them']],
+      title: 'Test check',
+      actors: [['script', 'checks the tests before the build and locks them']],
       sections: [
         ['Tests checked before the build (point 23)',
           ul([
-            'The script checks the tests before the build.',
-            'Each new test fails for a valid reason.',
-            'Each older `unit` test passes.',
-            'A test that also fails on the commit before the milestone is an older fault.',
-            'The older `e2e` and `ui` tests do not run here. They run in the full checks of the version.'
+            'Each requirement and each acceptance example of the milestone has a test, or a human test in the plan.',
+            'Each new or changed test fails for a valid reason: a wrong result, or a part of the design that does not exist yet.',
+            'A test of a behavior that exists passes immediately. It counts only if it fails on a mutant of the code that it runs.',
+            'A test with a fault goes back to the test session one time.',
+            'The other tests do not run here, because they passed on the same code at the last milestone.'
           ])],
-        ['Locked tests (point 24)',
+        ['Locked files (point 24)',
           ul([
-            'The lock is a hash.',
-            'After each test session, the runner hashes the tests and the configuration of each check.',
-            'The runner refuses a build that adds, changes, skips or deletes a test.',
-            'The runner refuses a build that changes the configuration of a check.'
+            'A test session changes the tests and the fakes.',
+            'A build session changes the code and the docs for the user.',
+            'A review session changes nothing.',
+            'No session in a run changes the spec, the design, the plan or the configuration of a check. Only the runner changes the plan.',
+            'After each session, the runner compares the hash of each locked file. It restores each locked file that changed, removes each file that a session added outside its role, and records each refused change.'
           ])],
-        ['Why (principles 3 and 4)',
-          ul([
-            'A check gives a proof only if the session that made the result did not write the check, and cannot change it.',
-            'A session that can change a test can make a failing test pass with no repair of the code.'
-          ])],
-        ['Definition of done',
-          p('The test session is done when the check of its step passes: the tests fail for a valid reason.')],
         ['Serves',
           ul([
             'Aims: high-quality',
-            'Principles: Proof, Independence, Cost',
+            'Principles: Intent, Proof, Independence, Cost',
             'Design choices: points 23, 24'
           ])]
       ]
@@ -1318,374 +1142,273 @@
     build: {
       eyebrow: 'Each milestone · during the run · step 5 of 6',
       title: 'Build',
-      actors: [['ai', 'the build session writes the code'], ['script', 'hooks and permission rules refuse a forbidden action']],
+      actors: [['ai', 'the build session writes the code']],
       sections: [
         ['Step 5 of 6',
           p('The build step answers one question: which code passes the tests?'),
           p('A second session writes the code, and it cannot change a test.')],
-        ['Build session',
+        ['Build session (points 21, 24 and 25)',
           ul([
-            'The build session cannot change a file in `tests/` (point 24).',
-            'It uses real local parts, and a fake only for an external service (point 30).',
-            'It uses `systematic-debugging` for each failure (point 21).',
-            'It uses `verification-before-completion` before its report (point 21).',
-            'The report of a session is not a result. "The tests pass" counts only after the workflow runs the tests and reads their exit code.'
+            'After each edit, the linter repairs the file and reports the rest.',
+            'While it works, the session runs only the tests of its milestone.',
+            'The session uses `systematic-debugging` for each failure, and `verification-before-completion` before its report.',
+            'The report of a session is not a result. Only the checks of the runner count (principle 3).'
           ])],
-        ['A test fault (point 24)',
+        ['A fault in a test (point 24)',
           ul([
-            'The build session reports a test fault. It does not change the test.',
-            'A test session changes the test only when it agrees.',
-            'That session decides one time.'
+            'The build session reports the fault and ends. It cannot change the test.',
+            'A test session decides one time, from the spec.',
+            'Then a fresh build session continues. The first report in a milestone does not count as a try, and a second one does.'
           ])],
-        ['Hooks at each edit and each commit (point 25)',
+        ['When the session cannot continue (point 35)',
           ul([
-            'After each edit, the linter fixes the file and reports the rest.',
-            'Before each commit, the fast checks run.',
-            'A failure refuses the commit.',
-            'The commit hook does not run the tests again when they passed on the same files and the same packages.'
-          ])],
-        ['Guard rails (point 26)',
-          ul([
-            'Permission rules refuse a forbidden action, a way around the hooks, a read of the secrets file and an install.',
-            'A session loads only the settings and the servers of the project.'
-          ])],
-        ['During the session (principle 5)',
-          ul([
-            'The session does not ask a question.',
-            'For each open decision, it selects the most conservative option, records the decision and continues.',
-            'When a task needs an action that the session must not do, the session records the reason and continues with other work.',
-            'The requirement of that task stays in the plan.'
+            'A requirement can need a thing that the session cannot get, such as a library that does not install.',
+            'The session records the reason and builds the other requirements.',
+            'The runner moves that requirement and its tests to a new milestone of the plan.'
           ])],
         ['Serves',
           ul([
             'Aims: production-level, high-quality',
             'Principles: Intent, Proof, Independence, Autonomy, Cost, Simplicity',
-            'Design choices: points 21, 24, 25, 26, 30'
+            'Design choices: points 21, 24, 25, 35'
           ])]
       ]
     },
     fast: {
       eyebrow: 'Each milestone · during the run',
       title: 'Fast checks',
-      actors: [['script', 'runs the fast checks and reads the exit code']],
+      actors: [['script', 'the runner runs the gate, commits and merges']],
       sections: [
-        ['The runner runs the checks (point 19)',
-          p('The script runs each check and reads its exit code.')],
-        ['Example (principle 3)',
-          ul([
-            'A build session can report that all tests pass. The runner does not use that report.',
-            'The runner runs the linters, the type checks and the tests itself.',
-            'The milestone continues only if they pass.'
-          ])],
-        ['Fast checks (point 25)',
-          p('The fast checks are these:'),
+        ['The gate of a milestone (point 25)',
           ul([
             'The static checks',
             'All `unit` tests',
             'The `e2e` and `ui` tests that the milestone adds or changes'
           ]),
-          p('The full checks, with all tests, run after the last milestone of a version, and not at each commit.')],
+          p('The runner runs them on the last files of the milestone, and it commits only when they pass. A commit hook refuses files with no pass, and it does not run the tests again.')],
+        ['After the gate (points 18 and 35)',
+          ul([
+            'Pass: the runner merges the milestone into the branch of the version.',
+            'Fail: one more try in a fresh session. Then the milestone stays in the plan.'
+          ])],
         ['Limits for each function (point 27)',
-          p('A linter refuses a function with one of these faults:'),
           ul([
-            'A cyclomatic complexity over 8',
-            'A cognitive complexity over 15',
-            'More than 4 parameters',
-            'More than 20 lines (15 statements in Python)'
-          ]),
-          ul([
-            'The linter also checks the names and the docstrings.',
-            'It refuses an error handler that does nothing.',
-            'It refuses an import or a variable that nothing uses.',
-            'Tools: ruff, ESLint, `complexipy`, ESLint `sonarjs`'
+            'A cyclomatic complexity of 8 or less',
+            'A cognitive complexity of 15 or less',
+            '4 parameters or fewer',
+            '20 lines or fewer',
+            'Correct names and docstrings',
+            'No error handler that does nothing, and no import or variable that nothing uses'
           ])],
         ['Limits for the structure (point 28)',
-          p('A check refuses these faults:'),
           ul([
-            'A crossing of the module boundaries of the design',
-            'An import cycle',
-            'A second class in a file',
-            'Duplicated lines over 3%'
-          ]),
-          ul([
-            'Tools: `scripts/check.py`, ESLint, `import-linter`, `jscpd`',
-            'The targets come from tools that many teams use, not from the numbers of one project.'
-          ])],
-        ['Requirement coverage (point 29)',
-          p('A script proves that each requirement of a milestone, and each of its acceptance examples, has a test or a manual check.')],
-        ['Locked tests (point 24)',
-          p('The runner refuses a build that adds, changes, skips or deletes a test, or that changes the configuration of a check.')],
-        ['A proof has three conditions (principle 3)',
-          ul([
-            'Independent: the session that made the result did not write the check, and it cannot change the check.',
-            'Direct: the workflow runs the check and reads its result. It does not use the report of a session about its own work.',
-            'Current: the check ran on the files as they are now. A change to a file ends the proof.'
-          ])],
-        ['Proof before cost (principle 6)',
-          ul([
-            'No change removes or weakens a check to decrease the time or the tokens.',
-            'When two methods give the same proof, Sherpa uses the faster one.',
-            'Thus a change for speed must show that the proof stays the same.',
-            'A run without the review is faster, but it loses the evidence of the review. Sherpa does not permit it.'
+            'No crossing of the module boundaries of the design',
+            'No import cycle',
+            'Duplicated lines: 3% or less'
           ])],
         ['Definition of done',
-          ul([
-            'The build session is done when the check of its step passes: the code passes the tests.',
-            'A milestone is done when the fast checks pass: the static checks, all `unit` tests, and the other tests of its change.'
-          ])],
+          p('A milestone is done when the fast checks pass.')],
         ['Serves',
           ul([
-            'Aims: high-quality',
-            'Principles: Intent, Proof, Independence, Autonomy, Cost',
-            'Design choices: points 19, 24, 25, 27, 28, 29'
-          ])]
-      ]
-    },
-    review: {
-      eyebrow: 'Each milestone · during the run · step 6 of 6',
-      title: 'Review and repair',
-      actors: [['ai', 'the review session reviews the diff. A test session and a repair session take its findings'], ['script', 'checks that a test for a fault fails before the repair, and that each new test passes after it']],
-      sections: [
-        ['Step 6 of 6',
-          p('The review step answers one question: what did the tests miss?'),
-          p('A session that wrote no test and no code compares the code and the tests with the spec and the design.')],
-        ['Review session (point 32)',
-          ul([
-            'A new session, which wrote no test and no code, reviews the diff of the milestone in a temporary worktree.',
-            'It compares the code and the new tests with the spec and the design.',
-            'It uses the reviewer prompt of the superpowers plugin (point 21).'
-          ]),
-          p('It also finds what no tool measures:'),
-          ul([
-            'Clever code',
-            'A function that does two things',
-            'Logic that the project already has in a different form'
-          ]),
-          p('It looks for these faults:'),
-          ul([
-            'An error that the code hides',
-            'Code or an abstraction that no requirement needs',
-            'A comment that disagrees with the code, or that only says what the code does'
-          ]),
-          p('Each finding goes to a session by its kind, and a last review checks the repairs.')],
-        ['Findings by kind (point 33)',
-          p('The review marks the kind of each finding. A test session gets each behavior fault, each missing test and each wrong test as a behavior, not as code:'),
-          ul([
-            'A behavior fault: the test session writes a test that fails before the repair.',
-            'A missing test: the test session writes the test.',
-            'A wrong test, which is a test that disagrees with the spec: the test session decides one time. It changes the test only when it agrees.'
-          ]),
-          ul([
-            'A repair session takes each quality finding.',
-            'Each spec gap goes to the questions at the end of the run.',
-            'The script checks that a test for a fault fails before the repair, and that each new test passes after it.'
-          ])],
-        ['After a repair',
-          ul([
-            'A change to a file ends the proof (principle 3).',
-            'The runner runs the checks itself between the sessions (point 20).',
-            'Before each commit, the fast checks run, and a failure refuses the commit (point 25).'
-          ])],
-        ['Caps (point 35)',
-          ul([
-            'Each repair loop has a cap.',
-            'A milestone gets at most two reviews.',
-            'A task that fails gets a second try in a fresh session.',
-            'At a cap, the run continues with other work, and the task stays in the plan.',
-            'A milestone whose gate fails at the cap does not count. Only the milestones that depend on it wait with it.',
-            'A finding that stays while the gate passes does not hold the milestone. It gets a decision record, and the human reads it after the run.'
-          ])],
-        ['Evidence, not a proof',
-          ul([
-            'A review is a check by an AI run that wrote no test and no code.',
-            'A second review of the same result can give a different answer.',
-            'Thus a review gives evidence, not a proof.',
-            'A review finds faults that no tool finds, but it can also miss one.'
-          ])],
-        ['Definition of done',
-          ul([
-            'The review session is done when the review gives its report.',
-            'A milestone is done when the fast checks pass.'
-          ])],
-        ['Serves',
-          ul([
-            'Aims: zero lines of code, high-quality',
-            'Principles: Intent, Proof, Independence, Autonomy, Cost, Simplicity, Measurement',
-            'Design choices: points 20, 21, 25, 32, 33, 35'
+            'Aims: production-level, high-quality',
+            'Principles: Intent, Proof, Autonomy, Cost',
+            'Design choices: points 18, 25, 27, 28, 35'
           ])]
       ]
     },
     version: {
       eyebrow: 'Each version · during the run · after the last milestone',
       title: 'Version checks',
-      actors: [['script', 'runs the full checks, the scans and the hidden scenarios'], ['ai', 'a review session reads each surviving mutant, and a test session writes the missing test']],
+      actors: [['script', 'runs all tests, the scans, the hidden scenarios and the mutation tests']],
       sections: [
         ['Full checks (point 25)',
           ul([
-            'The full checks run after the last milestone of a version, and not at each commit.',
-            'They run all tests. They add the older `e2e` and `ui` tests.',
-            'Each failure becomes a fix milestone.',
-            'The version counts only when the full checks pass on its last files.',
-            'Thus the proof of the version stays the same, and each milestone is shorter.'
+            'They run all tests. The `e2e` and `ui` tests use the installed package.',
+            'The clean machine of the release checks runs all tests a second time. A test with two different results is flaky, and that is a fault to repair.',
+            'They add a security scan by tools: a dependency audit, a secret scan and a static scan of the code.'
+          ])],
+        ['All the checks at the same time',
+          p('The version checks, the reviews and the release checks run at the same time. There is one exception: the reviews wait for the mutation tests, because they read the mutants that survived.')],
+        ['The installed package (point 47)',
+          ol([
+            'The runner builds the package one time. It is what the user gets, such as an installer, an app bundle, a container or a site.',
+            'The runner installs it in a fresh environment as a user does, and starts it.',
+            'The `e2e` tests, the `ui` tests and the hidden scenarios run against it.'
+          ]),
+          p('Thus one run proves the behavior and the installation. If the package does not build, install or start, a fix milestone repairs that first.')],
+        ['Hidden scenarios (point 37)',
+          ul([
+            'At the start of the run, a test session writes end-to-end scenarios from the spec, without the code.',
+            'The runner keeps them outside the project, so no build session sees them.',
+            'When a scenario fails, a test session compares it with the spec one time, and corrects a wrong scenario.',
+            'If the scenario is right, a fix milestone gets only the requirement ID and the symptom, never the scenario.',
+            'The session writes a second hidden scenario for the same requirement. After the fix, the two run.'
           ])],
         ['Mutation tests on the changed lines (point 31)',
           ol([
-            'A tool runs mutation tests on the lines that the version changed.',
-            'A review session, which wrote no test and no code, gets each surviving mutant.',
-            'For each mutant that changes the behavior, it gives a test session that behavior, not the code.',
-            'That test session writes the missing test from the spec.',
+            'A tool runs mutation tests on the lines that the version changed, with a limit for each line and a time limit.',
+            'The review of the milestone gets each mutant that survives.',
+            'A test session writes the missing test from the spec.',
             'The script checks that the new test kills the mutant.'
           ]),
           p('A low mutation score does not stop the run.')],
-        ['Security scan (point 36)',
-          p('The checks of a version include a security scan by a tool: a dependency audit, a secret scan and a static scan of the code.')],
-        ['Hidden scenarios (point 37)',
-          ul([
-            'A test session writes end-to-end scenarios from the spec, without the code.',
-            'The runner keeps them outside the project, so no build session sees them.',
-            'They run after the last milestone of the version.',
-            'Each failure becomes a fix milestone, and a new hidden scenario replaces the one that failed.',
-            'The fix milestone gets only the requirement ID and the symptom of the failure, never the scenario.',
-            'A version gets one round of these fix milestones.',
-            'When a new scenario also fails, its fix milestone stays in the plan for the next run.'
-          ])],
         ['Definition of done',
           p('A version is done when the full checks pass, run one time: all tests, and reviews by sessions that did not write the code.')],
         ['Serves',
           ul([
             'Aims: production-level, high-quality',
             'Principles: Proof, Independence, Autonomy, Cost',
-            'Design choices: points 25, 31, 36, 37'
+            'Design choices: points 25, 31, 37, 47'
           ])]
       ]
     },
-    prerelease: {
-      eyebrow: 'Each release · after the run · before the release',
-      title: 'Release checks',
-      actors: [['ai', 'one session looks for bugs, and one session uses the started app'], ['script', 'runs the flaky-test check and the live checks']],
+    review: {
+      eyebrow: 'Each version · during the run · step 6 of 6',
+      title: 'Review',
+      actors: [['ai', 'one session reviews each milestone, one reviews the whole version, and one uses the software']],
       sections: [
-        ['Bug search (point 42)',
+        ['Step 6 of 6',
+          p('The review step answers one question: what did the tests miss?')],
+        ['Reviews after the last milestone (point 32)',
           ul([
-            'A session compares the code that changed since the last release with the spec and the design.',
-            'It gives most attention to the lines that no test runs.',
-            'It reads the dependency audit and the mutants that survived a mutation run.',
-            'Each bug becomes a fix milestone.'
+            'Each milestone gets one review session, which wrote no test and no code.',
+            'All the reviews run at the same time, after the mutation tests. No build waits for a review.',
+            'Each one reads the diff of one milestone, because a small change gets a more thorough review.',
+            'One more session reads the diff of the whole version, for the faults between two milestones.',
+            'A review compares the code and the tests with the spec and the design.',
+            'It gives most attention to the lines that no test runs and to the mutants that survived.'
           ])],
-        ['Flaky-test check (point 44)',
+        ['What no tool measures (point 32)',
           ul([
-            'A script runs the tests a second time, in a random order.',
-            'This run proves what the full checks cannot: that no result depends on the order or on chance.',
-            'A test must be reliable. A test that gives two different results on the same files gives no proof.',
-            'It is a fault, not a result to run again. It becomes a fix milestone.'
-          ])],
-        ['Use of the started app (point 45)',
+            'Clever code, or a function that does two things',
+            'Logic that the project already has in a different form',
+            'An error that the code hides',
+            'Code or an abstraction that no requirement needs',
+            'A comment that disagrees with the code, or that only says what the code does'
+          ]),
+          p('Each finding names what the code breaks: a requirement, a design decision, or a part of production-level or of high-quality. It can also name a gap in the spec. A script refuses a finding with no such name.')],
+        ['Use of the started software (point 45)',
           ul([
-            'A session that wrote no test and no code uses the started app as a user does.',
-            'It works through the screens, the interfaces and the stored data of the app.',
+            'One session uses the installed software as a user does: through its screens, its interfaces and its stored data.',
             'It does each acceptance example of the spec, then cases that the spec does not list.',
-            'The app uses its fakes, not a live service.',
-            'Each fault becomes a fix milestone, and each spec gap goes to the questions of the run report.',
-            'A score of this session fails no gate, because the session gives evidence, not a proof.'
+            'Examples: wrong input, an interruption in the middle of a task, and a message that a user does not understand.',
+            'The software uses its fakes, not a live service.'
+          ])],
+        ['Evidence, not a proof',
+          p('A second review of the same result can give a different answer. Thus a review gives evidence, not a proof.')],
+        ['Serves',
+          ul([
+            'Aims: production-level, high-quality',
+            'Principles: Proof, Independence, Cost',
+            'Design choices: points 32, 45'
+          ])]
+      ]
+    },
+    relcheck: {
+      eyebrow: 'Each release · during the run · after the last milestone',
+      title: 'Release checks',
+      actors: [['script', 'proves the software on clean machines, after an update and with the live services']],
+      sections: [
+        ['Clean machines and the update (point 47)',
+          ul([
+            'Clean machines: all tests run a second time, in a random order, on a clean machine of each type that the spec names. If the spec names no type, one clean machine does this.',
+            'This run proves that no result depends on the machine of the developer, on the order or on chance.',
+            'Update: after the first release, the last release writes data, and the new package updates it. A test proves that the data is still correct.',
+            'A checksum identifies the package that passed. A new build ends the proof.'
           ])],
         ['Live checks (point 30)',
           ul([
-            'After the run, a script runs the live checks with a test account.',
-            'The live checks run under a budget ceiling that the human approves.',
-            'They also compare each fake with its service.',
-            'A difference is a fault of the fake, and it becomes a fix milestone.'
+            'The `live` tests use the real services with a test account, under the budget ceiling of the design.',
+            'They also compare each fake with its service. A difference is a fault of the fake.'
+          ])],
+        ['Why in the run',
+          ul([
+            'The human gets one report with all the results.',
+            'The go of the human comes after the checks, as the definition of done says.'
           ])],
         ['Serves',
           ul([
             'Aims: production-level, high-quality',
-            'Principles: Proof, Independence, Autonomy, Cost, Measurement',
-            'Design choices: points 30, 42, 44, 45'
+            'Principles: Proof, Independence, Autonomy, Cost',
+            'Design choices: points 30, 47'
+          ])]
+      ]
+    },
+    fix: {
+      eyebrow: 'Each run · one time',
+      title: 'Round of fixes',
+      actors: [['script', 'puts the faults into fix milestones'], ['ai', 'test sessions and build sessions repair them']],
+      sections: [
+        ['One round (point 33)',
+          p('The runner puts all the faults of the version checks and the release checks into fix milestones, one for each module. They go through the milestone loop.'),
+          ul([
+            'Behavior fault: the test session writes a test that fails. The build session repairs the code.',
+            'Missing test: the test session writes the test, and the test fails on a mutant.',
+            'Wrong test: the test session decides one time, from the spec.',
+            'Wrong fake: the test session corrects it from the recorded answer of the service.',
+            'Fault that a tool finds: the build session repairs it, and the same tool proves the repair.',
+            'Quality fault: the build session repairs the code, and the same tests still pass.',
+            'Spec gap: no session repairs it. It goes to the questions of the run report.'
+          ])],
+        ['After the round (point 33)',
+          ul([
+            'A change to a file ends the proof. Thus each script of the version checks and the release checks runs again if a file that it reads changed. The mutation tests run only on the lines of the round.',
+            'One review session reads the diff of the round.',
+            'A check that still fails becomes a fix milestone of the next run. It also goes to the questions, because the human can change the spec or the design in its place.',
+            'A finding that stays gets a decision record.'
+          ])],
+        ['Serves',
+          ul([
+            'Aims: zero lines of code, high-quality',
+            'Principles: Intent, Method, Proof, Independence, Autonomy, Cost',
+            'Design choices: points 15, 33'
           ])]
       ]
     },
     report: {
       eyebrow: 'Each run · after the run',
       title: 'Run report',
-      actors: [['script', 'the run records each stop with its cause'], ['ai', 'a session records each decision, and the review marks each finding'], ['human', 'reads the page, answers one time, and does the human tests']],
+      actors: [['script', 'the runner makes the page'], ['human', 'answers, does the human tests and gives the go']],
       sections: [
-        ['Three counts for each run (point 39)',
-          p('Each run has three counts:'),
+        ['One page, one time (point 39)',
           ul([
-            'The interruptions, with their cause',
-            'The requirements that stay in the plan',
-            'The questions at the end'
-          ]),
-          p('After the run, one page gives the human these items, each decision (point 34) and each finding that stays (point 35). Thus the human answers all of them one time.')],
-        ['Human tests in one session (point 46)',
-          ul([
-            'A run does not wait for a human test.',
-            'The human tests of all milestones go into one script, each with its steps and its expected result.',
-            'The human does the script one time, after the run and before the release.',
-            'A human test that fails becomes a fix milestone.'
+            'The three counts: the interruptions with their cause, the requirements that stay in the plan, and the questions',
+            'Each decision, and each finding that stays',
+            'One script with the human tests of all milestones, each with its steps and its expected result',
+            'The results of the version checks and the release checks'
           ])],
-        ['Why (principle 5)',
+        ['What the human does next',
           ul([
-            'The work of the human is at the two ends of a run.',
-            'Each stop costs the time of the human, and the run waits.',
-            'A blocked task delays only its own requirement, because the run continues with the other work.',
-            'The human answers all the questions one time, after the run.'
-          ])],
-        ['What the human does (principles 1, 2 and 5)',
-          ul([
-            'The human reads the decisions, the findings and the requirements that stay in the plan.',
-            'The human does not repair a file by hand.',
-            'The human reports the fault or changes an input, and the AI does the work again.',
-            'A gap or a fault in the spec gets a decision of the human.'
+            'The human gives the go for the release (point 43), or does not.',
+            'The AI writes each answer into the spec or the design, and the human approves that change. The next run of the same version builds it.',
+            'A human test that fails becomes a fix milestone.',
+            'The human does not repair a file by hand (principle 2).'
           ])],
         ['Serves',
           ul([
-            'Aims: none directly',
-            'Principles: Intent, Proof, Autonomy, Cost, Measurement',
-            'Design choices: points 34, 35, 39, 46'
+            'Aims: production-level, high-quality',
+            'Principles: Intent, Proof, Autonomy, Measurement',
+            'Design choices: points 39, 43'
           ])]
       ]
     },
     release: {
-      eyebrow: 'Each release · after the run',
+      eyebrow: 'Each release · after the go of the human',
       title: 'Release',
-      actors: [['human', 'starts the release'], ['script', 'builds, checks and tags the package']],
+      actors: [['script', 'publishes the package that passed']],
       sections: [
         ['Release (point 43)',
           ol([
-            'The human starts the release.',
-            'A script builds it with the installed versions.',
-            'The script checks the installed package (point 47).',
-            'The script tags the release with the date.',
-            'The script adds a row to the list of releases.'
+            'A script publishes the package that passed. The checksum proves that it is the same one.',
+            'It merges the branch of the version into `main`.',
+            'It tags the release with the date and pushes it.',
+            'It adds a row to the list of releases.'
           ]),
+          p('Today, one release ends one version.')],
+        ['When the script refuses (point 43)',
           ul([
-            'One release ends a version.',
-            'After the first release, a change that breaks the data or an interface of a released version needs a decision that records the transition.'
-          ])],
-        ['Requirements with no test (point 43)',
-          ul([
-            'The script refuses the release while a requirement of the spec has no test and no manual check.',
-            'The exception: the human names each such requirement in the command.',
-            'The row of the release records these requirements.',
-            'They stay in the spec and the plan for the next version.'
-          ])],
-        ['Checks on the installed package (point 47)',
-          ol([
-            'The release script builds the package one time.',
-            'Before it tags the release, it installs that package in a fresh environment as a user does.',
-            'It starts the software.',
-            'It runs the tests and the hidden scenarios against it.'
-          ]),
-          p('For software that keeps data of the user, the script also proves the transition after the first release:'),
-          ol([
-            'It installs the last release.',
-            'It lets the last release write data.',
-            'It updates the last release to the new package.',
-            'A test then proves that the data is still correct.'
-          ]),
-          ul([
-            'A failure refuses the release.',
-            'The release publishes the package that passed.',
-            'A checksum proves that it is the same one, because a new build ends the proof.'
+            'The full checks, the hidden scenarios or the release checks did not pass on the last files.',
+            'A requirement has no test that passes and no human test that passes. The human can release without it only by its ID in the command.'
           ])],
         ['Definition of done',
           p('A release is done when the real-world checks pass (the installed package and the live services), and the human gives a go.')],
@@ -1693,94 +1416,63 @@
           ul([
             'Aims: production-level, high-quality',
             'Principles: Intent, Proof, Autonomy',
-            'Design choices: points 43, 47'
+            'Design choices: point 43'
           ])]
       ]
     },
     measure: {
       eyebrow: 'Each run · Sherpa checks itself',
       title: 'Measures',
-      actors: [['script', 'each run records its numbers']],
+      actors: [['script', 'the runner and the scripts record each number']],
       sections: [
         ['Table of measures (point 41)',
-          p('A page shows each measure with its value, its target and its trend over the milestones. It groups the measures by aim, and a fourth group holds the measures of the run.'),
-          p('For zero lines of code:'),
+          p('A measure costs no session. The dashboard shows each measure with its value, its target and its trend.'),
+          p('Zero lines of code:'),
+          ul(['Lines that no session wrote: 0']),
+          p('Production-level:'),
           ul([
-            'The lines that no session wrote: 0'
+            'Launch coverage: 100%, as two numbers: the parts with a requirement, and the parts that are "not applicable"',
+            'Bugs after a release: falling',
+            'Change failure rate: under 10%'
           ]),
-          p('For production-level:'),
+          p('High-quality:'),
           ul([
-            'The launch coverage: 100%. It is the share of the parts of the launch checklist that have a requirement or "not applicable" with a reason.',
-            'The page shows the launch coverage as two numbers: the parts with a requirement, and the parts that are "not applicable".',
-            'The bugs found after a release: falling. Such a bug is a fix milestone whose `Fixes:` entry names a milestone of an earlier release.'
+            'Correct: faults found after the gate of their milestone (falling), and faults that stay after the round of fixes (0)',
+            'Readable: the values of point 27, in the limits',
+            'Tested: requirement coverage 100%, branch coverage 80% or more, mutation score 80% or more, flaky tests 0',
+            'Maintainable: the values of point 28, in the limits'
           ]),
-          p('For high-quality:'),
+          p('Run:'),
           ul([
-            'The bugs after a merge: 0',
-            'The change failure rate: under 10%',
-            'The limits for each function and for the structure (points 27 and 28)',
-            'The branch coverage: 80% or more',
-            'The requirement coverage: 100%',
-            'The mutation score of a release: 80% or more',
-            'The flaky tests: 0'
-          ]),
-          p('For the run:'),
-          ul([
-            'The stops and their causes',
-            'The time that the run waits at each stop',
-            'The time and the tokens',
-            'The sessions and the repairs',
-            'The refused changes of the spec'
-          ]),
-          p('Each run also records the version of Sherpa and the version of the plugin. Thus a change of a measure has a known cause.')],
-        ['Three counts for each run (point 39)',
-          ul([
-            'The interruptions, with their cause',
-            'The requirements that stay in the plan',
-            'The questions at the end'
+            'Stops, with their causes: 0',
+            'Time that the run waits for the human: 0',
+            'Time of the run, and of each milestone, session and check: falling',
+            'Tokens of each session: falling',
+            'Second tries, reports of a wrong test, and requirements that stay in the plan: falling',
+            'Refused changes of a locked file: 0',
+            'Faults that each check and each review finds, with its time: no target'
           ])],
-        ['What each run records (principle 8)',
+        ['Which check to keep (point 41)',
           ul([
-            'Each stop and its cause',
-            'Each bug that a later step or a user finds',
-            'The time of each session and each check',
-            'The tokens'
-          ]),
-          ul([
-            'A principle gets a measure with a target where that is possible: the stops for Autonomy, and the time and the tokens for Cost.',
-            'Each aim also gets a measure with a target.'
+            'The last measure shows which check to keep, to move or to remove.',
+            'Each run also records the versions of Sherpa, of the plugin and of the models.'
           ])],
         ['Cause list (point 40)',
           ul([
-            'Each interruption gets a repair of its case.',
+            'Each interruption gets a repair of its case, and each bug gets a fix milestone.',
             'A cause that occurs two times gets a change to Sherpa.',
-            'The same rule applies to a bug that a later step or a user finds: one bug gets a fix milestone.',
             'Where a tool can find the fault, the change is a check of that tool, not a rule in prose.'
           ])],
-        ['Trial projects for a change to Sherpa (point 48)',
+        ['Trial projects (point 48)',
           ul([
-            'A change to Sherpa counts as an improvement only when the table of measures shows it.',
-            'The runs must be on two or more small projects of different types.',
-            'A number from one project is thin evidence.',
-            'A rule that fits one project costs time in all the others.'
-          ])],
-        ['Why (principles 7 and 8)',
-          ul([
-            'Without a measure, "better" is an opinion.',
-            'Proof checks the software, and Measurement checks Sherpa itself.',
-            'A change to Sherpa names the measure that it must move, and the next runs show the result.',
-            'A new rule, check or step needs evidence.',
-            'Evidence is a fault that occurred, in a run of Sherpa or in a published source, or a practice that many teams use.',
-            'A rule that the text of an aim or of a principle asks for needs no more evidence.',
-            'One fault is thin evidence. A fault that somebody only expects is no evidence.',
-            'With thin evidence, Sherpa repairs that one case and records the idea.',
-            'It makes the general rule or check when a second case shows the same fault.'
+            'The first runs on two or more small projects of different types give the baseline.',
+            'A change to Sherpa counts as an improvement only when the next runs on such projects show it.'
           ])],
         ['Serves',
           ul([
             'Aims: zero lines of code, production-level, high-quality',
-            'Principles: Proof, Autonomy, Simplicity, Measurement',
-            'Design choices: points 27, 28, 39, 40, 41, 48'
+            'Principles: Proof, Cost, Simplicity, Measurement',
+            'Design choices: points 40, 41, 48'
           ])]
       ]
     }
