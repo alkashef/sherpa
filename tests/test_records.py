@@ -1,16 +1,44 @@
 """Tests of sherpa/records.py: the log of a run (LOG-001, EX-004, DEC-007)."""
 
 import json
+import sys
 import threading
+import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from sherpa import records
 from sherpa.records import add, read
 
-THREADS = 2
-LINES_EACH = 200
+THREADS = 8
+LINES_EACH = 300
+
+
+@pytest.fixture
+def forced_races(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Make a missing lock fail every time, not by chance.
+
+    The interpreter switches threads at the smallest interval, and the check that the file ends
+    with an end of line yields between the check and the write that follows it.
+    """
+    previous = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+
+    original = getattr(records, "ends_cleanly", None)
+    if original is not None:
+
+        def yielding(*args: Any, **kwargs: Any) -> Any:
+            result = original(*args, **kwargs)
+            time.sleep(0)
+            return result
+
+        monkeypatch.setattr(records, "ends_cleanly", yielding)
+    yield
+    sys.setswitchinterval(previous)
 
 
 def log_file(root: Path) -> Path:
@@ -60,10 +88,15 @@ def kinds(root: Path) -> list[str]:
     return [record["kind"] for record in read(root)]
 
 
+@pytest.mark.usefixtures("forced_races")
 def test_log_001_records_from_two_threads_keep_each_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """EX-004: 2 threads add 200 lines each, and the log has 400 complete lines."""
+    """EX-004: threads add many lines at once, and the log has all of them, each complete.
+
+    EX-004 names 2 threads with 200 lines each. This test is stricter: more threads and lines,
+    with forced thread switches, so that a log without its lock fails every time.
+    """
     monkeypatch.setenv("SHERPA_RUN", "run-one")
     add_from_threads(tmp_path)
 
