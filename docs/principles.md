@@ -74,6 +74,17 @@
 - Example: a new step must refuse an edit while a run is in progress. Sherpa uses a hook of
   Claude Code for that. It does not write a second version for a different assistant.
 
+**Sherpa does not depend on a programming language, on a library or on a type of software.**
+
+- Meaning: the software can be a business application, a mobile app, a game or a different type.
+  The workflow is the same for each one, and no rule of the workflow needs one language or one
+  library. Only the design of a project selects its language, its libraries and its tools.
+- Reason: a rule that fits one language or one type of software is of no use to the other
+  projects, and each of them pays for it.
+- Example: one project is a mobile app, and the next one is a game in a different language. The
+  two use the same steps and the same types of checks. Only the tools in their designs are
+  different.
+
 <p align="right"><a href="#contents">↑ Up</a></p>
 
 ## From intent to software: workflow at a glance
