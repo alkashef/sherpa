@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M3** Small dashboard | The parts of the dashboard that no requirement asks for leave | sonnet | high | no | open |
 | **M4** Tools table and reports | The scripts read each command from the design, and JUnit XML and LCOV | sonnet | high | no | open |
 | **M5** Checks with no language | `check.py` runs the Tools table, each check one time for the same files | opus | high | no | open |
 | **M6** Installer with no language | A new project has no file for a language and no conda environment | opus | high | no | open |
@@ -55,21 +54,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M3 — Small dashboard
-
-- **Refs:** DASH-001, NFR-001
-- **Owner:** `S/dashboard.py`
-- **Tests first:** in `tests/test_dashboard.py`
-  - `test_nfr_001_dashboard_names_no_language`: no word of the list of M5 is in the file.
-  - `test_dash_001_removed_parts_are_not_on_a_page`: no page has the code map, the trace, the check
-    budget or the part with the principles.
-- **Old tests:** each test of `tests/test_dashboard.py` about these parts leaves. The tests of the
-  times, the tokens, the measures and the stops leave too, because they read the CSV files.
-- **Build:** delete these parts, their readers of the CSV files and the imports that nothing uses.
-  - The pages of the spec, the design, the plan, the build and the release stay, with the server.
-  - M17 adds the live table, M23 adds the run report, and M25 adds the measures.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M3` pass.
 
 ### M4 — Tools table and reports
 

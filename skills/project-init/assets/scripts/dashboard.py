@@ -1,4 +1,4 @@
-"""Show the state of the project in the browser: the stages of the version, its reviews, the trace.
+"""Show the state of the project in the browser: the stages of the version and its reviews.
 
 Standard library only. The script reads the files and git, and holds no fact of its own: each fact
 comes from its owner. It writes two files, which git ignores: `dashboard.html` at the project root
@@ -31,25 +31,12 @@ text of the spec and the design, and change none:
 
 Each other page names an ID with its kind and its file, such as "requirement PAY-001 in spec.md".
 The decisions and findings of the runner come from the logs of the machine that ran the milestones.
-So does the table of the time and the tokens of each milestone on the Build page: from
-.claude/logs/timings.csv (one row for each run of a milestone) and .claude/logs/sessions.csv (one
-row for each session). Each time is its share of the milestone's total, with the time in brackets.
-Under it, the table of the measures (USER-35a) shows the value, the target and the trend of
-Autonomy, Cost and Simplicity over the milestones, with each value off its target in red, and a
-list gives each stop of a run with its cause.
 The Build page also shows the table of docs/bugs.md: the known bugs, such as a timed test that
-failed (RUN-54).
-Under the table, a list says what each column means.
-
-The Project page shows the whole project, at any stage:
-
-- Principles: a summary of each principle of docs/workflow.html with its status at the last
-  milestone, then a section for each, with its measures.
-- Trace: each requirement with its design, code, tests, state and milestone.
-- Data model: the Mermaid diagram of the design.
-- Lines by module: a bar for the lines of each Python file of src/, grouped by the modules of the
-  table Module boundaries of the design. A file of no module is under "Not in the design".
-- The imports between the modules, and the classes.
+failed.
+The dashboard has the pages of the spec, the design, the plan, the build and the release, and the
+older versions. It has no code map, no trace, no budget of the checks and no part with the
+principles. The live table of the milestones comes from the log of the run (DASH-002, a later
+milestone).
 
 Run:
     python scripts/dashboard.py [--port N] [--no-browser]   # serves the page on 127.0.0.1
@@ -63,11 +50,8 @@ network, it shows the text as it is.
 """
 
 import argparse
-import ast
-import csv
 import html
 import json
-import math
 import os
 import re
 import shutil
@@ -77,9 +61,8 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
-from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
-from datetime import datetime
+from collections.abc import Iterable
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -96,11 +79,11 @@ UI_DIR = "docs/reference/ui"
 UI_INDEX = f"{UI_DIR}/ui.md"
 SCREEN_NAME = re.compile(r"[A-Za-z0-9_-]+\.html")
 MARKED = (
-    "https://cdn.jsdelivr.net/npm/marked@18.3.0/lib/marked.umd.js",
+    "https://unpkg.com/marked@18.3.0/lib/marked.umd.js",
     "sha384-hH4NOxDIQY57RnVrD2fqqLH/RL4DK2iPPnw/nHh2KuepyxA6z62hUUPNnuXf6AMX",
 )
 MERMAID = (
-    "https://cdn.jsdelivr.net/npm/mermaid@12.4.0/dist/mermaid.min.js",
+    "https://unpkg.com/mermaid@12.4.0/dist/mermaid.min.js",
     "sha384-n1jHfucCtiftsu9hl/KCcarRUTI3jLj33rYUj5vXdu3PkUfNVZh6p9TcXnwiHLv/",
 )
 ANY_ID = re.compile(r"\b(?:[A-Z][A-Z0-9]*-\d{3,}|M\d+)\b")
@@ -108,7 +91,6 @@ KIND_AND_ID = re.compile(
     r"\b(?:(?:requirement|design decision|acceptance example|scenario|milestone)\s+)?"
     rf"({ANY_ID.pattern})"
 )
-STATE_LINE = re.compile(r"^([A-Z][A-Z0-9]*-\d{3,})\s+(tested|manual|planned|missing)$")
 PLAN_ROW = re.compile(r"^\|\s*\*\*M(\d+)\*\*\s*([^|]*)\|")
 MILESTONE_COMMIT = re.compile(r"^M(\d+): (?!blocked$|partial work$|review repairs$|test repairs$)")
 RELEASE_TAG_GLOB = "v[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*"
@@ -121,101 +103,6 @@ BLOCKED_ENTRY = "- **Blocked:**"
 LOG_LINE = re.compile(r"^\W*(DECISION|FINDING):\s*(.*?)\W*$")
 KINDS = {"EX": "acceptance example", "SCN": "scenario", "DEC": "design decision"}
 FILES = {"EX": "spec.md", "SCN": "spec.md", "DEC": "design.md"}
-LOG_DIR = Path(".claude") / "logs"
-LOG_TIME = "%Y-%m-%d %H:%M:%S"  # the local time of timings.csv and sessions.csv
-SESSION_GROUPS = {  # the kind of a session in sessions.csv, and its column in the table
-    "test": "Test",
-    "build": "Build",
-    "test-fix": "Repair",
-    "review-tests": "Repair",
-    "rebuild": "Repair",
-    "repair": "Repair",
-    "retest": "Repair",
-    "test-fault": "Repair",
-    "review": "Review",
-    "review-last": "Review",
-}
-CHECKS = "Runner checks"  # the time of a run outside its sessions
-WAITING = "Waiting"  # from the end of a blocked or failed run to the next run of the milestone
-# In the order of a run: the test session, the build, the review, the repairs.
-TIME_COLUMNS = ("Test", "Build", "Review", "Repair", CHECKS, WAITING)
-TOKEN_COLUMNS = ("input", "cache_write", "cache_read", "output")
-RUN_HEADER = [  # in the order of the table of the runner, then the time of each step of a run
-    "Milestone",
-    "Title",
-    "Model",
-    "Effort",
-    "Sessions",
-    "Tokens",
-    *TIME_COLUMNS,
-    "Total",
-    "Result",
-]
-MILLION, THOUSAND = 1_000_000, 1000
-TIME_TERMS = (  # what each column of the table of time and tokens means
-    ("Sessions", "the claude sessions of the milestone, in all its runs."),
-    (
-        "Tokens",
-        "the input, cache write, cache read and output tokens of those sessions, with their "
-        "subagents. Most are cache reads, which cost the least.",
-    ),
-    ("Test", "the test session, which writes the failing tests."),
-    ("Build", "the build session, which makes them pass, and its retries."),
-    ("Review", "the first review and the last review."),
-    (
-        "Repair",
-        "the sessions that repair after a check, a review or a block: the repair of the tests "
-        "after the runner's check, the tests and the code after the review, and the tests after "
-        "your approval or a test fault.",
-    ),
-    (
-        CHECKS,
-        "the time of a run outside its sessions: the runner's own checks (ruff, mypy and the "
-        "older tests), the branch, the worktree of the review, the merge and the push.",
-    ),
-    (
-        WAITING,
-        "from the end of a blocked or failed run to the next run of the milestone: mostly the "
-        "wait for your approval.",
-    ),
-    ("Total", "all of the above. Each time is its share of the Total, with the time in brackets."),
-    ("Result", "how the last run of the milestone ended."),
-)
-SLACK_SECONDS = 2.0  # a session that starts this close to a run still belongs to it
-# USER-35a: the kinds of session that each measure of Simplicity counts.
-BUILD_TRIES = frozenset({"build", "rebuild"})
-TEST_ROUNDS = frozenset({"test", "test-fix", "review-tests", "retest", "test-fault"})
-REPAIRS = frozenset({"repair"})
-REVIEWS = frozenset({"review", "review-last"})
-SESSION_TYPES = ("Test", "Build", "Review", "Repair")  # the groups of SESSION_GROUPS
-STOPS = ("failed", "blocked")  # the results of timings.csv that stop a run
-ZERO, FALLING = "0", "falling"  # the targets that a value can be off
-UNDER_10, MOST_FAILURES = "under 10%", 0.10  # the target of the change failure rate
-AT_LEAST_80, ALL = "80% or more", "100%"  # the targets of the branch and requirement coverage
-LEAST_SHARES = {AT_LEAST_80: 0.80, ALL: 1.0}  # a share under its target is off the target
-SESSION_TRAILER = "co-authored-by: claude"  # in the body of a commit that a session made
-CODE_FOLDERS = ("src/", "tests/")
-NUMSTAT_PARTS = 3  # the lines added, the lines deleted, the path
-BUDGET_KEY = "check_budget_minutes"  # the setting of the budget of a full check
-MINUTE = 60.0
-CHECK_RUNS_SHOWN = 50  # the full checks on the trend line, the last ones
-OVER_BUDGET_SHOWN = 10  # the full checks over the budget in the list, the last ones
-SPARK_WIDTH, SPARK_HEIGHT, SPARK_PAD, SPARK_STEP = 240, 28, 5, 16  # pixels of a trend line
-MEASURE_TERMS = (  # what the table of the measures shows
-    ("Last", "the value of the last milestone that ran."),
-    (
-        "Trend",
-        "the value of each milestone, from the first to the last that ran. Hover over a "
-        "point for its milestone and its value.",
-    ),
-    (ZERO, "a value over 0 is off the target."),
-    (FALLING, "a value over the median of the milestones before it is off the target."),
-    (UNDER_10, "a share over 10% is off the target."),
-    (AT_LEAST_80, "a share under 80% is off the target."),
-    (ALL, "a share under 100% is off the target."),
-    ("none", "the value has no target: read its trend."),
-    ("Off target", "the value and its point are red, and the value says so."),
-)
 
 FOLD = "M10 3.5L5.5 8l4.5 4.5"  # the icons: a chevron to the left; turned when folded
 CHECK = "M3 8.5l3 3 7-7"
@@ -224,9 +111,6 @@ PERSON = (
 )
 OPENS = "M9 3h4v4M13 3L7 9M11 10v3H3V5h3"  # a file opens in a new tab
 GO = "M6 3.5L10.5 8 6 12.5"
-MISSES = "M8 3.5v5.5M8 12.2v.3"
-NO_TARGET = "M4 8h8"
-PRINCIPLES_LIST = re.compile(r"<dl class=[\"']principles[\"']>(.*?)</dl>", re.DOTALL)
 
 # The mark of Sherpa: a faceted mountain. Each facet is a class (g, i, p or w) and its points.
 LOGO_FACETS = (
@@ -249,8 +133,6 @@ LOGO = (
     + "".join(f"<polygon class='{kind}' points='{points}'/>" for kind, points in LOGO_FACETS)
     + "<path class='base' d='M2 120H242M30 131H88M100 131H214M64 142H132M144 142H184'/></g></svg>"
 )
-PRINCIPLE = re.compile(r"<dt>(.*?)</dt>\s*<dd>(.*?)</dd>", re.DOTALL)
-OUTSIDE = "Not in the design"  # the group of a file of src/ that no module of the table holds
 
 type Row = dict[str, str]  # the cells of a table row, by the header of each column
 type Part = tuple[str, str, str]  # a part of a page: its key, its label, and its HTML
@@ -334,28 +216,6 @@ class Design:
     services: tuple[list[str], list[list[str]]]
     components: list[str]
     data_model: list[str]
-
-
-@dataclass(frozen=True)
-class Requirement:
-    """One requirement of the spec, with what traces it: state, design, milestone, tests, code."""
-
-    spec_id: str
-    state: str
-    design: list[str]
-    milestones: list[str]
-    tests: list[str]
-    modules: list[str]
-
-
-@dataclass(frozen=True)
-class SourceFile:
-    """One file of src/: its path from the project, its lines, its imports and its classes."""
-
-    path: str
-    lines: int
-    imports: list[str]
-    classes: list[tuple[str, str]]
 
 
 def named(identifier: str) -> str:
@@ -548,14 +408,6 @@ def stages_of(version: Version) -> list[Stage]:
 # --- the plan, the releases and the trace --------------------------------------------------------
 
 
-def requirement_states() -> dict[str, str]:
-    """Return each requirement and example ID with its state, from `spec_coverage.py`."""
-    listing = script_output("spec_coverage.py")
-    lines = listing.stdout.splitlines() if listing is not None else []
-    matches = (STATE_LINE.match(line) for line in lines)
-    return {match[1]: match[2] for match in matches if match}
-
-
 def plan_rows() -> list[list[str]]:
     """Return the cells of each row of the table "Milestones at a glance", the milestone named."""
     rows: list[list[str]] = []
@@ -597,604 +449,6 @@ def log_lines() -> tuple[list[str], list[str]]:
     return found["DECISION"], found["FINDING"]
 
 
-@dataclass
-class MilestoneTime:
-    """The time and the tokens of one milestone over all its runs, from the logs of the runner.
-
-    seconds holds the time of each column of TIME_COLUMNS; tokens is None when no session of the
-    milestone has token counts.
-    """
-
-    id: str
-    title: str = ""
-    model: str = ""
-    effort: str = ""
-    result: str = ""
-    sessions: int = 0
-    tokens: int | None = None
-    seconds: dict[str, float] = field(default_factory=lambda: dict.fromkeys(TIME_COLUMNS, 0.0))
-    stops: list[tuple[str, str]] = field(default_factory=list)  # the result and reason of each
-    kinds: dict[str, int] = field(default_factory=dict)  # the count of each kind of session
-    type_tokens: dict[str, int] = field(default_factory=dict)  # the tokens of each session type
-    spec_refusals: int = 0  # USER-35c: the refused changes of the spec
-    fixes_needed: int = 0  # the merged fix milestones that name this milestone
-    flaky: int = 0  # the flaky tests that check.py found during its runs
-    human_lines: int = 0  # the lines in src/ and tests/ of commits that no session made
-    failure_rate: float | None = None  # the share of the merged milestones up to it with a fix
-    branches: float | None = None  # USER-35d: the branch coverage of its last full check
-    requirements: float | None = None  # the requirements with a test, at its last full check
-
-    def add_run(self, run: Row) -> None:
-        """Keep the model, the effort and the result of a run of timings.csv, and its stop."""
-        self.model, self.effort = run.get("model", ""), run.get("effort", "")
-        self.result = run.get("result", "")
-        if self.result in STOPS:
-            self.stops.append((self.result, run.get("reason") or ""))
-
-    def add_session(self, session: Row) -> float:
-        """Add a session of sessions.csv to its column, its kind and its tokens; return its time."""
-        seconds = number(session.get("seconds"))
-        kind = session.get("kind", "")
-        group = SESSION_GROUPS.get(kind, "Build")
-        self.seconds[group] += seconds
-        self.sessions += 1
-        self.kinds[kind] = self.kinds.get(kind, 0) + 1
-        if all(session.get(column) for column in TOKEN_COLUMNS):
-            tokens = sum(int(number(session.get(column))) for column in TOKEN_COLUMNS)
-            self.tokens = (self.tokens or 0) + tokens
-            self.type_tokens[group] = self.type_tokens.get(group, 0) + tokens
-        return seconds
-
-    def stop_count(self, result: str) -> int:
-        """Return the count of the runs of the milestone that ended with this result."""
-        return sum(1 for outcome, _ in self.stops if outcome == result)
-
-    def kind_count(self, kinds: frozenset[str]) -> int:
-        """Return the count of the sessions of these kinds."""
-        return sum(count for kind, count in self.kinds.items() if kind in kinds)
-
-    def total(self) -> float:
-        """Return the whole time of the milestone: runs, waits, and sessions outside a run."""
-        return sum(self.seconds.values())
-
-
-def log_rows(name: str) -> list[Row]:
-    """Return the rows of a CSV file of the runner logs, or none when it is missing or bad."""
-    path = ROOT / LOG_DIR / name
-    try:
-        with path.open(encoding="utf-8", newline="") as handle:
-            return list(csv.DictReader(handle))
-    except (OSError, csv.Error, UnicodeDecodeError):
-        return []
-
-
-def log_time(text: str) -> float | None:
-    """Return a local time of the logs as seconds, or None when it is not one."""
-    try:
-        return datetime.strptime(text.strip(), LOG_TIME).timestamp()
-    except ValueError:
-        return None
-
-
-def number(text: str | None) -> float:
-    """Return the number in a cell of the logs, or 0 when the cell has none."""
-    try:
-        return float(text or 0)
-    except ValueError:
-        return 0.0
-
-
-type Windows = dict[str, list[tuple[float, float]]]  # the start and end of each run, by milestone
-
-
-def add_runs(times: dict[str, MilestoneTime], runs: list[Row]) -> Windows:
-    """Add each run of timings.csv to its milestone, and return the windows of the runs.
-
-    A run counts first as the runner's checks; add_sessions takes the time of its sessions out.
-    The waiting time is the gap from the end of one run of a milestone to its next run.
-    """
-    windows: Windows = {}
-    for run in runs:
-        start = log_time(run.get("start", ""))
-        if start is None or not run.get("id"):
-            continue
-        item = times.setdefault(run["id"], MilestoneTime(run["id"]))
-        item.add_run(run)
-        seconds = number(run.get("seconds"))
-        earlier = windows.setdefault(item.id, [])
-        if earlier:
-            item.seconds[WAITING] += max(0.0, start - earlier[-1][1])
-        earlier.append((start, start + seconds))
-        item.seconds[CHECKS] += seconds
-    return windows
-
-
-def add_sessions(
-    times: dict[str, MilestoneTime],
-    sessions: list[Row],
-    windows: Windows,
-) -> None:
-    """Add each session of sessions.csv to its column; the rest of a run is the runner's checks.
-
-    A session outside every run of its milestone (a chat step) adds its own time to the total.
-    """
-    for session in sessions:
-        identifier, start = session.get("id", ""), log_time(session.get("start", ""))
-        if not identifier or start is None:
-            continue
-        item = times.setdefault(identifier, MilestoneTime(identifier))
-        seconds = item.add_session(session)
-        runs = windows.get(identifier, [])
-        if any(begin - SLACK_SECONDS <= start <= end for begin, end in runs):
-            item.seconds[CHECKS] -= seconds
-    for item in times.values():
-        item.seconds[CHECKS] = max(0.0, item.seconds[CHECKS])
-
-
-def add_events(times: dict[str, MilestoneTime], windows: Windows) -> None:
-    """Add the events of .claude/logs/events.csv to their milestones (USER-35c).
-
-    A refused change of the spec has its milestone. A merged fix milestone names the milestones
-    that it fixes. A flaky test of check.py belongs to the milestone whose run held its time.
-    """
-    for row in log_rows("events.csv"):
-        event, identifier, detail = row.get("event", ""), row.get("id", ""), row.get("detail", "")
-        if event == "spec-refused" and identifier in times:
-            times[identifier].spec_refusals += 1
-        elif event == "fixes" and detail in times:
-            times[detail].fixes_needed += 1
-        elif event == "flaky":
-            for item in milestones_at(times, windows, row.get("start", "")):
-                item.flaky += 1
-
-
-def milestones_at(
-    times: dict[str, MilestoneTime], windows: Windows, text: str
-) -> list[MilestoneTime]:
-    """Return the milestones whose runs held a time of the logs, such as a full check."""
-    start = log_time(text)
-    if start is None:
-        return []
-    return [
-        times[name]
-        for name, runs in windows.items()
-        if name in times and any(begin <= start <= end for begin, end in runs)
-    ]
-
-
-def share_of(text: str | None) -> float | None:
-    """Return a share of the logs, such as 0.8125, or None for an empty or a wrong value."""
-    try:
-        return float(text) if text else None
-    except ValueError:
-        return None
-
-
-def add_coverage(times: dict[str, MilestoneTime], windows: Windows) -> None:
-    """Give each milestone the coverage of the last full check in its runs (USER-35d).
-
-    check.py adds a row to .claude/logs/coverage.csv after each full pass of pytest.
-    """
-    for row in log_rows("coverage.csv"):
-        branches, requirements = share_of(row.get("branches")), share_of(row.get("requirements"))
-        for item in milestones_at(times, windows, row.get("start", "")):
-            item.branches = item.branches if branches is None else branches
-            item.requirements = item.requirements if requirements is None else requirements
-
-
-def human_line_counts() -> dict[str, int]:
-    """Return the lines in src/ and tests/ of the commits that no session made, by milestone.
-
-    A commit of a session has the subject of a milestone (`M<n>: ...`) or the trailer of Claude.
-    The lines of the commits by hand before a milestone commit belong to that milestone. The first
-    commit of the project does not count: /project-init made it.
-    """
-    log = run(["git", "log", "--reverse", "--format=%x1e%H%x1f%P%x1f%s%x1f%b%x1f", "--numstat"])
-    counts: dict[str, int] = {}
-    pending = 0
-    for record in log.stdout.split("\x1e")[1:]:
-        _, parents, subject, body, numstat = (record.split("\x1f") + [""] * 5)[:5]
-        milestone = MILESTONE_COMMIT.match(subject)
-        if milestone:
-            counts.setdefault(f"M{milestone[1]}", pending)
-            pending = 0
-        elif parents.strip() and SESSION_TRAILER not in body.lower():
-            pending += changed_lines(numstat)
-    return counts
-
-
-def changed_lines(numstat: str) -> int:
-    """Return the lines added and deleted in src/ and tests/ of the numstat of one commit."""
-    total = 0
-    for line in numstat.splitlines():
-        parts = line.split("\t")
-        if len(parts) == NUMSTAT_PARTS and parts[2].startswith(CODE_FOLDERS):
-            total += sum(int(part) for part in parts[:2] if part.isdigit())
-    return total
-
-
-def add_failure_rate(times: list[MilestoneTime]) -> None:
-    """Give each milestone the share of the merged milestones up to it that needed a fix."""
-    merged = needed = 0
-    for item in times:
-        if item.result == "done":
-            merged += 1
-            needed += 1 if item.fixes_needed else 0
-        item.failure_rate = needed / merged if merged else None
-
-
-def milestone_titles() -> dict[str, str]:
-    """Return the title of each milestone: from the plan, else from the commit that finished it."""
-    titles: dict[str, str] = {}
-    for _, identifier, subject in milestone_commits():
-        titles.setdefault(identifier, subject.partition(": ")[2])
-    for line in read("docs/plan.md"):
-        match = PLAN_ROW.match(line)
-        if match:
-            titles[f"M{match[1]}"] = match[2].strip()
-    return titles
-
-
-def milestone_times() -> list[MilestoneTime]:
-    """Return the time and the tokens of each milestone in the logs, in the order of its runs."""
-    times: dict[str, MilestoneTime] = {}
-    windows = add_runs(times, log_rows("timings.csv"))
-    add_sessions(times, log_rows("sessions.csv"), windows)
-    if not times:
-        return []
-    add_events(times, windows)
-    add_coverage(times, windows)
-    titles, lines = milestone_titles(), human_line_counts()
-    for item in times.values():
-        item.title = titles.get(item.id, "")
-        item.human_lines = lines.get(item.id, 0)
-    add_failure_rate(list(times.values()))
-    return list(times.values())
-
-
-def duration(seconds: float) -> str:
-    """Return a time such as "1h 05m", "12m" or "40s"."""
-    whole = round(seconds)
-    hours, minutes = whole // 3600, whole % 3600 // 60
-    if hours:
-        return f"{hours}h {minutes:02d}m"
-    return f"{minutes}m" if minutes else f"{whole}s"
-
-
-def share(part: float, total: float) -> str:
-    """Return the share of a part as "42% (12m)", or "-" when the part is nothing."""
-    if part <= 0 or total <= 0:
-        return "-"
-    return f"{round(100 * part / total)}% ({duration(part)})"
-
-
-def token_count(tokens: int | None) -> str:
-    """Return a count of tokens such as "14.3M" or "820k", or "-" when there is none."""
-    if tokens is None:
-        return "-"
-    if tokens >= MILLION:
-        return f"{tokens / MILLION:.1f}M"
-    return f"{round(tokens / THOUSAND)}k" if tokens >= THOUSAND else str(tokens)
-
-
-def time_row(item: MilestoneTime) -> list[str]:
-    """Return the cells of one milestone, or of the Total row, in the order of RUN_HEADER."""
-    total = item.total()
-    return [
-        named(item.id) if ANY_ID.fullmatch(item.id) else item.id,
-        item.title,
-        item.model,
-        item.effort,
-        str(item.sessions),
-        token_count(item.tokens),
-        *(share(item.seconds[column], total) for column in TIME_COLUMNS),
-        duration(total),
-        item.result,
-    ]
-
-
-def time_table(times: list[MilestoneTime]) -> str:
-    """Return the table of the time and the tokens of each milestone, with a Total row."""
-    rows = [time_row(item) for item in times]
-    if times:
-        total = MilestoneTime("Total", sessions=sum(item.sessions for item in times))
-        counted_tokens = [item.tokens for item in times if item.tokens is not None]
-        total.tokens = sum(counted_tokens) if counted_tokens else None
-        for column in TIME_COLUMNS:
-            total.seconds[column] = sum(item.seconds[column] for item in times)
-        rows.append(time_row(total))
-    return table(RUN_HEADER, rows, "No milestone has run on this machine yet.", "nowrap")
-
-
-@dataclass(frozen=True)
-class Measure:
-    """One measure of the build page: its principle, its target, and how to read and show it.
-
-    target is ZERO, FALLING, or a text when the measure has no target that a value can be off.
-    """
-
-    name: str
-    principle: str
-    target: str
-    value: Callable[[MilestoneTime], float | None]
-    shown: Callable[[float], str]
-
-
-def count(value: float) -> str:
-    """Return a count, such as "3"."""
-    return str(round(value))
-
-
-def percent(value: float) -> str:
-    """Return a share, such as "42%"."""
-    return f"{round(100 * value)}%"
-
-
-def percent_down(value: float) -> str:
-    """Return a share rounded down, so that 99.6% never shows as "100%"."""
-    return f"{math.floor(100 * value)}%"
-
-
-def checks_share(item: MilestoneTime) -> float | None:
-    """Return the share of the runner's checks in the time of a milestone, or None with no time."""
-    total = item.total()
-    return item.seconds[CHECKS] / total if total > 0 else None
-
-
-def type_tokens(group: str) -> Callable[[MilestoneTime], float | None]:
-    """Return the reader of the tokens of one session type, None when none has token counts."""
-    return lambda item: item.type_tokens.get(group)
-
-
-def tokens_shown(value: float) -> str:
-    """Return a count of tokens, such as "14.3M"."""
-    return token_count(round(value))
-
-
-MEASURES = (  # USER-35a and USER-35c, in the order of the principles, then Quality
-    Measure("Refused changes of the spec", "Intent", ZERO, lambda m: m.spec_refusals, count),
-    Measure(
-        "Lines from commits that no session made", "Method", ZERO, lambda m: m.human_lines, count
-    ),
-    Measure("Bugs found after the merge", "Independence", ZERO, lambda m: m.fixes_needed, count),
-    Measure("Branch coverage", "Proof", AT_LEAST_80, lambda m: m.branches, percent_down),
-    Measure("Requirement coverage", "Proof", ALL, lambda m: m.requirements, percent_down),
-    Measure("Failed stops", "Autonomy", ZERO, lambda m: m.stop_count("failed"), count),
-    Measure(
-        "Blocked stops",
-        "Autonomy",
-        "none: a decision of the human",
-        lambda m: m.stop_count("blocked"),
-        count,
-    ),
-    Measure("Wait for the human", "Autonomy", "none", lambda m: m.seconds[WAITING], duration),
-    Measure("Time of the milestone", "Cost", "none", MilestoneTime.total, duration),
-    Measure("Tokens", "Cost", "none", lambda m: m.tokens, tokens_shown),
-    Measure("Share of the runner checks", "Cost", "none", checks_share, percent),
-    *(
-        Measure(
-            f"Tokens of the {group.lower()} sessions",
-            "Cost",
-            "none",
-            type_tokens(group),
-            tokens_shown,
-        )
-        for group in SESSION_TYPES
-    ),
-    Measure("Sessions", "Simplicity", FALLING, lambda m: m.sessions, count),
-    Measure("Build tries", "Simplicity", FALLING, lambda m: m.kind_count(BUILD_TRIES), count),
-    Measure("Test rounds", "Simplicity", FALLING, lambda m: m.kind_count(TEST_ROUNDS), count),
-    Measure("Repairs", "Simplicity", FALLING, lambda m: m.kind_count(REPAIRS), count),
-    Measure("Reviews", "Simplicity", FALLING, lambda m: m.kind_count(REVIEWS), count),
-    Measure("Change failure rate", "Quality", UNDER_10, lambda m: m.failure_rate, percent),
-    Measure("Flaky tests", "Quality", ZERO, lambda m: m.flaky, count),
-)
-
-
-def off_target(target: str, values: list[float], index: int) -> bool:
-    """Tell whether the value at index is off its target, against the values before it."""
-    value = values[index]
-    if target == ZERO:
-        return value > 0
-    if target == UNDER_10:
-        return value > MOST_FAILURES
-    if target in LEAST_SHARES:
-        return value < LEAST_SHARES[target]
-    if target == FALLING and index > 0:
-        earlier = sorted(values[:index])
-        middle = len(earlier) // 2
-        median = (
-            earlier[middle] if len(earlier) % 2 else (earlier[middle - 1] + earlier[middle]) / 2
-        )
-        return value > median
-    return False
-
-
-type Point = tuple[str, float, bool]  # the label, the value, and whether it is off target
-
-
-def measure_points(measure: Measure, times: list[MilestoneTime]) -> list[Point]:
-    """Return the point of each milestone that has a value of the measure, in the order of runs."""
-    known = [(item.id, value) for item in times if (value := measure.value(item)) is not None]
-    values = [float(value) for _, value in known]
-    return [
-        (f"milestone {identifier}", values[index], off_target(measure.target, values, index))
-        for index, (identifier, _) in enumerate(known)
-    ]
-
-
-def point_label(shown: Callable[[float], str], point: Point) -> str:
-    """Return the text of one point, such as "milestone M3: 2 (off target)"."""
-    label, value, off = point
-    return f"{label}: {shown(value)}" + (" (off target)" if off else "")
-
-
-def spark_line(name: str, points: list[Point], shown: Callable[[float], str]) -> str:
-    """Return the trend of a measure as a small SVG line, with a point for each milestone.
-
-    A point off its target is red. Each point has its milestone and its value as a tooltip.
-    """
-    width = min(SPARK_WIDTH, 2 * SPARK_PAD + SPARK_STEP * max(1, len(points) - 1))
-    values = [value for _, value, _ in points]
-    low, high = min(values), max(values)
-    step = (width - 2 * SPARK_PAD) / (len(points) - 1) if len(points) > 1 else 0.0
-    rise = SPARK_HEIGHT - 2 * SPARK_PAD
-    spots = [
-        (
-            SPARK_PAD + index * step if len(points) > 1 else width / 2,
-            SPARK_PAD + rise * (1 - (value - low) / (high - low) if high > low else 0.5),
-        )
-        for index, value in enumerate(values)
-    ]
-    line = " ".join(f"{x:.1f},{y:.1f}" for x, y in spots)
-    marks = "".join(
-        f"<circle class='point{' off' if point[2] else ''}' cx='{x:.1f}' cy='{y:.1f}' r='4'>"
-        f"<title>{escape(point_label(shown, point))}</title></circle>"
-        for point, (x, y) in zip(points, spots, strict=True)
-    )
-    series = ", ".join(f"{label}: {shown(value)}" for label, value, _ in points)
-    return (
-        f"<svg class='spark' width='{width:.0f}' height='{SPARK_HEIGHT}' role='img'>"
-        f"<title>{escape(name)}: {escape(series)}</title>"
-        f"<polyline points='{line}'/>{marks}</svg>"
-    )
-
-
-def measure_row(measure: Measure, times: list[MilestoneTime], principle: bool = True) -> str:
-    """Return the table row of one measure: its principle, its target, its last value, its trend."""
-    points = measure_points(measure, times)
-    if points:
-        last = points[-1]
-        style = " class='off'" if last[2] else ""
-        last_cell = f"<td{style}>{escape(point_label(measure.shown, last))}</td>"
-        trend = f"<td>{spark_line(measure.name, points, measure.shown)}</td>"
-    else:
-        last_cell, trend = "<td>-</td>", "<td>-</td>"
-    cells = (
-        (measure.name, measure.principle, measure.target)
-        if principle
-        else (
-            measure.name,
-            measure.target,
-        )
-    )
-    named_cells = "".join(f"<td>{escape(cell)}</td>" for cell in cells)
-    return f"<tr>{named_cells}{last_cell}{trend}</tr>"
-
-
-def measures_table(
-    times: list[MilestoneTime], measures: Iterable[Measure] = MEASURES, principle: bool = True
-) -> str:
-    """Return the table of the measures, with a column of their principle or without it."""
-    if not times:
-        return quiet("No milestone has run on this machine yet.")
-    names = ("Measure", "Principle", "Target", "Last", "Trend")
-    head = "".join(f"<th>{name}</th>" for name in names if principle or name != "Principle")
-    body = "".join(measure_row(measure, times, principle) for measure in measures)
-    return (
-        f"<div class='wide'><table class='measures'><thead><tr>{head}</tr></thead>"
-        f"<tbody>{body}</tbody></table></div>"
-    )
-
-
-def stop_lines(times: list[MilestoneTime]) -> list[str]:
-    """Return each stop of a run, with its milestone, its result and its cause."""
-    return [
-        f"{named(item.id)}: {result}: {reason or 'no cause in the log'}"
-        for item in times
-        for result, reason in item.stops
-    ]
-
-
-type CheckRun = tuple[str, float, str, str]  # the start, the seconds, the result and the caller
-
-
-def check_budget() -> float | None:
-    """Return the budget of a full check in seconds, from config/sherpa.json, or None (USER-35b).
-
-    The budget has no default number: a value from the runs of one project would fit sherpa to it.
-    """
-    try:
-        settings = json.loads((ROOT / "config" / "sherpa.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    minutes = settings.get(BUDGET_KEY) if isinstance(settings, dict) else None
-    if isinstance(minutes, bool) or not isinstance(minutes, int | float) or minutes <= 0:
-        return None
-    return float(minutes) * MINUTE
-
-
-def check_runs() -> list[CheckRun]:
-    """Return each full run of check.py in .claude/logs/checks.csv, in the order of the file."""
-    return [
-        (
-            row.get("start", ""),
-            number(row.get("seconds")),
-            row.get("result", ""),
-            row.get("caller", ""),
-        )
-        for row in log_rows("checks.csv")
-        if log_time(row.get("start", "")) is not None
-    ]
-
-
-def slowest_by_start() -> dict[str, list[tuple[str, float]]]:
-    """Return the slowest tests of each full run in .claude/logs/slowest.csv, by its start."""
-    slowest: dict[str, list[tuple[str, float]]] = {}
-    for row in log_rows("slowest.csv"):
-        slowest.setdefault(row.get("start", ""), []).append(
-            (row.get("test", ""), number(row.get("seconds")))
-        )
-    return slowest
-
-
-def run_label(run: CheckRun) -> str:
-    """Return the name of a full run: its start to the minute and its caller."""
-    return f"{run[0][:16]} ({run[3] or 'session'})"
-
-
-def over_budget_items(runs: list[CheckRun], budget: float) -> str:
-    """Return the runs over the budget, the last first, each with its slowest tests."""
-    slowest = slowest_by_start()
-    over = [run for run in runs if run[1] > budget][-OVER_BUDGET_SHOWN:]
-    if not over:
-        return ""
-    body = "".join(
-        f"<li>{escape(run_label(run))}: {escape(duration(run[1]))} ({escape(run[2])})"
-        + items(
-            (f"{test}: {duration(seconds)}" for test, seconds in slowest.get(run[0], [])),
-            "No slowest tests in the log.",
-        )
-        + "</li>"
-        for run in reversed(over)
-    )
-    return f"<h4>Over the budget, with the slowest tests</h4><ul>{body}</ul>"
-
-
-def check_time_section() -> str:
-    """Return the time of each full check, against the budget when there is one (USER-35b)."""
-    runs = check_runs()[-CHECK_RUNS_SHOWN:]
-    if not runs:
-        return quiet("No full check has run on this machine yet.")
-    budget = check_budget()
-    points: list[Point] = [
-        (run_label(run), run[1], budget is not None and run[1] > budget) for run in runs
-    ]
-    last = points[-1]
-    style = " class='off'" if last[2] else ""
-    rule = (
-        f"Budget: {duration(budget)}. A full check over it is red."
-        if budget is not None
-        else f"No budget: set {BUDGET_KEY} in config/sherpa.json, in minutes, after the trial runs."
-    )
-    return (
-        quiet(f"The last {len(runs)} full runs of check.py, from .claude/logs/checks.csv. {rule}")
-        + f"<p{style}>Last: {escape(point_label(duration, last))}</p>"
-        + spark_line("Time of each full check", points, duration)
-        + (over_budget_items(runs, budget) if budget is not None else "")
-    )
-
-
 def consistency_problems() -> list[str]:
     """Return the problems of `spec_coverage.py --consistency`, each ID named."""
     done = script_output("spec_coverage.py", "--consistency")
@@ -1224,157 +478,6 @@ def milestone_commits(since_last_release: bool = False) -> list[tuple[str, str, 
         if match:
             commits.append((sha, f"M{match[1]}", subject))
     return commits
-
-
-def refs_of_commit(sha: str) -> list[str]:
-    """Return the IDs of the Refs entry that a commit deleted from docs/plan.md."""
-    diff = run(["git", "show", "--format=", sha, "--", "docs/plan.md"]).stdout.splitlines()
-    refs = [line for line in diff if line.startswith("-- **Refs:**")]
-    return ANY_ID.findall(" ".join(refs))
-
-
-def milestones_by_requirement() -> dict[str, list[str]]:
-    """Return the milestones of each requirement: open blocks of the plan, then finished ones."""
-    found: dict[str, list[str]] = {}
-    current = ""
-    for line in read("docs/plan.md"):
-        heading = re.match(r"^### (M\d+)\b", line)
-        current = heading[1] if heading else current
-        for spec_id in ANY_ID.findall(line) if line.startswith("- **Refs:**") else []:
-            found.setdefault(spec_id, []).append(current)
-    for sha, number, _ in milestone_commits():
-        for spec_id in refs_of_commit(sha):
-            found.setdefault(spec_id, []).append(number)
-    return found
-
-
-def design_by_requirement() -> dict[str, list[str]]:
-    """Return the design decisions and test-design rows that cite each requirement."""
-    found: dict[str, list[str]] = {}
-    for line in read("docs/design.md"):
-        if not line.startswith("|"):
-            continue
-        decision = re.match(r"^\|\s*(DEC-\d{3,})\s*\|", line)
-        label = named(decision[1]) if decision else "a table row of design.md"
-        for spec_id in {i for i in ANY_ID.findall(line) if not i.startswith(("DEC-", "M"))}:
-            labels = found.setdefault(spec_id, [])
-            if label not in labels:
-                labels.append(label)
-    return found
-
-
-def test_names() -> list[str]:
-    """Return the name of each Python test under tests/."""
-    names: list[str] = []
-    for path in sorted((ROOT / "tests").rglob("test_*.py")):
-        names += re.findall(
-            r"^\s*(?:async\s+)?def\s+(test_\w+)", path.read_text(encoding="utf-8"), re.MULTILINE
-        )
-    return names
-
-
-def tests_of(spec_id: str, names: Iterable[str]) -> list[str]:
-    """Return the tests whose name carries an ID, such as test_pay_001_... for PAY-001."""
-    key = spec_id.lower().replace("-", "_")
-    return [name for name in names if re.search(rf"(?:^|_){key}(?:_|$)", name)]
-
-
-def trace(states: dict[str, str], files: list[SourceFile]) -> list[Requirement]:
-    """Return the trace of each requirement of the spec (examples left out)."""
-    design, milestones, names = design_by_requirement(), milestones_by_requirement(), test_names()
-    modules = module_citations(files)
-    return [
-        Requirement(
-            spec_id,
-            state,
-            design.get(spec_id, []),
-            sorted(set(milestones.get(spec_id, []))),
-            tests_of(spec_id, names),
-            modules.get(spec_id, []),
-        )
-        for spec_id, state in states.items()
-        if not spec_id.startswith("EX-")
-    ]
-
-
-# --- the code map --------------------------------------------------------------------------------
-
-
-def source_file(path: Path) -> SourceFile:
-    """Read one Python file of src/: its lines, the modules it imports, its classes."""
-    text = path.read_text(encoding="utf-8")
-    tree = ast.parse(text)
-    imports: list[str] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imports += [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            imports.append(node.module)
-    classes = [
-        (node.name, (ast.get_docstring(node) or "").split("\n")[0])
-        for node in tree.body
-        if isinstance(node, ast.ClassDef)
-    ]
-    relative = path.relative_to(ROOT).as_posix()
-    return SourceFile(relative, len(text.splitlines()), imports, classes)
-
-
-def source_files() -> list[SourceFile]:
-    """Return every Python file of src/ that parses."""
-    files: list[SourceFile] = []
-    for path in sorted((ROOT / "src").rglob("*.py")):
-        try:
-            files.append(source_file(path))
-        except SyntaxError:
-            continue  # ruff reports the error; the map shows the files that parse
-    return files
-
-
-def module_citations(files: list[SourceFile]) -> dict[str, list[str]]:
-    """Return the files whose module docstring cites each ID."""
-    found: dict[str, list[str]] = {}
-    for file in files:
-        docstring = (
-            ast.get_docstring(ast.parse((ROOT / file.path).read_text(encoding="utf-8"))) or ""
-        )
-        for spec_id in set(ANY_ID.findall(docstring)):
-            found.setdefault(spec_id, []).append(file.path)
-    return found
-
-
-def boundary_table() -> dict[str, set[str]]:
-    """Return each module of the table "Module boundaries" of the design, and what it may import."""
-    table: dict[str, set[str]] = {}
-    _, rows = first_table(read("docs/design.md"), "Module boundaries")
-    for row in rows:
-        if "`" in "".join(row):
-            table[dotted(row[0])] = {dotted(name) for name in row[1].split(",")} - {"", "none"}
-    return table
-
-
-def dotted(path: str) -> str:
-    """Return a module path (`src/payments`, `src/clock.py`) as a dotted name (`src.payments`)."""
-    name = Path(path.strip().strip("`").strip("/"))
-    return ".".join(name.with_suffix("").parts) if name.parts else ""
-
-
-def owner(name: str, modules: Iterable[str]) -> str:
-    """Return the most specific module of the table that holds a dotted name, or ''."""
-    holders = [module for module in modules if f"{name}.".startswith(f"{module}.")]
-    return max(holders, key=len, default="")
-
-
-def import_edges(
-    files: list[SourceFile], table: dict[str, set[str]]
-) -> list[tuple[str, str, bool]]:
-    """Return each import between two modules of the table, and whether the table permits it."""
-    edges: set[tuple[str, str, bool]] = set()
-    for file in files:
-        home = owner(dotted(file.path), table)
-        for target in (owner(name, table) for name in file.imports) if home else ():
-            if target and target != home:
-                edges.add((home, target, target in table[home]))
-    return sorted(edges)
 
 
 # --- HTML parts ----------------------------------------------------------------------------------
@@ -1582,12 +685,10 @@ def ui_parts(names: list[str]) -> list[Part]:
     ]
 
 
-def build_view(
-    plan_table: str, plan_count: int, problems: list[str], times: list[MilestoneTime]
-) -> str:
-    """Return the Build page: the plan, the time and the measures, the stops and the logs."""
+def build_view(plan_table: str, plan_count: int, problems: list[str]) -> str:
+    """Return the Build page: the plan, the blocked milestones, the bugs and the logs."""
     decisions, findings = log_lines()
-    stops, blocked, bugs = stop_lines(times), blocked_milestones(), known_bugs()
+    blocked, bugs = blocked_milestones(), known_bugs()
     uncommitted = run(["git", "status", "--porcelain", "--", "docs"]).stdout.strip()
     warning = (
         quiet("docs/ has uncommitted changes: commit them before a run.") if uncommitted else ""
@@ -1595,25 +696,6 @@ def build_view(
     logs = quiet("From the runner logs of this machine.")
     parts: list[Part] = [
         ("plan", f"Milestones ({plan_count})", plan_table),
-        (
-            "time",
-            "Time and tokens",
-            quiet("From .claude/logs/timings.csv and sessions.csv of this machine.")
-            + time_table(times)
-            + items((f"{term}: {meaning}" for term, meaning in TIME_TERMS), ""),
-        ),
-        (
-            "measures",
-            f"Measures ({len(MEASURES)})",
-            quiet(
-                "From the same logs. Each measure shows its value, its target and its trend "
-                "over the milestones, in the order of their runs."
-            )
-            + measures_table(times)
-            + items((f"{term}: {meaning}" for term, meaning in MEASURE_TERMS), ""),
-        ),
-        ("stops", f"Stops and their causes ({len(stops)})", items(stops, "No run stopped.")),
-        ("checks", "Time of each full check", check_time_section()),
         (
             "blocked",
             f"Blocked milestones ({len(blocked)})",
@@ -1639,7 +721,7 @@ def build_view(
     return parted("build", "Build", warning, parts)
 
 
-def stage_views(spec: Spec, design: Design, names: list[str], times: list[MilestoneTime]) -> str:
+def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
     """Return the page of each stage that is not a review, each with its parts."""
     version = spec.version
     known = {scn for scn, _ in spec.scenarios}
@@ -1730,7 +812,7 @@ def stage_views(spec: Spec, design: Design, names: list[str], times: list[Milest
                 ),
                 [("milestones", f"Milestones ({len(rows)})", plan_table), problem_part],
             ),
-            build_view(plan_table, len(rows), problems, times),
+            build_view(plan_table, len(rows), problems),
             parted(
                 "release",
                 "Release",
@@ -1771,176 +853,6 @@ def older_view(releases: list[Row], stages: list[Stage]) -> str:
     if not parts:
         parts = [("none", "Older versions", quiet("No version is released yet."))]
     return parted("older", "Older versions", "", parts)
-
-
-def principles() -> list[tuple[str, str]]:
-    """Return each principle of the philosophy in docs/workflow.html, with its text.
-
-    Then each other principle that a measure names, such as Quality, which is not a principle.
-    """
-    found = PRINCIPLES_LIST.search("\n".join(read("docs/workflow.html")))
-    listed = [
-        (html.unescape(re.sub(r"<[^>]+>", "", name)).strip(), html.unescape(text).strip())
-        for name, text in PRINCIPLE.findall(found[1] if found else "")
-    ]
-    names = {name for name, _ in listed}
-    for measure in MEASURES:
-        if measure.principle not in names:
-            listed.append((measure.principle, "Not a principle of docs/workflow.html."))
-            names.add(measure.principle)
-    return listed
-
-
-def principle_status(name: str, times: list[MilestoneTime]) -> tuple[str, str]:
-    """Return the status of one principle at the last milestone: its kind and its text."""
-    measures = [measure for measure in MEASURES if measure.principle == name]
-    judged = [measure for measure in measures if not measure.target.startswith("none")]
-    if not measures:
-        return "none", "No measure"
-    if not judged:
-        return "none", "No target: read the trend"
-    if not times:
-        return "none", "No milestone has run yet"
-    off = 0
-    for measure in judged:
-        points = measure_points(measure, times)
-        off += bool(points and points[-1][2])
-    if off:
-        return "off", f"{off} of {len(judged)} off target"
-    return "on", "On target"
-
-
-def status_tag(kind: str, text: str) -> str:
-    """Return the status of a principle as a tag with an icon, so that color is not alone."""
-    path = {"on": CHECK, "off": MISSES}.get(kind, NO_TARGET)
-    return f"<span class='status {kind}'>{icon(path, 12)}{escape(text)}</span>"
-
-
-def principles_part(times: list[MilestoneTime]) -> str:
-    """Return the principles: a summary, then a section for each with its measures."""
-    rows, sections = [], []
-    for name, text in principles():
-        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-        tag = status_tag(*principle_status(name, times))
-        measures = [measure for measure in MEASURES if measure.principle == name]
-        count_text = counted(len(measures), "measure") if measures else "-"
-        rows.append(
-            f"<tr><td><button type='button' class='to' data-scroll='principle-{slug}'>"
-            f"{escape(name)}</button></td><td>{escape(text)}</td>"
-            f"<td class='nowrap'>{count_text}</td><td>{tag}</td></tr>"
-        )
-        body = measures_table(times, measures, principle=False) if measures else ""
-        sections.append(
-            f"<section class='principle' id='principle-{slug}'><div class='heading'>"
-            f"<h4>{escape(name)}</h4>{tag}</div>{quiet(text)}{body}</section>"
-        )
-    head = "".join(
-        f"<th>{name}</th>" for name in ("Principle", "What it asks", "Measures", "Status")
-    )
-    return (
-        quiet(
-            "The principles of docs/workflow.html, each with its measures over the milestones "
-            "that ran. The status reads the last milestone. The Build page has the same measures "
-            "in one table."
-        )
-        + "<h4>Summary</h4>"
-        + f"<div class='wide'><table><thead><tr>{head}</tr></thead>"
-        + f"<tbody>{''.join(rows)}</tbody></table></div>"
-        + "".join(sections)
-    )
-
-
-def lines_by_module(files: list[SourceFile], modules: Iterable[str]) -> str:
-    """Return a bar for the lines of each file of src/, grouped by the modules of the design.
-
-    The largest module comes first. A file that no module of the table holds is in the last group.
-    """
-    if not files:
-        return quiet("src/ holds no Python yet.")
-    groups: dict[str, list[SourceFile]] = {}
-    for file in files:
-        groups.setdefault(owner(dotted(file.path), modules) or OUTSIDE, []).append(file)
-    order = sorted(
-        (name for name in groups if name != OUTSIDE),
-        key=lambda name: (-sum(file.lines for file in groups[name]), name),
-    ) + [OUTSIDE] * (OUTSIDE in groups)
-    most = max(file.lines for file in files) or 1
-    rows = []
-    for name in order:
-        members = sorted(groups[name], key=lambda file: (-file.lines, file.path))
-        total = sum(file.lines for file in members)
-        why = ": the module table of docs/design.md names no module for it" * (name == OUTSIDE)
-        rows.append(
-            f"<div class='group'><strong>{escape(name)}</strong><span class='quiet'>"
-            f"{counted(len(members), 'file')}, {counted(total, 'line')}{why}</span></div>"
-        )
-        rows += [
-            f"<span class='bar-name' title='{escape(file.path)}'>"
-            f"{escape(file.path.removeprefix('src/'))}</span><span class='bar-track'>"
-            f"<span class='bar-fill' style='width:calc((100% - 56px) * {file.lines / most:.3f})' "
-            f"title='{escape(file.path)}: {counted(file.lines, 'line')}'></span>"
-            f"<span class='bar-value'>{file.lines}</span></span>"
-            for file in members
-        ]
-    return (
-        quiet(
-            "One bar for each Python file of src/, grouped by the modules of the table Module "
-            "boundaries of docs/design.md, the largest module first."
-        )
-        + f"<div class='bars' role='img' aria-label='Lines of each Python file of src/, by "
-        f"module'>{''.join(rows)}</div>"
-    )
-
-
-def project_view(
-    requirements: list[Requirement],
-    files: list[SourceFile],
-    design: Design,
-    times: list[MilestoneTime],
-) -> str:
-    """Return the whole project, at any stage: the principles, the trace and the code."""
-    rows = [
-        [
-            named(item.spec_id),
-            "; ".join(item.design) or "-",
-            ", ".join(item.modules) or "-",
-            ", ".join(item.tests) or "-",
-            item.state,
-            ", ".join(named(m) for m in item.milestones) or "-",
-        ]
-        for item in requirements
-    ]
-    modules = boundary_table()
-    edges = [
-        [a, b, "yes" if ok else "no: the table does not permit it"]
-        for a, b, ok in import_edges(files, modules)
-    ]
-    classes = [[name, file.path, doc or "-"] for file in files for name, doc in file.classes]
-    header = ["Requirement", "Design", "Code", "Tests", "State", "Milestone"]
-    data = (
-        quiet("From the Data model section of docs/design.md.") + markdown(design.data_model)
-        if design.data_model
-        else quiet("The design has no data model yet.")
-    )
-    parts: list[Part] = [
-        ("principles", "Principles", principles_part(times)),
-        ("trace", "Trace", table(header, rows, "The spec has no requirement yet.")),
-        ("data", "Data model", data),
-        ("lines", "Lines by module", lines_by_module(files, modules)),
-        (
-            "imports",
-            "Imports between the modules",
-            table(
-                ["From", "To", "Permitted"], edges, "No import between the modules of the table."
-            ),
-        ),
-        (
-            "classes",
-            "Classes",
-            table(["Class", "File", "Responsibility"], classes, "No class yet."),
-        ),
-    ]
-    return parted("project", "Project", quiet("The whole project, at any stage."), parts)
 
 
 # --- the panel and the page ----------------------------------------------------------------------
@@ -1994,8 +906,6 @@ def panel(version: Version, stages: list[Stage], current: str, releases: int) ->
         "<p id='refresh-note' class='note' hidden></p>"
         f"<div class='group'><span class='label'>{escape(title)}</span>"
         f"<div class='stages'>{stage_buttons(stages, current)}</div></div><div class='links'>"
-        "<button type='button' class='link' data-go='project'><span>Project: trace and code "
-        f"map</span>{icon(GO)}</button>"
         "<button type='button' class='link' data-go='older'><span>Older versions</span>"
         f"<span class='count'>{releases}</span>{icon(GO)}</button></div>"
         f"<div class='links'><span class='label'>Files</span>{files}</div></aside>"
@@ -2024,14 +934,10 @@ def app() -> str:
     spec, design, releases, names = read_spec(), read_design(), release_rows(), screens()
     current = stage_of(facts_of(spec, design, releases))
     stages = stages_of(spec.version)
-    files = source_files()
-    states = requirement_states()
-    times = milestone_times()
     views = [
-        stage_views(spec, design, names, times),
+        stage_views(spec, design, names),
         spec_review_view(spec, names),
         design_review_view(design, spec.version, names),
-        project_view(trace(states, files), files, design, times),
         older_view(releases, stages),
     ]
     return (
@@ -2144,10 +1050,6 @@ th { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: 
   border-bottom: 1px solid #ececf0; white-space: nowrap; }
 td { padding: 10px 14px; border-bottom: 1px solid #f1f1f4; vertical-align: top; }
 tbody tr:last-child td { border-bottom: none; }
-.measures td.off, td.off { color: #b91c1c; font-weight: 600; background: #fef2f2; }
-.spark polyline { fill: none; stroke: #94a3b8; stroke-width: 2; }
-.spark .point { fill: #64748b; stroke: #fff; stroke-width: 1.5; }
-.spark .point.off { fill: #dc2626; }
 .screens { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 12px; }
 figure { margin: 0; }
@@ -2155,27 +1057,6 @@ iframe { width: 100%; aspect-ratio: 16 / 10; border: 1px solid #ececf0; border-r
 figcaption { margin-top: 8px; font-size: 13px; }
 .strip { display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; }
 .strip span { padding: 4px 12px; background: #f4f4f6; color: #374151; border-radius: 999px; }
-.status { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px;
-  border-radius: 999px; font-size: 12.5px; font-weight: 500; white-space: nowrap;
-  background: #f4f4f6; color: #4b5563; }
-.status.on { background: #dcfce7; color: #166534; }
-.status.off { background: #fef2f2; color: #b91c1c; }
-.to { padding: 0; background: none; border: none; color: #4f46e5; font-weight: 600; }
-.to:hover { text-decoration: underline; }
-.principle { margin-top: 28px; scroll-margin-top: 16px; }
-.principle .heading { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.principle h4 { margin: 0; }
-.principle .quiet { margin: 4px 0 8px; }
-.bars { margin: 8px 0 16px; padding: 16px 20px 20px; display: grid;
-  grid-template-columns: minmax(120px, max-content) minmax(0, 1fr); column-gap: 12px;
-  row-gap: 4px; align-items: center; border: 1px solid #ececf0; border-radius: 12px; }
-.bars .group { grid-column: 1 / -1; flex-direction: row; align-items: baseline; gap: 8px;
-  margin-top: 10px; padding-bottom: 4px; border-bottom: 1px solid #ececf0; font-size: 13px; }
-.bars .group .quiet { margin: 0; font-size: 12px; }
-.bar-name { font: 12.5px ui-monospace, Consolas, monospace; color: #374151; white-space: nowrap; }
-.bar-track { display: flex; align-items: center; gap: 8px; height: 26px; }
-.bar-fill { height: 14px; min-width: 2px; background: #4f46e5; border-radius: 0 4px 4px 0; }
-.bar-value { font-size: 12px; color: #374151; font-variant-numeric: tabular-nums; }
 .md-source { white-space: pre-wrap; font: 13px/1.4 ui-monospace, Consolas, monospace; }
 """
 
@@ -2282,10 +1163,6 @@ document.addEventListener('click', event => {
   const target = event.target.closest('button');
   if (!target) return;
   if (target.id === 'refresh') refresh();
-  else if (target.dataset.scroll) {
-    const section = document.getElementById(target.dataset.scroll);
-    if (section) section.scrollIntoView({ behavior: 'smooth' });
-  }
   else if (target.dataset.go) pick(target.dataset.go);
   else if (target.dataset.part) {
     pickPart(target.dataset.part);
