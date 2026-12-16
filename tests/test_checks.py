@@ -296,6 +296,26 @@ def test_chk_007_edited_repairs_one_file_and_prints_the_rest(tmp_path: Path) -> 
     assert project.received("lint") == {edited.resolve()}
 
 
+def test_chk_007_hook_reads_the_edited_file_and_blocks_with_the_rest(tmp_path: Path) -> None:
+    # EX-016 through the PostToolUse hook: settings.json runs `--edited` with no FILE, and the
+    # hook JSON on stdin names the file. The answer is JSON, so the exit code stays 0.
+    project = edit_project(tmp_path)
+    edited = project.write("src/a.txt", "AUTOFIX\nMANUAL\n")
+    other = project.write("src/b.txt", "AUTOFIX\n")
+    project.commit("Start")
+    command = [sys.executable, str(project.root / "scripts" / "check.py"), "--edited"]
+    done = run(command, project.root, project.env, stdin=edited_input(edited))
+    assert done.returncode == 0, output(done)
+    assert edited.read_text(encoding="utf-8") == "fixed\nMANUAL\n"
+    assert other.read_text(encoding="utf-8") == "AUTOFIX\n"
+    assert project.received("fix") == {edited.resolve()}
+    assert project.received("lint") == {edited.resolve()}
+    answer = json.loads(done.stdout)
+    assert answer["decision"] == "block"
+    assert "a.txt:2: MANUAL fault" in answer["reason"]
+    assert "AUTOFIX" not in answer["reason"]
+
+
 def test_chk_007_file_name_with_a_space_reaches_the_tool(tmp_path: Path) -> None:
     project = edit_project(tmp_path)
     edited = project.write("src/my file.txt", "AUTOFIX\n")
