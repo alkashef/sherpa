@@ -77,8 +77,8 @@ TESTS_DIR = "tests"
 PYTHON_TESTS = "test_*.py"
 WEB_TESTS = ("*.test.js", "*.test.mjs", "*.test.ts")
 
-# The IDs of docs/spec.md and docs/design.md that are not requirements: scenarios, acceptance
-# examples and design decisions. Every other ID that starts a table row of the spec is one.
+# The IDs of docs/spec.md and docs/design.md that are not requirements: acceptance examples and
+# design decisions. Every other ID that starts a table row of the spec is one.
 EXAMPLE_PREFIX = "EX"
 DECISION_PREFIX = "DEC"
 OTHER_PREFIXES = (EXAMPLE_PREFIX, DECISION_PREFIX)
