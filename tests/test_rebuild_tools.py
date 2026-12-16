@@ -1,6 +1,7 @@
 """The tools of the rebuild in scripts/: the check of the plan, and the parts of the runner copy."""
 
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -41,6 +42,7 @@ def load(name: str) -> ModuleType:
     return module
 
 
+check = load("check.py")
 coverage = load("spec_coverage.py")
 runner = load("milestones-runner.py")
 
@@ -214,3 +216,22 @@ def test_a_test_that_a_repair_calls_wrong_goes_to_a_test_session(
     assert started == [kind, "test-fault", *after]
     assert verdict == (DONE if changed else BLOCKED)
     assert bool(running.blocking) is not changed
+
+
+def test_check_prints_a_failure_that_the_console_cannot_encode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tool output with a character outside the code page of the console does not stop check.py.
+
+    A Windows console can use cp1252, which has no Arabic-Indic digit.
+    """
+    console = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", console)
+
+    passed = check.report("ruff check", 1, "tests/a.py: `\N{ARABIC-INDIC DIGIT ONE}`")
+
+    console.flush()
+    printed = console.buffer.getvalue().decode("cp1252")
+    assert passed is False
+    assert "failed   ruff check" in printed
+    assert "tests/a.py: `\\u0661`" in printed

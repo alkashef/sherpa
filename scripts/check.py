@@ -108,11 +108,20 @@ def mark_start() -> None:
         (ROOT / STARTED).write_text("", encoding="utf-8")
 
 
+def printable(text: str) -> str:
+    """Return the text with an escape for each character that the console cannot encode.
+
+    A Windows console can use a code page such as cp1252, and a tool output can hold any character.
+    """
+    encoding = sys.stdout.encoding or "utf-8"
+    return text.encode(encoding, errors="backslashreplace").decode(encoding)
+
+
 def report(name: str, code: int, output: str) -> bool:
     """Print the line of a check, and its output when it failed. Return True when it passed."""
     print(f"{'passed' if code == 0 else 'failed':<9}{name}")
     if code:
-        print(output)
+        print(printable(output))
     return code == 0
 
 
