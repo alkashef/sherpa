@@ -280,6 +280,9 @@ BLOCK_HEADING: Final = re.compile(rf"^###\s+M(\d+)\b(?:\s+[{DASHES}]\s*(.*?))?\s
 NUMBER: Final = re.compile(r"\bM(\d+)\b")
 ENTRY: Final = re.compile(r"^- \*\*(.+?):\*\*(.*)$")
 STEP: Final = re.compile(r"^\s+[-*]\s+(.*)$")
+# A line with no indent that starts a list item, a heading, a quote or a code block: in Markdown,
+# it does not continue the text above it.
+INTERRUPT: Final = re.compile(r"^(?:[-*+](?:\s|$)|\d{1,9}[.)](?:\s|$)|#{1,6}(?:\s|$)|>|```|~~~)")
 ANY_ID: Final = re.compile(r"\b[A-Z][A-Z0-9]*-\d{3,}\b")
 COUNTER: Final = re.compile(r"^(\*\*Next milestone number: M)(\d+)(\*\*\s*)$")
 NOT_REQUIREMENTS: Final = ("EX", "DEC")  # the prefixes of an example and of a decision
@@ -366,17 +369,33 @@ def add_text(texts: list[str], line: str) -> list[str] | None:
     return texts
 
 
+def continues(line: str, previous: str) -> bool:
+    """Tell if a line with no indent continues the entry text on the line above it.
+
+    As in Markdown, the line continues the text when it is not blank, the line above it is not
+    blank, and it does not start a list item, a heading, a quote or a code block.
+    """
+    return bool(line.strip() and previous.strip()) and not INTERRUPT.match(line)
+
+
 def entries(lines: list[str]) -> dict[str, list[str]]:
-    """Return the texts of each `- **<label>:**` entry: its own text, then each nested item."""
+    """Return the texts of each `- **<label>:**` entry: its own text, then each nested item.
+
+    A line with no indent right below the text of an entry continues it (`continues`).
+    """
     found: dict[str, list[str]] = {}
     texts: list[str] | None = None
+    previous = ""
     for line in lines:
         entry = ENTRY.match(line)
         if entry:
             texts = found.setdefault(entry[1].strip(), [])
             texts.extend([entry[2].strip()] if entry[2].strip() else [])
+        elif texts is not None and not line[:1].isspace() and continues(line, previous):
+            texts[-1:] = [" ".join([*texts[-1:], line.strip()])]
         elif texts is not None:
             texts = add_text(texts, line)
+        previous = line
     return found
 
 
@@ -575,11 +594,14 @@ def with_stays(lines: list[str], reason: str) -> list[str]:
     """Return the lines of a block with one Stays entry, the reason, after its last line of text."""
     kept: list[str] = []
     inside = False
+    previous = ""
     for line in lines:
         entry = ENTRY.match(line)
-        inside = entry[1].strip() == "Stays" if entry else inside and line[:1].isspace()
+        part = line[:1].isspace() or continues(line, previous)
+        inside = entry[1].strip() == "Stays" if entry else inside and part
         if not inside:
             kept.append(line)
+        previous = line
     end = len(kept)
     while end and not kept[end - 1].strip():
         end -= 1

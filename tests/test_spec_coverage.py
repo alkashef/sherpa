@@ -216,6 +216,30 @@ def test_plan_003_consistency_refuses_an_unknown_dependency(tmp_path: Path) -> N
     assert naming(lines, "PAY-009"), lines
 
 
+@pytest.mark.parametrize(
+    ("entry", "line"),
+    [
+        ("Refs", "- **Refs:** PAY-001, PAY-002, EX-001, DEC-004"),
+        ("Depends on", "- **Depends on:** PAY-001"),
+    ],
+)
+def test_plan_003_consistency_refuses_an_unknown_id_on_an_unindented_continuation_line(
+    tmp_path: Path, entry: str, line: str
+) -> None:
+    """Review of M8 (EX-024): an unknown ID on a continuation line of an entry is a problem.
+
+    A line with no indent below an entry, with no blank line between, continues the entry. The
+    ID on it is checked as on the first line of the entry.
+    """
+    plan = PLAN.replace(line, f"{line},\nPAY-009, EX-001", 1)
+    assert f"{line},\nPAY-009, EX-001\n- **" in plan, plan
+    code, lines = consistency(project(tmp_path, plan=plan, design=DESIGN))
+    assert code == 1, (entry, lines)
+    assert CONSISTENT not in lines, (entry, lines)
+    assert naming(lines, "PAY-009"), (entry, lines)
+    assert [found for found in lines if "PAY-009" not in found] == [], (entry, lines)
+
+
 @pytest.mark.parametrize("heading", ["### M1: Pay", "### M1 - Pay", "### M1 Pay", "### M1—Pay"])
 def test_plan_003_consistency_refuses_a_milestone_heading_it_cannot_read(
     tmp_path: Path, heading: str

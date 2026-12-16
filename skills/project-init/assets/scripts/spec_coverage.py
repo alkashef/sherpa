@@ -15,10 +15,9 @@ The script has two modes. It only reads files.
   - A heading of level 3 below the heading Milestones of the plan is not `### M<n> - <title>`
     (a hyphen, an en dash or an em dash), so its block is not read. Or a row of the table
     "Milestones at a glance" has no block (DEC-033).
-  - The Refs entry of a milestone block names a requirement ID, an acceptance example or a design
-    decision that is not a row of the spec or of the design.
-  - The Depends on entry of a milestone block names an ID that is not a requirement row of the
-    spec.
+  - The Refs or the Depends on entry of a milestone block names a requirement ID, an acceptance
+    example or a design decision that is not a row of the spec or of the design (DEC-034). A
+    line with no indent right below the text of an entry is a part of the entry.
   - The first cell of a row of the design's table "Test levels" names a requirement ID that is
     not a row of the spec.
   - The Refs entry of a milestone block names a design decision whose Status is `Proposed`. The
@@ -26,7 +25,7 @@ The script has two modes. It only reads files.
     approved design. Only the user confirms a decision.
   - The table "Tools" of the design has a row, and a check of the design of Sherpa (section 3.1)
     is in no row. A table with no row is no problem: a new project has no tool before its plan
-    step (DEC-029).
+    step (DEC-034).
   - A requirement ID of the spec has no test level. The design's table "Test levels" gives the
     level. The first cell of a row names the requirement IDs, and the second cell names `unit`,
     `e2e`, `ui` or `live`. A withdrawn requirement needs no level.
@@ -87,7 +86,7 @@ TEST_LEVELS = "Test levels"
 TEST_LEVEL = re.compile(r"\b(?:unit|e2e|ui|live)\b", re.IGNORECASE)
 
 # The design's table "Tools" names each of these checks in its column Check, when it has a row (the
-# design of Sherpa, section 3.1, and DEC-029).
+# design of Sherpa, section 3.1, and DEC-034).
 TOOLS = "Tools"
 CHECK_COLUMN = "Check"
 CHECK_NAMES = (
@@ -247,11 +246,6 @@ def entry_text(block: Block, label: str) -> str:
     return " ".join(block[1].get(label, []))
 
 
-def refs_ids(block: Block) -> list[str]:
-    """Return the requirement IDs in the Refs entry of a milestone block."""
-    return requirement_ids(entry_text(block, "Refs"))
-
-
 def missing_files(root: Path) -> list[str]:
     """Return a problem for each of the spec, the design and the plan that root does not hold."""
     paths = (SPEC_PATH, DESIGN_PATH, PLAN_PATH)
@@ -284,23 +278,21 @@ def entry_texts(blocks: list[Block], label: str) -> str:
 def plan_problems(blocks: list[Block], spec_rows: list[str], design_rows: list[str]) -> list[str]:
     """Return a problem for each ID in a fixed place of the plan that is not the ID of a row.
 
-    The Refs entry of a block names requirement IDs, acceptance examples and design decisions. Its
-    Depends on entry names requirement IDs only (PLAN-003).
+    The Refs and the Depends on entries of a block name requirement IDs, acceptance examples and
+    design decisions. Each is checked by its kind (PLAN-003, DEC-034).
 
     Args:
         blocks: The entries of each milestone block of the plan.
         spec_rows: The ID of each table row of the spec.
         design_rows: The ID of each table row of the design.
     """
-    requirements = unique([spec_id for block in blocks for spec_id in refs_ids(block)])
-    examples = ids_with_prefix(entry_texts(blocks, "Refs"), EXAMPLE_PREFIX)
-    decisions = ids_with_prefix(entry_texts(blocks, "Refs"), DECISION_PREFIX)
-    dependencies = named_ids(entry_texts(blocks, "Depends on"))
+    text = f"{entry_texts(blocks, 'Refs')} {entry_texts(blocks, 'Depends on')}"
     requirement_rows = [row for row in spec_rows if is_requirement(row)]
-    problems = unknown_names(PLAN_PATH, requirements, spec_rows, REQUIREMENT_ROW)
+    examples = ids_with_prefix(text, EXAMPLE_PREFIX)
+    decisions = ids_with_prefix(text, DECISION_PREFIX)
+    problems = unknown_names(PLAN_PATH, requirement_ids(text), requirement_rows, REQUIREMENT_ROW)
     problems += unknown_names(PLAN_PATH, examples, spec_rows, EXAMPLE_ROW)
-    problems += unknown_names(PLAN_PATH, decisions, design_rows, DECISION_ROW)
-    return problems + unknown_names(PLAN_PATH, dependencies, requirement_rows, REQUIREMENT_ROW)
+    return problems + unknown_names(PLAN_PATH, decisions, design_rows, DECISION_ROW)
 
 
 def proposed_decisions(design_lines: list[str]) -> list[str]:
@@ -337,7 +329,7 @@ def level_rows(design_lines: list[str]) -> list[list[str]]:
 
 
 def tools_problems(design_lines: list[str]) -> list[str]:
-    """Return a problem for each check that a Tools table with a row names in no row (DEC-029).
+    """Return a problem for each check that a Tools table with a row names in no row (DEC-034).
 
     A table with a row that lacks a column of `documents.tools` is one problem: `tools` refuses it
     (DEC-019, DEC-032).

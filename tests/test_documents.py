@@ -783,6 +783,45 @@ def test_dec_030_milestones_reads_the_row_and_skips_a_decision_of_the_refs(
     assert milestones(tmp_path) == [replace(PAY, model="opus", effort="high")]
 
 
+def wrap_entries(text: str, name: str) -> str:
+    """Break each `- **<name>:**` line with two or more IDs after its first comma.
+
+    The rest goes to the next line with no indent, as a writer who wraps a long line does.
+    """
+    start = f"- **{name}:** "
+    lines = []
+    for line in text.split("\n"):
+        if line.startswith(start) and ", " in line:
+            head, rest = line.split(", ", 1)
+            lines.extend([head + ",", rest])
+        else:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def test_plan_003_milestones_reads_an_unindented_continuation_line(tmp_path: Path) -> None:
+    """Review of M8 (EX-024): a line with no indent continues the entry above it.
+
+    It is not blank, it is not a new `- **X:**` entry, and the line before it is not blank. The
+    IDs on it belong to the Refs or the Depends on. After a blank line, a line with no indent
+    ends the entry.
+    """
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    for milestone in (PAY, REFUND, FIX):
+        add_milestone(tmp_path, milestone)
+    path = tmp_path / "docs" / "plan.md"
+    text = wrap_entries(wrap_entries(plan_text(tmp_path), "Refs"), "Depends on")
+    # The case of the finding: an ID of the requirements, and one of the dependencies, wrapped.
+    assert "- **Refs:** PAY-001,\nPAY-002" in text, text
+    assert "- **Depends on:** PAY-001,\nTAX-001" in text, text
+    # A paragraph after a blank line, at the end of the block of M1, is not a part of an entry.
+    text = text.replace("\n### M2 ", "\n\nA note on TAX-009 and EX-009.\n\n### M2 ", 1)
+    assert "A note on TAX-009" in text, text
+    path.write_text(text, encoding="utf-8")
+
+    assert milestones(tmp_path) == [PAY, REFUND, FIX]
+
+
 def test_dec_030_remove_and_keep_refuse_a_number_with_no_block(tmp_path: Path) -> None:
     write_document(tmp_path, "plan", EMPTY_PLAN)
     add_milestone(tmp_path, PAY)
