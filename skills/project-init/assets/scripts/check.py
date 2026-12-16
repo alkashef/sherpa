@@ -30,8 +30,7 @@ of Sherpa). The modes:
 The Files cell of a row holds glob patterns below the root (`src/*.py`, `src/**/*.py`), and
 `{files}` in a command gets each selected file as one argument (DEC-020). When the command line is
 too long for Windows, the command runs more times, each time on a part of the files (DEC-023).
-`{folder}` gets the folder
-of the installed package (`SHERPA_PACKAGE`), or the root of the project.
+`{folder}` gets the folder of the installed package (`SHERPA_PACKAGE`), or the root of the project.
 
 The runner's lock: while the milestone runner works, it writes its process ID to
 `.claude/logs/runner.lock`. Before each edit, a hook runs --before-edit, which refuses the edit with
