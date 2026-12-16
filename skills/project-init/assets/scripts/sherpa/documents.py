@@ -437,12 +437,16 @@ def entry_lines(label: str, texts: Sequence[str]) -> list[str]:
     return [f"- **{label}:**", *(f"  - {text}" for text in texts)]
 
 
+def _module_text(module: str) -> str:
+    """Return the module as the block writes it: in backticks, or as it is if it has a backtick."""
+    return f"`{module}`" if module and "`" not in module else module
+
+
 def block_text(milestone: Milestone) -> list[str]:
     """Return the lines of the block of a milestone (section 3.3 of the design of Sherpa)."""
     refs = ", ".join((*milestone.requirements, *milestone.examples)) or "none"
-    module = f"`{milestone.module}`" if milestone.module and "`" not in milestone.module else ""
     lines = [f"### M{milestone.id} — {milestone.title}".rstrip(), "", f"- **Refs:** {refs}"]
-    lines.append(f"- **Module:** {module or milestone.module}".rstrip())
+    lines.append(f"- **Module:** {_module_text(milestone.module)}".rstrip())
     lines.append(f"- **Depends on:** {', '.join(milestone.depends_on) or 'none'}")
     lines += entry_lines("Build", milestone.build)
     lines += entry_lines("Human test", milestone.human_test)
@@ -468,16 +472,19 @@ def row_text(milestone: Milestone) -> str:
 
 
 def check_texts(milestone: Milestone) -> None:
-    """Refuse a milestone with a line end in one of its texts, as no entry could hold it.
+    """Refuse a milestone that its block cannot hold, as it would read back as another milestone.
 
     Raises:
-        ValueError: If a text has a line end.
+        ValueError: If a text has a line end, or if the module reads back as another module, as
+            `` `src/x.py` `` reads back as `src/x.py` (DEC-033).
     """
     texts = (milestone.title, milestone.model, milestone.effort, milestone.module, milestone.stays)
     lists = (milestone.requirements, milestone.examples, milestone.depends_on)
     every = [*texts, *(text for part in lists for text in part)]
     if any(LINE_END.search(text) for text in [*every, *milestone.build, *milestone.human_test]):
         raise ValueError("A text of a milestone cannot have a line end.")
+    if plain(_module_text(milestone.module)) != milestone.module:
+        raise ValueError(f"The module {milestone.module!r} would read back as another module.")
 
 
 def table_end(lines: list[str]) -> int:

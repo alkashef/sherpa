@@ -216,6 +216,48 @@ def test_plan_003_consistency_refuses_an_unknown_dependency(tmp_path: Path) -> N
     assert naming(lines, "PAY-009"), lines
 
 
+@pytest.mark.parametrize("heading", ["### M1: Pay", "### M1 - Pay", "### M1 Pay", "### M1—Pay"])
+def test_plan_003_consistency_refuses_a_milestone_heading_it_cannot_read(
+    tmp_path: Path, heading: str
+) -> None:
+    """Review of M8: a block is `### M<n> — <title>` (section 3.3).
+
+    A block with another heading is not dropped with no message: its dependencies would go
+    unchecked, and a dependency on PAY-009, which the spec does not have, would pass (EX-024).
+    The script either reads the block and names PAY-009, or names the heading of M1 that it
+    cannot read. Both refuse the documents.
+    """
+    plan = PLAN.replace("### M1 — Pay", heading, 1)
+    plan = plan.replace("- **Depends on:** none", "- **Depends on:** PAY-009", 1)
+    assert heading in plan
+    assert "- **Depends on:** PAY-009" in plan
+    code, lines = consistency(project(tmp_path, plan=plan, design=DESIGN))
+    assert code == 1, lines
+    assert CONSISTENT not in lines, lines
+    assert naming(lines, "PAY-009") or naming(lines, "M1"), lines
+
+
+def test_plan_003_consistency_refuses_the_heading_of_the_finding(tmp_path: Path) -> None:
+    """`### M1: Pay` is not the heading of section 3.3, and the script reports it by its number."""
+    plan = PLAN.replace("### M1 — Pay", "### M1: Pay", 1)
+    code, lines = consistency(project(tmp_path, plan=plan, design=DESIGN))
+    assert code == 1, lines
+    assert CONSISTENT not in lines, lines
+    assert naming(lines, "M1"), lines
+
+
+def test_plan_003_consistency_refuses_a_row_of_the_table_with_no_block(tmp_path: Path) -> None:
+    """Review of M8: each row of Milestones at a glance has its block below Milestones."""
+    row = "| **M2** Speed | The answer is fast | sonnet | medium | yes | open |"
+    plan = PLAN.replace(row, row + "\n| **M3** Tax | Tax a payment | sonnet | low | no | open |")
+    assert "**M3** Tax" in plan
+    code, lines = consistency(project(tmp_path, plan=plan, design=DESIGN))
+    assert code == 1, lines
+    assert CONSISTENT not in lines, lines
+    assert naming(lines, "M3"), lines
+    assert [line for line in lines if "M3" not in line] == [], lines
+
+
 def test_plan_003_consistency_refuses_a_tools_table_with_a_missing_check(tmp_path: Path) -> None:
     """A Tools table with a row names each check of section 3.1. One with no row is no problem."""
     root = project(tmp_path, design=DESIGN)

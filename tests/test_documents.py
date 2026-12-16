@@ -514,6 +514,30 @@ def test_plan_001_milestone_round_trip(tmp_path: Path) -> None:
     assert milestones(new_project) == [PAY, REFUND]
 
 
+@pytest.mark.parametrize("module", ["`src/x.py`", "src/`x`.py", "``src/x.py``"])
+def test_plan_001_module_with_backticks_reads_back_equal_or_is_refused(
+    tmp_path: Path, module: str
+) -> None:
+    """EX-022, review of M8: the block writes the module in backticks, and reading removes them.
+
+    A module that has backticks itself would read back as another module. `add_milestone` either
+    keeps the round trip (the milestone reads back equal) or refuses it with `ValueError` and
+    leaves the plan as it was. It never writes a milestone that reads back different.
+    """
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    add_milestone(tmp_path, PAY)
+    before = plan_text(tmp_path)
+    milestone = replace(REFUND, module=module)
+
+    try:
+        add_milestone(tmp_path, milestone)
+    except ValueError:
+        assert plan_text(tmp_path) == before
+        assert milestones(tmp_path) == [PAY]
+    else:
+        assert milestones(tmp_path) == [PAY, milestone]
+
+
 def test_plan_001_removed_milestone_leaves_the_others(tmp_path: Path) -> None:
     """The block and the row of one milestone leave, and each other milestone stays the same.
 

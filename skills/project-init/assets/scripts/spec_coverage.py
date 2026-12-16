@@ -12,6 +12,9 @@ The script has two modes. It only reads files.
   prints each problem on its own line, and exits with 1 when it finds one. It checks an ID only in
   the places below, so a text such as "SHA-256" in the design is not an ID. The problems:
   - One of the three files is missing. The other checks then do not run.
+  - A heading of level 3 below the heading Milestones of the plan is not `### M<n> - <title>`
+    (a hyphen, an en dash or an em dash), so its block is not read. Or a row of the table
+    "Milestones at a glance" has no block (DEC-033).
   - The Refs entry of a milestone block names a requirement ID, an acceptance example or a design
     decision that is not a row of the spec or of the design.
   - The Depends on entry of a milestone block names an ID that is not a requirement row of the
@@ -209,6 +212,33 @@ def milestone_blocks(root: Path) -> list[Block]:
     return [
         (block.number, documents.entries(lines[block.start + 1 : block.end]))
         for block in documents.blocks_of(lines)
+    ]
+
+
+def _form_problems(lines: list[str]) -> list[str]:
+    """Return a problem for each heading or row of the plan whose block is not read (DEC-033).
+
+    A heading of level 3 below Milestones that is not the heading of a block is a problem, and a
+    row of Milestones at a glance with no block is a problem. Only a heading
+    `### M<n> - <title>` (a hyphen, an en dash or an em dash) starts a block. A block with another
+    heading is not read, and its IDs would go unchecked.
+
+    Args:
+        lines: The lines of the plan.
+    """
+    headings = set(documents.heading_lines(lines))
+    problems = [
+        f"{PLAN_PATH.as_posix()} has the heading '{lines[index].strip()}' below Milestones, which "
+        "is not the heading of a milestone block: '### M<n> - <title>'."
+        for index in documents.section(lines, documents.BLOCKS_TITLE)
+        if index in headings and not documents.BLOCK_HEADING.match(lines[index])
+    ]
+    numbers = {block.number for block in documents.blocks_of(lines)}
+    return problems + [
+        f"{PLAN_PATH.as_posix()} has the row of M{number} in {documents.GLANCE}, but no block "
+        f"'### M{number} - <title>' below Milestones."
+        for number in sorted(documents.glance_rows(lines))
+        if number not in numbers
     ]
 
 
@@ -480,6 +510,7 @@ def consistency_problems(root: Path) -> list[str]:
     design_rows = [cells[0] for cells in id_rows(design_lines)]
     levels = level_rows(design_lines)
     problems = design_problems(levels, spec_rows)
+    problems += _form_problems(documents.read_plan(root).lines)
     problems += plan_problems(blocks, spec_rows, design_rows)
     problems += proposed_problems(blocks, proposed_decisions(design_lines))
     problems += undefined_problems(spec_lines, spec_rows)
