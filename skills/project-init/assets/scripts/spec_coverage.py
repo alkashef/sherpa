@@ -319,11 +319,21 @@ def level_rows(design_lines: list[str]) -> list[list[str]]:
 
 
 def tools_problems(design_lines: list[str]) -> list[str]:
-    """Return a problem for each check that a Tools table with a row names in no row (DEC-029)."""
+    """Return a problem for each check that a Tools table with a row names in no row (DEC-029).
+
+    A table with a row that lacks a column of `documents.tools` is one problem: `tools` refuses it
+    (DEC-019, DEC-032).
+    """
     found = documents.find(design_lines, TOOLS)
     if not found.rows:
         return []
-    column = found.header.index(CHECK_COLUMN) if CHECK_COLUMN in found.header else 0
+    missing = [column for column in documents.TOOLS_COLUMNS if column not in found.header]
+    if missing:
+        return [
+            f"The table Tools of {DESIGN_PATH.as_posix()} has no column {', '.join(missing)}: "
+            f"its columns are {', '.join(documents.TOOLS_COLUMNS)}."
+        ]
+    column = found.header.index(CHECK_COLUMN)
     named = {name for _, row in found.rows for name in documents.names_in(row[column])}
     return [
         f"The table Tools of {DESIGN_PATH.as_posix()} has no row for the check {name}: add one "

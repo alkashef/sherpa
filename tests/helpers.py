@@ -21,10 +21,6 @@ NOT_YET = {
     "docs/workflow.html",
     ".claude/skills/write-tests/",
     ".claude/skills/code-review-sherpa/",
-    # M8 builds these two: until then, its own test checks them
-    # (test_assets.py, test_nfr_001_design_and_plan_skills_name_no_language).
-    ".claude/skills/write-design/",
-    ".claude/skills/write-plan/",
 }
 SAMPLE_TOOL = Path(__file__).resolve().with_name("sample_tool.py")
 TOOLS_HEADER = "| Check | Command | Files | Report |\n| --- | --- | --- | --- |\n"

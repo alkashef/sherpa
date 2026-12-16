@@ -552,6 +552,229 @@ def test_plan_001_kept_milestone_has_its_reason_and_its_status(tmp_path: Path) -
     assert [status for *_, status in glance(tmp_path)] == ["open", "stays", "open"]
 
 
+# --- the parts of `add_milestone` and its neighbors that DEC-030 decides --------------------------
+
+COUNTER = "**Next milestone number: M{}**"
+
+
+def plan_text(root: Path) -> str:
+    """Give the text of docs/plan.md below root."""
+    return (root / "docs" / "plan.md").read_text(encoding="utf-8")
+
+
+def block_lines(root: Path, number: int) -> list[str]:
+    """Give the lines of the block of milestone number, from its heading to the next heading."""
+    lines = plan_text(root).splitlines()
+    starts = [i for i, line in enumerate(lines) if line.startswith(f"### M{number} ")]
+    assert len(starts) == 1, (number, lines)
+    end = next(
+        (i for i in range(starts[0] + 1, len(lines)) if lines[i].startswith("#")), len(lines)
+    )
+    return lines[starts[0] : end]
+
+
+def entry(lines: list[str], name: str) -> list[str]:
+    """Give the lines of the block that start with the entry `- **<name>:**`."""
+    return [line for line in lines if line.startswith(f"- **{name}:**")]
+
+
+def test_dec_030_row_has_the_title_and_the_status(tmp_path: Path) -> None:
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    reason = "The gate failed two times."
+    add_milestone(tmp_path, PAY)
+    add_milestone(tmp_path, replace(REFUND, stays=reason))
+
+    rows = table(tmp_path, "plan", "Milestones at a glance")
+    assert [(row["Milestone"], row["Description"]) for row in rows] == [
+        ("**M1** Pay", "Pay"),
+        ("**M2** Refund a payment", "Refund a payment"),
+    ]
+    assert glance(tmp_path) == [
+        ("sonnet", "medium", "no", "open"),
+        ("opus", "high", "yes", "stays"),
+    ]
+    assert milestones(tmp_path) == [PAY, replace(REFUND, stays=reason)]
+
+
+def names_in_order(line: str, names: tuple[str, ...]) -> bool:
+    """Tell if each name is in the line, in this order."""
+    positions = [line.find(name) for name in names]
+    return -1 not in positions and positions == sorted(positions)
+
+
+def test_dec_030_refs_have_the_requirements_then_the_examples(tmp_path: Path) -> None:
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    add_milestone(tmp_path, PAY)
+    add_milestone(tmp_path, replace(TAX, id=2, requirements=(), examples=()))
+
+    refs = entry(block_lines(tmp_path, 1), "Refs")
+    assert len(refs) == 1, refs
+    assert names_in_order(refs[0], ("PAY-001", "PAY-002", "EX-001", "EX-002")), refs
+    # With no ID: `none`.
+    assert entry(block_lines(tmp_path, 2), "Refs") == ["- **Refs:** none"]
+
+
+def test_dec_030_block_has_the_entries_of_section_3_3(tmp_path: Path) -> None:
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    for milestone in (PAY, REFUND, FIX):
+        add_milestone(tmp_path, milestone)
+
+    pay = block_lines(tmp_path, 1)
+    # The module in backticks, and `none` with no dependency.
+    assert entry(pay, "Module") == ["- **Module:** `src/pay.py`"]
+    assert entry(pay, "Depends on") == ["- **Depends on:** none"]
+    depends = entry(block_lines(tmp_path, 2), "Depends on")
+    assert len(depends) == 1, depends
+    assert names_in_order(depends[0], ("PAY-001", "TAX-001")), depends
+    # Fixes and Stays only when they have a value.
+    assert entry(pay, "Fixes") == [], pay
+    assert entry(pay, "Stays") == [], pay
+    fixes = entry(block_lines(tmp_path, 3), "Fixes")
+    assert len(fixes) == 1, fixes
+    assert names_in_order(fixes[0], ("M1", "M2")), fixes
+
+
+def test_dec_030_steps_are_one_line_or_one_nested_item_each(tmp_path: Path) -> None:
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    add_milestone(tmp_path, PAY)
+    add_milestone(tmp_path, REFUND)
+
+    # One step: on the line of the entry.
+    assert entry(block_lines(tmp_path, 2), "Build") == ["- **Build:** Add `refund`."]
+    # Two steps: one nested item for each, below the entry.
+    for number, name, steps in ((1, "Build", PAY.build), (2, "Human test", REFUND.human_test)):
+        lines = block_lines(tmp_path, number)
+        assert entry(lines, name) == [f"- **{name}:**"], lines
+        items = [f"- {step}" for step in steps]
+        nested = [line.strip() for line in lines if line[:1] == " " and line.strip() in items]
+        assert nested == items, lines
+
+
+def test_dec_030_number_0_gets_the_next_free_number(tmp_path: Path) -> None:
+    # With the counter of the plan: it gives the number, and it goes up above each number.
+    plan = EMPTY_PLAN.replace(
+        "## Milestones at a glance", COUNTER.format(5) + "\n\n## Milestones at a glance", 1
+    )
+    write_document(tmp_path, "plan", plan)
+    assert add_milestone(tmp_path, replace(PAY, id=0)) == 5
+    assert COUNTER.format(6) in plan_text(tmp_path)
+    assert add_milestone(tmp_path, replace(TAX, id=9)) == 9
+    assert COUNTER.format(10) in plan_text(tmp_path)
+    assert add_milestone(tmp_path, replace(REFUND, id=0)) == 10
+    # A number below the counter does not lower it.
+    assert add_milestone(tmp_path, replace(FIX, id=2)) == 2
+    text = plan_text(tmp_path)
+    assert COUNTER.format(11) in text
+    assert text.count("Next milestone number") == 1
+    assert [m.id for m in milestones(tmp_path)] == [5, 9, 10, 2]
+    assert milestones(tmp_path)[0] == replace(PAY, id=5)
+
+
+def test_dec_030_number_0_with_no_counter_follows_the_last_block(tmp_path: Path) -> None:
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    add_milestone(tmp_path, PAY)
+    add_milestone(tmp_path, replace(REFUND, id=7))
+
+    assert add_milestone(tmp_path, replace(TAX, id=0)) == 8
+    assert [m.id for m in milestones(tmp_path)] == [1, 7, 8]
+
+
+def test_dec_030_a_number_that_the_plan_has_is_refused(tmp_path: Path) -> None:
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    add_milestone(tmp_path, PAY)
+    before = plan_text(tmp_path)
+
+    with pytest.raises(ValueError, match=r".+"):
+        add_milestone(tmp_path, replace(TAX, id=1))
+
+    assert plan_text(tmp_path) == before
+
+
+@pytest.mark.parametrize("line_end", ["\n", "\r", "\r\n"], ids=["LF", "CR", "CRLF"])
+@pytest.mark.parametrize("field", ["title", "module", "build", "human_test", "stays"])
+def test_dec_030_a_text_with_a_line_end_is_refused(
+    tmp_path: Path, field: str, line_end: str
+) -> None:
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    text = f"one{line_end}two"
+    milestones_by_field = {
+        "title": replace(PAY, title=text),
+        "module": replace(PAY, module=text),
+        "build": replace(PAY, build=(text,)),
+        "human_test": replace(PAY, human_test=(text,)),
+        "stays": replace(PAY, stays=text),
+    }
+    milestone = milestones_by_field[field]
+
+    with pytest.raises(ValueError, match=r".+"):
+        add_milestone(tmp_path, milestone)
+
+    assert plan_text(tmp_path) == EMPTY_PLAN
+
+
+@pytest.mark.parametrize(
+    "plan",
+    [
+        "# Plan\n\n## Milestones\n",
+        EMPTY_PLAN.removesuffix("## Milestones\n"),
+    ],
+    ids=["no table Milestones at a glance", "no heading Milestones"],
+)
+def test_dec_030_a_plan_with_no_table_or_no_section_is_refused(tmp_path: Path, plan: str) -> None:
+    assert plan != EMPTY_PLAN
+    write_document(tmp_path, "plan", plan)
+
+    with pytest.raises(ValueError, match=r".+"):
+        add_milestone(tmp_path, PAY)
+
+
+def test_dec_030_block_goes_to_the_end_of_the_section_milestones(tmp_path: Path) -> None:
+    plan = EMPTY_PLAN + "\nNone planned.\n\n## Notes\n\nKeep this note.\n"
+    write_document(tmp_path, "plan", plan)
+
+    add_milestone(tmp_path, PAY)
+    add_milestone(tmp_path, REFUND)
+
+    text = plan_text(tmp_path)
+    assert "None planned." not in text
+    assert text.endswith("## Notes\n\nKeep this note.\n"), text
+    assert text.index("### M1 ") < text.index("### M2 ") < text.index("## Notes")
+    assert milestones(tmp_path) == [PAY, REFUND]
+
+
+def test_dec_030_milestones_reads_the_row_and_skips_a_decision_of_the_refs(
+    tmp_path: Path,
+) -> None:
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    add_milestone(tmp_path, PAY)
+    set_cell(tmp_path, "plan", "Milestones at a glance", "**M1** Pay", "Model", "opus")
+    set_cell(tmp_path, "plan", "Milestones at a glance", "**M1** Pay", "Effort", "high")
+    path = tmp_path / "docs" / "plan.md"
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    refs = [i for i, line in enumerate(lines) if line.startswith("- **Refs:**")]
+    assert len(refs) == 1, lines
+    lines[refs[0]] = lines[refs[0]].rstrip("\n") + ", DEC-004\n"
+    path.write_text("".join(lines), encoding="utf-8")
+
+    assert milestones(tmp_path) == [replace(PAY, model="opus", effort="high")]
+
+
+def test_dec_030_remove_and_keep_refuse_a_number_with_no_block(tmp_path: Path) -> None:
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    add_milestone(tmp_path, PAY)
+    before = plan_text(tmp_path)
+
+    with pytest.raises(ValueError, match=r".+"):
+        remove_milestone(tmp_path, 2)
+    with pytest.raises(ValueError, match=r".+"):
+        keep_milestone(tmp_path, 2, "The gate failed two times.")
+    # An empty reason is refused too, also for a milestone that the plan has.
+    with pytest.raises(ValueError, match=r".+"):
+        keep_milestone(tmp_path, 1, "")
+
+    assert plan_text(tmp_path) == before
+
+
 def test_plan_002_waits_for_names_the_requirement() -> None:
     """EX-023: M2 depends on PAY-001, and the milestone of PAY-001 stays: M2 waits for PAY-001."""
     reason = "The build session failed two times."

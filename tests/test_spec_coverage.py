@@ -236,6 +236,19 @@ def test_plan_003_consistency_refuses_a_tools_table_with_a_missing_check(tmp_pat
         assert [line for line in lines if missing not in line] == [], (missing, lines)
 
 
+def test_plan_003_consistency_refuses_a_tools_table_with_no_check_column(tmp_path: Path) -> None:
+    # Review of M8: a table whose first column is `Name` lists every check, but `documents.tools`
+    # refuses it (DEC-019). The consistency check must show the fault, not read another column.
+    design = design_with_tools(TOOL_NAMES).replace(
+        TOOLS_HEADER, TOOLS_HEADER.replace("| Check |", "| Name |", 1), 1
+    )
+    assert "| Name | Command | Files | Report |" in design
+    code, lines = consistency(project(tmp_path, design=design))
+    assert code == 1, lines
+    assert CONSISTENT not in lines, lines
+    assert naming(lines, "Check"), lines
+
+
 @pytest.mark.parametrize("name", ["PAY-009", "NFR-009"])
 def test_the_table_of_test_levels_names_only_rows_of_the_spec(tmp_path: Path, name: str) -> None:
     # The first cell of a row names the requirement, also when the row gives no level.

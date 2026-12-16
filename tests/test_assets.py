@@ -455,25 +455,6 @@ def test_des_002_transition_rule_is_in_write_design() -> None:
     assert rules != [], "write-design/SKILL.md has no rule for the transition after a release."
 
 
-def test_nfr_001_design_and_plan_skills_name_no_language() -> None:
-    # M8: `/write-design` and `/write-plan` leave `NOT_YET`. Each file of the two skills, and its
-    # path, names no tool of a language.
-    words = ("pytest", "ruff", "mypy", "npm", "eslint", "tsc", "playwright", "conda")
-    pattern = re.compile(rf"(?<![a-z0-9])({'|'.join(words)})(?![a-z0-9])", re.IGNORECASE)
-    skills = ASSETS / ".claude" / "skills"
-    found: dict[str, list[str]] = {}
-    for skill in ("write-design", "write-plan"):
-        files = [p for p in (skills / skill).rglob("*") if p.is_file()]
-        assert files, skill
-        for path in files:
-            name = path.relative_to(ASSETS).as_posix()
-            text = name + "\n" + path.read_bytes().decode("utf-8", errors="replace")
-            named = sorted({match.group(1).lower() for match in pattern.finditer(text)})
-            if named:
-                found[name] = named
-    assert found == {}
-
-
 def test_the_spec_has_a_glossary_and_the_design_a_data_model() -> None:
     spec = (ASSETS / "docs" / "spec.md").read_text(encoding="utf-8")
     design = (ASSETS / "docs" / "design.md").read_text(encoding="utf-8")
