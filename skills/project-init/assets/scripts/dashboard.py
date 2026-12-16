@@ -107,6 +107,7 @@ FENCE = "```"
 # needed in the header of each POST. Another page or program does not know it.
 TOKEN = secrets.token_urlsafe(24)
 TOKEN_HEADER = "X-Sherpa-Token"  # noqa: S105 (the name of a header, not a secret)
+HASH_HEADER = "X-Sherpa-Hash"
 APPROVE_PATH = re.compile(r"^/approve/(spec|design)$")
 APPROVAL_LOCK = threading.Lock()  # one approval at a time: each one commits
 ENTRY = re.compile(r"^- \*\*(Name|UI design|In scope|Out of scope):\*\*\s*(.*?)\s*$")
@@ -651,7 +652,7 @@ def approval_block(document: str, problems: list[str], approved: bool) -> str:
 
     A document with a problem has no button (APPR-004): the page shows each problem line as the
     script gives it. The button is the only way to approve (DEC-037): it sends a POST with the
-    token of the page.
+    token of the page and the hash of the text that the page shows (`data-hash`, DEC-039).
     """
     if problems:
         say = f"The {document} has {counted(len(problems), 'problem')}. Repair each one, then read."
@@ -660,9 +661,18 @@ def approval_block(document: str, problems: list[str], approved: bool) -> str:
     if approved:
         return quiet(f"The {document} is approved. A change of its text ends the approval.")
     return (
-        f"<p class='approval'><button type='button' class='approve' data-approve='{document}'>"
-        "Approve</button></p><p class='note' data-approve-note hidden></p>"
+        f"<p class='approval'><button type='button' class='approve' data-approve='{document}' "
+        f"data-hash='{shown_hash(document)}'>Approve</button></p>"
+        "<p class='note' data-approve-note hidden></p>"
     )
+
+
+def shown_hash(document: str) -> str:
+    """Return the hash of the text of the document as the page shows it (DEC-039)."""
+    try:
+        return documents.digest(documents.normalized_text(ROOT, document))
+    except (OSError, ValueError):
+        return ""
 
 
 def spec_review_view(spec: Spec, names: list[str], problems: list[str]) -> str:
@@ -1237,7 +1247,8 @@ async function approve(button) {
   try {
     if (!location.protocol.startsWith('http')) throw new Error(START);
     const answer = await fetch('/approve/' + button.dataset.approve, {
-      method: 'POST', headers: { 'X-Sherpa-Token': token }, cache: 'no-store' });
+      method: 'POST', cache: 'no-store',
+      headers: { 'X-Sherpa-Token': token, 'X-Sherpa-Hash': button.dataset.hash } });
     if (!answer.ok) throw new Error((await answer.text()) || answer.statusText);
     await refresh();
   } catch (error) {
@@ -1341,14 +1352,22 @@ class PageHandler(BaseHTTPRequestHandler):
         if match is None:
             self.send("Not found.", "text/plain", status=404)
         else:
-            self.approve(match[1])
+            self.approve(match[1], self.headers.get(HASH_HEADER, ""))
 
-    def approve(self, document: str) -> None:
-        """Approve the document if it has no problem (APPR-004), and answer with the result."""
+    def approve(self, document: str, shown: str) -> None:
+        """Approve the document if it has no problem (APPR-004) and is the text the page showed.
+
+        The button sends the hash of the text that its page showed. A text that changed since then
+        gets 409 and no approval: the human reads the page again (DEC-039).
+        """
         with APPROVAL_LOCK:
             problems = approval_problems(document)
             if problems:
                 self.send("\n".join(problems), "text/plain", status=409)
+                return
+            if not shown or shown != shown_hash(document):
+                say = f"The {document} changed after the page was made. Refresh and read it."
+                self.send(say, "text/plain", status=409)
                 return
             try:
                 documents.approve(ROOT, document)

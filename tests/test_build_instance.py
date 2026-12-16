@@ -190,7 +190,9 @@ def test_build_writes_a_draft_spec_and_no_inbox(tmp_path: Path) -> None:
     build(tmp_path / "my-app", "--purpose", "Counts sheep")
     docs = tmp_path / "my-app" / "docs"
     spec = (docs / "spec.md").read_text(encoding="utf-8")
-    assert "# Spec — my-app\n\nStatus: Draft" in spec
+    # APPR-001, DEC-037: the spec has no `Status` line; the hash of an approval is the approval.
+    assert spec.startswith("# Spec — my-app\n")
+    assert "Status: Draft" not in spec
     assert "Counts sheep" in spec
     assert not (docs / "inbox.md").exists()
 

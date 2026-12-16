@@ -1,7 +1,5 @@
 # Spec — {{PROJECT_NAME}}
 
-Status: Draft
-
 What to build. Written with `/write-spec`. Change only with the user's approval. Each requirement is
 in EARS syntax and has an ID that tests cite.
 
@@ -112,7 +110,7 @@ part, one question at a time (`/write-spec`).
 ## 10. Review and approval
 
 The user reads the spec review on the dashboard and approves the whole spec once, after the UI
-design when UI design is `yes`. Do not prefill approval or treat silence as consent. When the spec
-is approved, change `Status` to `Approved`.
+design when UI design is `yes`. Do not prefill approval or treat silence as consent. The approval is the button `Approve`: it
+records the hash of this text in `docs/approvals.json`. A change of the text ends the approval.
 
 For amendments, record the approved change and affected IDs here. Preserve IDs and withdrawn rows.

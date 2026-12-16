@@ -19,7 +19,7 @@ it, once, and the design review shows them with no second approval.
 
 Read `docs/spec.md`. Go on only when all of these are true:
 
-- `Status` is `Draft`.
+- The spec has no approval yet (the button `Approve` has not been pressed).
 - Section 1 (Version) has UI design `yes`. With `no`, the app is command-line only: tell the user
   that it has no UI design step, and stop.
 - The table "Open questions" has no row. With a row, the draft is not finished: tell the user to
@@ -102,6 +102,6 @@ Canvas: <the link of the canvas, or "none">.
    the link of the spec review, which is the printed link with `#spec-review` at its end; and the
    next step: read the spec review with its screens, and approve the whole spec once.
 
-Never set `Status` to `Approved` yourself. When the user approves or asks for a change in this
+Never record an approval yourself: only the button `Approve` does. When the user approves or asks for a change in this
 session, start `/write-spec`: it records the approval, or puts the change into the draft. Do not
 start the design, the plan or the code.

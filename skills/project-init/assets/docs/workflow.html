@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="0524069ce59fc640a11d13afcc4ffdd493829791ad1da4bc8f732ef38c763607">
+<meta name="workflow-md-sha256" content="a020d25a51b64735e7fed63998da81e7df77199618f1915536598295ec119dfb">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -632,7 +632,7 @@
       actors: [['ai', 'interviews and drafts'], ['human', 'answers']],
       sections: [
         ['What happens',
-          p('`/write-spec` writes the whole spec as a draft (`Status: Draft`). It does these steps:'),
+          p('`/write-spec` writes the whole spec as a draft. It does these steps:'),
           ol([
             'Asks one question at a time. A question is short: one bullet for each option, and no report.',
             'Gives each domain term one row in a glossary: the Term, its Meaning, and the words to Avoid. The design and the code use the Term.',
@@ -644,7 +644,7 @@
           ])],
         ['Output',
           ul([
-            '`docs/spec.md`, with the Status `Draft`',
+            '`docs/spec.md`, as a draft with no approval',
             'The test session writes the tests from the requirements and examples of the spec. Each example gets a test.'
           ])],
         ['Enforced by',
@@ -692,8 +692,8 @@
           ol([
             '`/write-spec` commits the draft and starts the dashboard.',
             'It gives the link of the spec review and asks one question: does the human approve the whole spec?',
-            'The human reads the review and approves one time, in the chat.',
-            'The AI sets `Status` to `Approved` and commits, with no second question. A change goes into the draft, and the AI asks again.'
+            'The human reads the review and presses `Approve` one time.',
+            'The button records the hash of the text in `docs/approvals.json` and commits, with no second question. A change ends the approval, and the human presses again.'
           ])],
         ['The review page',
           p('The dashboard copies parts of `spec.md`, with no summary and no change of text:'),

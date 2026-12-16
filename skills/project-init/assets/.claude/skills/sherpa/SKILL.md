@@ -15,8 +15,9 @@ Read the files, not memory:
 
 - **Version:** section 1 of `docs/spec.md` (Name, UI design, In scope, Out of scope), and whether
   its Name has a row in `docs/releases.md`.
-- **Spec:** the `Status` line at the top of `docs/spec.md` (`Draft` or `Approved`), its table
-  "Open questions" (section 8), and whether `docs/reference/ui/ui.md` exists.
+- **Spec:** whether `docs/spec.md` has an approval (`is_approved`: the hash in
+  `docs/approvals.json`), its table "Open questions" (section 8), and whether
+  `docs/reference/ui/ui.md` exists.
 - **Design:** the Status of each decision in `docs/design.md` (`Decided`, `Proposed` or
   `Superseded`), and its table "Open design questions". The design is approved when no decision is
   `Proposed` and no question is open. Compare the date of the last commit of each file

@@ -224,13 +224,12 @@ def test_the_ui_design_step_sits_between_the_draft_and_the_approval() -> None:
     # USER-28: /write-ui runs on the draft spec of an app with a user interface, saves plain HTML
     # screens and the index that the dashboard reads, and the design reads them.
     ui = skill_text("write-ui")
+    # M9: the spec has no `Status` line; its approval is the button and the hash (APPR-001).
     for text in (
-        "`Status` is `Draft`",
         "UI design `yes`",
         "docs/reference/ui/ui.md",
         "no script",
         "python scripts/dashboard.py --background",
-        "Never set `Status` to `Approved` yourself.",
     ):
         assert text in ui, text
     assert "/write-ui" in skill_text("write-spec")
@@ -272,6 +271,35 @@ def test_a_version_runs_its_stages_in_order_with_one_approval_of_each_review() -
     assert "`#plan`" in plan
     assert "`#design-review`" in flat(skill_text("write-design"))
     assert "start `/write-spec`: it records the approval" in flat(skill_text("write-ui"))
+
+
+SPEC_STATUS = re.compile(
+    r"\bStatus\b\W{0,4}(?:\w+\W+){0,3}?(?:Draft|Approved)\b"
+    r"|\b(?:Draft|Approved)\b\W{0,4}(?:\w+\W+){0,3}?\bStatus\b"
+    r"|\bStatus\b\W{0,3}line\b"
+    r"|\bspec\W{1,3}Status\b"
+)
+
+
+def test_appr_001_no_asset_says_that_the_ai_sets_a_status_of_the_spec() -> None:
+    # APPR-001, DEC-037: the human presses Approve and the hash is the approval. No template, rule,
+    # skill or page of a new project keeps a `Status` line of the spec, tells the AI to set it to
+    # `Approved`, or reads it. (A decision keeps its `Status`: `Decided`, `Proposed`.) The page of
+    # the workflow is checked too, as the page and the text must agree.
+    sources = [
+        path
+        for path in ASSETS.rglob("*")
+        if path.is_file() and path.suffix in {".md", ".html"} and "cache" not in str(path)
+    ]
+    assert ASSETS / "docs" / "spec.md" in sources
+    assert ASSETS / "docs" / "workflow.html" in sources
+    found = [
+        f"{path.relative_to(ASSETS).as_posix()}:{number}: {line.strip()[:100]}"
+        for path in sources
+        for number, line in enumerate(path.read_text("utf-8").splitlines(), 1)
+        if SPEC_STATUS.search(line)
+    ]
+    assert found == []
 
 
 def stage_labels() -> list[str]:

@@ -8,6 +8,7 @@ token of the page. The tests start the real dashboard of a new project on 127.0.
 import hashlib
 import html
 import http.client
+import json
 import re
 import socket
 import subprocess
@@ -158,10 +159,18 @@ def free_port() -> int:
         return port
 
 
-def request(port: int, method: str, path: str, token: str | None = None) -> tuple[int, str]:
-    """Send one request to the dashboard and return the status and the text. No retry."""
+def request(
+    port: int, method: str, path: str, token: str | None = None, *, sha256: str | None = None
+) -> tuple[int, str]:
+    """Send one request to the dashboard and return the status and the text. No retry.
+
+    The token goes in the header `X-Sherpa-Token`, and the hash that the page showed goes in the
+    header `X-Sherpa-Hash` (DEC-037: the button sends the hash of the text that its page showed).
+    """
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
     headers = {} if token is None else {"X-Sherpa-Token": token}
+    if sha256 is not None:
+        headers["X-Sherpa-Hash"] = sha256
     try:
         connection.request(method, path, headers=headers)
         answer = connection.getresponse()
@@ -240,6 +249,22 @@ def token_of(page: str) -> str:
     return str(found[1])
 
 
+def shown_hash(view: str, document: str) -> str:
+    """Return the hash that the button of the document carries as `data-hash='<64 digits>'`."""
+    tag = re.search(rf"""<[^>]*data-approve=['"]{document}['"][^>]*>""", view)
+    assert tag is not None, f"the view has no button for the {document}"
+    found = re.search(r"""data-hash=['"]([0-9a-f]{64})['"]""", tag[0])
+    assert found is not None, "the button carries the hash of the text that its page shows"
+    return found[1]
+
+
+def press(port: int, page: str, document: str) -> int:
+    """Do what the button does: POST with the token of the page and the hash that it shows."""
+    view = view_of(page, f"{document}-review")
+    sha256 = shown_hash(view, document)
+    return request(port, "POST", f"/approve/{document}", token_of(page), sha256=sha256)[0]
+
+
 def head_of(project: Sandbox) -> str:
     """Return the commit that HEAD points to in the project."""
     return project.git("rev-parse", "HEAD")
@@ -287,8 +312,7 @@ def test_appr_002_design_approval_also_approves_the_spec_change(
     # The page of the design shows the change of the spec since its approval.
     assert "show the reason" in visible(view)
     head = head_of(project)
-    status, _ = request(port, "POST", "/approve/design", token_of(page))
-    assert status < 400
+    assert press(port, page, "design") < 400
     check_approved_together(project, head)
 
 
@@ -308,17 +332,55 @@ def test_appr_003_post_with_no_token_gets_403(served: tuple[Sandbox, int]) -> No
     project, port = served
     root = project.folder
     head = head_of(project)
-    token = token_of(request(port, "GET", "/")[1])
-    check_refused(port, token)
+    page = request(port, "GET", "/")[1]
+    check_refused(port, token_of(page))
     assert is_approved(root, "spec") is False
     assert is_approved(root, "design") is False
     assert not (root / "docs" / "approvals.json").exists()
     assert head_of(project) == head
     # With the token of the page, the same request is an approval.
-    status, _ = request(port, "POST", "/approve/spec", token)
-    assert status < 400
+    assert press(port, page, "spec") < 400
     assert is_approved(root, "spec") is True
     assert is_approved(root, "design") is False
+
+
+def test_appr_003_page_opened_before_an_edit_cannot_approve_the_new_text(
+    served: tuple[Sandbox, int],
+) -> None:
+    """DEC-037: the button approves the text that its page showed, not the text on the disk."""
+    project, port = served
+    root = project.folder
+    spec = root / "docs" / "spec.md"
+    head = head_of(project)
+    page = request(port, "GET", "/")[1]
+    old_hash = shown_hash(view_of(page, "spec-review"), "spec")
+    assert old_hash == sha256_of(read_text(spec))
+    # The spec changes after the page was made; the new text has no problem.
+    write_text(spec, read_text(spec).replace(SPEC_LINE, ANSWER, 1))
+    assert spec_problems(root) == []
+    status, _ = request(port, "POST", "/approve/spec", token_of(page), sha256=old_hash)
+    assert status == 409
+    check_nothing_approved(project, head)
+    check_fresh_page_approves(project, port, old_hash)
+
+
+def check_nothing_approved(project: Sandbox, head: str) -> None:
+    """No approval, no approvals file, and no new commit."""
+    assert is_approved(project.folder, "spec") is False
+    assert not (project.folder / "docs" / "approvals.json").exists()
+    assert head_of(project) == head
+
+
+def check_fresh_page_approves(project: Sandbox, port: int, old_hash: str) -> None:
+    """A page made after the edit shows the new hash, and its button approves the new text."""
+    root = project.folder
+    fresh = request(port, "GET", "/")[1]
+    new_hash = shown_hash(view_of(fresh, "spec-review"), "spec")
+    assert new_hash == sha256_of(read_text(root / "docs" / "spec.md"))
+    assert new_hash != old_hash
+    assert press(port, fresh, "spec") < 400
+    assert is_approved(root, "spec") is True
+    assert new_hash in approvals_text(root)
 
 
 # --- APPR-004: a document with a problem has no button -------------------------------------------
@@ -376,3 +438,117 @@ def test_appr_004_document_with_a_problem_has_no_button(
     assert button(view_of(page, "design-review"), "design")
     check_open_question(sandbox)
     check_unknown_id(sandbox)
+
+
+def answer_text(body: str) -> str:
+    """Return the text of an answer on one line: each string of a JSON answer, or the HTML text."""
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        return visible(body)
+    strings: list[str] = []
+    pending = [parsed]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            strings.append(item)
+        elif isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list):
+            pending.extend(item)
+    return " ".join(" ".join(strings).split())
+
+
+def check_refused_with_problems(
+    project: Sandbox, port: int, document: str, problems: list[str]
+) -> None:
+    """A POST with the token of the page for a document with a problem: 409 and no change."""
+    root = project.folder
+    head = head_of(project)
+    token = token_of(request(port, "GET", "/")[1])
+    text = read_text(root / "docs" / f"{document}.md")
+    status, body = request(port, "POST", f"/approve/{document}", token, sha256=sha256_of(text))
+    assert status == 409
+    shown = answer_text(body)
+    assert [p for p in problems if " ".join(p.split()) not in shown] == []
+    assert not (root / "docs" / "approvals.json").exists()
+    assert is_approved(root, "spec") is False
+    assert is_approved(root, "design") is False
+    assert head_of(project) == head
+
+
+def test_appr_004_server_refuses_a_post_for_a_document_with_a_problem(
+    served: tuple[Sandbox, int],
+) -> None:
+    """A request that has the token but no button still gets 409 with the problem lines."""
+    project, port = served
+    root = project.folder
+    # EX-028: the spec has an open question (SPEC-003).
+    write_text(root / "docs" / "spec.md", spec_of(ONE_QUESTION))
+    problems = spec_problems(root)
+    assert problems != []
+    check_refused_with_problems(project, port, "spec", problems)
+    # The approval of the design approves the text of the spec, so the same problem refuses it.
+    check_refused_with_problems(project, port, "design", problems)
+    # The plan names an ID that the spec does not have (PLAN-003): the design is refused.
+    write_text(root / "docs" / "spec.md", spec_of())
+    plan = PLAN.replace("- **Depends on:** PAY-001", "- **Depends on:** PAY-001, PAY-009")
+    write_text(root / "docs" / "plan.md", plan)
+    assert spec_problems(root) == []
+    inconsistent = consistency_problems(root)
+    assert inconsistent != []
+    check_refused_with_problems(project, port, "design", inconsistent)
+
+
+# --- DEC-038: a commit that git refuses leaves the approvals as they were ------------------------
+
+
+def add_failing_hook(root: Path) -> None:
+    """Make the pre-commit hook of the repository refuse each commit."""
+    hook = root / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_bytes(b"#!/bin/sh\necho 'refused by the test' >&2\nexit 1\n")
+    hook.chmod(0o755)
+
+
+def test_dec_038_commit_refused_by_a_hook_leaves_no_approval(repo: Path) -> None:
+    """APPR-001: a failed hook raises RuntimeError, and docs/approvals.json is absent."""
+    add_failing_hook(repo)
+    head = run([git_path(), "rev-parse", "HEAD"], repo).stdout
+    with pytest.raises(RuntimeError):
+        approve(repo, "spec")
+    assert is_approved(repo, "spec") is False
+    assert is_approved(repo, "design") is False
+    assert not (repo / "docs" / "approvals.json").exists()
+    assert run([git_path(), "rev-parse", "HEAD"], repo).stdout == head
+
+
+def test_dec_038_commit_refused_by_a_hook_keeps_the_old_approval(repo: Path) -> None:
+    """The file keeps its old bytes, and the old approval is the one that stands."""
+    approve(repo, "spec")
+    old_bytes = (repo / "docs" / "approvals.json").read_bytes()
+    spec = repo / "docs" / "spec.md"
+    old_spec = read_text(spec)
+    write_text(spec, old_spec.replace(SPEC_LINE, ANSWER, 1))
+    add_failing_hook(repo)
+    with pytest.raises(RuntimeError):
+        approve(repo, "design")
+    assert (repo / "docs" / "approvals.json").read_bytes() == old_bytes
+    assert is_approved(repo, "design") is False
+    assert is_approved(repo, "spec") is False
+    write_text(spec, old_spec)
+    assert is_approved(repo, "spec") is True
+
+
+def test_dec_038_folder_with_no_repository_raises_and_leaves_no_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no repository, git cannot commit: RuntimeError, and no approvals file."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    root = tmp_path / "plain"
+    root.mkdir()
+    write_documents(root)
+    with pytest.raises(RuntimeError):
+        approve(root, "spec")
+    assert is_approved(root, "spec") is False
+    assert not (root / "docs" / "approvals.json").exists()
