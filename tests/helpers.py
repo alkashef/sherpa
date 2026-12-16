@@ -1,4 +1,4 @@
-"""Helpers for the tests: running the skill's scripts, git, and the fake gh and conda."""
+"""Helpers for the tests: running the skill's scripts, git, the fake gh, and a conda that logs."""
 
 import json
 import os
@@ -13,12 +13,20 @@ SCRIPTS = REPO / "skills" / "project-init" / "scripts"
 ASSETS = REPO / "skills" / "project-init" / "assets"
 SHIPPED = ASSETS / "scripts"  # `S` of docs/design.md
 # The shipped files, as paths below ASSETS, that still name a tool of a language (NFR-001). A
-# milestone that changes such a file removes it from the set.
-NOT_YET = {"scripts/release.py"}
+# milestone that changes such a file removes it from the set. A path that ends with `/` is a folder:
+# it holds each file below it.
+NOT_YET = {
+    "scripts/release.py",
+    "docs/workflow.md",
+    "docs/workflow.html",
+    ".claude/skills/write-design/",
+    ".claude/skills/write-plan/",
+    ".claude/skills/write-tests/",
+    ".claude/skills/code-review-sherpa/",
+}
 SAMPLE_TOOL = Path(__file__).resolve().with_name("sample_tool.py")
 TOOLS_HEADER = "| Check | Command | Files | Report |\n| --- | --- | --- | --- |\n"
 FAKE_GH = Path(__file__).resolve().with_name("fake_gh.py")
-FAKE_CONDA = Path(__file__).resolve().with_name("fake_conda.py")
 REAL_TOOLS = ("gh.exe", "gh.cmd", "gh", "conda.exe", "conda.bat", "conda.cmd")
 IDENTITY = "[user]\n\tname = Test User\n\temail = test@example.com\n"
 
@@ -60,6 +68,12 @@ def path_without_real_tools() -> list[str]:
     return [f for f in folders if f and not any((Path(f) / n).exists() for n in REAL_TOOLS)]
 
 
+def is_not_yet(name: str) -> bool:
+    """Return True when a path below ASSETS is in NOT_YET, by itself or by its folder."""
+    folders = [entry for entry in NOT_YET if entry.endswith("/")]
+    return name in NOT_YET or any(name.startswith(folder) for folder in folders)
+
+
 def build(target: Path, *options: str) -> subprocess.CompletedProcess[str]:
     """Run build_instance.py on the target folder."""
     return run([sys.executable, str(SCRIPTS / "build_instance.py"), str(target), *options])
@@ -70,6 +84,17 @@ def shim(folder: Path, name: str, script: Path) -> Path:
     folder.mkdir(exist_ok=True)
     path = folder / f"{name}.cmd"
     path.write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
+    return path
+
+
+def conda_shim(folder: Path, log: Path) -> Path:
+    """Write a `conda.cmd` that adds the text of each call to the log, fails, and makes nothing.
+
+    It stands for the conda of a machine (EX-002). No installer of a project may call it.
+    """
+    folder.mkdir(exist_ok=True)
+    path = folder / "conda.cmd"
+    path.write_text(f'@echo.%*>>"{log}"\n@exit /b 1\n', encoding="utf-8")
     return path
 
 
@@ -89,7 +114,7 @@ def text_files(root: Path) -> dict[str, str]:
 
 @dataclass
 class Sandbox:
-    """A project folder, a bare repository as its remote, an isolated git, fake gh and conda."""
+    """A project folder, a bare repository as its remote, an isolated git, the fake gh, a conda."""
 
     folder: Path
     remote: Path
@@ -116,21 +141,16 @@ class Sandbox:
         """Return the arguments of every call made to the fake gh, in order."""
         return logged_calls(Path(self.env["FAKE_GH_LOG"]))
 
-    def conda_calls(self) -> list[list[str]]:
-        """Return the arguments of every call made to the fake conda, in order."""
-        return logged_calls(Path(self.env["FAKE_CONDA_LOG"]))
+    def conda_calls(self) -> list[str]:
+        """Return the text of each call made to the conda of the sandbox, in order."""
+        log = Path(self.env["CONDA_LOG"])
+        return log.read_text("utf-8", errors="replace").splitlines() if log.exists() else []
 
     def remove_gh(self) -> None:
         """Take the fake gh off PATH, as if gh were not installed."""
         self.env["PATH"] = os.pathsep.join(
             p for p in self.env["PATH"].split(os.pathsep) if Path(p) != self.fake_bin
         )
-
-    def remove_conda(self) -> None:
-        """Hide the fake conda and Miniconda's default places, as if conda were not installed."""
-        del self.env["CONDA_EXE"]
-        nowhere = str(self.folder.parent / "no-home")
-        self.env.update({"LOCALAPPDATA": nowhere, "USERPROFILE": nowhere})
 
     def forget_identity(self) -> None:
         """Empty the git config, as if git had no user.name or user.email."""
@@ -145,12 +165,15 @@ class Sandbox:
 
 
 def make_sandbox(root: Path) -> Sandbox:
-    """Create a sandbox under root: an empty `demo` folder, a bare remote, fake gh and conda."""
+    """Create a sandbox under root: an empty `demo` folder, a bare remote, fake gh and a conda.
+
+    The conda of the sandbox is on PATH and in CONDA_EXE, so that no real conda can be called. It
+    logs each call and fails.
+    """
     folder, remote, fake_bin = root / "demo", root / "remote.git", root / "bin"
     folder.mkdir()
     shim(fake_bin, "gh", FAKE_GH)
-    # conda is found through CONDA_EXE, so it stays off PATH: remove_conda() can then hide it.
-    conda = shim(root / "conda-bin", "conda", FAKE_CONDA)
+    conda = conda_shim(fake_bin, root / "conda.log")
     (root / "gitconfig").write_text(IDENTITY, encoding="utf-8")
     env = dict(os.environ)
     env.update(
@@ -161,7 +184,7 @@ def make_sandbox(root: Path) -> Sandbox:
             "FAKE_GH_LOG": str(root / "gh.log"),
             "FAKE_GH_REMOTE": str(remote),
             "CONDA_EXE": str(conda),
-            "FAKE_CONDA_LOG": str(root / "conda.log"),
+            "CONDA_LOG": str(root / "conda.log"),
         }
     )
     assert run([git_path(), "init", "--bare", "-b", "main", str(remote)], env=env).returncode == 0

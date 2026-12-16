@@ -82,7 +82,6 @@ Cover these concerns where they apply:
 - Deployment, external data flows, secrets, settings, and operational failure handling.
 - How each requirement is tested, as one row of the table in "Test design": its level (`unit` for logic, `e2e` through the outermost non-browser entry point, `ui` for what only the page shows, `live` for what only a live external service can prove), the test tool, and the real local part or the fake that the test uses.
 - A test uses a real local part where one exists: a database file in a temporary folder, a server that the test starts on 127.0.0.1. Name a fake only for an external service.
-- For each module of the project, the test design covers what the line "Tests prove" of its rules file names (`.claude/rules/`), for the requirements that the module serves.
 - Every user scenario of a project with a browser front end gets a `ui` test. The browser tool is Playwright.
 - The module boundaries, as rows of the table "Module boundaries": each module under `src/`, and the other modules that it can import. `scripts/check.py` fails when the code breaks a row.
 
@@ -108,15 +107,6 @@ A `Proposed` decision whose Why says "auto-decided in M<n>, review" was made by 
 Record a question that the design cannot settle in the table "Open design questions", with who decides it and what it blocks. Delete the row when the question is closed.
 Separate observed results, documented capabilities, estimates, assumptions, and planned checks. Cite sources for consequential claims.
 Never mark a test, benchmark, compatibility check, or prototype as successful unless it actually ran.
-
-## Match the modules to the design
-
-Before the design review, compare the languages, components and folders of the design with the modules of the project: the files in `.claude/rules/` and the `paths:` globs at their top. The user approves the modules with the design, in one approval, so do not ask about them on their own.
-
-1. Find the builder of the `project-init` skill: `build_instance.py` in the `scripts/` folder of that skill (for example `~/.claude/skills/project-init/scripts/`). The skill is installed for the user, not in the project. If you cannot find it, ask the user for its folder.
-2. Run `python <builder> --list-modules`. It prints the table of the modules: `No. | Module | Section | Details`.
-3. Write the table "Rules modules" of `docs/design.md`: one row for each module that the design needs, the ones that the project has and the ones that it lacks, with its rules file and the globs that match the folders of the design. Add a module only for a language, a component or a folder that the design names. The design review shows this table.
-4. After the user approves the design, run `python <builder> . --add <module> ...` for each row whose rules file the project does not have. It adds the rules file, the config files and the folders of each module, and keeps every existing file. Then set the `paths:` globs of each rules file to its row, and commit with the design, with no second question.
 
 ## Finish at the design boundary
 

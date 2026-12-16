@@ -95,7 +95,7 @@ def stop_tree(process: subprocess.Popen[str], job: int | None = None) -> None:
         if job is not None:
             _kernel().TerminateJobObject(job, KILLED)
         taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "taskkill.exe"
-        subprocess.run(  # noqa: S603
+        subprocess.run(
             [str(taskkill), "/T", "/F", "/PID", str(process.pid)],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -115,7 +115,7 @@ def start(command: str, folder: Path, extra: Mapping[str, str] | None) -> subpro
     On the other systems than Windows, the command gets its own process group, so that stop_tree
     reaches its children. Windows ignores start_new_session, and taskkill /T follows the tree.
     """
-    return subprocess.Popen(  # noqa: S603
+    return subprocess.Popen(
         command if sys.platform == "win32" else shlex.split(command),
         cwd=folder,
         env={**os.environ, **(extra or {})},

@@ -36,8 +36,7 @@ for this version, and keep the screens that this version does not touch.
   it. A scenario is the source of a screen, and a requirement is the source of a field, a control,
   a message or a state.
 - The glossary of section 3. The visible text of a screen uses the Terms, never an Avoid word.
-- The UI rules of the project: `.claude/rules/ui-design.md` and `.claude/rules/html-css.md`,
-  when the project has them.
+- The UI rules of the project, in `CLAUDE.md` and `docs/design.md`, when the project has them.
 
 ## 3. Find the screens
 

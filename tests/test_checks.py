@@ -15,16 +15,15 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
-import build_instance as bi
 import check
 import pytest
 from helpers import (
     ASSETS,
-    NOT_YET,
     SHIPPED,
     CheckProject,
     Sandbox,
     build,
+    is_not_yet,
     make_check_project,
     run,
 )
@@ -592,7 +591,7 @@ def test_nfr_001_shipped_scripts_name_no_language() -> None:
         name = path.relative_to(ASSETS).as_posix()
         text = path.read_bytes().decode("utf-8", errors="replace")
         named = sorted({match.group(1).lower() for match in pattern.finditer(text)})
-        if named and name not in NOT_YET:
+        if named and not is_not_yet(name):
             found[name] = named
     assert found == {}
 
@@ -603,8 +602,8 @@ def test_nfr_001_shipped_scripts_name_no_language() -> None:
 
 @pytest.fixture
 def project(sandbox: Sandbox) -> Sandbox:
-    """A Python project set up by init_project.py, kept local, with no conda environment."""
-    result = sandbox.init("--with", "python", "--no-github", "--no-conda")
+    """A project set up by init_project.py, kept local."""
+    result = sandbox.init("--no-github")
     assert result.returncode == 0, result.stderr
     return sandbox
 
@@ -655,8 +654,8 @@ def check_only(folder: Path) -> Path:
     The script can import the shared modules, so the folder `sherpa` goes with it, if it is there.
     """
     (folder / "scripts").mkdir()
-    shutil.copy(bi.assets_dir() / "scripts" / "check.py", folder / "scripts" / "check.py")
-    shared = bi.assets_dir() / "scripts" / "sherpa"
+    shutil.copy(ASSETS / "scripts" / "check.py", folder / "scripts" / "check.py")
+    shared = ASSETS / "scripts" / "sherpa"
     if shared.is_dir():
         ignore = shutil.ignore_patterns("__pycache__")
         shutil.copytree(shared, folder / "scripts" / "sherpa", ignore=ignore)
@@ -707,4 +706,3 @@ def test_shell_scripts_have_lf_endings(tmp_path: Path) -> None:
     build(tmp_path / "my-app")
     for script in [".githooks/pre-commit", "scripts/run-check.sh"]:
         assert b"\r" not in (tmp_path / "my-app" / script).read_bytes(), script
-    assert 'name="my-app"' in (tmp_path / "my-app" / "scripts/run-check.sh").read_text("utf-8")

@@ -11,31 +11,20 @@ models/
 logs/
 *.before-*
 
-# Python
+# The scripts of Sherpa
 __pycache__/
 *.pyc
-.venv/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-.coverage.*
-htmlcov/
-*.egg-info/
-
-# JavaScript
-node_modules/
 
 # Releases (scripts/release.py builds them)
 dist/
 
 # Editor and OS
-.vscode/*
-!.vscode/settings.json
-!.vscode/extensions.json
+.vscode/
 .DS_Store
 Thumbs.db
 
 # The dashboard (scripts/dashboard.py writes them)
 dashboard.html
 .claude/dashboard.json
+
+# The plan of the project adds the files that the tools of its language make.

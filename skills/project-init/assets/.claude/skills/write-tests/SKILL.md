@@ -16,8 +16,7 @@ message.
 
 ## Read only what the tests come from
 
-- Read `CLAUDE.md`, the rules files for tests, `docs/workflow.md`, and the milestone's block in
-  `docs/plan.md`.
+- Read `CLAUDE.md`, `docs/workflow.md`, and the milestone's block in `docs/plan.md`.
 - Read the rows of `docs/spec.md` that the block cites in **Refs**, the scenarios they belong to,
   and the acceptance examples (`EX-NNN`) that cite them.
 - Read in `docs/design.md`: the test design, the interfaces of the modules in **Owner** (entry

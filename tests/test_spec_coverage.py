@@ -7,11 +7,10 @@ the script on it with --root. The tests of `--consistency` also write docs/desig
 import sys
 from pathlib import Path
 
-import build_instance as bi
 import pytest
-from helpers import build, run
+from helpers import ASSETS, build, run
 
-SCRIPT = bi.assets_dir() / "scripts" / "spec_coverage.py"
+SCRIPT = ASSETS / "scripts" / "spec_coverage.py"
 SPEC = """# Spec
 
 ## 4. Functional requirements
@@ -315,7 +314,7 @@ def test_a_missing_spec_or_block_is_a_usage_error(tmp_path: Path) -> None:
 
 
 def test_a_new_project_has_no_requirement_and_passes(tmp_path: Path) -> None:
-    build(tmp_path / "my-app", "--with", "python")
+    build(tmp_path / "my-app")
     result = run([sys.executable, "scripts/spec_coverage.py"], tmp_path / "my-app")
     assert result.returncode == 0, result.stderr
     lines = result.stdout.splitlines()
@@ -329,7 +328,7 @@ def test_consistent_documents_pass(tmp_path: Path) -> None:
 
 
 def test_a_new_project_is_consistent(tmp_path: Path) -> None:
-    build(tmp_path / "my-app", "--with", "python")
+    build(tmp_path / "my-app")
     command = [sys.executable, "scripts/spec_coverage.py", "--consistency"]
     result = run(command, tmp_path / "my-app")
     assert result.returncode == 0, result.stdout

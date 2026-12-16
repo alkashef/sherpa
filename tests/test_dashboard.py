@@ -16,9 +16,8 @@ from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 
-import build_instance as bi
 import pytest
-from helpers import REPO, Sandbox, run
+from helpers import ASSETS, REPO, Sandbox, run
 
 # The words of NFR-001: the tools of a language, which no shipped file names.
 LANGUAGE_WORDS = ("pytest", "ruff", "mypy", "npm", "eslint", "tsc", "playwright", "conda")
@@ -95,7 +94,7 @@ def replace_in(path: Path, old: str, new: str) -> None:
 @pytest.fixture
 def project(sandbox: Sandbox) -> Sandbox:
     """A project with a spec draft, a design, a plan, a screen, code, a log and a done milestone."""
-    result = sandbox.init("--with", "python", "--no-github", "--no-conda")
+    result = sandbox.init("--no-github")
     assert result.returncode == 0, result.stderr
     write_spec(sandbox.folder / "docs" / "spec.md")
     write_design(sandbox.folder / "docs" / "design.md")
@@ -142,7 +141,12 @@ def write_plan(plan: Path) -> None:
 
 
 def write_code(folder: Path) -> None:
-    """Write two code files, a test and a saved UI screen."""
+    """Write two code files, a test and a saved UI screen.
+
+    A new project has no folder for the code or the tests (M6): the design selects them.
+    """
+    (folder / "src").mkdir(exist_ok=True)
+    (folder / "tests" / "unit").mkdir(parents=True, exist_ok=True)
     (folder / "src" / "pay.py").write_text(PAY_CODE, encoding="utf-8")
     (folder / "src" / "clock.py").write_text('"""Clock."""\n', encoding="utf-8")
     (folder / "tests" / "unit" / "test_pay.py").write_text(TEST_CODE, encoding="utf-8")
@@ -184,7 +188,7 @@ def view_of(page: str, key: str) -> str:
 
 def load_dashboard() -> ModuleType:
     """Import the dashboard.py that new projects get."""
-    path = bi.assets_dir() / "scripts/dashboard.py"
+    path = ASSETS / "scripts/dashboard.py"
     spec = importlib.util.spec_from_file_location("dashboard", path)
     assert spec is not None
     assert spec.loader is not None

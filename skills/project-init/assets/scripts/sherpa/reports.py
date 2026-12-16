@@ -53,7 +53,8 @@ def case_results(report: Path) -> list[CaseResult]:
     list. A namespace or a prefix on a tag does not matter (DEC-019).
     """
     try:
-        root = ET.parse(report).getroot()  # noqa: S314 - a report of a local test command
+        # The report is the output of a local test command of the project, not data from outside.
+        root = ET.parse(report).getroot()
     except (OSError, ET.ParseError, LookupError, ValueError):
         return []
     return [case_result(case) for case in root.iter() if local_name(case) == "testcase"]

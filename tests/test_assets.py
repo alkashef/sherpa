@@ -1,53 +1,47 @@
-"""The skill's assets agree with what build_instance.py expects to find in them."""
+"""The skill's assets: the settings, the rules, the project skills and the workflow page.
+
+GUARD-001 (M6): each shell rule of a project is there for Bash and for PowerShell.
+"""
 
 import fnmatch
 import hashlib
 import json
 import re
 from pathlib import Path
+from typing import Any
 
-import build_instance as bi
+from helpers import ASSETS
 
-
-def golden_ids() -> set[str]:
-    """Return the IDs of every section in the golden master."""
-    return {s.section_id for s in bi.read_sections(bi.assets_dir() / "CLAUDE_GOLDEN.md")}
+SHELLS = ("Bash", "PowerShell")
 
 
-def placed_ids() -> set[str]:
-    """Return the IDs of every section the builder puts in CLAUDE.md or a rules file."""
-    in_rules = {i for _, ids in bi.rule_files().values() for i in ids}
-    return set(bi.always_loaded()) | in_rules
+def project_settings() -> dict[str, Any]:
+    """Return the `.claude/settings.json` that a new project gets."""
+    path = ASSETS / ".claude" / "settings.json"
+    assert path.is_file(), path
+    settings: dict[str, Any] = json.loads(path.read_text("utf-8"))
+    return settings
 
 
-def test_every_listed_asset_exists() -> None:
-    listed = [f for files in bi.template_files().values() for f in files]
-    listed += bi.rendered_templates()
-    missing = [f for f in listed if not (bi.assets_dir() / f).is_file()]
-    assert missing == []
-
-
-def test_every_named_section_is_in_the_golden_master() -> None:
-    named = placed_ids() | set(bi.optional_flags().values())
-    assert named - golden_ids() == set()
-
-
-def test_every_golden_section_goes_somewhere() -> None:
-    assert golden_ids() - placed_ids() == set()
-
-
-def test_every_bash_rule_has_a_powershell_twin() -> None:
-    # On Windows, Claude Code may run commands with its PowerShell tool, which Bash(...) rules
-    # do not cover. A headless session ran `git reset --hard` until each rule got a twin.
-    settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))
-    for kind, rules in settings["permissions"].items():
+def test_guard_001_each_shell_rule_is_there_for_the_two_shells() -> None:
+    # Point 26 and section 2.7 of the design: on Windows, Claude Code may run a command with its
+    # PowerShell tool, and a rule for `Bash(...)` alone did nothing. A headless session ran
+    # `git reset --hard` until each rule got a twin.
+    permissions = project_settings()["permissions"]
+    lists = {kind: rules for kind, rules in permissions.items() if isinstance(rules, list)}
+    assert lists
+    for kind, rules in lists.items():
         bash = {r[len("Bash(") :] for r in rules if r.startswith("Bash(")}
         powershell = {r[len("PowerShell(") :] for r in rules if r.startswith("PowerShell(")}
-        assert bash - powershell == set(), kind
+        assert sorted(bash - powershell) == [], kind
+    # EX-032: `git push --force` is refused in each shell.
+    for command in ("git push --force", "git push --force origin main"):
+        for shell in SHELLS:
+            assert denied(shell, command), (shell, command)
 
 
 def test_every_edit_is_checked_by_a_hook() -> None:
-    settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))
+    settings = project_settings()
     [entry] = settings["hooks"]["PostToolUse"]
     assert set(entry["matcher"].split("|")) >= {"Edit", "Write"}
     assert entry["hooks"][0]["command"].endswith('/scripts/run-check.sh" --edited')
@@ -55,25 +49,18 @@ def test_every_edit_is_checked_by_a_hook() -> None:
 
 def test_every_edit_waits_for_the_runner() -> None:
     # RUN-25: in a real run, the user's chat edits went into the tree of a running session.
-    settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))
+    settings = project_settings()
     [entry] = settings["hooks"]["PreToolUse"]
     assert set(entry["matcher"].split("|")) >= {"Edit", "Write", "MultiEdit", "NotebookEdit"}
     assert entry["hooks"][0]["command"].endswith('/scripts/run-check.sh" --before-edit')
 
 
 def test_check_configs_and_hooks_ask_before_an_edit() -> None:
-    # The hooks enforce these files; loosening one is the easy way to make a check pass.
-    settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))
+    # The hooks enforce these files; loosening one is the easy way to make a check pass. The
+    # configs of the tools of a language left with the modules (M6): the plan of a project names
+    # them as locked files.
+    settings = project_settings()
     protected = [
-        "ruff.toml",
-        "mypy.ini",
-        "pytest.ini",
-        ".coveragerc",
-        "package.json",
-        "tsconfig.json",
-        "eslint.config.js",
-        ".prettierrc.json",
-        ".stylelintrc.json",
         ".githooks/**",
         "scripts/check.py",
         "scripts/spec_coverage.py",
@@ -86,7 +73,7 @@ def test_check_configs_and_hooks_ask_before_an_edit() -> None:
 def test_a_milestone_in_chat_needs_no_permission_prompt() -> None:
     # IMPL-02: the git steps of a milestone branch. The two chat steps of the old runner left
     # with it (M2). `git switch`, not `git checkout`: `git checkout <file>` discards changes.
-    settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))
+    settings = project_settings()
     allow = settings["permissions"]["allow"]
     for command in (
         "git switch -c milestone/*",
@@ -100,17 +87,17 @@ def test_a_milestone_in_chat_needs_no_permission_prompt() -> None:
 
 def test_the_dashboard_starts_with_no_permission_prompt() -> None:
     # USER-25: /project-init and /sherpa start the dashboard in its own process.
-    settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))
+    settings = project_settings()
     allow = settings["permissions"]["allow"]
     for tool in ("Bash", "PowerShell"):
         assert f"{tool}(python scripts/dashboard.py --background)" in allow
-    ignored = (bi.assets_dir() / ".gitignore").read_text(encoding="utf-8").splitlines()
+    ignored = (ASSETS / ".gitignore").read_text(encoding="utf-8").splitlines()
     assert {"dashboard.html", ".claude/dashboard.json"} <= set(ignored)
 
 
 def test_a_shell_may_not_write_a_file_in_another_encoding() -> None:
     # RUN-04: Windows PowerShell 5.1 writes these in the ANSI code page, not in UTF-8.
-    settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))
+    settings = project_settings()
     deny = settings["permissions"]["deny"]
     for cmdlet in ("Set-Content", "Out-File", "Add-Content"):
         assert f"PowerShell({cmdlet} *)" in deny, cmdlet
@@ -118,7 +105,7 @@ def test_a_shell_may_not_write_a_file_in_another_encoding() -> None:
 
 def denied(tool: str, command: str) -> bool:
     """Return True when a deny rule of the settings asset for `tool` matches `command`."""
-    settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))
+    settings = project_settings()
     rules = [r for r in settings["permissions"]["deny"] if r.startswith(f"{tool}(")]
     return any(fnmatch.fnmatchcase(command, r[len(tool) + 1 : -1]) for r in rules)
 
@@ -126,7 +113,7 @@ def denied(tool: str, command: str) -> bool:
 def test_a_session_may_not_read_the_secrets() -> None:
     # RUN-19: sessions run with the permission prompts off, and what a session reads goes to the
     # AI provider. The keys stay readable in config/.env.example.
-    settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))
+    settings = project_settings()
     assert "Read(**/.env)" in settings["permissions"]["deny"]
     both = ["cat", "type", "more", "head", "tail", "grep"]
     readers = {"Bash": both, "PowerShell": [*both, "Get-Content", "gc", "Select-String"]}
@@ -142,7 +129,7 @@ def test_a_session_may_not_read_the_secrets() -> None:
 
 def test_the_golden_rules_say_where_the_keys_are() -> None:
     # RUN-19: the deny rules stop a mistake, not a workaround, so the rules say it too.
-    golden = bi.assets_dir().joinpath("CLAUDE_GOLDEN.md").read_text("utf-8")
+    golden = ASSETS.joinpath("CLAUDE_GOLDEN.md").read_text("utf-8")
     security = golden.split("## Security")[1].split("\n## ")[0]
     assert "Never read `config/.env`" in security
     assert "`config/.env.example`" in security
@@ -152,7 +139,7 @@ def test_no_file_of_the_skill_names_a_users_folder() -> None:
     # D2: SKILL.md named the Miniconda path of the machine where the skill was written, and that
     # path does not exist for another user. %USERPROFILE% and $env:LOCALAPPDATA are allowed.
     user_folder = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+(?![%$<{])\w", re.IGNORECASE)
-    skill = bi.assets_dir().parent
+    skill = ASSETS.parent
     found = [
         str(path.relative_to(skill))
         for path in skill.rglob("*")
@@ -167,7 +154,7 @@ def test_no_file_of_the_skill_names_a_users_folder() -> None:
 def test_the_skill_finds_a_working_python_before_its_first_python_command() -> None:
     # B3: step 1 ran plain `python`, the Microsoft Store stub, and the fallback to the Python of
     # Miniconda came only in step 2.
-    text = (bi.assets_dir().parent / "SKILL.md").read_text(encoding="utf-8")
+    text = (ASSETS.parent / "SKILL.md").read_text(encoding="utf-8")
     first_command = text.index('`python "')
     assert text.index("Microsoft Store stub") < first_command
     assert text.index(r"miniconda3\python.exe") < first_command
@@ -177,27 +164,22 @@ def test_the_workflow_asks_before_an_edit_and_the_spec_does_not() -> None:
     # An ask rule refuses when nobody can answer, so an unattended milestone cannot change the
     # rules it works under. The spec has no ask rule: an approval in the chat is enough
     # (USER-26), and the runner denies the edit of the spec to its sessions.
-    settings = json.loads((bi.assets_dir() / ".claude" / "settings.json").read_text("utf-8"))
+    settings = project_settings()
     ask = settings["permissions"]["ask"]
     assert "Edit(/docs/workflow.md)" in ask
     assert "Edit(/docs/spec.md)" not in ask
 
 
-def test_every_section_id_is_unique() -> None:
-    sections = bi.read_sections(bi.assets_dir() / "CLAUDE_GOLDEN.md")
-    assert len(sections) == len(golden_ids())
-
-
 def project_skills() -> list[Path]:
     """Return the folder of each skill that new projects receive."""
-    return sorted(p for p in (bi.assets_dir() / ".claude" / "skills").iterdir() if p.is_dir())
+    return sorted(p for p in (ASSETS / ".claude" / "skills").iterdir() if p.is_dir())
 
 
-def test_project_skills_are_the_eight_slash_commands() -> None:
+def test_project_skills_are_the_seven_slash_commands() -> None:
+    # `/find-bugs` left Sherpa (design, section 2.8).
     names = [p.name for p in project_skills()]
     assert names == [
         "code-review-sherpa",
-        "find-bugs",
         "sherpa",
         "write-design",
         "write-plan",
@@ -229,8 +211,8 @@ def test_every_project_skill_file_is_linked_from_its_skill() -> None:
 
 
 def test_the_workflow_and_the_skills_hand_off_to_each_other() -> None:
-    docs = bi.assets_dir() / "docs"
-    skills = bi.assets_dir() / ".claude" / "skills"
+    docs = ASSETS / "docs"
+    skills = ASSETS / ".claude" / "skills"
     workflow = (docs / "workflow.md").read_text(encoding="utf-8")
     assert "/write-spec" in workflow
     assert "/write-design" in workflow
@@ -254,7 +236,7 @@ def test_the_ui_design_step_sits_between_the_draft_and_the_approval() -> None:
     assert "/write-ui" in skill_text("write-spec")
     assert "docs/reference/ui/ui.md" in skill_text("write-design")
     assert "`/write-ui` designs the screens on the draft" in workflow_text()
-    dashboard = (bi.assets_dir() / "scripts" / "dashboard.py").read_text(encoding="utf-8")
+    dashboard = (ASSETS / "scripts" / "dashboard.py").read_text(encoding="utf-8")
     assert 'UI_INDEX = f"{UI_DIR}/ui.md"' in dashboard
     assert 'UI_DIR = "docs/reference/ui"' in dashboard
 
@@ -291,7 +273,7 @@ def test_a_version_runs_its_stages_in_order_with_one_approval_of_each_review() -
 
 def stage_labels() -> list[str]:
     """Return the labels of the stages of a version, in the order of the dashboard."""
-    dashboard = (bi.assets_dir() / "scripts" / "dashboard.py").read_text(encoding="utf-8")
+    dashboard = (ASSETS / "scripts" / "dashboard.py").read_text(encoding="utf-8")
     return re.findall(r'Stage\("[a-z-]+", "([^"]+)"', dashboard)
 
 
@@ -316,13 +298,13 @@ def test_sherpa_the_workflow_and_the_page_name_the_stages_of_the_dashboard() -> 
 
 def test_no_asset_mentions_the_inbox() -> None:
     # The inbox was replaced by /write-spec.
-    sources = [bi.assets_dir() / "CLAUDE_GOLDEN.md", *(bi.assets_dir() / "docs").glob("*.md")]
+    sources = [ASSETS / "CLAUDE_GOLDEN.md", *(ASSETS / "docs").glob("*.md")]
     assert [p.name for p in sources if "inbox" in p.read_text(encoding="utf-8")] == []
 
 
 def test_the_plan_skill_follows_the_design_skill() -> None:
-    skills = bi.assets_dir() / ".claude" / "skills"
-    workflow = (bi.assets_dir() / "docs" / "workflow.md").read_text(encoding="utf-8")
+    skills = ASSETS / ".claude" / "skills"
+    workflow = (ASSETS / "docs" / "workflow.md").read_text(encoding="utf-8")
     assert "/write-plan" in workflow
     assert "/write-plan" in (skills / "write-design" / "SKILL.md").read_text(encoding="utf-8")
     plan_skill = (skills / "write-plan" / "SKILL.md").read_text(encoding="utf-8")
@@ -332,13 +314,13 @@ def test_the_plan_skill_follows_the_design_skill() -> None:
 
 def skill_text(name: str) -> str:
     """Return the SKILL.md of one project skill."""
-    path = bi.assets_dir() / ".claude" / "skills" / name / "SKILL.md"
+    path = ASSETS / ".claude" / "skills" / name / "SKILL.md"
     return path.read_text(encoding="utf-8")
 
 
 def workflow_text() -> str:
     """Return the workflow that new projects get."""
-    return (bi.assets_dir() / "docs" / "workflow.md").read_text(encoding="utf-8")
+    return (ASSETS / "docs" / "workflow.md").read_text(encoding="utf-8")
 
 
 def test_sherpa_is_the_way_in_and_routes_to_every_other_skill() -> None:
@@ -350,7 +332,6 @@ def test_sherpa_is_the_way_in_and_routes_to_every_other_skill() -> None:
         "/write-plan",
         "/write-tests",
         "/code-review-sherpa",
-        "/find-bugs",
     )
     for skill in skills:
         assert skill in skill_text("sherpa"), skill
@@ -360,7 +341,7 @@ def test_sherpa_is_the_way_in_and_routes_to_every_other_skill() -> None:
 
 def workflow_page() -> str:
     """Return the page that shows the workflow as a diagram (docs/workflow.html)."""
-    return (bi.assets_dir() / "docs" / "workflow.html").read_text(encoding="utf-8")
+    return (ASSETS / "docs" / "workflow.html").read_text(encoding="utf-8")
 
 
 def test_the_workflow_page_names_every_skill_and_script_of_the_workflow() -> None:
@@ -437,21 +418,21 @@ def test_the_templates_of_the_skills_are_the_templates_of_the_docs() -> None:
         "{{STACK}}": "<stack>",
         "{{DIRECTORY_STRUCTURE}}": "<directory structure>",
     }
-    skills = bi.assets_dir() / ".claude" / "skills"
+    skills = ASSETS / ".claude" / "skills"
     pairs = {
         "spec.md": skills / "write-spec" / "assets" / "spec-template.md",
         "design.md": skills / "write-design" / "assets" / "design-template.md",
     }
     for doc, template in pairs.items():
-        text = (bi.assets_dir() / "docs" / doc).read_text(encoding="utf-8")
+        text = (ASSETS / "docs" / doc).read_text(encoding="utf-8")
         for placeholder, value in fills.items():
             text = text.replace(placeholder, value)
         assert template.read_text(encoding="utf-8") == text, doc
 
 
 def test_the_spec_has_a_glossary_and_the_design_a_data_model() -> None:
-    spec = (bi.assets_dir() / "docs" / "spec.md").read_text(encoding="utf-8")
-    design = (bi.assets_dir() / "docs" / "design.md").read_text(encoding="utf-8")
+    spec = (ASSETS / "docs" / "spec.md").read_text(encoding="utf-8")
+    design = (ASSETS / "docs" / "design.md").read_text(encoding="utf-8")
     assert "| Term | Meaning | Avoid |" in spec
     assert "erDiagram" in design
     assert "glossary" in skill_text("write-spec")
@@ -476,53 +457,9 @@ def test_a_ui_test_waits_for_the_state_that_each_action_needs() -> None:
     )
 
 
-def test_find_bugs_changes_no_code_and_plans_each_bug() -> None:
-    text = skill_text("find-bugs")
-    for part in (
-        "Change no code and\nno test",
-        "since that tag",
-        "--cov-report=term-missing",
-        "pip-audit",
-        "npm audit",
-        "surviving mutants",
-        "`BUG: <requirement ID> | <file>:<line>",
-        "by the rules of `/write-plan`",
-        "Do not plan\n  it.",
-        # B4: the test of a gap in the tests passes at once, and the runner accepts it.
-        "for a gap in the tests it passes at once and kills the mutant",
-    ):
-        assert part in text, part
-
-
-def test_a_rule_for_all_inputs_gets_a_property_test_and_mutants_run_on_demand() -> None:
+def test_a_rule_for_all_inputs_gets_a_property_test() -> None:
+    # The workflow of the mutants left with the two workflows (M6). M15 makes the mutants.
     assert "@settings(max_examples=50)" in skill_text("write-tests")
-    workflow = (bi.assets_dir() / ".github" / "workflows" / "mutation.yml").read_text("utf-8")
-    assert "workflow_dispatch:" in workflow
-    assert "runs-on: ubuntu-latest" in workflow
-    assert "mutmut" in workflow
-    assert "@stryker-mutator/core" in workflow
-    assert "name: mutants" in workflow
-    assert ".github/workflows/mutation.yml" in bi.template_files()["python"]
-
-
-def test_the_mutation_run_fails_when_mutmut_fails_and_keeps_each_surviving_change() -> None:
-    # B4: the run passed and kept an empty list, because mutmut 3 refuses the module names
-    # `src.<module>` and `|| true` hid the error.
-    workflow = (bi.assets_dir() / ".github" / "workflows" / "mutation.yml").read_text("utf-8")
-    assert "mutmut==2.5.1" in workflow
-    assert "mutmut run || true" not in workflow
-    assert "$((status & 1))" in workflow
-    assert "for id in $(mutmut result-ids survived); do mutmut show" in workflow
-    assert workflow.count("if: always()") == 1
-
-
-def test_each_module_names_what_its_tests_prove() -> None:
-    sections = {s.section_id: s for s in bi.read_sections(bi.assets_dir() / "CLAUDE_GOLDEN.md")}
-    for section_id in ("B8", "B6", "B5", "B4", "B3", "A18", "A14"):
-        assert any(line.startswith("- Tests prove:") for line in sections[section_id].body), (
-            section_id
-        )
-    assert '"Tests prove"' in skill_text("write-design")
 
 
 def test_the_test_levels_are_the_same_everywhere() -> None:
@@ -542,7 +479,7 @@ def test_the_test_levels_are_the_same_everywhere() -> None:
 def test_the_review_checks_the_short_list_of_smells_and_no_polymorphism() -> None:
     # The user chose 8 smells and banned one refactoring. The checklist is the only place
     # that holds them, and only the review session loads it.
-    folder = bi.assets_dir() / ".claude" / "skills" / "code-review-sherpa"
+    folder = ASSETS / ".claude" / "skills" / "code-review-sherpa"
     checklist = (folder / "references" / "checklist.md").read_text(encoding="utf-8")
     smells = (
         "Speculative Generality",
@@ -568,7 +505,7 @@ def test_the_review_checks_the_short_list_of_smells_and_no_polymorphism() -> Non
 def test_the_plan_table_has_the_human_test_column() -> None:
     # The runner reads six cells of a row, and the user sees the stops in the table before the run.
     header = "| Milestone | Description | Model | Effort | Human test | Status |"
-    assert header in (bi.assets_dir() / "docs" / "plan.md").read_text(encoding="utf-8")
+    assert header in (ASSETS / "docs" / "plan.md").read_text(encoding="utf-8")
     cells = ("**M<n>** <title>", "<one line: what it delivers>", "<model>", "<effort>")
     row = "| " + " | ".join((*cells, "<yes or no>", "open")) + " |"
     assert row in workflow_text()
@@ -603,7 +540,7 @@ def test_a_decision_of_a_milestone_waits_for_the_end_of_the_build() -> None:
 
 def test_the_design_records_who_decided() -> None:
     # /sherpa and /write-plan read the design as approved when no decision is Proposed.
-    design = (bi.assets_dir() / "docs" / "design.md").read_text(encoding="utf-8")
+    design = (ASSETS / "docs" / "design.md").read_text(encoding="utf-8")
     assert "| ID | Status | Decision | Why |" in design
     assert "## 6. Open design questions" in design
     for text in (workflow_text(), skill_text("sherpa"), skill_text("write-plan")):
@@ -613,7 +550,7 @@ def test_the_design_records_who_decided() -> None:
 
 
 def test_unapproved_ideas_are_never_built_from() -> None:
-    ideas = (bi.assets_dir() / "docs" / "unapproved-ideas.md").read_text(encoding="utf-8")
+    ideas = (ASSETS / "docs" / "unapproved-ideas.md").read_text(encoding="utf-8")
     assert "never\ndesign, plan, test or build from this file" in ideas
     assert "Never design, plan, test or build from it." in workflow_text()
     for skill in ("sherpa", "write-spec", "write-design", "write-plan"):
@@ -629,34 +566,16 @@ def test_no_asset_keeps_the_wording_of_another_project() -> None:
     words = re.compile(
         r"specs\.md|docs/ui|Ollama|embedding|design-kb|(?<![A-Z])(?:FR|AC|D)-NN(?!N)"
     )
-    assets = bi.assets_dir()
+    assets = ASSETS
     sources = [*(assets / "docs").glob("*.md"), *(assets / ".claude" / "skills").rglob("*.md")]
     sources += [*(assets / "scripts").glob("*.py"), assets / "CLAUDE_GOLDEN.md"]
     found = {p.name: words.findall(p.read_text(encoding="utf-8")) for p in sources}
     assert {name: hits for name, hits in found.items() if hits} == {}
 
 
-def test_the_skills_show_the_module_table_of_the_builder() -> None:
-    # One owner for the table of the modules: build_instance.py --list-modules (USER-19).
-    assert "--list-modules" in skill_text("write-design")
-    assert "--add <module>" in skill_text("write-design")
-    # The user approves the modules with the design, in one approval, on the design review.
-    assert "The user approves the modules with the design, in one approval" in (
-        skill_text("write-design")
-    )
-    design = (bi.assets_dir() / "docs" / "design.md").read_text(encoding="utf-8")
-    assert "| Module | Rules file | Paths |" in design
-    project_init = (bi.assets_dir().parent / "SKILL.md").read_text(encoding="utf-8")
-    assert "--list-modules" in project_init
+def test_the_skill_names_no_module() -> None:
+    # M6: the modules, their options and the conda environment left the installer.
+    project_init = (ASSETS.parent / "SKILL.md").read_text(encoding="utf-8")
+    options = re.findall(r"--(?:list-modules|with|add|no-conda)(?![\w-])", project_init)
+    assert options == []
     assert "| `python` |" not in project_init
-
-
-def test_each_push_installs_the_project_on_a_clean_machine() -> None:
-    # Rank 14: a dependency that is only on the developer's machine fails at the next push.
-    workflow = (bi.assets_dir() / ".github" / "workflows" / "check.yml").read_text("utf-8")
-    assert "on:\n  push:" in workflow
-    assert "pip install -r requirements.txt" in workflow
-    assert "npm ci" in workflow
-    assert "playwright install" in workflow
-    assert workflow.rstrip().endswith("run: python scripts/check.py")
-    assert ".github/workflows/check.yml" in bi.template_files()["always"]

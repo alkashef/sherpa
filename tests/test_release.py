@@ -9,12 +9,11 @@ import sys
 import zipfile
 from datetime import date
 
-import build_instance as bi
 import pytest
-from helpers import Sandbox, git_path, run
+from helpers import ASSETS, Sandbox, git_path, run
 
-SCRIPT = bi.assets_dir() / "scripts" / "release.py"
-TEMPLATE = bi.assets_dir() / "docs" / "releases.md"
+SCRIPT = ASSETS / "scripts" / "release.py"
+TEMPLATE = ASSETS / "docs" / "releases.md"
 DAY = "2026-11-20"
 VERSION = "2026.11.20"
 TAG = f"v{VERSION}"

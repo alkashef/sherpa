@@ -10,7 +10,7 @@ code must read. Report the findings only: another session repairs them.
 
 ## Read
 
-- `CLAUDE.md`, the rules files for code, and the Rules of `docs/workflow.md`.
+- `CLAUDE.md` and the Rules of `docs/workflow.md`.
 - The diff. The caller names it. Without a name, it is the diff of the milestone branch against
   the base branch: `git diff <base branch>...HEAD`. Read each changed file in full, not only the
   changed lines.

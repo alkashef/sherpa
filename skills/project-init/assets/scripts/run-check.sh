@@ -1,10 +1,9 @@
 #!/bin/sh
-# Runs scripts/check.py of the project {{PROJECT_NAME}} with the first Python 3.12 or later of
-# `python3`, `python` and `py -3` (DEC-001). The git pre-commit hook (.githooks/pre-commit) and the
-# Claude Code hooks in .claude/settings.json call it. Its arguments go to check.py.
+# Runs scripts/check.py of the project with the first Python 3.12 or later of `python3`, `python`
+# and `py -3` (DEC-001). The git pre-commit hook (.githooks/pre-commit) and the Claude Code hooks in
+# .claude/settings.json call it. Its arguments go to check.py.
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-name="{{PROJECT_NAME}}"
 
 # Before an edit, start no Python when the runner does not work, or for a session of the runner.
 if [ "$1" = "--before-edit" ]; then
@@ -23,5 +22,5 @@ done
 
 # Around an edit, say nothing: the pre-commit hook reports it.
 [ "$1" = "--edited" ] || [ "$1" = "--before-edit" ] && exit 0
-echo "No Python 3.12 or later is on the PATH for the checks of $name. Install it (README)." >&2
+echo "No Python 3.12 or later is on the PATH for the checks of $root. Install it (README)." >&2
 exit 2

@@ -103,10 +103,6 @@ runner is the go. Do not ask the user to approve the table.
   the milestone whose merge brought the fault, from `git log` of the broken lines. The runner
   records it when the fix is done, and the Build page counts it as a bug found after the
   merge of M<n>. Leave the entry out when no milestone brought the fault.
-- Each row of `docs/bugs.md` is a known bug, such as a timed test that failed: turn it into one
-  fix milestone. Its Refs name the requirement of the row, never the ID of the row (`B1`). Its
-  Tests first names the test that fails, and its block cites the evidence. Delete the row in
-  the same commit.
 - Add new milestones after the last one. Do not renumber.
 - Do not edit a milestone whose Status is `blocked` or `approved`, or any **Blocked** or **Approval**
   entry. If the change affects one, tell the user.

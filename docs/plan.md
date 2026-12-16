@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M6** Installer with no language | A new project has no file for a language and no conda environment | opus | high | no | approved |
 | **M7** Spec step | The launch checklist, and a script that refuses a spec with a gap | sonnet | high | no | open |
 | **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | open |
 | **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | open |
@@ -52,42 +51,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M6 — Installer with no language
-
-- **Refs:** INIT-001, INIT-002, GUARD-001, NFR-001, NFR-002; DEC-001
-- **Owner:** `P/build_instance.py` and `P/init_project.py`
-- **Tests first:** in `tests/test_build_instance.py`, `tests/test_init_project.py` and
-  `tests/test_assets.py`
-  - `test_init_001_new_project_has_no_file_for_a_language`: the list of all files is equal to a
-    fixed list.
-  - `test_nfr_001_new_project_names_no_language`: the words of M5, in all its files, but not in
-    `NOT_YET`. The set gets `docs/workflow.md`, `docs/workflow.html` and the skills that still name
-    one.
-  - `test_guard_001_each_shell_rule_is_there_for_the_two_shells`
-  - `test_nfr_002_built_claude_md_has_fewer_than_200_lines`
-  - `test_init_002_init_makes_no_environment`
-- **Old tests:** the tests of the modules, the rules files, the tool configs, the VS Code files, the
-  two workflows, the conda environment and the Python tools leave, with `tests/fake_conda.py`. The
-  other tests call the installer with no `--with`, no `--no-conda` and no list of modules.
-- **Build:** change the installer, the skill and the shipped rules.
-  - `build_instance.py` keeps the folder, `--dry-run`, `--force` and the data of the project. The
-    options `--with`, `--add` and `--list-modules` leave.
-  - `init_project.py` makes the folder, the git repository and the GitHub repository, and no
-    environment.
-  - `A/CLAUDE_GOLDEN.md` keeps only the sections that are correct for each language, and it names no
-    tool. `A/.claude/settings.json` has each rule for `Bash` and for `PowerShell`.
-  - Delete the rules files, the tool configs, `A/.vscode/`, `A/.github/workflows/`, `A/docs/bugs.md`
-    and `K/find-bugs/`. `skills/project-init/SKILL.md` names no module.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M6` pass.
-- **Blocked:** A session found a test that looks wrong (docs/workflow.md, step 5).
-  - BLOCKED: tests/test_build_instance.py::test_init_001_new_project_has_no_file_for_a_language | its `FIXED_FILES` leaves out `.gitattributes`, so a Windows clone checks out `.githooks/pre-commit` and `scripts/run-check.sh` with CRLF, and the commit hook breaks | Do you approve adding `.gitattributes` to `FIXED_FILES` and to the fixed list (a new DEC that supersedes DEC-025), so that the review repairs can go in?
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Keep the test as it is: the code must pass it.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way: add `.gitattributes` to `FIXED_FILES` and to the fixed list
-  of `test_init_001_new_project_has_no_file_for_a_language`, and record it in a new DEC that
-  supersedes DEC-025.
 
 ### M7 — Spec step
 

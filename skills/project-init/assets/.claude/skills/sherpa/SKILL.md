@@ -1,6 +1,6 @@
 ---
 name: sherpa
-description: The way into spec-driven development (SDD) in this repo. Reads the state of docs/spec.md, docs/design.md, docs/plan.md and docs/unapproved-ideas.md and what the user asks, names the step of docs/workflow.md that comes next, and starts that one skill (/write-spec, /write-ui, /write-design, /write-plan, a milestone with /write-tests, or /find-bugs before a release). Use when the user asks for a new feature, a change, a fix of any size, the next step, to build or run milestones, to note or take up an idea, or where the project stands, even if they do not name a skill. Runs one step, then stops.
+description: The way into spec-driven development (SDD) in this repo. Reads the state of docs/spec.md, docs/design.md, docs/plan.md and docs/unapproved-ideas.md and what the user asks, names the step of docs/workflow.md that comes next, and starts that one skill (/write-spec, /write-ui, /write-design, /write-plan, or a milestone with /write-tests). Use when the user asks for a new feature, a change, a fix of any size, the next step, to build or run milestones, to note or take up an idea, or where the project stands, even if they do not name a skill. Runs one step, then stops.
 ---
 
 # Sherpa
@@ -25,7 +25,6 @@ Read the files, not memory:
 - **Plan:** the rows of "Milestones at a glance" in `docs/plan.md`, and the Status of each (`open`,
   `blocked`, `approved`).
 - **Ideas:** the lines under "Ideas" in `docs/unapproved-ideas.md`. They are not requirements.
-- **Bugs:** the rows of the table in `docs/bugs.md`: known bugs, such as a timed test that failed.
 - **Git:** `git status --short`, whether the branch is ahead of its remote, whether a branch
   `milestone/M<n>` exists (`git branch --list "milestone/*"`): a milestone that did not finish, and
   whether a milestone commit follows the last release tag (`git describe --tags --abbrev=0`).
@@ -51,7 +50,6 @@ the user that one question before you route.
 | A fix of any size, of behavior the spec already states | 3. Plan: one fix milestone | `/write-plan` |
 | To build, run or go on with the milestones | 4. Execute | see 4 below |
 | A release | none | see 4 below |
-| To look for bugs before a release | none | `/find-bugs` |
 | To note an idea for later | none | add one line to `docs/unapproved-ideas.md` |
 | To take up an idea from `docs/unapproved-ideas.md` | the row above that fits the idea | that row's skill |
 | Where the project stands, or what is next | none | the status report of 3 below |
@@ -84,9 +82,7 @@ the stage of the user, and its skill comes next:
    **Blocked** entry, and ask the user to approve or change it (`docs/workflow.md`, Approval). Do
    not edit its entries. Uncommitted changes to `docs/` come before a run: name them, and ask the
    user to commit them. Then see 4.
-9. **Known bugs:** no milestone row, and rows in `docs/bugs.md`: `/write-plan`. It turns each
-   row into a fix milestone and deletes the row.
-10. **Release:** no milestone row, and milestone commits since the last release tag: see 4.
+9. **Release:** no milestone row, and milestone commits since the last release tag: see 4.
 
 If the request skips a stage (for example, "build X" when X is not in the spec), say which stage
 comes first and why, and route there.
@@ -129,9 +125,7 @@ unapproved ideas, and the next command.
   `docs/workflow.md` say, and report each decision as a `DECISION:` line. One milestone per
   request.
 - **When the user asks for a release:** give the command `python scripts/release.py M<n>`, where
-  M<n> is the last milestone of the release. The user runs it in a terminal. Before it, offer
-  `/find-bugs`: it looks for bugs in the code changed since the last release, and each bug becomes
-  a fix milestone.
+  M<n> is the last milestone of the release. The user runs it in a terminal.
 
 ## 5. Stop
 

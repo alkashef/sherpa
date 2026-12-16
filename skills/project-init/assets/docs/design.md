@@ -65,10 +65,9 @@ external service.
 
 ### 2.7 Rules modules
 
-The modules of `/project-init` that the project needs (`build_instance.py --list-modules`): for
-each, its rules file in `.claude/rules/` and the folders that the file covers (the `paths:` globs
-at its top). The user approves this table with the design. Then `/write-design` adds each module
-that the project does not have yet, and sets the globs.
+The rules files in `.claude/rules/` that the design adds for its language or its components, if it
+adds some: for each, the folders that the file covers (the `paths:` globs at its top). A new
+project has none. The user approves this table with the design.
 
 | Module | Rules file | Paths |
 | --- | --- | --- |
@@ -92,8 +91,8 @@ TBD
 ## 5. Test design
 
 The test level of each requirement (`unit`, `e2e`, `ui` or `live`), the test tool, and the real
-local part or the fake that the test uses. `CLAUDE.md` (Testing) and `.claude/rules/code-quality.md`
-(Test code) own the test rules.
+local part or the fake that the test uses. `CLAUDE.md` (Testing) owns the test
+rules.
 `scripts/spec_coverage.py --consistency` fails when a requirement has no row here.
 
 | Requirement | Level | Test tool | Real local part or fake |
