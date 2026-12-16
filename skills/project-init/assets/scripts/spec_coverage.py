@@ -15,7 +15,7 @@ acceptance example has one state:
   example is planned when the Refs name a requirement ID that it cites.
 - missing: none of these.
 
-The script has three modes. It only reads files.
+The script has four modes. It only reads files.
 
 - Without an argument, it lists every requirement ID and every acceptance example with its state.
 - With `M<n>`, it checks the requirement IDs in the Refs of that milestone's block. Each must be
@@ -45,15 +45,23 @@ The script has three modes. It only reads files.
     question (USER-29).
 
   For these checks, a withdrawn row of the spec is still a row.
+- With `--spec`, it reads only docs/spec.md. It prints each gap on its own line, and exits with 1
+  when it finds one. The gaps (SPEC-001, SPEC-002, SPEC-003):
+  - A functional requirement (an ID that is not an `NFR`) that no acceptance example cites.
+  - A part of the ten of the table "Launch checklist" that has no row, or a row with no
+    requirement of the spec and no reason. `not applicable` needs its reason.
+  - An ID that two rows of the spec have.
+  - A row in the table "Open questions", approved or not.
 
 Run:
-    python scripts/spec_coverage.py [M<n> | --consistency] [--root FOLDER]
+    python scripts/spec_coverage.py [M<n> | --consistency | --spec] [--root FOLDER]
 """
 
 import argparse
 import logging
 import re
 import sys
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -100,6 +108,22 @@ TEST_LEVEL = re.compile(r"\b(?:unit|e2e|ui|live)\b", re.IGNORECASE)
 # The spec's table "Open questions" is in section 8.2. The Status line is near the top of the spec.
 OPEN_QUESTIONS = "Open questions"
 APPROVED_STATUS = re.compile(r"^Status:\s*`?Approved`?\s*$", re.IGNORECASE)
+
+# The table "Launch checklist" of the spec has one row for each of these ten parts (SPEC-002).
+LAUNCH_CHECKLIST = "Launch checklist"
+LAUNCH_PARTS = (
+    "Capacity and performance",
+    "Reliability and failover",
+    "Monitoring",
+    "Security",
+    "External dependencies",
+    "Release and rollback",
+    "Messages and failures",
+    "Input and machine of the user",
+    "Operation for years",
+    "Data after a crash and an update",
+)
+NON_FUNCTIONAL_PREFIX = "NFR"  # an NFR needs no acceptance example
 
 # What a named ID must be. Each text ends the message of a consistency problem.
 REQUIREMENT_ROW = "a requirement row of docs/spec.md"
@@ -523,6 +547,75 @@ def undefined_problems(spec_lines: list[str], spec_rows: list[str]) -> list[str]
     ]
 
 
+def example_problems(spec_lines: list[str]) -> list[str]:
+    """Return a problem for each functional requirement that no acceptance example cites."""
+    cited = {spec_id for cited_ids in examples_of(spec_lines).values() for spec_id in cited_ids}
+    return [
+        f"{spec_id} has no acceptance example: add a row to the table Acceptance examples."
+        for spec_id in spec_ids_of(spec_lines)
+        if prefix_of(spec_id) != NON_FUNCTIONAL_PREFIX and spec_id not in cited
+    ]
+
+
+def duplicate_problems(spec_lines: list[str]) -> list[str]:
+    """Return a problem for each ID that more than one row of the spec has, withdrawn rows too."""
+    counts = Counter(cells[0] for cells in id_rows(spec_lines))
+    return [
+        f"{SPEC_PATH.as_posix()} has the ID {spec_id} in {count} rows: an ID is in one row only."
+        for spec_id, count in counts.items()
+        if count > 1
+    ]
+
+
+def launch_problems(root: Path, spec_ids: list[str]) -> list[str]:
+    """Return a problem for each launch part with no row, or with no requirement and no reason.
+
+    Args:
+        root: The project folder.
+        spec_ids: The requirement IDs of the spec. A part names at least one of them, or gives a
+            reason (`not applicable` alone is no reason).
+    """
+    rows = {
+        row.get("Part", "").strip().lower(): row
+        for row in documents.table(root, "spec", LAUNCH_CHECKLIST)
+    }
+    problems: list[str] = []
+    for part in LAUNCH_PARTS:
+        row = rows.get(part.lower())
+        if row is None:
+            problems.append(f"The table Launch checklist has no row for {part}.")
+            continue
+        named = requirement_ids(row.get("Requirements", ""))
+        if not row.get("Reason", "").strip() and not set(named) & set(spec_ids):
+            problems.append(
+                f"Launch checklist, {part}: no requirement of the spec and no reason. Name a "
+                "requirement ID, or write `not applicable` with its reason."
+            )
+    return problems
+
+
+def question_problems(spec_lines: list[str]) -> list[str]:
+    """Return a problem for each row of the table Open questions."""
+    return [
+        f"{SPEC_PATH.as_posix()} has an open question: {next(cell for cell in cells if cell)}"
+        for cells in open_question_rows(spec_lines)
+    ]
+
+
+def spec_problems(root: Path) -> list[str]:
+    """Return each gap of docs/spec.md under root (SPEC-001, SPEC-002 and SPEC-003).
+
+    A missing spec is the only gap that it returns. A withdrawn requirement needs no example.
+    """
+    if not (root / SPEC_PATH).is_file():
+        return [f"{SPEC_PATH.as_posix()} is missing in {root}."]
+    spec_lines = read_lines(root / SPEC_PATH)
+    problems = example_problems(spec_lines)
+    problems += launch_problems(root, spec_ids_of(spec_lines))
+    problems += duplicate_problems(spec_lines)
+    return problems + question_problems(spec_lines)
+
+
 def consistency_problems(root: Path) -> list[str]:
     """Return each problem between the spec, the design and the plan under root.
 
@@ -556,12 +649,23 @@ def check_consistency(root: Path) -> int:
     return EXIT_OK
 
 
+def check_spec(root: Path) -> int:
+    """Log each gap of the spec. Fail when there is one."""
+    problems = spec_problems(root)
+    for problem in problems:
+        logger.error("%s", problem)
+    if problems:
+        return EXIT_INCONSISTENT
+    logger.info("The spec has no gap.")
+    return EXIT_OK
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     """Read the command line: a milestone (M<n>) or --consistency, and an optional root folder."""
     parser = argparse.ArgumentParser(
         description=(
             "List which requirement IDs and acceptance examples have a test, check those of one "
-            "milestone, or compare the spec, the design and the plan."
+            "milestone, compare the spec, the design and the plan, or find the gaps of the spec."
         )
     )
     mode = parser.add_mutually_exclusive_group()
@@ -572,6 +676,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--consistency",
         action="store_true",
         help="check that the IDs of the spec, the design and the plan agree",
+    )
+    mode.add_argument(
+        "--spec",
+        action="store_true",
+        help="find the gaps of the spec: an example, a launch part, a duplicate ID, a question",
     )
     parser.add_argument(
         "--root", type=Path, default=ROOT, help="the folder that holds docs/ and tests/"
@@ -586,6 +695,8 @@ def main(argv: list[str] | None = None) -> int:
     root = arguments.root.resolve()
     if arguments.consistency:
         return check_consistency(root)
+    if arguments.spec:
+        return check_spec(root)
     if not (root / SPEC_PATH).is_file():
         logger.error("%s is missing in %s.", SPEC_PATH.as_posix(), root)
         return EXIT_USAGE

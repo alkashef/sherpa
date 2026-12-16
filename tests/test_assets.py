@@ -410,8 +410,9 @@ def test_a_milestone_has_a_test_a_build_and_a_review_session() -> None:
     assert "/write-tests" in skill_text("write-design")
 
 
-def test_the_templates_of_the_skills_are_the_templates_of_the_docs() -> None:
-    # The copies drifted apart once: the design template had no table of module boundaries.
+def test_the_design_template_of_the_skill_is_the_template_of_the_docs() -> None:
+    # The copies drifted apart once: the design template had no table of module boundaries. The
+    # spec has one template only since M7. M8 does the same for the design.
     fills = {
         "{{PROJECT_NAME}}": "<project name>",
         "{{PURPOSE}}": "<purpose>",
@@ -419,10 +420,7 @@ def test_the_templates_of_the_skills_are_the_templates_of_the_docs() -> None:
         "{{DIRECTORY_STRUCTURE}}": "<directory structure>",
     }
     skills = ASSETS / ".claude" / "skills"
-    pairs = {
-        "spec.md": skills / "write-spec" / "assets" / "spec-template.md",
-        "design.md": skills / "write-design" / "assets" / "design-template.md",
-    }
+    pairs = {"design.md": skills / "write-design" / "assets" / "design-template.md"}
     for doc, template in pairs.items():
         text = (ASSETS / "docs" / doc).read_text(encoding="utf-8")
         for placeholder, value in fills.items():

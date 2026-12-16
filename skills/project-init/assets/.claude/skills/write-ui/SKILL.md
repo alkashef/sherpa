@@ -32,9 +32,9 @@ for this version, and keep the screens that this version does not touch.
 
 - The version block: what is in scope and what is out of scope. A screen shows only what is in
   scope.
-- Each user scenario (`### SCN-NNN`) and the functional and non-functional requirements that name
-  it. A scenario is the source of a screen, and a requirement is the source of a field, a control,
-  a message or a state.
+- Each user scenario (a `###` heading of section 4, with no ID) and the functional and
+  non-functional requirements of its task. A scenario is the source of a screen, and a
+  requirement is the source of a field, a control, a message or a state.
 - The glossary of section 3. The visible text of a screen uses the Terms, never an Avoid word.
 - The UI rules of the project, in `CLAUDE.md` and `docs/design.md`, when the project has them.
 
@@ -70,8 +70,9 @@ directly: the user sees them on the dashboard (step 7).
 
 A screen often shows a need that the draft does not state: a field, a message, a limit, a rule.
 Write each one into `docs/spec.md` as a requirement of the draft, by the rules of `/write-spec`
-(EARS, the next free ID, the scenario in its Scenarios column, Status `Proposed`). Change a
-requirement that a screen shows to be wrong the same way. The spec stays `Draft`: the user
+(EARS, the next free ID, Status `Proposed`), and give it an acceptance example in section 7:
+`python scripts/spec_coverage.py --spec` refuses a functional requirement with no example. Change
+a requirement that a screen shows to be wrong the same way. The spec stays `Draft`: the user
 reviews these requirements with the rest of the spec, so do not review them one by one in the
 chat. Ask only a real decision, such as two ways to do a task. A wish that is not in the scope of
 this version goes to Out of scope, or to `docs/unapproved-ideas.md`.
@@ -89,7 +90,7 @@ Canvas: <the link of the canvas, or "none">.
 
 | Screen | File | Scenarios | What the user does there |
 | --- | --- | --- | --- |
-| <name> | `<file name>` | SCN-NNN, SCN-NNN | <one sentence> |
+| <name> | `<file name>` | <the headings of the scenarios> | <one sentence> |
 ```
 
 ## 7. Finish

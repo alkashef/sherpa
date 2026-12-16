@@ -562,3 +562,223 @@ def test_an_approved_spec_defers_no_open_question(
         "question, and record the answer in the spec. Nothing is deferred."
     )
     assert (code, problem in lines) == ((1, True) if refused else (0, False))
+
+
+# --- `--spec` (M7: SPEC-001, SPEC-002, SPEC-003) ---------------------------------------------
+# A spec in the form of docs/spec.md of Sherpa: requirement tables with the column Example, the
+# table Acceptance examples, the table Launch checklist and the table Open questions. The script
+# reads only docs/spec.md for `--spec`, so these tests write no plan and no tests.
+
+PARTS = (
+    "Capacity and performance",
+    "Reliability and failover",
+    "Monitoring",
+    "Security",
+    "External dependencies",
+    "Release and rollback",
+    "Messages and failures",
+    "Input and machine of the user",
+    "Operation for years",
+    "Data after a crash and an update",
+)
+# Two parts have requirements. The others are `not applicable`, each with its reason.
+CHECKLIST = {part: ("not applicable", f"One till, so {part.lower()} is no part.") for part in PARTS}
+CHECKLIST["Capacity and performance"] = ("NFR-001", "")
+CHECKLIST["Messages and failures"] = ("PAY-001, PAY-002", "")
+PAY_001_ROW = (
+    "| PAY-001 | When a clerk records a payment, the system shall lower the balance. "
+    "| Point 7 | EX-001 |\n"
+)
+PAY_002_ROW = (
+    "| PAY-002 | If the payment is too high, then the system shall refuse it. "
+    "| Point 7 | EX-002 |\n"
+)
+NFR_001_ROW = "| NFR-001 | The system shall answer within 2 seconds. | Point 6 | A timed test |\n"
+EX_001_ROW = "| EX-001 | PAY-001 | A balance of 1,000 and a payment of 400 | A balance of 600 |\n"
+EX_002_ROW = "| EX-002 | PAY-002 | A balance of 100 and a payment of 400 | A refusal |\n"
+NO_QUESTION = "None.\n"
+ONE_QUESTION = (
+    "| Question | What it blocks |\n| --- | --- |\n| May a clerk undo a payment? | PAY-002 |\n"
+)
+NO_QUESTION_ROW = "| Question | What it blocks |\n| --- | --- |\n|  |  |\n"
+SPEC_FORM = """# Spec of Pay
+
+## 1. Version
+
+- **Name:** v1
+- **In scope:**
+  - Payments.
+
+## 3. Launch checklist
+
+| Part | Requirements | Reason |
+| --- | --- | --- |
+{checklist}
+## 5. Functional requirements
+
+### 5.1 Payments
+
+| ID | Requirement | Source | Example |
+| --- | --- | --- | --- |
+{functional}
+## 6. Non-functional requirements
+
+| ID | Requirement | Source | Evidence |
+| --- | --- | --- | --- |
+{nonfunctional}
+## 7. Acceptance examples
+
+| ID | Requirement | Situation and input | Expected result |
+| --- | --- | --- | --- |
+{examples}
+## 8. Assumptions and open questions
+
+### 8.1 Assumptions
+
+| Assumption | Evidence | Consequence if wrong |
+| --- | --- | --- |
+| Clerks use one till. | The interview | Two tills need a lock. |
+
+### 8.2 Open questions
+
+{questions}
+## 9. Review and approval
+
+- Not approved.
+"""
+
+
+def spec_text(
+    *,
+    checklist: dict[str, tuple[str, str]] | None = None,
+    functional: str = PAY_001_ROW + PAY_002_ROW,
+    nonfunctional: str = NFR_001_ROW,
+    examples: str = EX_001_ROW + EX_002_ROW,
+    questions: str = NO_QUESTION,
+) -> str:
+    """Return a spec in the form above. With no argument it is complete."""
+    rows = CHECKLIST if checklist is None else checklist
+    table = "".join(f"| {part} | {req} | {reason} |\n" for part, (req, reason) in rows.items())
+    return SPEC_FORM.format(
+        checklist=table,
+        functional=functional,
+        nonfunctional=nonfunctional,
+        examples=examples,
+        questions=questions,
+    )
+
+
+def spec_check(root: Path, text: str) -> tuple[int, list[str]]:
+    """Write the spec below root, run `--spec` on it, and return the exit code and the lines."""
+    (root / "docs").mkdir(exist_ok=True)
+    (root / "docs" / "spec.md").write_text(text, encoding="utf-8")
+    return coverage(root, "--spec")
+
+
+def naming(lines: list[str], name: str) -> list[str]:
+    """Return the lines of the output that name an ID or a part."""
+    return [line for line in lines if name in line]
+
+
+def test_spec_001_functional_requirement_with_no_example(tmp_path: Path) -> None:
+    # EX-017: PAY-001 has no row in Acceptance examples (and no example in its row).
+    functional = PAY_001_ROW.replace("EX-001", "") + PAY_002_ROW
+    code, lines = spec_check(tmp_path, spec_text(functional=functional, examples=EX_002_ROW))
+    assert code == 1, lines
+    assert naming(lines, "PAY-001"), lines
+    # Only the faulty requirement is named: PAY-002 has its example, and NFR-001 needs none.
+    assert naming(lines, "PAY-002") == [], lines
+    assert naming(lines, "NFR-001") == [], lines
+    # An NFR needs no example, also when it is the only one of the version.
+    extra = "| NFR-002 | The system shall keep the payments of 3 years. | Point 6 | A test |\n"
+    code, lines = spec_check(tmp_path, spec_text(nonfunctional=NFR_001_ROW + extra))
+    assert code == 0, lines
+
+
+def test_spec_002_launch_part_with_no_row(tmp_path: Path) -> None:
+    # Each of the ten parts has a row. Without the row of Monitoring, the spec has a gap.
+    rows = {part: cells for part, cells in CHECKLIST.items() if part != "Monitoring"}
+    code, lines = spec_check(tmp_path, spec_text(checklist=rows))
+    assert code == 1, lines
+    assert naming(lines, "Monitoring"), lines
+    assert naming(lines, "Capacity and performance") == [], lines
+    # The same holds for the last part of the list.
+    last = "Data after a crash and an update"
+    rows = {part: cells for part, cells in CHECKLIST.items() if part != last}
+    code, lines = spec_check(tmp_path, spec_text(checklist=rows))
+    assert code == 1, lines
+    assert naming(lines, last), lines
+
+
+def test_spec_002_not_applicable_with_no_reason(tmp_path: Path) -> None:
+    # EX-018: Monitoring is `not applicable` with an empty reason.
+    rows = {**CHECKLIST, "Monitoring": ("not applicable", "")}
+    code, lines = spec_check(tmp_path, spec_text(checklist=rows))
+    assert code == 1, lines
+    assert naming(lines, "Monitoring"), lines
+    assert naming(lines, "Security") == [], lines
+    # A part with no requirement and no reason is the same gap.
+    rows = {**CHECKLIST, "Security": ("", "")}
+    code, lines = spec_check(tmp_path, spec_text(checklist=rows))
+    assert code == 1, lines
+    assert naming(lines, "Security"), lines
+    # With a reason, `not applicable` is an answer.
+    rows = {**CHECKLIST, "Monitoring": ("not applicable", "The software has no server.")}
+    code, lines = spec_check(tmp_path, spec_text(checklist=rows))
+    assert code == 0, lines
+
+
+def test_spec_003_id_that_is_there_two_times(tmp_path: Path) -> None:
+    # EX-019: two rows have the ID PAY-001, in one table or in two tables.
+    copy = "| PAY-001 | The system shall print a receipt. | Point 7 | EX-001 |\n"
+    code, lines = spec_check(tmp_path, spec_text(functional=PAY_001_ROW + PAY_002_ROW + copy))
+    assert code == 1, lines
+    assert naming(lines, "PAY-001"), lines
+    assert naming(lines, "PAY-002") == [], lines
+    other = "| PAY-001 | The system shall answer within 2 seconds. | Point 6 | A test |\n"
+    code, lines = spec_check(tmp_path, spec_text(nonfunctional=NFR_001_ROW + other))
+    assert code == 1, lines
+    assert naming(lines, "PAY-001"), lines
+    # An example has an ID too.
+    twice = "| EX-001 | PAY-002 | A situation | A result |\n"
+    code, lines = spec_check(tmp_path, spec_text(examples=EX_001_ROW + EX_002_ROW + twice))
+    assert code == 1, lines
+    assert naming(lines, "EX-001"), lines
+
+
+def test_spec_003_open_question(tmp_path: Path) -> None:
+    code, lines = spec_check(tmp_path, spec_text(questions=ONE_QUESTION))
+    assert code == 1, lines
+    # The line names the part, or the question.
+    assert [line for line in lines if "open question" in line.lower() or "undo a payment" in line]
+    # A table with no row, and a row with no text, are no open question.
+    header_only = "| Question | What it blocks |\n| --- | --- |\n"
+    for questions in (NO_QUESTION_ROW, header_only):
+        code, lines = spec_check(tmp_path, spec_text(questions=questions))
+        assert code == 0, lines
+
+
+def test_spec_001_complete_spec_has_no_problem(tmp_path: Path) -> None:
+    code, lines = spec_check(tmp_path, spec_text())
+    assert code == 0, lines
+
+
+def table_cells(line: str) -> list[str]:
+    """Return the cells of one row of a Markdown table, with the spaces cut."""
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def test_spec_002_new_spec_template_has_the_ten_launch_parts(tmp_path: Path) -> None:
+    result = build(tmp_path / "my-app")
+    assert result.returncode == 0, result.stderr
+    lines = (tmp_path / "my-app" / "docs" / "spec.md").read_text(encoding="utf-8").splitlines()
+    header = ["Part", "Requirements", "Reason"]
+    starts = [i for i, line in enumerate(lines) if table_cells(line) == header]
+    assert len(starts) == 1, "docs/spec.md of a new project has no table Launch checklist."
+    parts = []
+    for line in lines[starts[0] + 2 :]:
+        if not line.startswith("|"):
+            break
+        parts.append(table_cells(line)[0])
+    assert len(parts) == 10, parts
+    assert set(parts) == set(PARTS), parts

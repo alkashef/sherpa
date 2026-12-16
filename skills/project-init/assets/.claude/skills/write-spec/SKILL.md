@@ -21,8 +21,8 @@ outside this skill.
 Use the approach described by Karl Wiegers and Joy Beatty. Apply the adaptations
 in [the interview guide](references/interview-guide.md). Read that guide before
 the first interview. Read [the EARS guide](references/ears-guide.md) when writing
-requirements. Use [the spec template](assets/spec-template.md) only when the
-project has no existing spec format.
+requirements. The template is `docs/spec.md` of the project: write into its tables, and keep
+its table Launch checklist.
 
 ## Start from the available context
 
@@ -102,6 +102,11 @@ Distinguish the operator, beneficiary, buyer, and approver when their needs diff
 Identify the smallest useful scope, exclusions, constraints, and evidence of success.
 Confirm the purpose before exploring detailed features.
 
+Before any feature, ask the three questions that set how much the software must be hardened, one
+at a time: who depends on the software, what the pressure on it is (users, data, hours of use),
+and what a failure costs. Write the answers into section 2. They tell you how much each part of
+the launch checklist (below) needs.
+
 ### User tasks and scenarios
 
 Identify what each relevant user needs to accomplish. Reconstruct a specific recent
@@ -110,9 +115,8 @@ decisions, other people or systems, and observable result.
 
 Distinguish current behavior from desired behavior. A legacy process is evidence
 about today's work. It is not automatically a requirement for the new app.
-Write each scenario as a block in section 4: a heading `### SCN-NNN: <actor and goal>`, then
-its entries as bullets. The spec review shows the heading and the functional requirements that
-name the scenario. Use the scenarios to derive required behavior. Do not ask the user to choose
+Write each scenario as a block in section 4: a heading `### <actor and goal>` with no ID, then
+its entries as bullets. Use the scenarios to derive required behavior. Do not ask the user to choose
 programming languages, databases, or frameworks unless a binding constraint requires it.
 
 ### Rules, exceptions, and data
@@ -138,6 +142,17 @@ Explore performance, reliability, recovery, privacy, security, usability, access
 compatibility, and operational constraints when relevant. Tie each target to a user
 task, workload, or business constraint. Never invent a threshold to replace an adjective.
 Treat an unknown target as an open question with a way to resolve it.
+
+### The launch checklist
+
+Section 9 of the spec is the table Launch checklist, with one row for each of ten parts:
+Capacity and performance, Reliability and failover, Monitoring, Security, External dependencies,
+Release and rollback, Messages and failures, Input and machine of the user, Operation for
+years, and Data after a crash and an update. Ask about one part in one message, then wait. Use
+the three answers above to size the question. The row of a part names the IDs of the requirements
+that cover it (write each one by the rules of this skill). When the part does not apply to this
+software, write `not applicable` and its reason in the Reason cell, in the words of the user. A part
+with no requirement and no reason is a gap.
 
 ### Acceptance examples and confirmation
 
@@ -173,7 +188,7 @@ For each requirement:
 
 - Write one required behavior in EARS syntax, with a stable ID and a priority.
 - State its business reason and identify its source or supporting evidence.
-- Link the relevant scenario and acceptance examples by ID.
+- Link its acceptance examples by ID. Each functional requirement has at least one.
 - Distinguish a confirmed requirement from an inference or proposed requirement.
 
 Separate business outcomes from software acceptance. A response-time test can establish
@@ -184,7 +199,7 @@ Reuse the project's ID convention. If none exists, use `AREA-NNN` and `NFR-NNN`.
 Allocate after the highest number previously used in the relevant namespace.
 Keep an ID when its requirement changes. Mark retired requirements `Withdrawn`.
 Never renumber, recycle IDs, or delete withdrawn requirements to close numbering gaps.
-Use `SCN-NNN` for scenarios and `EX-NNN` for examples if no convention exists.
+Use `EX-NNN` for examples if no convention exists. A scenario has no ID.
 
 For amendments, show the proposed delta and its impact on existing scenarios and requirements.
 Apply the delta only under the project's approval rules. Flag downstream design or test
@@ -202,6 +217,10 @@ Review substance before wording:
 - Check that each user scenario has examples for its most likely cases and for its edge cases.
 - Check that every requirement states a result a test can observe.
 - Identify material unknowns that would change scope, behavior, or acceptance.
+
+Run `python scripts/spec_coverage.py --spec`. It refuses a functional requirement with no example,
+a part of the launch checklist with no requirement and no reason, an ID in two rows, and an open
+question. Repair each line it prints. Do not ask for the approval while it exits with 1.
 
 Resolve each material unknown with the user. Nothing is deferred to a later stage: while the
 table "Open questions" has a row, the spec is not approved (`scripts/spec_coverage.py

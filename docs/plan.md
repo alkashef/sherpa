@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M7** Spec step | The launch checklist, and a script that refuses a spec with a gap | sonnet | high | no | open |
 | **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | open |
 | **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | open |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
@@ -51,32 +50,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M7 — Spec step
-
-- **Refs:** SPEC-001, SPEC-002, SPEC-003
-- **Owner:** `S/spec_coverage.py`
-- **Tests first:** in `tests/test_spec_coverage.py`. `--spec` refuses each case with exit code 1,
-  and the line names the ID or the part.
-  - `test_spec_001_functional_requirement_with_no_example`: an `NFR` needs none.
-  - `test_spec_002_launch_part_with_no_row`
-  - `test_spec_002_not_applicable_with_no_reason`
-  - `test_spec_003_id_that_is_there_two_times`
-  - `test_spec_003_open_question`
-  - `test_spec_001_complete_spec_has_no_problem`
-  - `test_spec_002_new_spec_template_has_the_ten_launch_parts`
-- **Old tests:** the tests of `SCN-NNN` and the test that compares the template of the spec in the
-  skill with `A/docs/spec.md` leave.
-- **Build:** `spec_problems` and the option `--spec`, then the skill and the template.
-  - `K/write-spec/` first asks who depends on the software, what the pressure is, and what a failure
-    costs. Then it asks one question at a time for each part of the launch checklist. It runs
-    `--spec` before it asks for the approval.
-  - `A/docs/spec.md` gets the table Launch checklist (`docs/design.md`, section 3.2). Its scenarios
-    have no ID.
-  - `K/write-ui/SKILL.md` writes one static page for each screen, and its requirements go into the
-    spec.
-  - Delete the second copy of the template in `K/write-spec/assets/`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M7` pass.
 
 ### M8 — Design and plan step
 

@@ -27,13 +27,13 @@ VERSION_BLOCK = (
     "- **Name:** v1\n- **UI design:** yes\n- **In scope:**\n  - Payments.\n"
     "- **Out of scope:**\n  - Refunds.\n"
 )
-SCENARIO = "\n### SCN-001: The user pays a bill.\n\n- Trigger: a bill is due.\n"
+# A scenario has no ID since M7 (SPEC-001), so the fixture writes none and the column is empty.
 FUNCTIONAL = (
     "| PAY-001 | When the user pays, the system shall record it. | Must | Confirmed | x | y "
-    "| SCN-001 | EX-001 |\n"
+    "| | EX-001 |\n"
     "| PAY-002 | The system shall refuse a payment over the limit. | Must | Confirmed | x | y "
     "| | |\n"
-    "| PAY-003 | The system shall print a receipt. | Must | Withdrawn | x | y | SCN-001 | |\n"
+    "| PAY-003 | The system shall print a receipt. | Must | Withdrawn | x | y | | |\n"
 )
 NON_FUNCTIONAL = (
     "| NFR-001 | The system shall record a payment within 1 second. | Must | Confirmed | x | y "
@@ -110,13 +110,10 @@ def project(sandbox: Sandbox) -> Sandbox:
 
 
 def write_spec(spec: Path) -> None:
-    """Fill the version block, a scenario, the requirements and an example of the spec."""
+    """Fill the version block, the requirements and an example of the spec."""
     replace_in(spec, "- **UI design:** <yes or no>", "- **UI design:** yes")
     replace_in(spec, "  - <one line for each item>\n- **Out", "  - Payments.\n- **Out")
     replace_in(spec, "  - <one line for each item>\n", "  - Refunds.\n")
-    replace_in(
-        spec, "- Source and confirmation status\n", "- Source and confirmation status\n" + SCENARIO
-    )
     header = "| ID | EARS requirement | Priority | Status | Business reason | Source |"
     insert_after(spec, f"{header} Scenarios", FUNCTIONAL)
     insert_after(spec, f"{header} Acceptance", NON_FUNCTIONAL)
@@ -399,22 +396,16 @@ def test_the_panel_shows_the_stages_the_links_and_the_files(project: Sandbox) ->
     assert "data-go='ideas'" not in page
 
 
-def test_the_spec_review_copies_the_scenarios_requirements_and_screens(project: Sandbox) -> None:
+def test_the_spec_review_copies_the_requirements_and_screens(project: Sandbox) -> None:
     review = view_of(page_html(project), "spec-review")
     text = visible(review)
-    assert "Version and scope User scenarios (1) Other requirements (1)" in text
-    assert "Non-functional requirements (1) UI screens (1)" in text
-    assert (
-        "User scenarios SCN-001: The user pays a bill. PAY-001 When the user pays, the system "
-        "shall record it. Other requirements" in text
-    )
+    assert "PAY-001 When the user pays, the system shall record it." in text
     assert "PAY-002 The system shall refuse a payment over the limit." in text
     assert "NFR-001 The system shall record a payment within 1 second." in text
     assert "<iframe src='docs/reference/ui/pay.html' sandbox=''" in review
-    # The examples, the withdrawn rows and the bullets of a scenario block are left out.
+    # The examples and the withdrawn rows are left out.
     assert "A payment of 10" not in text
     assert "PAY-003" not in text
-    assert "Trigger" not in text
 
 
 def test_the_design_review_shows_libraries_folders_modules_components_and_ui(
@@ -455,8 +446,6 @@ def test_the_other_pages_show_the_plan_the_build_and_the_release(project: Sandbo
     assert "Milestones done since the last release milestone M2 in plan.md: Limit" in release
     design = visible(view_of(page, "design"))
     assert "Proposed decisions design decision DEC-002 in design.md" in design
-    spec = visible(view_of(page, "spec"))
-    assert "1 user scenario, 2 functional requirements (1 with no scenario)" in spec
 
 
 def test_a_released_version_leads_to_the_next_version(project: Sandbox) -> None:
@@ -582,7 +571,7 @@ def test_the_server_serves_the_docs_and_the_screens(served: tuple[Sandbox, int])
     project, port = served
     status, spec = fetch(port, "/file/docs/spec.md")
     assert status == 200
-    assert "SCN-001: The user pays a bill." in spec
+    assert "PAY-002" in spec
     assert "integrity='sha384-" in spec
     assert fetch(port, "/docs/reference/ui/pay.html") == (200, SCREEN)
     health = json.loads(fetch(port, "/health")[1])

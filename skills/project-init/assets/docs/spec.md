@@ -36,7 +36,7 @@ Term, never an Avoid word.
 
 ## 4. User scenarios
 
-Write each scenario as a block: a heading `### SCN-NNN: <actor and goal>`, then one bullet for
+Write each scenario as a block: a heading `### <actor and goal>` with no ID, then one bullet for
 each of these entries.
 
 - Trigger and preconditions
@@ -52,7 +52,9 @@ each of these entries.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 
 Use `AREA-NNN` for IDs, for example `PAY-001`. Distinguish Proposed, Confirmed, and Withdrawn
-requirements. A confirmed requirement still needs the spec approval before implementation.
+requirements. A confirmed requirement still needs the spec approval before implementation. Each
+functional requirement has at least one acceptance example in section 7, and an ID is in one row
+only: `scripts/spec_coverage.py --spec` refuses the spec otherwise.
 
 ## 6. Non-functional requirements
 
@@ -87,7 +89,27 @@ Nothing is deferred to a later stage. The spec is not approved while this table 
 `scripts/spec_coverage.py --consistency` refuses it. A wish that is not in this version goes to
 Out of scope, or to `docs/unapproved-ideas.md`.
 
-## 9. Review and approval
+## 9. Launch checklist
+
+One row for each of the ten parts. The Requirements cell names the IDs of the requirements that
+cover the part, or `not applicable`, and then the Reason cell says why. A part with no requirement
+and no reason is a gap: `scripts/spec_coverage.py --spec` refuses the spec. Ask the user for each
+part, one question at a time (`/write-spec`).
+
+| Part | Requirements | Reason |
+| --- | --- | --- |
+| Capacity and performance | | |
+| Reliability and failover | | |
+| Monitoring | | |
+| Security | | |
+| External dependencies | | |
+| Release and rollback | | |
+| Messages and failures | | |
+| Input and machine of the user | | |
+| Operation for years | | |
+| Data after a crash and an update | | |
+
+## 10. Review and approval
 
 The user reads the spec review on the dashboard and approves the whole spec once, after the UI
 design when UI design is `yes`. Do not prefill approval or treat silence as consent. When the spec
