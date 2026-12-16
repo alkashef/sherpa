@@ -11,7 +11,7 @@ The script (scripts/build_instance.py, next to this assets/ folder) writes CLAUD
 (the always-loaded sections, about 150 lines), the path-scoped .claude/rules/*.md files
 (code-quality, readme, llm, and one per language or stack), and the starting folders.
 Everything else comes from this folder: README.md, docs/ (including workflow.md),
-scripts/cleanup.py, and the tool configs. The script holds the section-to-file map and
+the scripts, and the tool configs. The script holds the section-to-file map and
 the path globs. Adjust the globs in the generated rules files to the project's layout
 in docs/design.md.
 -->
@@ -135,7 +135,7 @@ refuses the commit. `.claude/settings.json` denies a way around the hooks.
 | `data/` | Input and runtime data. |
 | `content/`, `site/` | Static site: Markdown source (authors edit only this) and generated output (committed, never edited by hand). |
 | `models/`, `prompts/` | Downloaded model weights (never committed; path from config) and LLM prompt files. |
-| `scripts/` | Setup, download, and maintenance scripts: `cleanup.py`, `check.py` (the checks the hooks run), `spec_coverage.py` (which requirement has a test), `ste_lint.py` (plain docs), `milestones-runner.py` (runs the plan unattended), `dashboard.py` (the state on one page), `download_models.py`, `download_assets.py`. |
+| `scripts/` | Setup, download, and maintenance scripts: `check.py` (the checks the hooks run), `spec_coverage.py` (which requirement has a test), `milestones-runner.py` (runs the plan unattended), `dashboard.py` (the state on one page), `download_models.py`, `download_assets.py`. |
 | `.vscode/`, `.claude/` | Shared editor settings and Claude Code settings. |
 | `.github/` | GitHub Actions: a clean install and the checks at each push, and mutation tests on demand. |
 | Root | `CLAUDE.md`, `README.md`, `requirements.txt`, `.gitignore`, `main.py` (Python entry point), `Dockerfile`, `compose.yaml`, `.dockerignore` (Docker), and the tool configs: `ruff.toml`, `mypy.ini`, `pytest.ini`, `.coveragerc` (Python), `package.json`, `tsconfig.json`, `eslint.config.js` (JavaScript). |
@@ -270,9 +270,9 @@ refuses the commit. `.claude/settings.json` denies a way around the hooks.
   weights, exports, logs, or caches. Before the first commit, check that `.gitignore` covers them.
 - `.claude/settings.json` blocks or asks before destructive commands. Never work around a block
   with a different command.
-- Delete recursively only a scratch folder you made in this milestone, and clear caches with
-  `scripts/cleanup.py`. Never touch files outside this repo (except scratch folders you make and
-  delete), the paths listed as protected under Project rules, or another program's process.
+- Delete recursively only a scratch folder you made in this milestone. Never touch files outside
+  this repo (except scratch folders you make and delete), the paths listed as protected under
+  Project rules, or another program's process.
 
 ## Security and privacy
 <!-- A16. Applies when: always. -->

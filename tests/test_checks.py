@@ -210,6 +210,66 @@ def test_chk_002_fast_row_with_no_files_gives_no_pass_to_a_staged_file(tmp_path:
     assert {name: len(project.calls(name)) for name in ("lint", "unit")} == ran
 
 
+def refused_commit(project: CheckProject, *options: str) -> str:
+    """Commit, assert that the hook refuses it, and give what the hook wrote."""
+    done = project.git_run("commit", *options, "-m", "Refused")
+    assert done.returncode != 0, output(done)
+    return output(done)
+
+
+def accepted_commit(project: CheckProject) -> None:
+    """Commit, and assert that the hook accepts it."""
+    done = project.git_run("commit", "-m", "Accepted")
+    assert done.returncode == 0, output(done)
+
+
+def test_chk_002_commit_hook_names_an_untracked_file_of_the_pass(tmp_path: Path) -> None:
+    # The fast checks ran on the working files, also on an untracked file. The staged files were
+    # not checked as they are, so the commit is refused, and the message names the file. Staging
+    # it needs no new run.
+    project = unit_project(tmp_path, static=["lint"])
+    project.git("config", "core.hooksPath", ".githooks")
+    project.write("src/scratch.txt", "draft\n")
+    project.write("src/a.txt", "two\n")
+    assert project.check("--fast").returncode == 0
+    project.git("add", "src/a.txt")
+    assert "not staged: src/scratch.txt" in refused_commit(project)
+    project.git("add", "src/scratch.txt")
+    accepted_commit(project)
+
+
+def test_chk_002_commit_hook_names_a_deletion_that_is_not_staged(tmp_path: Path) -> None:
+    # The fast checks ran without a file that the index still has: the message names it.
+    project = unit_project(tmp_path, static=["lint"])
+    project.write("src/old.txt", "old\n")
+    project.commit("Old file")
+    project.git("config", "core.hooksPath", ".githooks")
+    (project.root / "src" / "old.txt").unlink()
+    project.write("src/a.txt", "two\n")
+    assert project.check("--fast").returncode == 0
+    project.git("add", "src/a.txt")
+    text = refused_commit(project)
+    assert "deleted, and the deletion is not staged: src/old.txt" in text
+    project.git("rm", "--cached", "--quiet", "src/old.txt")
+    accepted_commit(project)
+
+
+def test_chk_002_commit_hook_names_a_fast_row_with_no_files(tmp_path: Path) -> None:
+    # DEC-022: a fast row with a command and no Files never gives a pass. The message must say to
+    # fill its Files cell: a new run of `--fast` cannot help.
+    project = unit_project(tmp_path, static=["lint"])
+    unit = row_of_tests(project, "unit", "", ("write", "tests/unit/*.txt"))
+    project.write_tools([versions_row(project), lint_row(project), unit])
+    project.commit("No Files for unit")
+    project.git("config", "core.hooksPath", ".githooks")
+    assert project.check("--fast").returncode == 0
+    project.write("src/a.txt", "two\n")
+    project.git("add", "src/a.txt")
+    text = refused_commit(project)
+    assert "`unit`" in text
+    assert "Files cell" in text
+
+
 def test_chk_003_exit_code_0_with_no_report_is_a_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

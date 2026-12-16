@@ -595,12 +595,52 @@ def check_commit(root: Path) -> int:
     if fast_hash(state, fast) in read_passes(root).get(FAST_KEY, []):
         print("The staged files passed the fast checks.")
         return 0
-    message = (
-        "The staged files have no pass of the fast checks. Run `python scripts/check.py --fast`, "
-        "then stage the files that passed."
-    )
-    print(message, file=sys.stderr)
+    print(printable(refusal(root, table, fast), sys.stderr), file=sys.stderr)
     return FAILED
+
+
+def unstaged_differences(root: Path, table: dict[str, Tool], names: Sequence[str]) -> list[str]:
+    """Return a line for each file of the rows whose working text is not its staged text.
+
+    The fast checks run on the working files, and the hook compares the staged files. An untracked
+    file or a deletion that is not staged therefore makes the commit differ from what passed.
+    """
+    working = snapshot(root, table, [table[name] for name in names], staged=False).files
+    staged = snapshot(root, table, [table[name] for name in names], staged=True).files
+    lines: list[str] = []
+    for name in sorted(working.keys() | staged.keys()):
+        if name not in staged:
+            lines.append(f"  not staged: {name}")
+        elif name not in working:
+            lines.append(f"  deleted, and the deletion is not staged: {name}")
+        elif working[name] != staged[name]:
+            lines.append(f"  changed after `git add`: {name}")
+    return lines
+
+
+def refusal(root: Path, table: dict[str, Tool], fast: Sequence[str]) -> str:
+    """Return why the hook refuses the staged files, and what makes the next commit pass."""
+    first = "The staged files have no pass of the fast checks."
+    no_files = [name for name in fast if table[name].command and not table[name].files]
+    if no_files:
+        rows = ", ".join(f"`{name}`" for name in no_files)
+        return (
+            f"{first} The fast row {rows} has a command and no Files, so no run counts as a pass "
+            "(DEC-022). Write the files of the row into its Files cell in the Tools table of "
+            "docs/design.md, then run `python scripts/check.py --fast`."
+        )
+    differences = unstaged_differences(root, table, fast)
+    if differences:
+        return "\n".join(
+            [
+                f"{first} The fast checks run on the working files, and these differ from the "
+                "staged files:",
+                *differences,
+                "Stage each one (`git add` or `git rm`), or remove the difference and run "
+                "`python scripts/check.py --fast` again.",
+            ]
+        )
+    return f"{first} Run `python scripts/check.py --fast`, then stage the files that passed."
 
 
 # One edited file.
