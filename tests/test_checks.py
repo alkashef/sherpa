@@ -87,6 +87,16 @@ def output(done: subprocess.CompletedProcess[str]) -> str:
     return done.stdout + done.stderr
 
 
+def hook_answer(done: subprocess.CompletedProcess[str]) -> dict[str, str]:
+    """Return the JSON answer that a hook wrote to stdout; a missing answer fails the assertion."""
+    try:
+        answer = json.loads(done.stdout)
+    except json.JSONDecodeError:
+        answer = None
+    assert isinstance(answer, dict), f"No JSON answer on stdout: {output(done)!r}"
+    return answer
+
+
 def paths(project: CheckProject, names: Sequence[str]) -> set[Path]:
     """Return the full paths of files of the project."""
     return {(project.root / name).resolve() for name in names}
@@ -155,11 +165,11 @@ def test_chk_001_new_version_of_a_package_ends_the_pass(
     assert run_unit(project) == ("passed", False, 2)
 
 
-def commit_text(project: CheckProject, staged: str, working: str) -> bool:
-    """Stage this text of src/a.txt, change the file to `working`, and commit. Give if it worked."""
-    project.write("src/a.txt", staged)
-    project.git("add", "src/a.txt")
-    project.write("src/a.txt", working)
+def commit_text(project: CheckProject, staged: str, working: str, name: str = "src/a.txt") -> bool:
+    """Stage this text of a file, change the file to `working`, and commit. Give if it worked."""
+    project.write(name, staged)
+    project.git("add", name)
+    project.write(name, working)
     head = project.git("rev-parse", "HEAD")
     done = project.git_run("commit", "-m", f"Staged {staged.strip()}")
     worked = project.git("rev-parse", "HEAD") != head
@@ -183,6 +193,23 @@ def test_chk_002_commit_hook_refuses_a_staged_file_with_no_pass(tmp_path: Path) 
     assert {name: len(project.calls(name)) for name in ("lint", "unit")} == ran
 
 
+def test_chk_002_fast_row_with_no_files_gives_no_pass_to_a_staged_file(tmp_path: Path) -> None:
+    # DEC-022: a row with no Files never counts as a pass. The `unit` row has an empty Files cell,
+    # so its pass covers no file: a staged change of a test file after `--fast` is refused.
+    project = unit_project(tmp_path, static=["lint"])
+    unit = row_of_tests(project, "unit", "", ("write", "tests/unit/*.txt"))
+    project.write_tools([versions_row(project), lint_row(project), unit])
+    project.commit("No Files for unit")
+    project.git("config", "core.hooksPath", ".githooks")
+    done = project.check("--fast")
+    assert done.returncode == 0, output(done)
+    ran = {name: len(project.calls(name)) for name in ("lint", "unit")}
+    assert ran["unit"] == 1
+    # The file of the lint row stays as it was; only the file that the `unit` command reads changes.
+    assert not commit_text(project, "two\n", "two\n", name="tests/unit/t.txt")
+    assert {name: len(project.calls(name)) for name in ("lint", "unit")} == ran
+
+
 def test_chk_003_exit_code_0_with_no_report_is_a_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -191,8 +218,9 @@ def test_chk_003_exit_code_0_with_no_report_is_a_failure(
     in_project(project, monkeypatch)
     assert result_of(project.root, "unit").state == "passed"
     assert (project.root / ".reports" / "unit.xml").is_file()
-    # The report of the last call is still there, but this call writes none.
-    for mode in ("none", "empty"):
+    # The report of the last call is still there, but this call writes none, a report with no
+    # test, or a report in which each test is skipped (design.md section 8, case 2: ran no test).
+    for mode in ("none", "empty", "skipped"):
         unit = unit_row(project, (mode, "tests/unit/*.txt"))
         project.write_tools([versions_row(project), unit])
         result = result_of(project.root, "unit")
@@ -310,10 +338,40 @@ def test_chk_007_hook_reads_the_edited_file_and_blocks_with_the_rest(tmp_path: P
     assert other.read_text(encoding="utf-8") == "AUTOFIX\n"
     assert project.received("fix") == {edited.resolve()}
     assert project.received("lint") == {edited.resolve()}
-    answer = json.loads(done.stdout)
+    answer = hook_answer(done)
     assert answer["decision"] == "block"
     assert "a.txt:2: MANUAL fault" in answer["reason"]
     assert "AUTOFIX" not in answer["reason"]
+
+
+def silent_lint_project(tmp_path: Path) -> tuple[CheckProject, Path]:
+    """A sample project whose `lint` fails with exit code 13 and writes nothing, and its file."""
+    project = make_check_project(tmp_path)
+    fix = ("fix", project.tool("fix", "fix", "{files}"), "src/*.txt", "")
+    lint = ("lint", project.tool("exit", "lint", "13", "{files}"), "src/*.txt", "")
+    project.write_tools([versions_row(project), fix, lint])
+    edited = project.write("src/a.txt", "one\n")
+    project.commit("Start")
+    return project, edited
+
+
+def test_chk_007_lint_that_fails_with_no_output_is_not_hidden(tmp_path: Path) -> None:
+    # A failed `lint` with no output still gives a problem that names its exit code.
+    project, edited = silent_lint_project(tmp_path)
+    done = project.check("--edited", "src/a.txt")
+    assert done.returncode != 0, output(done)
+    assert "13" in output(done)
+    assert project.received("lint", skip=1) == {edited.resolve()}
+
+
+def test_chk_007_hook_blocks_when_lint_fails_with_no_output(tmp_path: Path) -> None:
+    project, edited = silent_lint_project(tmp_path)
+    command = [sys.executable, str(project.root / "scripts" / "check.py"), "--edited"]
+    done = run(command, project.root, project.env, stdin=edited_input(edited))
+    assert done.returncode == 0, output(done)
+    answer = hook_answer(done)
+    assert answer["decision"] == "block"
+    assert "13" in answer["reason"]
 
 
 def test_chk_007_file_name_with_a_space_reaches_the_tool(tmp_path: Path) -> None:

@@ -394,14 +394,16 @@ def batches(command: str, root: Path, files: Sequence[str]) -> list[str]:
 def test_outcome(root: Path, tool: Tool, done: commands.Done) -> tuple[str, str]:
     """Return the state and the detail of a test command from its exit code and its report.
 
-    A report that is missing or has no test is a failure, also with exit code 0 (CHK-003).
+    A report that is missing, has no test, or in which each test is skipped is a failure, also
+    with exit code 0 (CHK-003): the command ran no test.
     """
     if not tool.report:
         return "failed", "The Tools table names no report for this test command."
     cases = reports.case_results(root / tool.report)
     bad = [f"{case.state}: {case.name} {case.message}" for case in cases if case.state in BAD_CASES]
-    if not cases:
-        return "failed", f"{done.output}\nThe command wrote no report with a test: {tool.report}"
+    if all(case.state == "skipped" for case in cases):
+        text = f"The command ran no test: {tool.report} is missing, has no test or skips each test."
+        return "failed", f"{done.output}\n{text}"
     if done.code or bad:
         return "failed", "\n".join([done.output, *bad]).strip()
     return "passed", f"{len(cases)} tests"
@@ -511,7 +513,8 @@ def present(table: dict[str, Tool], names: Sequence[str]) -> list[str]:
 def checks_of_mode(root: Path, names: Sequence[str], base: str = "") -> list[CheckResult]:
     """Run the checks of a mode. With `base`, the e2e and ui checks get only the changed files.
 
-    A whole pass of the fast checks keeps one hash of all their rows, for the commit hook.
+    A whole pass of the fast checks keeps one hash of all their rows, for the commit hook. A row
+    with a command and no Files never counts as a pass (DEC-022), so it keeps no such hash.
     """
     table = tools(root)
     chosen = present(table, names)
@@ -520,7 +523,9 @@ def checks_of_mode(root: Path, names: Sequence[str], base: str = "") -> list[Che
     wanted = {name: changed if name in CHANGED_ONLY else None for name in chosen}
     results = execute(state, wanted)
     fast = present(table, FAST)
-    if fast and set(fast) <= set(chosen) and all(item.state != "failed" for item in results):
+    no_files = any(table[name].command and not table[name].files for name in fast)
+    whole = fast and set(fast) <= set(chosen) and not no_files
+    if whole and all(item.state != "failed" for item in results):
         passes = read_passes(root)
         add_pass(passes, FAST_KEY, fast_hash(state, fast))
         save_passes(root, passes)
@@ -613,7 +618,8 @@ def edited_problems(root: Path, name: str) -> str:
         ran.add(tool.command)
         done = run_command(root, expand(tool.command, root, [relative]))
         if done.code and lint is not None and tool.command == lint.command:
-            problems.append(done.output.strip())
+            silent = f"`lint` failed with exit code {done.code} and wrote no output."
+            problems.append(done.output.strip() or silent)
     return "\n".join(problems)
 
 

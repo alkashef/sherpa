@@ -12,8 +12,9 @@ of checks that run at the same time. An argument with a `*` is a pattern below t
 - `fix LABEL FILES...`: change each AUTOFIX to `fixed`.
 - `test LABEL REPORT MODE FILES...`: MODE `write` writes a JUnit XML report with one test for each
   file (a file that holds FAIL fails); `none` writes no report; `empty` writes a report with no
-  test. Exit 1 if a test fails.
+  test; `skipped` writes a report in which each test is skipped. Exit 1 if a test fails.
 - `scan LABEL`: do nothing, as a scan that finds no problem.
+- `exit LABEL CODE [FILES...]`: write nothing, and exit with CODE, as a tool that fails silently.
 """
 
 import json
@@ -58,7 +59,8 @@ def fix(files: list[Path]) -> int:
 
 def test(label: str, report: Path, mode: str, files: list[Path]) -> int:
     """Run one test for each file, and write the report that the mode asks for."""
-    failed = [file for file in files if "FAIL" in file.read_text(encoding="utf-8")]
+    skipped = mode == "skipped"
+    failed = [] if skipped else [f for f in files if "FAIL" in f.read_text(encoding="utf-8")]
     if mode == "none":
         return 0
     report.parent.mkdir(parents=True, exist_ok=True)
@@ -66,12 +68,14 @@ def test(label: str, report: Path, mode: str, files: list[Path]) -> int:
     body = "".join(
         f'<testcase classname="{label}" name="test_{file.stem.replace(" ", "_")}">'
         + ('<failure message="FAIL"/>' if file in failed else "")
+        + ('<skipped message="SKIP"/>' if skipped else "")
         + "</testcase>"
         for file in cases
     )
     report.write_text(
         f'<?xml version="1.0" encoding="utf-8"?>\n<testsuite name="{label}" '
-        f'tests="{len(cases)}" failures="{len(failed)}">{body}</testsuite>\n',
+        f'tests="{len(cases)}" failures="{len(failed)}" '
+        f'skipped="{len(cases) if skipped else 0}">{body}</testsuite>\n',
         encoding="utf-8",
     )
     return 1 if failed else 0
@@ -94,6 +98,8 @@ def main(arguments: list[str]) -> int:
         return fix(expand(rest))
     if action == "test":
         return test(label, Path(rest[0]), rest[1], expand(rest[2:]))
+    if action == "exit":
+        return int(rest[0])
     return 0
 
 
