@@ -105,7 +105,11 @@ def copied_files() -> list[str]:
 
 
 def folder_table() -> str:
-    """Render the folders that every project starts with as a Markdown table."""
+    """Render the folders of a project as a Markdown table.
+
+    The installer makes no `src/` and no `tests/`: the design changes their rows, and the first
+    milestone makes them.
+    """
     lines = ["| Path | Holds |", "| --- | --- |"]
     lines += [f"| `{path}` | {holds} |" for path, holds in FOLDERS.items()]
     return "\n".join(lines)

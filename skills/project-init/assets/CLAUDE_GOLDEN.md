@@ -126,10 +126,10 @@ reports before moving on. The pre-commit hook refuses a commit unless the checks
 ## Configuration and constants
 <!-- A9. Applies when: code reads a configurable value. Secrets: see Security and privacy. -->
 
-- Settings live in `config/.env`, which is never committed. `config/.env.example` is committed and
-  lists every key, with its default or empty if secret. One config module reads `config/.env` and
-  the environment, and only the entry point uses it: it passes typed settings objects down. A
-  missing or invalid value fails clearly at startup.
+- Settings live in `config/.env`, which is never committed. The first setting creates the committed
+  `config/.env.example`: every key, with its default or empty if secret. One config module reads
+  `config/.env` and the environment, and only the entry point uses it: it passes typed settings
+  objects down. A missing or invalid value fails clearly at startup.
 - Never write a behavior-affecting value inline (URLs, ports, paths, model names, limits,
   timeouts): it comes from config. Fixed vocabularies are enums in the module that owns them.
 - To add a setting, in the same change: add the key to `config/.env.example`, tell the user to add
