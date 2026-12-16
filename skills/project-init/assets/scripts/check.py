@@ -131,7 +131,7 @@ from collections.abc import Iterable
 from functools import cache
 from importlib.util import find_spec
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, TextIO
 from xml.etree import ElementTree
 
 from sherpa import documents
@@ -1090,13 +1090,28 @@ def record_start() -> str:
     return started
 
 
+def printable(text: str, stream: TextIO) -> str:
+    """Return the text with an escape for each character that the stream cannot encode.
+
+    A Windows console can use a code page such as cp1252, and a tool output can hold any character.
+    """
+    encoding = stream.encoding or "utf-8"
+    return text.encode(encoding, errors="backslashreplace").decode(encoding)
+
+
 def print_lines(results: list[Result]) -> None:
     """Print the line of each check, then the WARN lines of a warning (RUN-54)."""
     for result in results:
-        print(inventory_line(result))
+        print(printable(inventory_line(result), sys.stdout))
     for result in results:
         if result.state == WARN:
-            print(result.detail)
+            print(printable(result.detail, sys.stdout))
+
+
+def print_failures(failures: list[str]) -> None:
+    """Print the report of each failure to stderr, after the lines of the checks on stdout."""
+    sys.stdout.flush()
+    print(printable("\n\n".join(failures), sys.stderr), file=sys.stderr)
 
 
 def check_all() -> int:
@@ -1111,8 +1126,7 @@ def check_all() -> int:
     print_lines(results)
     failures = [result.detail for result in results if result.state == FAIL]
     if failures:
-        sys.stdout.flush()
-        print("\n\n".join(failures), file=sys.stderr)
+        print_failures(failures)
         log_checks(started, time.monotonic() - clock, results)
         return FAILED
     save_tested(results)

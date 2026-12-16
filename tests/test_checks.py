@@ -6,6 +6,7 @@ These run the real ruff and mypy from this repository's environment against a bu
 import ast
 import csv
 import importlib.util
+import io
 import json
 import os
 import re
@@ -1057,3 +1058,33 @@ def test_a_long_list_or_table_is_not_a_long_paragraph(tmp_path: Path) -> None:
     done = run([sys.executable, str(script), "--fail-over", "2.5", str(doc)])
     assert done.returncode == 0, done.stdout
     assert "0.0 for 100 (ok)" in done.stdout
+
+
+def test_check_prints_a_text_that_the_console_cannot_encode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tool output with a character outside the code page of the console does not stop check.py.
+
+    A Windows console can use cp1252, which has no Arabic-Indic digit. The lines of the checks go
+    to stdout, and the failures go to stderr.
+    """
+    check = load_check()
+    out = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    err = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setattr(sys, "stderr", err)
+    digit = "\N{ARABIC-INDIC DIGIT ONE}"
+
+    check.print_lines(
+        [
+            check.Result("tests", check.SKIP, f"no file {digit}"),
+            check.Result("timed", check.WARN, f"WARN slow {digit}"),
+        ]
+    )
+    check.print_failures([f"ruff: src/a.py {digit}"])
+
+    out.flush()
+    err.flush()
+    assert "no file \\u0661" in out.buffer.getvalue().decode("cp1252")
+    assert "WARN slow \\u0661" in out.buffer.getvalue().decode("cp1252")
+    assert "ruff: src/a.py \\u0661" in err.buffer.getvalue().decode("cp1252")
