@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | open |
+| **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | blocked |
 | **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | open |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
@@ -82,6 +82,11 @@ python scripts/milestones-runner.py
   - Delete the copy of the template in `K/write-design/assets/`, the table Rules modules and the
     build in a chat. The two skills leave `NOT_YET`.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M8` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_spec_coverage.py:204 | PLAN-003 (EX-024): `documents.add_text` (documents.py:355) ends an entry at the first line with no indent. So in `- **Refs:** PAY-001,` with `PAY-009, EX-001` on the next line (with no indent), the second line is dropped. I ran this case: `milestones()` gives only `PAY-001`, and `--consistency` passes with the unknown `PAY-009`. The old `entry_text` kept such lines. | Make `add_text` keep a line with no indent that is not a new `- **X:**` entry, up to the next blank line, as the old parser did. Add a test where an unknown ID on an unindented continuation line of Refs and of Depends on gives exit code 1. (requirement PLAN-003 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M9 — Approvals
 
