@@ -55,8 +55,8 @@ its input from the user before the next one starts.
   Name.
 - **An approved spec whose version has a release** (its Name has a row in `docs/releases.md`):
   the next version starts. Write a new block in section 1, with the next name (such as `v2`) and
-  the scope of the user's request, and set `Status` to `Draft`. Keep the requirements of the
-  earlier versions: the draft adds, changes or withdraws them by the rules below.
+  the scope of the user's request. The changed text has no approval until the user presses
+  `Approve` (APPR-001). Keep the requirements of the earlier versions: the draft adds, changes or withdraws them by the rules below.
 - **An approved spec whose version has no release:** there is no going back. Do not open the
   approved spec again for a new wish. Write the wish in `docs/unapproved-ideas.md`, in the user's
   words, tell the user that it goes into the next version, which starts after the release of this
@@ -64,7 +64,8 @@ its input from the user before the next one starts.
 - **A real fault in an approved spec:** a requirement that makes the work wrong or impossible,
   such as two requirements that disagree, or a result that no build can give. Put it to the user
   as one question: the requirement in full, the fault, and the change that you propose. After the
-  approval, edit the spec and keep `Status` as `Approved`.
+  answer, edit the spec and commit it. The change ends the approval of the spec: the user
+  approves it again with the design, on the page `#design-review`, which shows the change.
 
 ## Put decisions to the user
 
@@ -241,8 +242,11 @@ installation.
    `Spec draft of <version name>`. Run `python scripts/dashboard.py --background`: it starts the
    dashboard, or finds the one that runs, and prints its link. Give the user the link with `#spec-review` at its end, and ask one
    question: does the user approve the whole spec as the review shows it?
-3. **Approval.** When the user approves, set `Status` to `Approved` and commit `docs/spec.md`
-   with the message `Spec of <version name> approved`, with no second question. A change that
-   the user asks for instead goes into the draft: make it, commit it, and ask again. Never treat
-   silence as approval, and never set `Approved` for a spec that the user did not approve.
+3. **Approval.** The user presses `Approve` on the page `#spec-review`. The button records the
+   hash of `docs/spec.md` in `docs/approvals.json` and commits both, with no second question. It
+   is there only when `python scripts/spec_coverage.py --spec` has no problem. Write no status in
+   the spec, edit no approval, and do not tell the user that the spec is approved before the
+   button did it. A change that the user asks for instead goes into the draft: make it, commit
+   it, and ask again, because a changed character ends the approval. Never treat silence as
+   approval.
 4. Tell the user the next step: `/write-design`.

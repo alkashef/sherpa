@@ -15,8 +15,10 @@ not write code, install dependencies, or start a milestone.
   `docs/plan.md`. Read existing code, manifests, and tests when they exist.
 - `docs/plan.md` shows the form of a block, and the table at its top has the columns of a row.
   Follow them.
-- Check that the spec is approved. If the spec says `Status: Draft`, stop and name the missing
-  step: `/write-spec`. The design does not need its approval: the plan step runs before the user
+- Check that the spec is approved: the button `Approve` of the spec review writes the hash of
+  `docs/spec.md` in `docs/approvals.json`, and a changed character ends it. Run
+  `python -c "import sys; sys.path.insert(0, 'scripts'); from pathlib import Path; from sherpa.documents import is_approved; print(is_approved(Path('.'), 'spec'))"`.
+  If it prints `False`, stop and name the missing step: `/write-spec`. The design does not need its approval: the plan step runs before the user
   approves the design, so a `Proposed` decision or an open design question does not stop it.
 - Read [the milestone guide](references/milestone-guide.md) before cutting milestones.
 - Number new milestones from the counter at the top of `plan.md`. Never renumber or reuse a number.

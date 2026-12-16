@@ -17,13 +17,22 @@ the heading Milestones, in the form of section 3.3 of the design of Sherpa:
     - **Human test:** <the same form>
     - **Fixes:** <M-numbers>
     - **Stays:** <the reason>
+
+An approval of the spec or the design (APPR-001, DEC-006, DEC-037, DEC-038) is a row of
+`docs/approvals.json`: the SHA-256 of the document, and its text for the diff of a later change.
+Only the dashboard calls `approve`.
 """
 
+import difflib
+import hashlib
+import json
 import re
+import shutil
+import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 HEADING: Final = re.compile(r"^(#{1,6})\s+(?:[\d.]+\s+)?(.*?)\s*$")
 FENCE: Final = "```"
@@ -37,6 +46,8 @@ NOT_APPLICABLE: Final = re.compile(r"^not applicable\s*(?::\s*(.*))?$", re.IGNOR
 # A line with its end. Markdown ends a line only at LF, CR or CRLF (DEC-016), not at each break of
 # str.splitlines, such as U+2028, which can be in a value of a cell.
 LINE: Final = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+\Z")
+APPROVALS: Final = "docs/approvals.json"
+APPROVABLE: Final = ("spec", "design")  # the design also approves the spec (APPR-002)
 
 
 @dataclass(frozen=True)
@@ -661,3 +672,147 @@ def waits_for(milestone: Milestone, staying: Sequence[Milestone]) -> str:
         for requirement in other.requirements
     }
     return next((requirement for requirement in milestone.depends_on if requirement in held), "")
+
+
+# --- approvals (APPR-001, APPR-002, DEC-006, DEC-037, DEC-038) -----------------------------------
+
+
+def approvable(document: str) -> str:
+    """Return the name of a document that has an approval: `spec` or `design`.
+
+    Raises:
+        ValueError: If the document is another one.
+    """
+    if document not in APPROVABLE:
+        raise ValueError(f"Only the spec and the design have an approval, not {document!r}.")
+    return document
+
+
+def normalized_text(root: Path, document: str) -> str:
+    """Return the text of `docs/<document>.md` as its hash sees it: UTF-8, each line end as LF."""
+    text = path_of(root, document).read_bytes().decode("utf-8-sig")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def digest(text: str) -> str:
+    """Return the SHA-256 of a text, as 64 hexadecimal digits."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def read_approvals(root: Path) -> dict[str, dict[str, Any]]:
+    """Return the rows of `docs/approvals.json` by document. A missing or bad file has no row."""
+    try:
+        data = json.loads((root / APPROVALS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {name: row for name, row in data.items() if isinstance(row, dict)}
+
+
+def git_run(root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+    """Run git in the project, and give its result. The caller reads the exit code."""
+    return subprocess.run(
+        [shutil.which("git") or "git", *arguments],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+
+
+def commit_paths(root: Path, paths: Sequence[str], message: str) -> None:
+    """Commit these paths and no other. A commit with no change is no error.
+
+    Raises:
+        RuntimeError: If git refuses, for example when the folder is no repository or the hook of
+            the commit fails. The paths are then not staged.
+    """
+    done = git_run(root, "add", "--", *paths)
+    if done.returncode == 0:
+        if not git_run(root, "status", "--porcelain", "--", *paths).stdout.strip():
+            return
+        done = git_run(root, "commit", "-m", message, "--", *paths)
+    if done.returncode:
+        git_run(root, "reset", "-q", "--", *paths)
+        raise RuntimeError(f"git did not commit the approval: {done.stderr}{done.stdout}".strip())
+
+
+def write_approvals(root: Path, rows: dict[str, dict[str, Any]]) -> None:
+    """Write `docs/approvals.json` as UTF-8 with LF line ends, whatever the system."""
+    text = json.dumps(rows, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    (root / APPROVALS).write_bytes(text.encode("utf-8"))
+
+
+def approval_rows(root: Path, names: Sequence[str]) -> dict[str, dict[str, Any]]:
+    """Return the new row of each document: the hash and the text that the human approves."""
+    rows: dict[str, dict[str, Any]] = {}
+    for name in names:
+        if not path_of(root, name).is_file():
+            raise ValueError(f"docs/{name}.md does not exist, so it has no approval.")
+        text = normalized_text(root, name)
+        rows[name] = {"sha256": digest(text), "text": text}
+    return rows
+
+
+def approve(root: Path, document: str) -> None:
+    """Approve the document as it is now, and commit the approval with the document.
+
+    The row has the SHA-256 of the text with LF line ends. The approval of the design also approves
+    the text of the spec (APPR-002), and commits both documents. A commit that fails leaves the
+    approvals as they were.
+
+    Raises:
+        ValueError: If the document is not `spec` or `design`, or a document to approve is missing.
+        RuntimeError: If git does not commit (the approvals stay as they were).
+    """
+    names = APPROVABLE if approvable(document) == "design" else (document,)
+    rows = {**read_approvals(root), **approval_rows(root, names)}
+    path = root / APPROVALS
+    before = path.read_bytes() if path.is_file() else None
+    write_approvals(root, rows)
+    paths = [APPROVALS, *(f"docs/{name}.md" for name in names)]
+    try:
+        commit_paths(root, paths, f"Approve {document}")
+    except RuntimeError:
+        if before is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(before)
+        raise
+
+
+def is_approved(root: Path, document: str) -> bool:
+    """Say if the hash of the document today is its approved hash (APPR-001).
+
+    A document that was never approved, a missing file or a bad `docs/approvals.json` give False.
+    """
+    row = read_approvals(root).get(approvable(document))
+    if row is None or not path_of(root, document).is_file():
+        return False
+    try:
+        return bool(row.get("sha256") == digest(normalized_text(root, document)))
+    except UnicodeDecodeError:
+        return False
+
+
+def change_since_approval(root: Path, document: str) -> str:
+    """Return a unified diff from the approved text to the text now, or "" when there is none.
+
+    A document that was never approved has no change to show. A change of the line ends only gives
+    "", because the approval does not see it.
+    """
+    row = read_approvals(root).get(approvable(document))
+    old = row.get("text") if row else None
+    if not isinstance(old, str) or not path_of(root, document).is_file():
+        return ""
+    lines = difflib.unified_diff(
+        old.split("\n"),
+        normalized_text(root, document).split("\n"),
+        f"approved/{document}.md",
+        f"docs/{document}.md",
+        lineterm="",
+    )
+    return "\n".join(lines)

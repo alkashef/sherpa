@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | approved |
 | **M27** Stale text answer | The server answers 409 for a text that changed, and no asset approves by a status | sonnet | medium | no | open |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
@@ -50,91 +49,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M9 — Approvals
-
-- **Refs:** APPR-001, APPR-002, APPR-003, APPR-004; DEC-006
-- **Owner:** `S/sherpa/documents.py` and `S/dashboard.py`
-- **Tests first:** in `tests/test_approvals.py`
-  - `test_appr_001_one_changed_character_ends_the_approval`
-  - `test_appr_001_line_ends_do_not_change_the_hash`: CRLF and LF.
-  - `test_appr_002_design_approval_also_approves_the_spec_change`
-  - `test_appr_003_post_with_no_token_gets_403`
-  - `test_appr_004_document_with_a_problem_has_no_button`
-- **Old tests:** a test of the dashboard that reads `Status: Draft` or `Status: Approved` in a
-  document changes to the approval of this milestone.
-- **Build:** `approve`, `is_approved` and `change_since_approval`, and the two pages.
-  - The page of the spec and the page of the design each have one button, Approve. It is there only
-    if the document has no problem (`spec_problems`, `consistency_problems`).
-  - The page of the design shows the difference of the spec since its approval, and its approval
-    approves that difference too.
-  - An approval writes `docs/approvals.json` and commits it with the document.
-  - The server takes a POST only with the random token of its page.
-  - `K/write-spec/SKILL.md` and `K/write-design/SKILL.md` send the human to the page.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M9` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: medium | tests/test_approvals.py:358 | APPR-002 (and DEC-006): the design `Approve` button also approves a spec that was never approved, because `approve("design")` writes both rows and `change_since_approval("spec")` gives `""`. The page shows no spec text and the server checks no spec approval, so a human who opens `#design-review` early skips the spec gate. The test `test_appr_002_spec_edited_after_the_page_cannot_be_approved_by_the_design_button` locks this behavior in. Remedy: make `approval_block("design")` and `PageHandler.approve` (`dashboard.py:778`, `dashboard.py:1411`) need `is_approved(spec)`, or show the whole spec as a change when it has no approval. Add a test in `tests/test_approvals.py` that a never-approved spec gives no design button and a 409. (requirement APPR-002 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way: the design page offers `Approve` only when
-  `docs/approvals.json` has a row for the spec, from an earlier approval. A POST to
-  `/approve/design` with no such row gets 409, and the server writes nothing. Do not use
-  `is_approved(spec)` for this: after an answer of the question gate changes the spec, one button
-  still approves the two documents (EX-026). Record the rule in a new DEC. Add tests: a spec that
-  was never approved gives no design button and a 409. A spec that was approved, then changed,
-  gives a design button that approves the two documents.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: medium | tests/test_spec_coverage.py:549 | APPR-001: no test sends `approved_by_hash=True` through `consistency_problems` (open question plus approved by hash gives a problem). The only test of the open-question rule still uses `Status: Approved`, so the new hash path in `spec_coverage.py:518` could break and every test would still pass | Change `test_an_approved_spec_defers_no_open_question` to approve the spec with `documents.approve` or an `approvals.json` file, and add a case where the hash is stale and no problem comes (requirement APPR-001 in docs/spec.md)
-  - FINDING: medium | skills/project-init/assets/scripts/dashboard.py:1420 | APPR-001 / DEC-039: the check of the shown hash (`_stale_text`) and `documents.approve` read the files at different moments, and `APPROVAL_LOCK` does not stop an edit between them. A text the human did not read can be approved | Pass the shown hashes to `documents.approve`, compare them with `approval_rows` before the write, and raise `ValueError` on a mismatch (the server then answers 409). Add a test in `tests/test_approvals.py` that edits the file between the check and the approval (requirement APPR-001 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way:
-  - Tests: `test_an_approved_spec_defers_no_open_question` approves the spec with a row in
-    `docs/approvals.json` in place of `Status: Approved`, and has a case where the hash is stale
-    and no problem comes. In `tests/test_approvals.py`, add a test where the text changes between
-    the check of the shown hash and the write: the server answers 409 and writes nothing.
-  - Code: `documents.approve` takes the shown hashes, and compares them with the text that it reads
-    before it writes. A mismatch raises `ValueError`, and the server answers 409 for it.
-  - Also remove `APPROVED_STATUS` and the `Status: Approved` fallback from `spec_coverage.py`, and
-    update its docstring. Four reviews of M9 found it. An approval is the hash only (DEC-006).
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: medium | tests/test_approvals.py:544 | APPR-001 (DEC-043): no test goes through the server for a text that changes between the shown-hash check and the write. The plan asks for a 409 and no write. The tests call `documents.approve` directly, so a change of `dashboard.py:1433` to always answer 500, or to drop `documents.approve`'s `ValueError`, passes every test. | Add a test that monkeypatches `dashboard._stale_text` to return "" (or edits the file inside `documents.approve`), POSTs with a valid token and hash, and asserts 409, no change to `docs/approvals.json`, and no new commit. (requirement APPR-001 in docs/spec.md)
-  - FINDING: medium | skills/project-init/assets/scripts/sherpa/documents.py:806 | APPR-001 / DEC-043: `approve` compares the hashes against text it read earlier, but `commit_paths` then commits whatever is on disk. An edit between the read and the commit puts text the human never read in the commit, while `approvals.json` holds the old hash and old text. The approval is then false at once. | Re-hash the documents just before the commit and just after it, and roll back with `RuntimeError` on a mismatch, or commit the bytes that were hashed. Add a test in `tests/test_approvals.py` that edits the document inside `commit_paths` (monkeypatch `git_run` for `commit`) and asserts no approval remains. (requirement APPR-001 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 1. Merge it as it is. Change no file and make no commit.
-  - The second finding is wrong. An edit after the check of the hash gives a hash that differs from
-    the approved hash, so `is_approved` gives False: this is the rule of APPR-001, not a fault.
-  - The first finding can wait. The server answers 409 for this error now, and only a test of that
-    path is missing.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | skills/project-init/assets/scripts/dashboard.py:677 | APPR-001 / DEC-039 (found by the built-in review, and I confirmed it): `shown_hash` re-reads the file after `app()` already parsed the text into the page. An edit in that gap puts the hash of the new text on the button while the page shows the old text. `_stale_text` and `documents.approve` both compare against the disk, so both pass and an unread text is approved. The same gap exists for `data-spec-hash` on the design page. Remedy: read each document once per page build and hash those same bytes for the view and for the button. Add a test in `tests/test_approvals.py` that edits the spec between the read of the view and `approval_block`, then checks that the button hash is the hash of the text shown. (requirement APPR-001 in docs/spec.md)
-  - FINDING: medium | tests/test_approvals.py:544 | APPR-001 (DEC-038): no test covers `_changed_since_read`, `_commit_checked` or `_undo_commit` (the "changed during the approval/commit" errors, and the undo of a commit that was made). Replacing the code with a plain `commit_paths` call, or breaking the undo, passes every test. The user also judged the finding that led to this code wrong, so no entry of the block asks for it. Remedy: add tests that edit the document inside `git_run` for the commit, and that assert `RuntimeError`, no approval, no new HEAD, and the empty-repository branch (`update-ref -d`). Or remove the code. (requirement APPR-001 in docs/spec.md)
-  - FINDING: medium | skills/project-init/assets/.claude/skills/sherpa/SKILL.md:22 | APPR-001 / DEC-006: the Design bullet still says the design is approved when no decision is `Proposed` and no question is open. The Spec bullet next to it was changed to the hash, and the dashboard and `workflow.html` now use the hash of `design.md`. A routing session can treat an unapproved design as approved. Remedy: change the Design bullet to read `is_approved(root, "design")`, and extend the stale-text test in `tests/test_assets.py` to catch this sentence. (requirement APPR-001 in docs/spec.md)
-  - FINDING: medium | tests/test_approvals.py:441 | APPR-002 (DEC-042): `approval_problems("design")` tests only `"spec" not in read_approvals`. A row such as `{"spec": {}}` (no `sha256`, no `text`) counts as an earlier approval, so the design page offers `Approve` with no spec change shown. Remedy: require a row with a 64-digit `sha256` and a string `text` in `dashboard.py:149`. Add a test in `tests/test_approvals.py` that a spec row with no text gives no design button and a 409. (requirement APPR-002 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way:
-  - Remove the code of commit `6f01f31` (`_changed_since_read`, `_commit_checked` and
-    `_undo_commit`). It repaired a finding that the approval before this one rejected. The second
-    finding then has no code to test.
-  - The first finding: a review page reads each document one time. The view, `data-hash` and
-    `data-spec-hash` come from that same text. Add the test that the finding names.
-  - The third finding and the fourth finding: repair them as they say, with their tests.
-  - Do not repair other races: M27 has the 409 of the server for a text that changed.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: medium | tests/test_approvals.py:544 | APPR-001 / DEC-039 (the last Approval of the block: "a review page reads each document one time ... Add the test that the finding names"): the code reads once (`_read_with_hash`, `Spec.sha256`, `Design.sha256`), but no test edits the spec or design between the read of the view and `approval_block`. Going back to `shown_hash`, which re-reads the file, passes every test. | Add a test that edits `docs/spec.md` and `docs/design.md` between `read_spec` and `read_design` and the build of the page (monkeypatch `dashboard.read_design` or `approval_block`). It must check that `data-hash` and `data-spec-hash` are the hashes of the text the view shows, not of the disk. (requirement APPR-001 in docs/spec.md)
-  - FINDING: medium | skills/project-init/assets/.claude/skills/sherpa/SKILL.md:71 | APPR-001 / DEC-006 (stale words): the routing rows still say the spec is `Draft` (lines 71-73) or `Approved` (line 92), though the spec has no Status line. Row 4 and row 6 say `/write-spec` and `/write-design` "ask for the approval", while the skills now say "Ask no question about approval in the chat". Row 6 also names only a `Proposed` decision, but the dashboard stage is also true for a design with no approval. | Write the rows with `is_approved(root, "spec")` and `is_approved(root, "design")`, and say that the human presses `Approve`. Widen `SPEC_STATUS` in `tests/test_assets.py` so that it catches a lone `` `Draft` `` or `` `Approved` `` used for the spec. (requirement APPR-001 in docs/spec.md)
-  - FINDING: medium | skills/project-init/assets/docs/design.md:126 | APPR-001 / DEC-006: the template of every new project says "The design is approved when no decision is `Proposed` and this table is empty". Approval is now the hash in `docs/approvals.json`. | Rewrite the sentence to say that the design is approved by the button and the hash of its text. Extend the stale-text test in `tests/test_assets.py` to read `assets/docs/design.md` for this sentence. (requirement APPR-001 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 1. Merge it as it is. The three findings are real, and they can wait: M27 repairs
-  them.
 
 ### M27 — Stale text answer
 

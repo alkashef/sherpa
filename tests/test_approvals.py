@@ -1,0 +1,378 @@
+"""Approvals of the spec and the design (M9: APPR-001 to APPR-004, DEC-006, DEC-037).
+
+An approval is a row in docs/approvals.json with the SHA-256 of the document. The dashboard is
+the only part that offers it: a button on the page of the document, and a POST that carries the
+token of the page. The tests start the real dashboard of a new project on 127.0.0.1.
+"""
+
+import hashlib
+import html
+import http.client
+import re
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from helpers import IDENTITY, Sandbox, git_path, run
+from spec_coverage import consistency_problems, spec_problems
+from test_spec_coverage import DESIGN, NO_QUESTION, ONE_QUESTION, PLAN, spec_text
+
+from sherpa.documents import approve, change_since_approval, is_approved
+
+TOKEN = re.compile(r"""name=['"]sherpa-token['"]\s+content=['"]([^'"]+)['"]""")
+SPEC_LINE = "shall refuse it."
+ANSWER = "shall refuse it and show the reason."
+
+
+def write_text(path: Path, text: str, newline: str = "\n") -> None:
+    """Write a document as bytes, so that Windows adds no CR, with the line ends of newline."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.replace("\n", newline).encode("utf-8"))
+
+
+def read_text(path: Path) -> str:
+    """Read a document as bytes, with its line ends as they are."""
+    return path.read_bytes().decode("utf-8")
+
+
+def spec_of(questions: str = NO_QUESTION) -> str:
+    """Return a spec that has no problem, with the version block that the dashboard reads."""
+    text = spec_text(questions=questions)
+    block = "- **Name:** v1\n- **UI design:** no\n"
+    text = text.replace("- **Name:** v1\n", block, 1)
+    return text.replace("  - Payments.\n", "  - Payments.\n- **Out of scope:**\n  - Refunds.\n", 1)
+
+
+def write_documents(root: Path, plan: str = PLAN) -> None:
+    """Write a spec, a design and a plan that have no problem (SPEC-001, PLAN-003)."""
+    write_text(root / "docs" / "spec.md", spec_of())
+    write_text(root / "docs" / "design.md", DESIGN)
+    write_text(root / "docs" / "plan.md", plan)
+
+
+def sha256_of(text: str) -> str:
+    """Return the SHA-256 of a text with LF line ends (DEC-037)."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def approvals_text(root: Path) -> str:
+    """Return docs/approvals.json. It must be there."""
+    path = root / "docs" / "approvals.json"
+    assert path.is_file(), "an approval writes docs/approvals.json"
+    return read_text(path)
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A real git repository with the three documents, committed. Its git has an identity."""
+    config = tmp_path / "gitconfig"
+    config.write_text(IDENTITY, encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    root = tmp_path / "project"
+    root.mkdir()
+    write_documents(root)
+    for arguments in (["init", "-b", "main"], ["add", "-A"], ["commit", "-m", "Documents"]):
+        done = run([git_path(), *arguments], root)
+        assert done.returncode == 0, done.stderr
+    return root
+
+
+# --- APPR-001: the hash ends an approval ---------------------------------------------------------
+
+
+def flip_one_character(text: str) -> str:
+    """Return the text with one character changed."""
+    changed = text.replace("shall lower", "shall lowez", 1)
+    assert sum(a != b for a, b in zip(text, changed, strict=True)) == 1
+    return changed
+
+
+def check_design_apart(root: Path) -> None:
+    """The design has its own approval, and a change of the spec does not end it."""
+    approve(root, "design")
+    assert is_approved(root, "design") is True
+    design = root / "docs" / "design.md"
+    write_text(design, read_text(design) + "\nNote.\n")
+    assert is_approved(root, "design") is False
+    assert is_approved(root, "spec") is True
+
+
+def test_appr_001_one_changed_character_ends_the_approval(repo: Path) -> None:
+    """EX-025: one character of the approved spec changes, and the spec has no approval."""
+    spec = repo / "docs" / "spec.md"
+    assert is_approved(repo, "spec") is False
+    approve(repo, "spec")
+    # The row has the SHA-256 of the document (DEC-006). The design has no approval of its own.
+    assert sha256_of(read_text(spec)) in approvals_text(repo)
+    assert is_approved(repo, "spec") is True
+    assert is_approved(repo, "design") is False
+    approved = read_text(spec)
+    write_text(spec, flip_one_character(approved))
+    assert is_approved(repo, "spec") is False
+    # The same text again has the same hash, so the approval is back.
+    write_text(spec, approved)
+    assert is_approved(repo, "spec") is True
+    check_design_apart(repo)
+
+
+def check_crlf_approval(root: Path, lf_design: str) -> None:
+    """An approval of a CRLF text has the hash of the LF text, and the LF text is approved too."""
+    design = root / "docs" / "design.md"
+    write_text(design, lf_design, newline="\r\n")
+    approve(root, "design")
+    assert sha256_of(lf_design) in approvals_text(root)
+    assert is_approved(root, "design") is True
+    write_text(design, lf_design)
+    assert is_approved(root, "design") is True
+    # A real change still ends the approval, with either line end.
+    write_text(design, lf_design + "Note.\n", newline="\r\n")
+    assert is_approved(root, "design") is False
+
+
+def test_appr_001_line_ends_do_not_change_the_hash(repo: Path) -> None:
+    """CRLF and LF: an editor or git that changes the line ends does not end an approval."""
+    spec = repo / "docs" / "spec.md"
+    lf_spec, lf_design = read_text(spec), read_text(repo / "docs" / "design.md")
+    assert "\r" not in lf_spec + lf_design
+    approve(repo, "spec")
+    assert sha256_of(lf_spec) in approvals_text(repo)
+    write_text(spec, lf_spec, newline="\r\n")
+    assert b"\r\n" in spec.read_bytes()
+    assert is_approved(repo, "spec") is True
+    check_crlf_approval(repo, lf_design)
+
+
+# --- the dashboard of a new project, on 127.0.0.1 ------------------------------------------------
+
+
+def free_port() -> int:
+    """Return a TCP port on 127.0.0.1 that nothing listens on now."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port: int = probe.getsockname()[1]
+        return port
+
+
+def request(port: int, method: str, path: str, token: str | None = None) -> tuple[int, str]:
+    """Send one request to the dashboard and return the status and the text. No retry."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+    headers = {} if token is None else {"X-Sherpa-Token": token}
+    try:
+        connection.request(method, path, headers=headers)
+        answer = connection.getresponse()
+        return answer.status, answer.read().decode("utf-8")
+    finally:
+        connection.close()
+
+
+def wait_for_server(port: int) -> None:
+    """Wait until the dashboard answers (at most 60 s)."""
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            request(port, "GET", "/health")
+        except OSError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.2)
+        else:
+            return
+
+
+def new_project(sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Make a new project with the three documents, committed, and give its folder.
+
+    The hook of the commit is a part of CHK-005. These tests keep git away from it.
+    """
+    result = sandbox.init("--no-github")
+    assert result.returncode == 0, result.stderr
+    sandbox.git("config", "core.hooksPath", ".git/hooks")
+    for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"):
+        monkeypatch.setenv(name, sandbox.env[name])
+    write_documents(sandbox.folder)
+    sandbox.git("add", "-A")
+    sandbox.git("commit", "--no-verify", "-m", "Spec, design and plan")
+    return sandbox.folder
+
+
+@pytest.fixture
+def served(sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Sandbox, int]]:
+    """A new project with its dashboard served on a free port; the port."""
+    new_project(sandbox, monkeypatch)
+    port = free_port()
+    command = [sys.executable, "scripts/dashboard.py", "--port", str(port), "--no-browser"]
+    server = subprocess.Popen(command, cwd=sandbox.folder, env=sandbox.env)
+    try:
+        wait_for_server(port)
+        yield sandbox, port
+    finally:
+        server.terminate()
+        server.wait(timeout=20)
+
+
+def view_of(page: str, key: str) -> str:
+    """Return the HTML of one page of the dashboard: from its data-view to the next one."""
+    start = page.index(f"data-view='{key}'")
+    end = page.find("data-view='", start + 1)
+    return page[start : end if end > 0 else len(page)]
+
+
+def visible(page: str) -> str:
+    """Return the visible text of a page, on one line."""
+    text = re.sub(r"<style>.*?</style>|<script.*?</script>|<[^>]+>", " ", page, flags=re.DOTALL)
+    return " ".join(html.unescape(text).split())
+
+
+def button(view: str, document: str) -> bool:
+    """Say if the view has the approval button of the document (DEC-037)."""
+    return re.search(rf"""data-approve=['"]{document}['"]""", view) is not None
+
+
+def token_of(page: str) -> str:
+    """Return the token that the page of the server holds."""
+    found = TOKEN.search(page)
+    assert found is not None, "each page holds <meta name='sherpa-token' content='...'>"
+    return str(found[1])
+
+
+def head_of(project: Sandbox) -> str:
+    """Return the commit that HEAD points to in the project."""
+    return project.git("rev-parse", "HEAD")
+
+
+# --- APPR-002: the approval of the design approves the change of the spec ------------------------
+
+
+def answer_the_question(root: Path) -> str:
+    """Do what an answer of the question gate does, and return the change of the spec."""
+    spec, design = root / "docs" / "spec.md", root / "docs" / "design.md"
+    before = read_text(spec)
+    assert SPEC_LINE in before
+    write_text(spec, before.replace(SPEC_LINE, ANSWER, 1))
+    write_text(design, read_text(design) + "\nThe refusal gives its reason.\n")
+    assert is_approved(root, "spec") is False
+    return change_since_approval(root, "spec")
+
+
+def check_approved_together(project: Sandbox, head: str) -> None:
+    """Both documents are approved, and a new commit holds the approval with the documents."""
+    root = project.folder
+    assert is_approved(root, "design") is True
+    assert is_approved(root, "spec") is True
+    assert change_since_approval(root, "spec") == ""
+    assert head_of(project) != head
+    assert project.git("status", "--porcelain", "--", "docs") == ""
+    files = project.git("show", "--name-only", "--format=", "HEAD").splitlines()
+    assert "docs/approvals.json" in files
+    assert "docs/design.md" in files
+
+
+def test_appr_002_design_approval_also_approves_the_spec_change(
+    served: tuple[Sandbox, int],
+) -> None:
+    """EX-026: an answer of the question gate changed the spec, and one button approves both."""
+    project, port = served
+    approve(project.folder, "spec")
+    assert is_approved(project.folder, "spec") is True
+    assert change_since_approval(project.folder, "spec") == ""
+    assert "show the reason" in answer_the_question(project.folder)
+    page = request(port, "GET", "/")[1]
+    view = view_of(page, "design-review")
+    assert button(view, "design")
+    # The page of the design shows the change of the spec since its approval.
+    assert "show the reason" in visible(view)
+    head = head_of(project)
+    status, _ = request(port, "POST", "/approve/design", token_of(page))
+    assert status < 400
+    check_approved_together(project, head)
+
+
+# --- APPR-003: a POST needs the token of the page ------------------------------------------------
+
+
+def check_refused(port: int, token: str) -> None:
+    """A POST with no token, with an empty token and with a wrong token gets 403."""
+    for document in ("spec", "design"):
+        assert request(port, "POST", f"/approve/{document}")[0] == 403
+        assert request(port, "POST", f"/approve/{document}", "")[0] == 403
+        assert request(port, "POST", f"/approve/{document}", "wrong" + token)[0] == 403
+
+
+def test_appr_003_post_with_no_token_gets_403(served: tuple[Sandbox, int]) -> None:
+    """EX-027: a POST with no token gets 403, and the document has no approval."""
+    project, port = served
+    root = project.folder
+    head = head_of(project)
+    token = token_of(request(port, "GET", "/")[1])
+    check_refused(port, token)
+    assert is_approved(root, "spec") is False
+    assert is_approved(root, "design") is False
+    assert not (root / "docs" / "approvals.json").exists()
+    assert head_of(project) == head
+    # With the token of the page, the same request is an approval.
+    status, _ = request(port, "POST", "/approve/spec", token)
+    assert status < 400
+    assert is_approved(root, "spec") is True
+    assert is_approved(root, "design") is False
+
+
+# --- APPR-004: a document with a problem has no button -------------------------------------------
+
+
+def page_of(project: Sandbox) -> str:
+    """Run the dashboard with --out, and return the page."""
+    out = project.folder.parent / "page.html"
+    command = [sys.executable, "scripts/dashboard.py", "--out", str(out)]
+    done = run(command, project.folder, project.env)
+    assert done.returncode == 0, done.stderr
+    return out.read_text("utf-8")
+
+
+def shows_each(view: str, problems: list[str]) -> bool:
+    """Say if the text of the view holds each problem line."""
+    shown = visible(view)
+    return all(" ".join(problem.split()) in shown for problem in problems)
+
+
+def check_open_question(project: Sandbox) -> None:
+    """EX-028: the spec has an open question (SPEC-003), so its page has no button."""
+    write_text(project.folder / "docs" / "spec.md", spec_of(ONE_QUESTION))
+    problems = spec_problems(project.folder)
+    assert problems != []
+    view = view_of(page_of(project), "spec-review")
+    assert not button(view, "spec")
+    assert shows_each(view, problems)
+
+
+def check_unknown_id(project: Sandbox) -> None:
+    """The plan names an ID that the spec does not have (PLAN-003): the design has no button."""
+    root = project.folder
+    write_text(root / "docs" / "spec.md", spec_of())
+    plan = PLAN.replace("- **Depends on:** PAY-001", "- **Depends on:** PAY-001, PAY-009")
+    write_text(root / "docs" / "plan.md", plan)
+    assert spec_problems(root) == []
+    problems = consistency_problems(root)
+    assert problems != []
+    page = page_of(project)
+    assert not button(view_of(page, "design-review"), "design")
+    assert shows_each(view_of(page, "design-review"), problems)
+    assert button(view_of(page, "spec-review"), "spec")
+
+
+def test_appr_004_document_with_a_problem_has_no_button(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A document with no problem has its button. One with a problem shows it and has none."""
+    root = new_project(sandbox, monkeypatch)
+    assert spec_problems(root) == []
+    assert consistency_problems(root) == []
+    page = page_of(sandbox)
+    assert button(view_of(page, "spec-review"), "spec")
+    assert button(view_of(page, "design-review"), "design")
+    check_open_question(sandbox)
+    check_unknown_id(sandbox)

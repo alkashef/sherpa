@@ -257,10 +257,13 @@ def test_a_version_runs_its_stages_in_order_with_one_approval_of_each_review() -
         "Do not list them in the chat for review.",
         "`#spec-review`",
         "python scripts/dashboard.py --background",
-        "set `Status` to `Approved` and commit `docs/spec.md`",
         "with no second question",
     ):
         assert text in spec, text
+    # M9 (APPR-001, DEC-037): the human presses Approve on the page, and no skill sets a status.
+    assert "set `Status` to `Approved`" not in spec
+    assert "Approve" in spec
+    assert "Approve" in flat(skill_text("write-design"))
     assert "inferred requirements or examples of one topic" not in spec
     assert "review the expected results" not in spec
     plan = flat(skill_text("write-plan"))

@@ -10,9 +10,10 @@ docs/spec.md, docs/design.md, docs/plan.md and docs/unapproved-ideas.md, which o
 browser tab. A stage opens in the main window. The stage of the user is the first true row of:
 
 1. Version: section 1 of docs/spec.md is not filled in, or a release has its name.
-2. Spec draft: the spec is not `Approved`, and has an open question or no functional requirement.
+2. Spec draft: the spec has no approval, and has an open question or no functional requirement.
 3. UI design: UI design is `yes`, and docs/reference/ui/ui.md does not exist.
-4. Spec review: the spec is not `Approved`.
+4. Spec review: the spec has no approval. An approval is the hash of the document in
+   docs/approvals.json, and a changed character ends it (APPR-001).
 5. Design: the design has an open question, or its last change is older than that of the spec.
 6. Design review: a decision is `Proposed`, and the plan has no milestone row. A decision that a
    milestone adds waits for the end of the build.
@@ -22,7 +23,10 @@ browser tab. A stage opens in the main window. The stage of the user is the firs
 
 An app that is command-line only (UI design `no`) has no UI design stage. Each page opens with a
 second panel that folds and lists its parts, and shows one part at a time. The reviews copy the
-text of the spec and the design, and change none:
+text of the spec and the design, and change none. Each review has one button, Approve, only when
+its document has no problem (APPR-004). The button sends a POST with the token of the page, and the
+server refuses any other POST with 403 (APPR-003). The approval of the design also approves the
+change of the spec since its approval, which the page of the design shows (APPR-002):
 
 - Spec review: the version, each user scenario (a title and its lines, no ID), the functional
   requirements, the non-functional requirements, and the UI screens.
@@ -54,17 +58,21 @@ import html
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 import webbrowser
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+import spec_coverage
 
 from sherpa import documents
 
@@ -95,7 +103,12 @@ PLAN_ROW = re.compile(r"^\|\s*\*\*M(\d+)\*\*\s*([^|]*)\|")
 MILESTONE_COMMIT = re.compile(r"^M(\d+): (?!blocked$|partial work$|review repairs$|test repairs$)")
 RELEASE_TAG_GLOB = "v[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*"
 FENCE = "```"
-STATUS = re.compile(r"^Status:\s*`?(\w+)`?\s*$")
+# The token of the server (APPR-003, DEC-037): made at its start, held by each page it sends, and
+# needed in the header of each POST. Another page or program does not know it.
+TOKEN = secrets.token_urlsafe(24)
+TOKEN_HEADER = "X-Sherpa-Token"  # noqa: S105 (the name of a header, not a secret)
+APPROVE_PATH = re.compile(r"^/approve/(spec|design)$")
+APPROVAL_LOCK = threading.Lock()  # one approval at a time: each one commits
 ENTRY = re.compile(r"^- \*\*(Name|UI design|In scope|Out of scope):\*\*\s*(.*?)\s*$")
 SUB_ITEM = re.compile(r"^\s+- (.*?)\s*$")
 SCENARIO = re.compile(r"^###\s+(.*?)\s*$")
@@ -262,13 +275,6 @@ def run(command: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
-def script_output(name: str, *args: str) -> subprocess.CompletedProcess[str] | None:
-    """Return the result of a script of scripts/, run with this Python, or None without it."""
-    if not (ROOT / "scripts" / name).is_file():
-        return None
-    return run([sys.executable, str(ROOT / "scripts" / name), *args])
-
-
 # --- Markdown ------------------------------------------------------------------------------------
 
 
@@ -341,9 +347,11 @@ def _read_scenarios(lines: list[str]) -> tuple[Scenario, ...]:
 
 
 def read_spec() -> Spec:
-    """Read the status, the version, the scenarios, the requirements and the open questions."""
+    """Read the approval, the version, the scenarios, the requirements and the open questions.
+
+    The spec is approved when its hash is the approved hash of docs/approvals.json (APPR-001).
+    """
     lines = read("docs/spec.md")
-    status = next((match[1] for match in map(STATUS.match, lines) if match), "")
     scenarios = _read_scenarios(lines)
     functional = [
         row
@@ -357,7 +365,7 @@ def read_spec() -> Spec:
     ]
     _, questions = first_table(lines, "Open questions")
     return Spec(
-        status.lower() == "approved",
+        documents.is_approved(ROOT, "spec"),
         read_version(lines),
         scenarios,
         tuple(functional),
@@ -468,11 +476,30 @@ def log_lines() -> tuple[list[str], list[str]]:
     return found["DECISION"], found["FINDING"]
 
 
+def approval_problems(document: str) -> list[str]:
+    """Return the problems that stop the approval of a document, each line as the script gives it.
+
+    The spec has the problems of `spec_coverage.py --spec` (SPEC-001 to SPEC-003). The design has
+    the problems of `--consistency` (PLAN-003), and also those of the spec, because its approval
+    approves the text of the spec too (APPR-002). No problem gives no line (APPR-004).
+    """
+    found = checked(spec_coverage.spec_problems)
+    if document == "design":
+        found = found + checked(spec_coverage.consistency_problems)
+    return list(dict.fromkeys(found))
+
+
+def checked(check: Callable[[Path], list[str]]) -> list[str]:
+    """Return the lines of one check of spec_coverage. A check that fails is one problem line."""
+    try:
+        return [line for line in check(ROOT) if line.strip()]
+    except (OSError, ValueError) as error:
+        return [f"{check.__name__} could not read the documents: {error}"]
+
+
 def consistency_problems() -> list[str]:
     """Return the problems of `spec_coverage.py --consistency`, each ID named."""
-    done = script_output("spec_coverage.py", "--consistency")
-    problems = done.stdout if done is not None and done.returncode else ""
-    return [with_names(line) for line in problems.splitlines() if line.strip()]
+    return [with_names(line) for line in checked(spec_coverage.consistency_problems)]
 
 
 def release_rows() -> list[Row]:
@@ -619,7 +646,26 @@ def requirement_items(rows: Iterable[Row]) -> str:
 # --- the pages of the stages ---------------------------------------------------------------------
 
 
-def spec_review_view(spec: Spec, names: list[str]) -> str:
+def approval_block(document: str, problems: list[str], approved: bool) -> str:
+    """Return the approval part of a review: each problem, or the note, or the button Approve.
+
+    A document with a problem has no button (APPR-004): the page shows each problem line as the
+    script gives it. The button is the only way to approve (DEC-037): it sends a POST with the
+    token of the page.
+    """
+    if problems:
+        say = f"The {document} has {counted(len(problems), 'problem')}. Repair each one, then read."
+        # The lines are copied as the script prints them, so each ID stays as it is.
+        return quiet(say) + f"<section class='copied part'>{items(problems, '')}</section>"
+    if approved:
+        return quiet(f"The {document} is approved. A change of its text ends the approval.")
+    return (
+        f"<p class='approval'><button type='button' class='approve' data-approve='{document}'>"
+        "Approve</button></p><p class='note' data-approve-note hidden></p>"
+    )
+
+
+def spec_review_view(spec: Spec, names: list[str], problems: list[str]) -> str:
     """Return the spec review: the version, the scenarios, the other requirements, the screens."""
     blocks = "".join(
         f"<h4>{escape(scenario.title)}</h4>" + items(list(scenario.lines), "No line.")
@@ -647,15 +693,34 @@ def spec_review_view(spec: Spec, names: list[str]) -> str:
         parts.append(("ui", f"UI screens ({len(names)})", screen_figures(names)))
     intro = (
         "From docs/spec.md, with the UI screens. The text is copied, not changed. Answer in the "
-        "chat, one question at a time. You approve the whole spec once."
+        "chat, one question at a time. You approve the whole spec once, with the button below."
     )
-    return parted("spec-review", f"Spec review: {spec.version.name}", quiet(intro), parts)
+    intro_html = quiet(intro) + approval_block("spec", problems, spec.approved)
+    return parted("spec-review", f"Spec review: {spec.version.name}", intro_html, parts)
 
 
-def design_review_view(design: Design, version: Version, names: list[str]) -> str:
-    """Return the design review: libraries, folders, components, data, UI, services."""
+def spec_change_part(change: str) -> list[Part]:
+    """Return the part of the design review that shows the change of the spec, or no part."""
+    if not change:
+        return []
+    note = quiet(
+        "The spec changed after its approval. The approval of the design approves this change too."
+    )
+    body = note + f"<pre class='diff'>{escape(change)}</pre>"
+    return [("spec-change", "Change of the spec", body)]
+
+
+def design_review_view(
+    design: Design, version: Version, names: list[str], problems: list[str]
+) -> str:
+    """Return the design review: libraries, folders, components, data, UI, services.
+
+    The approval part shows the change of the spec since its approval, because the approval of the
+    design approves that change too (APPR-002). The design needs the approval of both texts.
+    """
     libraries, folders, services = design.libraries, design.folders, design.services
     parts = [
+        *spec_change_part(documents.change_since_approval(ROOT, "spec")),
         ("libraries", "Libraries", table(*libraries, "The design names no library.")),
         ("folders", "Directory structure", table(*folders, "The design has no folder table.")),
         (
@@ -673,9 +738,12 @@ def design_review_view(design: Design, version: Version, names: list[str]) -> st
         parts.append(("services", "External services", table(*services, "")))
     intro = (
         "From docs/design.md and docs/reference/ui/. The text is copied, not changed. Answer in "
-        "the chat, one question at a time."
+        "the chat, one question at a time. You approve the whole design once, with the button "
+        "below."
     )
-    return parted("design-review", f"Design review: {version.name}", quiet(intro), parts)
+    approved = documents.is_approved(ROOT, "design") and documents.is_approved(ROOT, "spec")
+    intro_html = quiet(intro) + approval_block("design", problems, approved)
+    return parted("design-review", f"Design review: {version.name}", intro_html, parts)
 
 
 def ui_parts(names: list[str]) -> list[Part]:
@@ -936,8 +1004,8 @@ def app() -> str:
     stages = stages_of(spec.version)
     views = [
         stage_views(spec, design, names),
-        spec_review_view(spec, names),
-        design_review_view(design, spec.version, names),
+        spec_review_view(spec, names, approval_problems("spec")),
+        design_review_view(design, spec.version, names, approval_problems("design")),
         older_view(releases, stages),
     ]
     return (
@@ -1057,6 +1125,11 @@ figcaption { margin-top: 8px; font-size: 13px; }
 .strip { display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px; }
 .strip span { padding: 4px 12px; background: #f4f4f6; color: #374151; border-radius: 999px; }
 .md-source { white-space: pre-wrap; font: 13px/1.4 ui-monospace, Consolas, monospace; }
+.diff { white-space: pre-wrap; font: 13px/1.4 ui-monospace, Consolas, monospace; padding: 12px 16px;
+  background: #fafafb; border: 1px solid #ececf0; border-radius: 12px; }
+.approval { margin: 16px 0 8px; }
+.approve { padding: 8px 20px; font-size: 14px; font-weight: 600; color: #fff; background: #4f46e5;
+  border: 1px solid #4338ca; border-radius: 10px; }
 """
 
 SCRIPT = """
@@ -1158,10 +1231,25 @@ async function refresh() {
     note.hidden = false;
   }
 }
+async function approve(button) {
+  const note = button.closest('.view').querySelector('[data-approve-note]');
+  const token = document.querySelector('meta[name="sherpa-token"]').content;
+  try {
+    if (!location.protocol.startsWith('http')) throw new Error(START);
+    const answer = await fetch('/approve/' + button.dataset.approve, {
+      method: 'POST', headers: { 'X-Sherpa-Token': token }, cache: 'no-store' });
+    if (!answer.ok) throw new Error((await answer.text()) || answer.statusText);
+    await refresh();
+  } catch (error) {
+    note.textContent = error.message;
+    note.hidden = false;
+  }
+}
 document.addEventListener('click', event => {
   const target = event.target.closest('button');
   if (!target) return;
   if (target.id === 'refresh') refresh();
+  else if (target.dataset.approve) approve(target);
   else if (target.dataset.go) pick(target.dataset.go);
   else if (target.dataset.part) {
     pickPart(target.dataset.part);
@@ -1184,12 +1272,16 @@ def library_tag() -> str:
     )
 
 
-def document(title: str, body: str, script: str) -> str:
-    """Return a whole HTML page: the head, the style, the body and the scripts."""
+def document(title: str, body: str, script: str, token: str = "") -> str:
+    """Return a whole HTML page: the head, the style, the body and the scripts.
+
+    A page with a token holds it in `<meta name='sherpa-token'>`: the button Approve sends it.
+    """
+    held = f"<meta name='sherpa-token' content='{escape(token)}'>" if token else ""
     return (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
-        f"<title>{escape(title)}</title><style>{STYLE}</style></head><body>{body}"
+        f"{held}<title>{escape(title)}</title><style>{STYLE}</style></head><body>{body}"
         f"{library_tag()}<script>{script.replace('%MERMAID%', json.dumps(MERMAID))}</script>"
         "</body></html>"
     )
@@ -1197,7 +1289,7 @@ def document(title: str, body: str, script: str) -> str:
 
 def page() -> str:
     """Read every owner of a fact, and return the whole page."""
-    return document(f"Dashboard - {ROOT.name}", app(), SCRIPT)
+    return document(f"Dashboard - {ROOT.name}", app(), SCRIPT, TOKEN)
 
 
 def file_page(relative: str) -> str:
@@ -1219,7 +1311,7 @@ def write_page() -> str:
 
 
 class PageHandler(BaseHTTPRequestHandler):
-    """Answers a GET: the page, read again; a Markdown file; a saved UI screen; the health check."""
+    """Answers a GET (the page, a Markdown file, a saved UI screen, the health check) and a POST."""
 
     def do_GET(self) -> None:
         """Send what the path asks for, or 404."""
@@ -1235,6 +1327,35 @@ class PageHandler(BaseHTTPRequestHandler):
             self.send((ROOT / UI_DIR / screen).read_text(encoding="utf-8"), "text/html")
         else:
             self.send("Not found.", "text/plain", status=404)
+
+    def do_POST(self) -> None:
+        """Approve a document, only for a request with the token of the page (APPR-003).
+
+        A request with no token or another token gets 403, and the server changes nothing.
+        """
+        token = self.headers.get(TOKEN_HEADER, "")
+        if not token or not secrets.compare_digest(token.encode(), TOKEN.encode()):
+            self.send("The request has no valid token.", "text/plain", status=403)
+            return
+        match = APPROVE_PATH.fullmatch(self.path.split("?")[0])
+        if match is None:
+            self.send("Not found.", "text/plain", status=404)
+        else:
+            self.approve(match[1])
+
+    def approve(self, document: str) -> None:
+        """Approve the document if it has no problem (APPR-004), and answer with the result."""
+        with APPROVAL_LOCK:
+            problems = approval_problems(document)
+            if problems:
+                self.send("\n".join(problems), "text/plain", status=409)
+                return
+            try:
+                documents.approve(ROOT, document)
+            except (OSError, ValueError, RuntimeError) as error:
+                self.send(str(error), "text/plain", status=500)
+                return
+        self.send(json.dumps({"approved": document}), "application/json")
 
     def send(self, text: str, kind: str, status: int = 200) -> None:
         """Send a text with its type."""
