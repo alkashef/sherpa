@@ -36,10 +36,10 @@ SCENARIO = (
 )
 FUNCTIONAL = (
     "| PAY-001 | When the user pays, the system shall record it. | Must | Confirmed | x | y "
-    "| | EX-001 |\n"
+    "| EX-001 |\n"
     "| PAY-002 | The system shall refuse a payment over the limit. | Must | Confirmed | x | y "
-    "| | |\n"
-    "| PAY-003 | The system shall print a receipt. | Must | Withdrawn | x | y | | |\n"
+    "| |\n"
+    "| PAY-003 | The system shall print a receipt. | Must | Withdrawn | x | y | |\n"
 )
 NON_FUNCTIONAL = (
     "| NFR-001 | The system shall record a payment within 1 second. | Must | Confirmed | x | y "
@@ -121,7 +121,7 @@ def write_spec(spec: Path) -> None:
     replace_in(spec, "  - <one line for each item>\n- **Out", "  - Payments.\n- **Out")
     replace_in(spec, "  - <one line for each item>\n", "  - Refunds.\n")
     header = "| ID | EARS requirement | Priority | Status | Business reason | Source |"
-    insert_after(spec, f"{header} Scenarios", FUNCTIONAL)
+    insert_after(spec, f"{header} Examples", FUNCTIONAL)
     insert_after(spec, f"{header} Acceptance", NON_FUNCTIONAL)
     insert_after(spec, "| ID | Requirement IDs |", EXAMPLE)
     write_scenario(spec)

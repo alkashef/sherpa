@@ -48,8 +48,8 @@ each of these entries.
 
 ## 5. Functional requirements
 
-| ID | EARS requirement | Priority | Status | Business reason | Source | Scenarios | Examples |
-| --- | --- | --- | --- | --- | --- | --- | --- |
+| ID | EARS requirement | Priority | Status | Business reason | Source | Examples |
+| --- | --- | --- | --- | --- | --- | --- |
 
 Use `AREA-NNN` for IDs, for example `PAY-001`. Distinguish Proposed, Confirmed, and Withdrawn
 requirements. A confirmed requirement still needs the spec approval before implementation. Each

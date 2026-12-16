@@ -2,9 +2,9 @@
 
 A requirement ID (AREA-NNN, such as PAY-001, or NFR-NNN) is the first cell of a table row of
 docs/spec.md. An acceptance example (EX-NNN) is also a row of docs/spec.md. Its second cell cites
-its requirement IDs. Scenarios (SCN-NNN), acceptance examples and design decisions (DEC-NNN) are
-not requirements. A row with a cell `Withdrawn` is skipped. Each requirement ID and each
-acceptance example has one state:
+its requirement IDs. Acceptance examples and design decisions (DEC-NNN) are not requirements. A
+row with a cell `Withdrawn` is skipped. Each requirement ID and each acceptance example has one
+state:
 
 - tested: a test under tests/ has the ID in its name. PAY-001 is `test_pay_001_...` in a
   `test_*.py` file, or a title such as `test("PAY-001 ...")` in a `*.test.js` file. EX-003 is
@@ -81,7 +81,7 @@ WEB_TESTS = ("*.test.js", "*.test.mjs", "*.test.ts")
 # examples and design decisions. Every other ID that starts a table row of the spec is one.
 EXAMPLE_PREFIX = "EX"
 DECISION_PREFIX = "DEC"
-OTHER_PREFIXES = ("SCN", EXAMPLE_PREFIX, DECISION_PREFIX)
+OTHER_PREFIXES = (EXAMPLE_PREFIX, DECISION_PREFIX)
 REQUIREMENT_SHAPE = re.compile(r"^[A-Z][A-Z0-9]*-\d{3}$")  # AREA-NNN: three digits
 STANDARD_NAMES = ("AES", "CVE", "ECMA", "IEC", "ISO", "RFC", "RSA", "SHA", "UTF")
 CODE_SPAN = re.compile(r"`[^`\n]*`")
@@ -198,7 +198,7 @@ def prefix_of(spec_id: str) -> str:
 
 
 def is_requirement(spec_id: str) -> bool:
-    """Tell whether an ID is a requirement: not a scenario, an example or a design decision."""
+    """Tell whether an ID is a requirement: not an example or a design decision."""
     return prefix_of(spec_id) not in OTHER_PREFIXES
 
 
