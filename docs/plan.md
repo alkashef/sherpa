@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | blocked |
+| **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | approved |
 | **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | open |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
@@ -87,6 +87,11 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: an entry keeps a line with no indent when the line is not
+  blank, is not a new `- **X:**` entry, and the line before it is not blank. The line continues
+  the last text of the entry. After a blank line, a line with no indent ends the entry, as now.
+  Add tests: `milestones()` reads an ID on such a line of Refs and of Depends on, and
+  `--consistency` gives exit code 1 for an unknown ID on such a line of each entry.
 
 ### M9 — Approvals
 

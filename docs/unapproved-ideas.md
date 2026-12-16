@@ -23,3 +23,6 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
 - 2026-12-16, M6: a build session found a wrong test (a fixed list of files with no
   `.gitattributes`), and the run stopped. Prevented by LANE-005, LANE-002 and LANE-007: a test
   session decides one time, and the run continues with the other milestones.
+- 2026-12-16, M8: the last review found a fault, and the run stopped. The third time. The repair of
+  an earlier finding (two parsers of the plan) made the fault: the new parser drops a line with no
+  indent. Prevented by REV-001 and FIX-001.
