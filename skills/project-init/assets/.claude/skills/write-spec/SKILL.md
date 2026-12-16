@@ -240,8 +240,9 @@ installation.
    that the next step is `/write-ui`, and stop. It hands the draft back to the review.
 2. **Spec review.** When `docs/spec.md` changed, commit it with the message
    `Spec draft of <version name>`. Run `python scripts/dashboard.py --background`: it starts the
-   dashboard, or finds the one that runs, and prints its link. Give the user the link with `#spec-review` at its end, and ask one
-   question: does the user approve the whole spec as the review shows it?
+   dashboard, or finds the one that runs, and prints its link. Give the user the link with
+   `#spec-review` at its end, and tell the user to read the review and press `Approve`. Ask no
+   question about approval in the chat.
 3. **Approval.** The user presses `Approve` on the page `#spec-review`. The button records the
    hash of `docs/spec.md` in `docs/approvals.json` and commits both, with no second question. It
    is there only when `python scripts/spec_coverage.py --spec` has no problem. Write no status in

@@ -33,9 +33,9 @@ The script has two modes. It only reads files.
     defines, such as a requirement written in a list item. No coverage check sees it, so it
     would never get a test (a real run). An ID in a `code` span, and a standard name such as
     SHA-256, do not count.
-  - The spec is approved (`Status: Approved`) and its table "Open questions" has a row. Each
-    stage asks the user for all its input before the next one starts, so the spec defers no
-    question (USER-29).
+  - The spec is approved (its hash is in docs/approvals.json, or it has `Status: Approved`) and
+    its table "Open questions" has a row. Each stage asks the user for all its input before the
+    next one starts, so the spec defers no question (USER-29).
 
   For these checks, a withdrawn row of the spec is still a row.
 - With `--spec`, it reads only docs/spec.md. It prints each gap on its own line, and exits with 1
@@ -397,9 +397,13 @@ def open_question_rows(spec_lines: list[str]) -> list[list[str]]:
     return _table_cells(spec_lines, OPEN_QUESTIONS)
 
 
-def open_question_problems(spec_lines: list[str]) -> list[str]:
-    """Return a problem when the spec is approved and its table "Open questions" has a row."""
-    approved = any(APPROVED_STATUS.match(line.strip()) for line in spec_lines)
+def open_question_problems(spec_lines: list[str], approved_by_hash: bool = False) -> list[str]:
+    """Return a problem when the spec is approved and its table "Open questions" has a row.
+
+    The spec is approved when `approved_by_hash` is true (its hash is in docs/approvals.json), or
+    when it has the line `Status: Approved`.
+    """
+    approved = approved_by_hash or any(APPROVED_STATUS.match(line.strip()) for line in spec_lines)
     count = len(open_question_rows(spec_lines))
     if not approved or count == 0:
         return []
@@ -511,7 +515,9 @@ def consistency_problems(root: Path) -> list[str]:
     problems += plan_problems(blocks, spec_rows, design_rows)
     problems += proposed_problems(blocks, proposed_decisions(design_lines))
     problems += undefined_problems(spec_lines, spec_rows)
-    problems += open_question_problems(spec_lines) + tools_problems(root, design_lines)
+    problems += open_question_problems(
+        spec_lines, documents.is_approved(root, "spec")
+    ) + tools_problems(root, design_lines)
     return unique(problems + level_problems(spec_ids_of(spec_lines), levels))
 
 

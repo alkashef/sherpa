@@ -15,8 +15,9 @@ browser tab. A stage opens in the main window. The stage of the user is the firs
 4. Spec review: the spec has no approval. An approval is the hash of the document in
    docs/approvals.json, and a changed character ends it (APPR-001).
 5. Design: the design has an open question, or its last change is older than that of the spec.
-6. Design review: a decision is `Proposed`, and the plan has no milestone row. A decision that a
-   milestone adds waits for the end of the build.
+6. Design review: the design has no approval (its hash is not the approved one) or a decision is
+   `Proposed`, and the plan has no milestone row. A decision that a milestone adds waits for the
+   end of the build (APPR-002).
 7. Build: the plan has a milestone row.
 8. Release: git has milestone commits after the last release tag.
 9. Plan: none of the rows above.
@@ -71,6 +72,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import cast
 
 import spec_coverage
 
@@ -205,6 +207,7 @@ class Facts:
     milestone_rows: int
     new_commits: int
     released: bool
+    design_approved: bool = True
 
 
 @dataclass(frozen=True)
@@ -417,7 +420,10 @@ def stage_rules(facts: Facts) -> list[tuple[str, bool]]:
         ("ui", draft and facts.version.ui_design == "yes" and not facts.ui_index),
         ("spec-review", draft),
         ("design", facts.design_questions > 0 or facts.design_older),
-        ("design-review", facts.proposed > 0 and facts.milestone_rows == 0),
+        (
+            "design-review",
+            (facts.proposed > 0 or not facts.design_approved) and facts.milestone_rows == 0,
+        ),
         ("build", facts.milestone_rows > 0),
         ("release", facts.new_commits > 0),
     ]
@@ -1004,6 +1010,7 @@ def facts_of(spec: Spec, design: Design, releases: list[Row]) -> Facts:
         milestone_rows=len(plan_rows()),
         new_commits=len(milestone_commits()),
         released=any(row.get("Name") == spec.version.name for row in releases),
+        design_approved=documents.is_approved(ROOT, "design"),
     )
 
 
@@ -1324,8 +1331,20 @@ def write_page() -> str:
 class PageHandler(BaseHTTPRequestHandler):
     """Answers a GET (the page, a Markdown file, a saved UI screen, the health check) and a POST."""
 
+    def _host_allowed(self) -> bool:
+        """Say if the `Host` header names this server: 127.0.0.1 or localhost, with its port.
+
+        A page that rebinds a name of its own to 127.0.0.1 sends another `Host`, and gets 403
+        (APPR-003).
+        """
+        port = cast(ThreadingHTTPServer, self.server).server_port
+        return self.headers.get("Host", "") in (f"127.0.0.1:{port}", f"localhost:{port}")
+
     def do_GET(self) -> None:
-        """Send what the path asks for, or 404."""
+        """Send what the path asks for, 403 for a foreign `Host`, or 404."""
+        if not self._host_allowed():
+            self.send("The request has a foreign Host.", "text/plain", status=403)
+            return
         path = self.path.split("?")[0].split("#")[0]
         screen = path.removeprefix(f"/{UI_DIR}/")
         if path in ("/", "/refresh"):
@@ -1342,8 +1361,12 @@ class PageHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         """Approve a document, only for a request with the token of the page (APPR-003).
 
-        A request with no token or another token gets 403, and the server changes nothing.
+        A request with no token, another token or a foreign `Host` gets 403, and the server
+        changes nothing.
         """
+        if not self._host_allowed():
+            self.send("The request has a foreign Host.", "text/plain", status=403)
+            return
         token = self.headers.get(TOKEN_HEADER, "")
         if not token or not secrets.compare_digest(token.encode(), TOKEN.encode()):
             self.send("The request has no valid token.", "text/plain", status=403)

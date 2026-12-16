@@ -802,15 +802,19 @@ def change_since_approval(root: Path, document: str) -> str:
     """Return a unified diff from the approved text to the text now, or "" when there is none.
 
     A document that was never approved has no change to show. A change of the line ends only gives
-    "", because the approval does not see it.
+    "", because the approval does not see it. A document that is not valid UTF-8 gives "".
     """
     row = read_approvals(root).get(approvable(document))
     old = row.get("text") if row else None
     if not isinstance(old, str) or not path_of(root, document).is_file():
         return ""
+    try:
+        now = normalized_text(root, document)
+    except UnicodeDecodeError:
+        return ""
     lines = difflib.unified_diff(
         old.split("\n"),
-        normalized_text(root, document).split("\n"),
+        now.split("\n"),
         f"approved/{document}.md",
         f"docs/{document}.md",
         lineterm="",

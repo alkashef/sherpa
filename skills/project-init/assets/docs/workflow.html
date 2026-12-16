@@ -691,7 +691,7 @@
         ['What happens',
           ol([
             '`/write-spec` commits the draft and starts the dashboard.',
-            'It gives the link of the spec review and asks one question: does the human approve the whole spec?',
+            'It gives the link of the spec review, and tells the human to read it and press `Approve`. It asks no question about approval in the chat.',
             'The human reads the review and presses `Approve` one time.',
             'The button records the hash of the text in `docs/approvals.json` and commits, with no second question. A change ends the approval, and the human presses again.'
           ])],
@@ -759,9 +759,9 @@
         ['What happens',
           ol([
             'When no design question is open, `/write-design` commits the design and starts the dashboard.',
-            'It gives the link of the design review and asks one question: does the human approve the whole design?',
-            'The human approves one time, in the chat.',
-            'The AI sets each `Proposed` decision to `Decided`, adds the rules modules that the project lacks, and commits, with no second question.'
+            'It gives the link of the design review, and tells the human to read it and press `Approve`. It asks no question about approval in the chat.',
+            'The human presses `Approve` one time on the page. The button records the hash of `design.md` in `approvals.json` and commits both.',
+            'Before the review, the AI sets each `Proposed` decision to `Decided` when the human chooses or confirms it in the chat. The stage stays open until the button ends it.'
           ])],
         ['The review page',
           p('The dashboard copies parts of `design.md`, with no summary:'),
@@ -777,7 +777,7 @@
         ['Gate',
           p('The design is approved when both conditions are true:'),
           ul([
-            'No decision is `Proposed`.',
+            'The hash of `design.md` is the approved hash, and no decision is `Proposed`.',
             'No design question is open.'
           ]),
           p('If the design needs a different requirement, `/write-design` proposes a spec change as one question. When the spec and the design disagree, the spec wins.'),
