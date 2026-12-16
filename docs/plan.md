@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M5** Checks with no language | `check.py` runs the Tools table, each check one time for the same files | opus | high | no | open |
+| **M5** Checks with no language | `check.py` runs the Tools table, each check one time for the same files | opus | high | no | blocked |
 | **M6** Installer with no language | A new project has no file for a language and no conda environment | opus | high | no | open |
 | **M7** Spec step | The launch checklist, and a script that refuses a spec with a gap | sonnet | high | no | open |
 | **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | open |
@@ -89,6 +89,11 @@ python scripts/milestones-runner.py
     the prose, `S/ste_lint.py` and `S/cleanup.py`, with their names in the installer and the
     settings.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M5` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: medium | skills/project-init/assets/scripts/check.py:185 | CHK-002: the commit hook refuses staged files that passed. `--fast` hashes the working tree, which includes untracked files and leaves out files deleted on disk. `--commit` hashes only the index. I reproduced it: with an untracked `src/scratch.txt`, `--fast` passed, then `git add src/a.txt` and `git commit` were refused. | Build the fast pass hash from the same set of files that `--commit` uses (tracked files only), or record that set with the pass. Add a test in tests/test_checks.py with an untracked file and with a deletion that is not staged. (requirement CHK-002 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M6 — Installer with no language
 
