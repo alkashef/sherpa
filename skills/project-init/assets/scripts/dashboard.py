@@ -24,8 +24,8 @@ An app that is command-line only (UI design `no`) has no UI design stage. Each p
 second panel that folds and lists its parts, and shows one part at a time. The reviews copy the
 text of the spec and the design, and change none:
 
-- Spec review: the version, each user scenario with the functional requirements that name it,
-  the requirements of no scenario, the non-functional requirements, and the UI screens.
+- Spec review: the version, each user scenario (a title and its lines, no ID), the functional
+  requirements, the non-functional requirements, and the UI screens.
 - Design review: the libraries, the directory structure, the components, the data model, the UI
   screens and the external services (the last three only when the project has them).
 
@@ -98,11 +98,12 @@ FENCE = "```"
 STATUS = re.compile(r"^Status:\s*`?(\w+)`?\s*$")
 ENTRY = re.compile(r"^- \*\*(Name|UI design|In scope|Out of scope):\*\*\s*(.*?)\s*$")
 SUB_ITEM = re.compile(r"^\s+- (.*?)\s*$")
-SCENARIO = re.compile(r"^### (SCN-\d{3,}):\s*(.*?)\s*$")
+SCENARIO = re.compile(r"^###\s+(.*?)\s*$")
+SCENARIO_LINE = re.compile(r"^- (.*?)\s*$")
 BLOCKED_ENTRY = "- **Blocked:**"
 LOG_LINE = re.compile(r"^\W*(DECISION|FINDING):\s*(.*?)\W*$")
-KINDS = {"EX": "acceptance example", "SCN": "scenario", "DEC": "design decision"}
-FILES = {"EX": "spec.md", "SCN": "spec.md", "DEC": "design.md"}
+KINDS = {"EX": "acceptance example", "DEC": "design decision"}
+FILES = {"EX": "spec.md", "DEC": "design.md"}
 
 FOLD = "M10 3.5L5.5 8l4.5 4.5"  # the icons: a chevron to the left; turned when folded
 CHECK = "M3 8.5l3 3 7-7"
@@ -193,12 +194,20 @@ class Facts:
 
 
 @dataclass(frozen=True)
+class Scenario:
+    """A user scenario of docs/spec.md: the title of its heading and the lines under it."""
+
+    title: str
+    lines: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Spec:
     """The parts of docs/spec.md that the page shows."""
 
     approved: bool
     version: Version
-    scenarios: tuple[tuple[str, str], ...]
+    scenarios: tuple[Scenario, ...]
     functional: tuple[Row, ...]
     non_functional: tuple[Row, ...]
     open_questions: tuple[str, ...]
@@ -320,11 +329,23 @@ def read_version(lines: list[str]) -> Version:
     )
 
 
+def _read_scenarios(lines: list[str]) -> tuple[Scenario, ...]:
+    """Read the scenarios of the section User scenarios: a `###` title, then its bullet lines."""
+    found: list[tuple[str, list[str]]] = []
+    for line in section_of(lines, "User scenarios"):
+        heading, entry = SCENARIO.match(line), SCENARIO_LINE.match(line)
+        if heading:
+            found.append((heading[1], []))
+        elif entry and found:
+            found[-1][1].append(entry[1].replace("**", ""))
+    return tuple(Scenario(title, tuple(entries)) for title, entries in found)
+
+
 def read_spec() -> Spec:
     """Read the status, the version, the scenarios, the requirements and the open questions."""
     lines = read("docs/spec.md")
     status = next((match[1] for match in map(STATUS.match, lines) if match), "")
-    scenarios = tuple((match[1], match[2]) for match in map(SCENARIO.match, lines) if match)
+    scenarios = _read_scenarios(lines)
     functional = [
         row
         for row in table_rows(lines, "Functional requirements")
@@ -600,20 +621,12 @@ def requirement_items(rows: Iterable[Row]) -> str:
 # --- the pages of the stages ---------------------------------------------------------------------
 
 
-def scenario_ids(row: Row, known: set[str]) -> set[str]:
-    """Return the scenarios of the spec that a requirement names in its Scenarios column."""
-    return set(re.findall(r"SCN-\d{3,}", row.get("Scenarios", ""))) & known
-
-
 def spec_review_view(spec: Spec, names: list[str]) -> str:
     """Return the spec review: the version, the scenarios, the other requirements, the screens."""
-    known = {scn for scn, _ in spec.scenarios}
     blocks = "".join(
-        f"<h4>{escape(scn)}: {escape(title)}</h4>"
-        + requirement_items(row for row in spec.functional if scn in scenario_ids(row, known))
-        for scn, title in spec.scenarios
+        f"<h4>{escape(scenario.title)}</h4>" + items(list(scenario.lines), "No line.")
+        for scenario in spec.scenarios
     )
-    other = [row for row in spec.functional if not scenario_ids(row, known)]
     parts = [
         ("version", "Version and scope", version_block(spec.version)),
         (
@@ -622,9 +635,9 @@ def spec_review_view(spec: Spec, names: list[str]) -> str:
             blocks or quiet("The spec has no user scenario yet."),
         ),
         (
-            "other",
-            f"Other requirements ({len(other)})",
-            quiet("Functional requirements that no scenario names.") + requirement_items(other),
+            "functional",
+            f"Functional requirements ({len(spec.functional)})",
+            requirement_items(spec.functional),
         ),
         (
             "nfr",
@@ -717,8 +730,6 @@ def build_view(plan_table: str, plan_count: int, problems: list[str]) -> str:
 def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
     """Return the page of each stage that is not a review, each with its parts."""
     version = spec.version
-    known = {scn for scn, _ in spec.scenarios}
-    no_scenario = sum(1 for row in spec.functional if not scenario_ids(row, known))
     questions = [with_names(question) for question in spec.open_questions]
     design_questions = [with_names(question) for question in design.questions]
     proposed = [
@@ -752,8 +763,7 @@ def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
                         "summary",
                         "Summary",
                         f"<p>The draft has {counted(len(spec.scenarios), 'user scenario')}, "
-                        f"{counted(len(spec.functional), 'functional requirement')} "
-                        f"({no_scenario} with no scenario) and "
+                        f"{counted(len(spec.functional), 'functional requirement')} and "
                         f"{counted(len(spec.non_functional), 'non-functional requirement')}.</p>",
                     ),
                     (

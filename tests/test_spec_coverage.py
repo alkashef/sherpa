@@ -695,6 +695,19 @@ def test_spec_001_functional_requirement_with_no_example(tmp_path: Path) -> None
     assert code == 0, lines
 
 
+def test_spec_001_withdrawn_rows_need_no_example_and_give_none(tmp_path: Path) -> None:
+    # DEC-028: a withdrawn requirement needs no example.
+    receipt = "| PAY-003 | The system shall print a receipt. | Point 7 |  | Withdrawn |\n"
+    code, lines = spec_check(tmp_path, spec_text(functional=PAY_001_ROW + PAY_002_ROW + receipt))
+    assert code == 0, lines
+    # DEC-028: a withdrawn example is not an example. PAY-001 keeps only a withdrawn one.
+    withdrawn = EX_001_ROW.replace(" |\n", " | Withdrawn |\n")
+    code, lines = spec_check(tmp_path, spec_text(examples=withdrawn + EX_002_ROW))
+    assert code == 1, lines
+    assert naming(lines, "PAY-001"), lines
+    assert naming(lines, "PAY-002") == [], lines
+
+
 def test_spec_002_launch_part_with_no_row(tmp_path: Path) -> None:
     # Each of the ten parts has a row. Without the row of Monitoring, the spec has a gap.
     rows = {part: cells for part, cells in CHECKLIST.items() if part != "Monitoring"}
@@ -722,7 +735,16 @@ def test_spec_002_not_applicable_with_no_reason(tmp_path: Path) -> None:
     code, lines = spec_check(tmp_path, spec_text(checklist=rows))
     assert code == 1, lines
     assert naming(lines, "Security"), lines
+
+
+def test_spec_002_launch_part_with_a_reason_or_an_unknown_requirement(tmp_path: Path) -> None:
     # With a reason, `not applicable` is an answer.
+    # DEC-028: the row must name a requirement of the spec. PAY-999 is not one of them.
+    rows = {**CHECKLIST, "Security": ("PAY-999", "")}
+    code, lines = spec_check(tmp_path, spec_text(checklist=rows))
+    assert code == 1, lines
+    assert naming(lines, "Security"), lines
+    assert naming(lines, "Monitoring") == [], lines
     rows = {**CHECKLIST, "Monitoring": ("not applicable", "The software has no server.")}
     code, lines = spec_check(tmp_path, spec_text(checklist=rows))
     assert code == 0, lines
@@ -739,6 +761,15 @@ def test_spec_003_id_that_is_there_two_times(tmp_path: Path) -> None:
     code, lines = spec_check(tmp_path, spec_text(nonfunctional=NFR_001_ROW + other))
     assert code == 1, lines
     assert naming(lines, "PAY-001"), lines
+
+
+def test_spec_003_withdrawn_row_and_example_with_a_used_id(tmp_path: Path) -> None:
+    # DEC-028: a withdrawn row still counts for a duplicate ID.
+    ghost = "| PAY-001 | The system shall print a receipt. | Point 7 |  | Withdrawn |\n"
+    code, lines = spec_check(tmp_path, spec_text(functional=PAY_001_ROW + PAY_002_ROW + ghost))
+    assert code == 1, lines
+    assert naming(lines, "PAY-001"), lines
+    assert naming(lines, "PAY-002") == [], lines
     # An example has an ID too.
     twice = "| EX-001 | PAY-002 | A situation | A result |\n"
     code, lines = spec_check(tmp_path, spec_text(examples=EX_001_ROW + EX_002_ROW + twice))

@@ -27,7 +27,13 @@ VERSION_BLOCK = (
     "- **Name:** v1\n- **UI design:** yes\n- **In scope:**\n  - Payments.\n"
     "- **Out of scope:**\n  - Refunds.\n"
 )
-# A scenario has no ID since M7 (SPEC-001), so the fixture writes none and the column is empty.
+# A scenario has no ID since M7 (SPEC-001): its `###` heading holds a title and no ID.
+SCENARIO = (
+    "### Pay a bill\n\n"
+    "- **Start:** the user opens the payment page.\n"
+    "- **Main path:** the user pays, and the system records the payment.\n"
+    "- **Failure:** the payment is over the limit, and the system refuses it.\n\n"
+)
 FUNCTIONAL = (
     "| PAY-001 | When the user pays, the system shall record it. | Must | Confirmed | x | y "
     "| | EX-001 |\n"
@@ -118,6 +124,15 @@ def write_spec(spec: Path) -> None:
     insert_after(spec, f"{header} Scenarios", FUNCTIONAL)
     insert_after(spec, f"{header} Acceptance", NON_FUNCTIONAL)
     insert_after(spec, "| ID | Requirement IDs |", EXAMPLE)
+    write_scenario(spec)
+
+
+def write_scenario(spec: Path) -> None:
+    """Put the scenario, with its ID-less heading, at the start of the section User scenarios."""
+    text = spec.read_text(encoding="utf-8")
+    heading = re.search(r"^## (?:\d+\.\s*)?User scenarios[^\n]*\n+", text, flags=re.MULTILINE)
+    assert heading is not None, "docs/spec.md of a new project has no section User scenarios."
+    spec.write_text(text[: heading.end()] + SCENARIO + text[heading.end() :], encoding="utf-8")
 
 
 def write_design(design: Path) -> None:
@@ -403,6 +418,9 @@ def test_the_spec_review_copies_the_requirements_and_screens(project: Sandbox) -
     assert "PAY-002 The system shall refuse a payment over the limit." in text
     assert "NFR-001 The system shall record a payment within 1 second." in text
     assert "<iframe src='docs/reference/ui/pay.html' sandbox=''" in review
+    # A scenario has a title and no ID: the review shows both of them, with its lines.
+    assert "Pay a bill" in text
+    assert "the user pays, and the system records the payment." in text
     # The examples and the withdrawn rows are left out.
     assert "A payment of 10" not in text
     assert "PAY-003" not in text
