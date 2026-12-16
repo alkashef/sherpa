@@ -44,6 +44,15 @@ def test_repository_is_created_private_with_the_purpose(sandbox: Sandbox) -> Non
     assert created == [["repo", "create", *expected, "--description", "Counts sheep"]]
 
 
+def test_public_flag_creates_a_public_repository(sandbox: Sandbox) -> None:
+    result = sandbox.init("--public")
+    assert result.returncode == 0, result.stderr
+    created = [call for call in sandbox.gh_calls() if call[:2] == ["repo", "create"]]
+    assert len(created) == 1
+    assert "--public" in created[0]
+    assert "--private" not in created[0]
+
+
 def test_no_github_stays_local_without_gh(sandbox: Sandbox) -> None:
     sandbox.remove_gh()
     result = sandbox.init("--no-github")
