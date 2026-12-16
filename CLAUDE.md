@@ -13,6 +13,17 @@ skill creates: `skills/project-init/assets/` holds the files new projects receiv
 `CLAUDE.md` master (`CLAUDE_GOLDEN.md`). This file is for working on the skill itself and is never
 copied into a new project.
 
+## Names
+
+- **sherpa**: the product, `skills/project-init/`, with the docs that describe it
+  (`docs/references/sherpa-design/`, `docs/spec.md`, `docs/design.md`, `docs/plan.md`).
+- **the rig**: the tools that build sherpa, `scripts/` and `docs/workflow.md`
+  (`design-choices.md`, points 49 and 50).
+
+Use the two names in each reply and each text. "The workflow" or "the runner" alone is not clear:
+write "the rig workflow" or "the sherpa workflow". After each run of the rig, record its stops in
+`docs/unapproved-ideas.md` (`docs/workflow.md`, After a run).
+
 ## Objectives
 
 The software a developer builds with sherpa must be:
@@ -86,15 +97,16 @@ support for Linux or macOS unless asked. But keep `check.py` and what it runs po
   2026. They are not approved, and `design-choices.md` holds what was taken from them.
 - `docs/references/sent-out-v1/`: the SDD report, presentation and demo of the first workflow.
 - `docs/`: the execution of the agreed design, with the files that each sherpa project has.
-  `workflow.md` says how sherpa itself is built. `spec.md` holds the requirements, each with the
-  point that it comes from. `design.md` holds the decisions, files, formats, interfaces and test
-  design. `plan.md` holds the milestones that `scripts/milestones-runner.py` builds on the branch
-  `rebuild`: a milestone leaves it in the commit that finishes it. `unapproved-ideas.md` holds the
-  open ideas. Never implement an idea without the user's approval.
+  `workflow.md` is the rig workflow: how sherpa itself is built. `spec.md` holds the requirements,
+  each with the point that it comes from. `design.md` holds the decisions, files, formats,
+  interfaces and test design. `plan.md` holds the milestones that `scripts/milestones-runner.py`
+  builds on the branch `rebuild`: a milestone leaves it in the commit that finishes it.
+  `unapproved-ideas.md` holds the open ideas and the causes from the rig. Never implement an idea
+  without the user's approval.
   What is finished, decided or rejected leaves the plan and the ideas. The git history keeps it (the
   completion plan, the status table, the audit and `v2/` to `v5/` are there, up to the tag
   `v2026.12.02`).
-- `scripts/`: the tools of the rebuild, not a part of the skill: the runner, the rules of its
+- `scripts/`: the rig, not a part of the skill: the runner, the rules of its
   sessions, `check.py` and `spec_coverage.py`. No milestone changes them. During a run, do not edit
   the repository.
 - `README.md`: the full description, usage, contribution and test guide. Read it before changing

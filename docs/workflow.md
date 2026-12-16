@@ -1,7 +1,8 @@
-# Workflow of this repository
+# Workflow of the rig
 
-How Sherpa itself is built now, until the new workflow can build it. The rules of `CLAUDE.md` also
-apply. The workflow that a new project gets is a different file:
+The rig is the set of tools that builds Sherpa: this file and `scripts/`. It is the older workflow,
+and it builds Sherpa until Sherpa can build itself (design choices, point 49). The rules of
+`CLAUDE.md` also apply. The workflow of Sherpa, which a new project gets, is a different file:
 `skills/project-init/assets/docs/workflow.md`.
 
 ## The files
@@ -73,6 +74,24 @@ python scripts/milestones-runner.py [--start N] [--end N] [--resume] [--retries 
 - Do not edit the repository during a run. Connect the charger and keep the lid open.
 - The logs and the times are in `.claude/logs/`.
 - No session calls a paid service, uses real user data, pushes or installs a package.
+
+## After a run
+
+Each run of the rig is a trial of Sherpa (design choices, point 50). When the runner stops:
+
+1. Read the log of the run in `.claude/logs/` and each entry **Blocked** in `docs/plan.md`.
+2. For each stop and each fault, add one line to the section "Causes from the rig" of
+   `docs/unapproved-ideas.md`. Give the date, the milestone, the cause and the part of Sherpa that
+   prevents it, or "none".
+3. If the same cause is there two times, and no part of Sherpa prevents it, propose a change to
+   Sherpa to the user.
+4. Do not record a fault that is only in the code of the rig, for example a crash of the runner.
+   Repair it in `scripts/`.
+
+## Release of Sherpa
+
+1. Write the date (`YYYY.MM.DD`) into `skills/project-init/assets/scripts/sherpa/VERSION`.
+2. Commit, tag the commit `v<date>`, and push the commit and the tag.
 
 ## Templates
 

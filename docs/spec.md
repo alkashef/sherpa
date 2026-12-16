@@ -96,6 +96,7 @@ Each one is in EARS syntax, and this version must have each one. An ID never cha
 | --- | --- | --- | --- |
 | INIT-001 | When the human starts Sherpa in an empty folder, Sherpa shall write the rules, the docs, the skills, the scripts and the dashboard, the same in every project. | Point 1 | EX-001 |
 | INIT-002 | When Sherpa sets up a project, Sherpa shall make the git repository and the GitHub repository, and no environment. | Points 1, 17 | EX-002 |
+| INIT-003 | When Sherpa sets up a project, Sherpa shall write the version of Sherpa into the project. | Point 49 | EX-080 |
 
 ### 5.2 Documents, log and commands
 
@@ -253,6 +254,7 @@ Each one is in EARS syntax, and this version must have each one. An ID never cha
 | --- | --- | --- | --- |
 | MEAS-001 | After a run, the dashboard shall show each measure with its value, its target and its trend. | Point 41 | EX-078 |
 | MEAS-002 | If a cause of a stop occurs two times, then the dashboard shall mark it as a change to Sherpa. | Points 40, 41 | EX-079 |
+| MEAS-003 | When a run starts, Sherpa shall record the versions of Sherpa, of the plugin and of the models. | Points 41, 49 | EX-081 |
 
 ## 6. Non-functional requirements
 
@@ -347,6 +349,8 @@ Each example is one case of a test of its requirement.
 | EX-077 | REL-003 | The push fails, and the human starts the command again | The package is published one time |
 | EX-078 | MEAS-001 | A run with no mutation test | The mutation score shows no value, and not 0 |
 | EX-079 | MEAS-002 | Two runs stop at the usage limit | The cause has the count 2 and the mark |
+| EX-080 | INIT-003 | Sherpa of the version 2027.01.15 sets up a project | The project holds the version 2027.01.15 |
+| EX-081 | MEAS-003 | A run with Sherpa of the version 2027.01.15 | The record `run` has the version 2027.01.15 |
 
 ## 8. Assumptions and open questions
 

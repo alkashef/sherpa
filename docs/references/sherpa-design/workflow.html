@@ -1581,11 +1581,23 @@
             'The first runs on two or more small projects of different types give the baseline.',
             'A change to Sherpa counts as an improvement only when the next runs on such projects show it.'
           ])],
+        ['Version of Sherpa (point 49)',
+          ul([
+            'Sherpa has a version: the date of its release. One file holds it.',
+            'A new project records the version of Sherpa that made it, and each run records the version that ran it.',
+            'The rig builds Sherpa in its own repository. When Sherpa can build itself, Sherpa vN builds Sherpa vN+1.'
+          ])],
+        ['The rig is a trial (point 50)',
+          ul([
+            'After each run of the rig, one session adds each stop and each fault to the cause list, with the source rig.',
+            'A cause that occurs two times, in the rig or in a project, gets a change to Sherpa.',
+            'A fault only in the code of the rig is not evidence about Sherpa.'
+          ])],
         ['Serves',
           ul([
             'Aims: zero lines of code, production-level, high-quality',
             'Principles: Proof, Cost, Simplicity, Measurement',
-            'Design choices: points 40, 41, 48'
+            'Design choices: points 40, 41, 48, 49, 50'
           ])]
       ]
     }

@@ -10,3 +10,16 @@ plan, test or build from this file.
 ## Ideas
 
 None yet.
+
+## Causes from the rig
+
+Each stop and fault of a run of the rig (`docs/workflow.md`, After a run). A line is a fact, not an
+idea: it needs no approval. A change to Sherpa that it starts needs the approval of the user.
+
+- 2026-12-16, M4: the last review found a fault, and the run stopped. Prevented by the reviews after
+  the last milestone and the one round of fixes (REV-001, FIX-001).
+- 2026-12-16, M5: the last review found a fault, and the run stopped. The second time. Prevented by
+  REV-001 and FIX-001.
+- 2026-12-16, M6: a build session found a wrong test (a fixed list of files with no
+  `.gitattributes`), and the run stopped. Prevented by LANE-005, LANE-002 and LANE-007: a test
+  session decides one time, and the run continues with the other milestones.

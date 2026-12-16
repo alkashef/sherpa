@@ -172,7 +172,7 @@ CLAUDE.md                       instructions for working on this repository
 requirements-dev.txt            the pinned tools for the suite and the checks
 ruff.toml, mypy.ini, pytest.ini the configs of sherpa itself
 .githooks/pre-commit            runs scripts/check.py before each commit
-scripts/                        the rebuild of sherpa: no part of the skill
+scripts/                        the rig, which builds sherpa: no part of the skill
   milestones-runner.py          builds the milestones of docs/plan.md unattended
   run-settings.json             the rules of its sessions
   check.py                      the linters, the type checks and the suite

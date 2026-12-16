@@ -48,7 +48,7 @@ python scripts/milestones-runner.py
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
 | **M24** Release | The release refuses a package with no proof | opus | high | no | open |
-| **M25** Measures and causes | Each measure of point 41 has a value | sonnet | high | no | open |
+| **M25** Measures and causes | Each measure of point 41 has a value, and Sherpa has a version | sonnet | high | no | open |
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
@@ -531,19 +531,24 @@ python scripts/milestones-runner.py
 
 ### M25 — Measures and causes
 
-- **Refs:** MEAS-001, MEAS-002; DEC-007
-- **Owner:** `S/sherpa/measures.py` and `S/dashboard.py`
+- **Refs:** MEAS-001, MEAS-002, MEAS-003, INIT-003; DEC-007
+- **Owner:** `S/sherpa/measures.py`, `S/sherpa/VERSION` and `S/dashboard.py`
 - **Tests first:** in `tests/test_measures.py`
   - `test_meas_001_measures_have_the_names_and_the_targets_of_the_design`: the test holds a copy of
     the table of point 41, because no test reads `docs/`.
   - `test_meas_001_each_measure_has_a_value_after_a_fake_run`
   - `test_meas_001_measure_with_no_data_shows_no_value`: not 0.
   - `test_meas_002_cause_that_occurs_two_times_is_marked`
-- **Old tests:** none.
+  - `test_meas_003_run_record_has_the_version_of_sherpa`: the value of `S/sherpa/VERSION`.
+  - In `tests/test_build_instance.py`, `test_init_003_new_project_has_the_version_of_sherpa`: the
+    file of the project is equal to the file of the skill.
+- **Old tests:** `test_init_001_new_project_has_no_file_for_a_language` gets
+  `scripts/sherpa/VERSION` in its fixed list.
 - **Build:** `MEASURES`, `values` and the part of the dashboard.
   - `MEASURES` has one entry for each row of the table of point 41: group, name, target and the
     function that gives the value from the records and the trailers of the commits.
-  - The record `run` has the versions of Sherpa, of the plugin and of the models.
+  - `S/sherpa/VERSION` holds `unreleased`. The record `run` has the versions of Sherpa (from this
+    file), of the plugin and of the models.
   - A stop has a cause key, such as `usage-limit` or `session-failed`. The dashboard counts each key
     over all runs, and it marks a key with a count of two or more as a change to Sherpa.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M25` pass.

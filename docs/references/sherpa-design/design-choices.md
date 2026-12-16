@@ -524,6 +524,25 @@ project is thin evidence, and a rule that fits one project costs time in all the
 
 _Aims: none directly · Principles: Measurement, Simplicity._
 
+**49. Version of Sherpa.** Sherpa has a version: the date of its release, the same as a project
+(point 43). One file holds it. A new project records the version of Sherpa that made it, and each
+run records the version of Sherpa that ran it (point 41). The rig is the set of tools that builds
+Sherpa in its own repository. When Sherpa can build itself, the rig is the last released version,
+and Sherpa vN builds Sherpa vN+1. Until then, the rig is the older workflow, and it has no version
+of the new Sherpa.
+
+_Aims: production-level · Principles: Measurement, Proof._
+
+**50. The rig is a trial of Sherpa.** Each run of the rig (point 49) is a trial of the method of
+Sherpa (point 48), at no extra build cost. After each run, one session reads the log of the run and
+adds each stop and each fault to the cause list (point 40), with the source `rig`. A cause that
+occurs two times, in the rig or in a project, gets a change to Sherpa. A fault only in the code of
+the rig, for example a crash of its runner, is not evidence about Sherpa. The repository of Sherpa
+is one project of one type, so a number from the rig is one case (principle 7). Nothing changes
+during a run.
+
+_Aims: none directly · Principles: Measurement, Simplicity._
+
 <p align="right"><a href="#contents">↑ Up</a></p>
 
 ## Retired points

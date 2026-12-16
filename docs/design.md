@@ -102,6 +102,7 @@ flowchart LR
 | `sherpa/run_report.py` | The content of the run report | M23 |
 | `release.py` | The proofs and the steps of a release | M24 |
 | `sherpa/measures.py` | The measures of point 41 and the cause list | M25 |
+| `sherpa/VERSION` | The version of Sherpa (point 49): one line, the date of its last release (`YYYY.MM.DD`), or `unreleased` before the first release. A project gets it with the scripts | M25 |
 
 ### 2.3 Settings
 
@@ -456,6 +457,7 @@ text, and the human test of M17 uses the real service.
 | --- | --- | --- |
 | INIT-001 | `e2e` | Real git, the fake `gh` |
 | INIT-002 | `e2e` | Real git, the fake `gh` |
+| INIT-003 | `e2e` | Real git, the fake `gh` |
 | DOC-001 | `unit` | Real files |
 | LOG-001 | `unit` | Real files |
 | CMD-001 | `e2e` | Real processes |
@@ -533,6 +535,7 @@ text, and the human test of M17 uses the real service.
 | REL-003 | `e2e` | Real git, the fake `gh` |
 | MEAS-001 | `e2e` | Real git, a log of a fake run |
 | MEAS-002 | `unit` | Logs of two fake runs |
+| MEAS-003 | `unit` | A log of a fake run |
 | NFR-001 | `unit` | Real files |
 | NFR-002 | `unit` | Real files |
 | NFR-003 | `unit` | Real files |
