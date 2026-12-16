@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M6** Installer with no language | A new project has no file for a language and no conda environment | opus | high | no | blocked |
+| **M6** Installer with no language | A new project has no file for a language and no conda environment | opus | high | no | approved |
 | **M7** Spec step | The launch checklist, and a script that refuses a spec with a gap | sonnet | high | no | open |
 | **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | open |
 | **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | open |
@@ -85,6 +85,9 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Keep the test as it is: the code must pass it.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: add `.gitattributes` to `FIXED_FILES` and to the fixed list
+  of `test_init_001_new_project_has_no_file_for_a_language`, and record it in a new DEC that
+  supersedes DEC-025.
 
 ### M7 — Spec step
 
