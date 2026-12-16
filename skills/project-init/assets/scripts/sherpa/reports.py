@@ -16,6 +16,7 @@ FILE: Final = "SF:"
 LINE: Final = "DA:"
 BRANCHES_FOUND: Final = "BRF:"
 BRANCHES_HIT: Final = "BRH:"
+RECORD_END: Final = "end_of_record"
 LINE_END: Final = re.compile(r"\r\n|\r|\n")
 
 
@@ -61,21 +62,23 @@ def case_results(report: Path) -> list[CaseResult]:
 def lcov_lines(report: Path) -> list[str]:
     """Return the lines of an LCOV report, or none if the file cannot be read.
 
-    A line ends at LF, CR or CRLF only (DEC-019), so that a file name can hold another break.
+    A line ends at LF, CR or CRLF only (DEC-019), so that a file name can hold another break. A
+    UTF-8 byte order mark at the start is not a part of the first line (DEC-018).
     """
     try:
-        text = report.read_bytes().decode("utf-8", errors="replace")
+        text = report.read_bytes().decode("utf-8-sig", errors="replace")
     except OSError:
         return []
     return LINE_END.split(text)
 
 
 def to_int(text: str) -> int | None:
-    """Return the whole number in the text, or None if it is not one."""
-    try:
-        return int(text.strip())
-    except ValueError:
-        return None
+    """Return the number that the text gives in ASCII digits only, or None for another text.
+
+    A sign, an underscore or a digit of another script is not a value of LCOV (DEC-018).
+    """
+    digits = text.strip()
+    return int(digits) if digits.isascii() and digits.isdigit() else None
 
 
 def covered_lines(report: Path) -> dict[str, dict[int, int]]:
@@ -83,12 +86,15 @@ def covered_lines(report: Path) -> dict[str, dict[int, int]]:
 
     A line with a count of 0 is not a covered line. The file name is as the LCOV file writes it.
     A file that the report gives in more than one record gets the sum of the counts of each line.
+    A `DA` line after `end_of_record` and before the next `SF` belongs to no file.
     """
     covered: dict[str, dict[int, int]] = {}
     current: dict[int, int] | None = None
     for line in lcov_lines(report):
         if line.startswith(FILE):
             current = covered.setdefault(line.removeprefix(FILE).strip(), {})
+        elif line.strip() == RECORD_END:
+            current = None
         elif line.startswith(LINE) and current is not None:
             number, _, rest = line.removeprefix(LINE).partition(",")
             count = to_int(rest.split(",")[0])  # a third value is a checksum
@@ -97,17 +103,44 @@ def covered_lines(report: Path) -> dict[str, dict[int, int]]:
     return covered
 
 
-def total_of(report: Path, prefix: str) -> int:
-    """Return the sum of the values of all the lines that start with the prefix."""
-    lines = [line for line in lcov_lines(report) if line.startswith(prefix)]
-    values = [to_int(line.removeprefix(prefix)) for line in lines]
-    return sum(value for value in values if value is not None)
+def branch_records(report: Path) -> list[dict[str, list[int | None]]]:
+    """Return the `BRF` and `BRH` values of each record, in the order of the report.
+
+    A record starts at the start of the file, at `SF` or after `end_of_record`. A value that is not
+    a number is None.
+    """
+    records: list[dict[str, list[int | None]]] = [{BRANCHES_FOUND: [], BRANCHES_HIT: []}]
+    for line in lcov_lines(report):
+        if line.startswith(FILE) or line.strip() == RECORD_END:
+            records.append({BRANCHES_FOUND: [], BRANCHES_HIT: []})
+        for prefix in (BRANCHES_FOUND, BRANCHES_HIT):
+            if line.startswith(prefix):
+                records[-1][prefix].append(to_int(line.removeprefix(prefix)))
+    return records
+
+
+def record_branches(record: dict[str, list[int | None]]) -> tuple[int, int] | None:
+    """Return the branches found and hit of one record, or None if they do not agree.
+
+    A record has one `BRF` and one `BRH`, with `BRH` not above `BRF`, or none of the two.
+    """
+    found, hit = record[BRANCHES_FOUND], record[BRANCHES_HIT]
+    if not found and not hit:
+        return 0, 0
+    if len(found) != 1 or len(hit) != 1 or found[0] is None or hit[0] is None:
+        return None
+    return (found[0], hit[0]) if hit[0] <= found[0] else None
 
 
 def branch_share(report: Path) -> float | None:
     """Return the share of the branches that a test ran: all `BRH` over all `BRF`.
 
-    It gives None if the report has no branch, or is missing or empty.
+    It gives None if the report has no branch, is missing or empty, or has a record whose `BRF`
+    and `BRH` do not agree (DEC-018).
     """
-    found = total_of(report, BRANCHES_FOUND)
-    return total_of(report, BRANCHES_HIT) / found if found else None
+    totals = [record_branches(record) for record in branch_records(report)]
+    if any(total is None for total in totals):
+        return None
+    found = sum(total[0] for total in totals if total is not None)
+    hit = sum(total[1] for total in totals if total is not None)
+    return hit / found if found else None

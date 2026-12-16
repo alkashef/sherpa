@@ -318,3 +318,72 @@ def test_tool_002_case_results_read_a_report_with_a_prefixed_namespace(tmp_path:
     assert state_of(prefixed, "ok").state == "passed"
     bad = state_of(prefixed, "bad")
     assert (bad.state, "boom" in bad.message) == ("failed", True)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["1_0", "+3", "-2", "\N{ARABIC-INDIC DIGIT ONE}\N{ARABIC-INDIC DIGIT ZERO}", "0x5", "3.0"],
+    ids=["underscore", "plus", "minus", "Arabic-Indic digits", "hex", "decimal"],
+)
+def test_tool_002_lcov_value_that_is_not_ascii_digits_is_not_a_number(
+    tmp_path: Path, value: str
+) -> None:
+    """DEC-018: a value of `DA`, `BRF` or `BRH` is ASCII digits only; another value counts as none.
+
+    A line with such a number or count is not a covered line. A record with such a branch value
+    is not consistent, so the report has no share of branches.
+    """
+    text = (
+        f"TN:\nSF:src/a.py\nDA:{value},3\nDA:2,{value}\nDA:5,1\nBRF:4\nBRH:2\nend_of_record\n"
+        f"TN:\nSF:src/b.py\nDA:1,1\nBRF:{value}\nBRH:{value}\nend_of_record\n"
+    )
+    report = write_report(tmp_path, "lcov.info", text)
+
+    assert covered_lines(report) == {"src/a.py": {5: 1}, "src/b.py": {1: 1}}
+    assert branch_share(report) is None
+
+
+def test_tool_002_lcov_line_after_end_of_record_belongs_to_no_file(tmp_path: Path) -> None:
+    """DEC-018: `end_of_record` closes the record; a `DA` line after it, with no `SF`, is lost."""
+    text = (
+        "TN:\nSF:src/a.py\nDA:1,1\nend_of_record\nDA:2,5\nTN:\nSF:src/b.py\nDA:3,1\nend_of_record\n"
+    )
+
+    result = covered_lines(write_report(tmp_path, "lcov.info", text))
+
+    assert result == {"src/a.py": {1: 1}, "src/b.py": {3: 1}}
+
+
+def test_tool_002_lcov_report_with_a_byte_order_mark(tmp_path: Path) -> None:
+    """DEC-018: a UTF-8 byte order mark, as Windows PowerShell 5.1 writes, does not lose a file."""
+    report = tmp_path / "lcov.info"
+    text = "SF:src/a.py\nDA:1,1\nDA:2,4\nBRF:2\nBRH:1\nend_of_record\n"
+    report.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+
+    assert covered_lines(report) == {"src/a.py": {1: 1, 2: 4}}
+    assert branch_share(report) == pytest.approx(1 / 2)
+
+
+@pytest.mark.parametrize(
+    "second_record",
+    [
+        "BRF:2\nBRH:3\n",
+        "BRH:2\n",
+        "BRF:2\n",
+        "BRF:2\nBRF:2\nBRH:1\n",
+    ],
+    ids=["hit above found", "hit with no found", "found with no hit", "found two times"],
+)
+def test_tool_002_branch_share_of_an_inconsistent_record_is_none(
+    tmp_path: Path, second_record: str
+) -> None:
+    """DEC-018: a record whose `BRF` and `BRH` do not agree gives no share, not a wrong share.
+
+    Each record has one `BRF` and one `BRH`, with `BRH` not above `BRF`, or none of the two.
+    """
+    text = (
+        "TN:\nSF:src/a.py\nDA:1,1\nBRF:4\nBRH:2\nend_of_record\n"
+        f"TN:\nSF:src/b.py\nDA:1,1\n{second_record}end_of_record\n"
+    )
+
+    assert branch_share(write_report(tmp_path, "lcov.info", text)) is None
