@@ -1,9 +1,10 @@
 """Build the files of a new project from the skill's `assets/` folder.
 
-Writes the same files in every project (INIT-001, DEC-025): `CLAUDE.md` (all the sections of the
+Writes the same files in every project (INIT-001, DEC-026): `CLAUDE.md` (all the sections of the
 golden master `assets/CLAUDE_GOLDEN.md`), README.md, the docs, the skills, the settings, the git
-hook and the scripts of Sherpa. It writes no file for a language: no rules file, no tool config and
-no starting folder for the code or the tests. The design of the project selects those (point 1).
+hook, `.gitattributes` (LF line ends) and the scripts of Sherpa. It writes no file for a
+language: no rules file, no tool config and no starting folder for the code or the tests. The
+design of the project selects those (point 1).
 Does NOT edit the master. Never overwrites an existing file unless --force is given. The project
 name is the name of the TARGET folder unless --name is given.
 
@@ -28,6 +29,7 @@ RENDERED = ("README.md", "docs/spec.md", "docs/design.md", "docs/plan.md")
 # The files of assets/ that a project gets as they are, with the skills and the scripts.
 COPIED = (
     ".claude/settings.json",
+    ".gitattributes",
     ".githooks/pre-commit",
     ".gitignore",
     "docs/releases.md",

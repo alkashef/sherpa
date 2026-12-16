@@ -15,10 +15,12 @@ SHARED_MODULES = ("commands.py", "documents.py", "records.py")
 OLD_SCRIPTS = ("milestones-runner.py", "live_checks.py")  # M17 and M19 make new ones
 # The words of NFR-001: the tools of a language, which no file of a new project names.
 LANGUAGE_WORDS = ("pytest", "ruff", "mypy", "npm", "eslint", "tsc", "playwright", "conda")
-# The fixed list of INIT-001 (DEC-025): the files of a new project outside `scripts/` and
-# `.claude/skills/`. `scripts/` holds a copy of each file of `S`, and `.claude/skills/` the skills.
+# The fixed list of INIT-001 (DEC-026, which supersedes DEC-025 and adds `.gitattributes`): the
+# files of a new project outside `scripts/` and `.claude/skills/`. `scripts/` holds a copy of each
+# file of `S`, and `.claude/skills/` the skills.
 FIXED_FILES = (
     ".claude/settings.json",
+    ".gitattributes",
     ".githooks/pre-commit",
     ".gitignore",
     "CLAUDE.md",
