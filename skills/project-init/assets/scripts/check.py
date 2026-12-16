@@ -116,6 +116,7 @@ class State:
     table: dict[str, Tool]
     files: dict[str, str]
     versions: str
+    patterns: tuple[str, ...] = ()  # the patterns that chose the files
 
 
 @dataclass(frozen=True)
@@ -259,7 +260,15 @@ def snapshot(root: Path, table: dict[str, Tool], chosen: Iterable[Tool], staged:
         files: dict[str, str] = {}
     else:
         files = staged_files(root, patterns) if staged else working_files(root, patterns)
-    return State(root, table, files, versions_output(root, table))
+    return State(root, table, files, versions_output(root, table), patterns)
+
+
+def unchanged(state: State) -> bool:
+    """Tell whether the working files are still those of the state, after the checks ran.
+
+    A pass is for the text that the checks read: a file that changed during the run keeps no pass.
+    """
+    return not state.patterns or working_files(state.root, state.patterns) == state.files
 
 
 def package_folder(root: Path) -> str:
@@ -372,10 +381,10 @@ def jobs_of(state: State, wanted: Mapping[str, Sequence[str] | None]) -> list[Jo
     for name, only in wanted.items():
         job = job_of(state, name, only)
         same = (job.tool.command, job.tool.files, job.tool.report, job.selection)
-        if same in jobs:
+        if same in jobs and job.tool.command:  # a row that does not apply keeps its own reason
             first = jobs[same]
             job = Job((*first.names, name), first.tool, first.selection, first.key, first.limited)
-        jobs[same] = job
+        jobs[same if job.tool.command else (name, (), "", ())] = job
     return list(jobs.values())
 
 
@@ -501,7 +510,8 @@ def execute(state: State, wanted: Mapping[str, Sequence[str] | None]) -> list[Ch
         results += [CheckResult(name, "skipped", reason, 0.0, False) for name in names]
     else:
         results += run_jobs(state, tests, passes, False)
-    save_passes(state.root, passes)
+    if unchanged(state):
+        save_passes(state.root, passes)
     order = list(wanted)
     return sorted(results, key=lambda item: order.index(item.name))
 
@@ -542,7 +552,7 @@ def checks_of_mode(root: Path, names: Sequence[str], base: str = "") -> list[Che
     fast = present(table, FAST)
     no_files = any(table[name].command and not table[name].files for name in fast)
     whole = fast and set(fast) <= set(chosen) and not no_files
-    if whole and all(item.state != "failed" for item in results):
+    if whole and all(item.state != "failed" for item in results) and unchanged(state):
         passes = read_passes(root)
         add_pass(passes, FAST_KEY, fast_hash(state, fast))
         save_passes(root, passes)
@@ -656,11 +666,25 @@ def relative_file(root: Path, name: str) -> str:
     return full.relative_to(base).as_posix()
 
 
+def edited_problem(check: str, done: commands.Done, is_lint: bool) -> str:
+    """Return what one command of --edited leaves, or "" when it leaves nothing.
+
+    A command that did not start or did not end leaves a trace. Else only the output of `lint`
+    counts: `fix` can name the faults that it repaired.
+    """
+    if done.code == NO_START or done.timed_out:
+        end = "did not start" if done.code == NO_START else "did not end in time"
+        return f"`{check}` {end}. {done.output.strip()}".strip()
+    if done.code and is_lint:
+        silent = f"`lint` failed with exit code {done.code} and wrote no output."
+        return done.output.strip() or silent
+    return ""
+
+
 def edited_problems(root: Path, name: str) -> str:
     """Run `fix`, then `lint`, on one file, and return what is left (CHK-007, DEC-021).
 
-    A command that has no `{files}`, or whose row does not select the file, does not run. Only the
-    output of the `lint` command counts: `fix` can name the faults that it repaired.
+    A command that has no `{files}`, or whose row does not select the file, does not run.
     """
     relative = relative_file(root, name)
     table = tools(root) if relative else {}
@@ -674,10 +698,9 @@ def edited_problems(root: Path, name: str) -> str:
             continue
         ran.add(tool.command)
         done = run_command(root, expand(tool.command, root, [relative]))
-        if done.code and lint is not None and tool.command == lint.command:
-            silent = f"`lint` failed with exit code {done.code} and wrote no output."
-            problems.append(done.output.strip() or silent)
-    return "\n".join(problems)
+        is_lint = lint is not None and tool.command == lint.command
+        problems.append(edited_problem(check, done, is_lint))
+    return "\n".join(problem for problem in problems if problem)
 
 
 def check_edited(root: Path, name: str) -> int:
@@ -702,7 +725,7 @@ def check_edited_hook(root: Path, hook_input: str) -> int:
         if isinstance(tool_input, dict):
             name = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
         problems = edited_problems(root, name) if name else ""
-    except (CheckError, ValueError) as error:
+    except (CheckError, ValueError, OSError) as error:
         problems = f"The checks cannot run: {error}"
     if problems:
         reason = f"Checks failed for {name or 'the edited file'}. Fix these:\n{problems}"
@@ -826,10 +849,10 @@ def mode_of(options: argparse.Namespace) -> Callable[[], int]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run the mode of the options. A fault of the Tools table or of git exits with FAILED."""
+    """Run the mode of the options. A fault of the Tools table, git or a file exits with FAILED."""
     try:
         return mode_of(parse_args(argv))()
-    except (CheckError, ValueError) as error:
+    except (CheckError, ValueError, OSError) as error:
         print(printable(f"The checks cannot run: {error}", sys.stderr), file=sys.stderr)
         return FAILED
 

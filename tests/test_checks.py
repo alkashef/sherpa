@@ -13,6 +13,7 @@ import subprocess
 import sys
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import build_instance as bi
 import check
@@ -28,6 +29,7 @@ from helpers import (
     run,
 )
 
+from sherpa import commands
 from sherpa.documents import tools
 
 LANGUAGE_WORDS = ("pytest", "ruff", "mypy", "npm", "eslint", "tsc", "playwright", "conda")
@@ -445,6 +447,138 @@ def test_chk_007_file_name_with_a_space_reaches_the_tool(tmp_path: Path) -> None
         assert [(project.root / item).resolve() for item in arguments] == [edited.resolve()], name
     assert edited.read_text(encoding="utf-8") == "fixed\n"
     assert "AUTOFIX" not in output(done)
+
+
+def locked_project(tmp_path: Path) -> CheckProject:
+    """A committed sample project whose `locked-files` row selects the config of its tools."""
+    project = make_check_project(tmp_path)
+    locked = ("locked-files", "not applicable: the configs of the tools", "config/*.txt", "")
+    project.write_tools([versions_row(project), lint_row(project), unit_row(project), locked])
+    project.write("config/tool.txt", "strict\n")
+    project.write("src/a.txt", "one\n")
+    project.write("tests/unit/t.txt", "one\n")
+    project.commit("Start")
+    return project
+
+
+def test_chk_001_changed_locked_file_ends_the_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-024: a changed config of a tool ends the pass of each row, and the commit hook refuses
+    # the staged config until the fast checks pass on it.
+    project = locked_project(tmp_path)
+    in_project(project, monkeypatch)
+    assert run_unit(project) == ("passed", False, 1)
+    assert run_unit(project) == ("passed", True, 1)
+    project.write("config/tool.txt", "lenient\n")
+    assert run_unit(project) == ("passed", False, 2)
+
+    project.git("config", "core.hooksPath", ".githooks")
+    assert project.check("--fast").returncode == 0
+    project.write("config/tool.txt", "other\n")
+    project.git("add", "config/tool.txt")
+    assert "Run `python scripts/check.py --fast`" in refused_commit(project)
+
+
+def test_chk_001_each_row_that_does_not_apply_gives_its_own_reason(tmp_path: Path) -> None:
+    project = unit_project(tmp_path)
+    rows = [
+        versions_row(project),
+        ("complexity", "not applicable: no tool yet", "", ""),
+        ("duplicates", "not applicable: the code is small", "", ""),
+        unit_row(project),
+    ]
+    project.write_tools(rows)
+    project.commit("Two rows that do not apply")
+    text = output(project.check("--fast"))
+    assert "complexity (not applicable: no tool yet)" in text
+    assert "duplicates (not applicable: the code is small)" in text
+
+
+def test_chk_002_file_changed_during_the_run_gets_no_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CHK-001: the pass is for the text that the checks read. A file that changes during the run
+    # keeps no pass, and the commit hook refuses it.
+    project = unit_project(tmp_path, static=["lint"])
+    in_project(project, monkeypatch)
+    original = check.run_command
+
+    def run_and_edit(root: Path, command: str, seconds: float = check.CHECK_SECONDS) -> Any:
+        done = original(root, command, seconds)
+        project.write("src/a.txt", "edited during the run\n")
+        return done
+
+    monkeypatch.setattr(check, "run_command", run_and_edit)
+    assert all(item.state == "passed" for item in check.checks_of_mode(project.root, check.FAST))
+    monkeypatch.setattr(check, "run_command", original)
+    # The text of the snapshot, which no check read, comes back: it has no pass.
+    project.write("src/a.txt", "one\n")
+    project.git("add", "src/a.txt")
+    assert check.check_commit(project.root) == check.FAILED
+    assert run_unit(project) == ("passed", False, 2)
+
+
+def test_chk_007_fix_that_cannot_start_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CHK-007: a `fix` command that does not start or does not end leaves a trace.
+    project = edit_project(tmp_path)
+    in_project(project, monkeypatch)
+    target = project.write("src/a.txt", "fine\n")
+    original = check.run_command
+
+    def fix_does_not_start(root: Path, command: str, seconds: float = check.CHECK_SECONDS) -> Any:
+        if " fix fix " in command:
+            return commands.Done(check.NO_START, "The command did not start: no file", 0, False)
+        return original(root, command, seconds)
+
+    monkeypatch.setattr(check, "run_command", fix_does_not_start)
+    problems = check.edited_problems(project.root, str(target))
+    assert "`fix`" in problems
+    assert "did not start" in problems
+
+
+def test_chk_007_hook_and_main_report_a_fault_of_the_system(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # An OSError, such as a report that Windows keeps locked, is a reason, not a traceback.
+    project = edit_project(tmp_path)
+    in_project(project, monkeypatch)
+
+    def locked(*_: object) -> str:
+        raise PermissionError("the report is in use")
+
+    monkeypatch.setattr(check, "edited_problems", locked)
+    hook = json.dumps({"tool_input": {"file_path": str(project.root / "src" / "a.txt")}})
+    assert check.check_edited_hook(project.root, hook) == 0
+    assert "The checks cannot run: the report is in use" in capsys.readouterr().out
+    monkeypatch.setattr(check, "checks_of_mode", locked)
+    assert check.main(["--full"]) == check.FAILED
+    assert "The checks cannot run: the report is in use" in capsys.readouterr().err
+
+
+def test_chk_001_each_mode_passes_with_an_empty_tools_table(tmp_path: Path) -> None:
+    # A project with no row in its Tools table has no code yet: each mode passes.
+    project = make_check_project(tmp_path)
+    project.write_tools([])
+    project.write("src/a.txt", "one\n")
+    project.commit("No tool")
+    for mode in ("--fast", "--full", "--commit", "--clean", "--edited=src/a.txt"):
+        done = project.check(mode)
+        assert done.returncode == 0, f"{mode}: {output(done)}"
+
+
+def test_chk_007_batches_give_each_file_to_one_command(tmp_path: Path) -> None:
+    # DEC-023: a long selection runs in more commands, each short enough for Windows.
+    files = [f"src/folder_{number:04d}/a long file name {number}.txt" for number in range(600)]
+    command = "tool lint {files}"
+    commands_run = check.batches(command, tmp_path, files)
+    assert len(commands_run) > 1
+    assert all(len(item) <= check.COMMAND_CHARACTERS for item in commands_run)
+    given = [name for item in commands_run for name in files if f"{name}" in item]
+    assert sorted(given) == sorted(files)
+    assert check.batches("tool lint", tmp_path, files) == ["tool lint"]
 
 
 def test_nfr_001_shipped_scripts_name_no_language() -> None:
