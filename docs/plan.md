@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M5** Checks with no language | `check.py` runs the Tools table, each check one time for the same files | opus | high | no | blocked |
 | **M6** Installer with no language | A new project has no file for a language and no conda environment | opus | high | no | open |
 | **M7** Spec step | The launch checklist, and a script that refuses a spec with a gap | sonnet | high | no | open |
 | **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | open |
@@ -53,47 +52,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M5 — Checks with no language
-
-- **Refs:** CHK-001, CHK-002, CHK-003, CHK-004, CHK-005, CHK-006, CHK-007, NFR-001; DEC-001,
-  DEC-002, DEC-003
-- **Owner:** `S/check.py` and `S/sherpa/documents.py`
-- **Tests first:** in `tests/test_checks.py`
-  - `test_chk_001_check_with_the_same_hash_runs_one_time`: the second call has `cached=True`.
-  - `test_chk_001_new_version_of_a_package_ends_the_pass`
-  - `test_chk_002_commit_hook_refuses_a_staged_file_with_no_pass`: the test also changes the file
-    after `git add`, and the hook uses the staged text.
-  - `test_chk_003_exit_code_0_with_no_report_is_a_failure`: also for a report with no test.
-  - `test_chk_004_failed_static_check_stops_the_tests`
-  - `test_chk_005_fast_runs_unit_and_only_changed_e2e_and_ui`
-  - `test_chk_006_full_adds_all_tests_and_the_three_security_checks`
-  - `test_chk_007_edited_repairs_one_file_and_prints_the_rest`
-  - `test_chk_007_file_name_with_a_space_reaches_the_tool`
-  - `test_nfr_001_shipped_scripts_name_no_language`: no file in `S` has a word of this list:
-    `pytest`, `ruff`, `mypy`, `npm`, `eslint`, `tsc`, `playwright`, `conda`. It skips the files of
-    `NOT_YET`, and `scripts/release.py` is the only one there now.
-- **Old tests:** all tests of `tests/test_checks.py` leave, but not the ones about an edit during a
-  run (M11 replaces them), the line ends and the commit hook that the installer turns on. In
-  `tests/test_assets.py`, the tests of `ste_lint.py` and `cleanup.py` leave.
-- **Build:** write `S/check.py` again, with the five modes of `docs/design.md`, section 4.
-  - The static checks run at the same time. The tests start only if all of them pass.
-  - `input_hash` covers the files of the row, the command and the output of `versions`. A pass goes
-    into `.claude/logs/passed.json` with this hash.
-  - `--commit` runs nothing. It compares the hash of the staged files with the last pass.
-  - If the Tools table has no row, each mode passes. Such a project has no code yet.
-  - `--before-edit` of `S/run-check.sh` gives the same answer as today, until M11.
-  - `A/.githooks/pre-commit` calls `--commit`. `S/run-check.sh` takes the first of `python3`,
-    `python` and `py -3` that is 3.12 or later.
-  - Delete the Python and JavaScript stacks, the parsers of imports, the timed tests, the lint of
-    the prose, `S/ste_lint.py` and `S/cleanup.py`, with their names in the installer and the
-    settings.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M5` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: medium | skills/project-init/assets/scripts/check.py:185 | CHK-002: the commit hook refuses staged files that passed. `--fast` hashes the working tree, which includes untracked files and leaves out files deleted on disk. `--commit` hashes only the index. I reproduced it: with an untracked `src/scratch.txt`, `--fast` passed, then `git add src/a.txt` and `git commit` were refused. | Build the fast pass hash from the same set of files that `--commit` uses (tracked files only), or record that set with the pass. Add a test in tests/test_checks.py with an untracked file and with a deletion that is not staged. (requirement CHK-002 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
 
 ### M6 — Installer with no language
 

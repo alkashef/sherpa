@@ -10,6 +10,13 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "skills" / "project-init" / "scripts"
+ASSETS = REPO / "skills" / "project-init" / "assets"
+SHIPPED = ASSETS / "scripts"  # `S` of docs/design.md
+# The shipped files, as paths below ASSETS, that still name a tool of a language (NFR-001). A
+# milestone that changes such a file removes it from the set.
+NOT_YET = {"scripts/release.py"}
+SAMPLE_TOOL = Path(__file__).resolve().with_name("sample_tool.py")
+TOOLS_HEADER = "| Check | Command | Files | Report |\n| --- | --- | --- | --- |\n"
 FAKE_GH = Path(__file__).resolve().with_name("fake_gh.py")
 FAKE_CONDA = Path(__file__).resolve().with_name("fake_conda.py")
 REAL_TOOLS = ("gh.exe", "gh.cmd", "gh", "conda.exe", "conda.bat", "conda.cmd")
@@ -159,3 +166,87 @@ def make_sandbox(root: Path) -> Sandbox:
     )
     assert run([git_path(), "init", "--bare", "-b", "main", str(remote)], env=env).returncode == 0
     return Sandbox(folder, remote, fake_bin, env)
+
+
+@dataclass
+class CheckProject:
+    """A sample project for check.py: the shipped scripts, the hooks, git, and the sample tool."""
+
+    root: Path
+    log: Path  # each call of the sample tool adds one line here, outside the project
+    versions: Path  # the text that the `versions` command gives, outside the project
+    env: dict[str, str]
+
+    def tool(self, action: str, label: str, *arguments: str) -> str:
+        """Return a command of the Tools table that runs the sample tool with no shell."""
+        programs = (Path(sys.executable), SAMPLE_TOOL, self.log)
+        return " ".join([*(f'"{path.as_posix()}"' for path in programs), action, label, *arguments])
+
+    def write_tools(self, rows: list[tuple[str, str, str, str]]) -> None:
+        """Write docs/design.md with a Tools table of these rows: check, command, files, report."""
+        lines = "".join(f"| {' | '.join(row)} |\n" for row in rows)
+        text = f"# Design\n\n### 2.5 Tools\n\n{TOOLS_HEADER}{lines}\n## 3. Data\n"
+        self.write("docs/design.md", text)
+
+    def write(self, name: str, text: str) -> Path:
+        """Write a text file of the project, and return its path."""
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def git_run(self, *args: str) -> subprocess.CompletedProcess[str]:
+        """Run git in the project. The caller checks the return code."""
+        return run([git_path(), *args], self.root, self.env)
+
+    def git(self, *args: str) -> str:
+        """Run git in the project and return its output. Fail the test if git fails."""
+        result = self.git_run(*args)
+        assert result.returncode == 0, result.stderr
+        return result.stdout.strip()
+
+    def commit(self, message: str) -> str:
+        """Commit all the files of the project, and return the commit."""
+        self.git("add", "-A")
+        self.git("commit", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def check(self, *args: str) -> subprocess.CompletedProcess[str]:
+        """Run the scripts/check.py of the project, in the project."""
+        script = str(self.root / "scripts" / "check.py")
+        return run([sys.executable, script, *args], self.root, self.env)
+
+    def calls(self, label: str) -> list[list[str]]:
+        """Return the arguments of each call of the sample tool with this label, in order."""
+        if not self.log.exists():
+            return []
+        lines = [json.loads(line) for line in self.log.read_text("utf-8").splitlines()]
+        return [line["args"] for line in lines if line["label"] == label]
+
+    def received(self, label: str, skip: int = 0) -> set[Path]:
+        """Return each file that the calls with this label got, after the first `skip` arguments."""
+        return {(self.root / name).resolve() for args in self.calls(label) for name in args[skip:]}
+
+
+def make_check_project(root: Path) -> CheckProject:
+    """Make a sample project below root with the shipped scripts and hooks, and an empty git."""
+    folder = root / "sample"
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
+    shutil.copytree(SHIPPED, folder / "scripts", ignore=ignore)
+    if (ASSETS / ".githooks").is_dir():
+        shutil.copytree(ASSETS / ".githooks", folder / ".githooks", ignore=ignore)
+    (folder / ".gitignore").write_text(".claude/logs/\n.reports/\n", encoding="utf-8")
+    (root / "gitconfig").write_text(IDENTITY, encoding="utf-8")
+    env = dict(os.environ)
+    env.update(
+        {
+            "PATH": os.pathsep.join([str(Path(sys.executable).parent), env.get("PATH", "")]),
+            "GIT_CONFIG_GLOBAL": str(root / "gitconfig"),
+            "GIT_CONFIG_NOSYSTEM": "1",
+        }
+    )
+    versions = root / "versions.txt"
+    versions.write_text("sample-tool==1.0\n", encoding="utf-8")
+    project = CheckProject(folder, root / "tool.log", versions, env)
+    project.git("init", "-b", "main")
+    return project

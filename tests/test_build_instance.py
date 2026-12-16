@@ -39,7 +39,6 @@ PYTHON_FILES = [
     "pytest.ini",
     ".coveragerc",
     "requirements.txt",
-    "scripts/cleanup.py",
     "scripts/spec_coverage.py",
     "src/.gitkeep",
     "tests/unit/.gitkeep",

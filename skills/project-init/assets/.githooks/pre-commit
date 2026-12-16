@@ -1,7 +1,5 @@
 #!/bin/sh
-# Refuses the commit unless the project's checks pass (scripts/check.py).
+# Refuses the commit unless the staged files have a pass of the fast checks (CHK-002). It runs no
+# check: `scripts/check.py --commit` compares the hash of the staged files with the last pass.
 # Turned on by `git config core.hooksPath .githooks`, which project-init runs.
-# SHERPA_CALLER names the caller in .claude/logs/checks.csv (RUN-53).
-SHERPA_CALLER=hook
-export SHERPA_CALLER
-exec sh scripts/run-check.sh
+exec sh scripts/run-check.sh --commit

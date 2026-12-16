@@ -56,7 +56,7 @@ def _kernel() -> ctypes.CDLL:
         kernel.TerminateJobObject.argtypes = [handle, ctypes.c_uint]
         kernel.CloseHandle.argtypes = [handle]
         return kernel
-    else:  # with this form, mypy finds no unreachable line on each system
+    else:  # with this form, the type checker finds no unreachable line on each system
         raise OSError("A job of the system exists only on Windows.")
 
 
@@ -79,7 +79,7 @@ def _join_job(process: subprocess.Popen[str]) -> int | None:
         if job and not joined:
             kernel.CloseHandle(job)
         return int(job) if joined else None
-    else:  # with this form, mypy finds no unreachable line on each system
+    else:  # with this form, the type checker finds no unreachable line on each system
         return None
 
 

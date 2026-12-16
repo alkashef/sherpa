@@ -220,11 +220,9 @@ def template_files() -> dict[str, list[str]]:
             "docs/workflow.html",
             "docs/workflow.md",
             "scripts/check.py",
-            "scripts/cleanup.py",
             "scripts/dashboard.py",
             "scripts/release.py",
             "scripts/spec_coverage.py",
-            "scripts/ste_lint.py",
             *shared_files(),
         ],
         "python": [
@@ -293,9 +291,8 @@ def always_folders() -> dict[str, str]:
         "and releases.",
         "config/": "`.env` (never committed), `.env.example`, and `sherpa.json` (the AI that "
         "writes the tests, and the processes that run them).",
-        "scripts/": "`check.py`, `spec_coverage.py` and `ste_lint.py` (the checks), "
-        "`dashboard.py`, `release.py`, `cleanup.py`, setup scripts, and `sherpa/` (the modules "
-        "that the scripts share).",
+        "scripts/": "`check.py` and `spec_coverage.py` (the checks), `dashboard.py`, "
+        "`release.py`, setup scripts, and `sherpa/` (the modules that the scripts share).",
         ".claude/": "Claude Code settings, including the hook that checks each edit.",
         ".githooks/": "`pre-commit`: refuses a commit unless the checks pass.",
         ".github/": "GitHub Actions: a clean install and the checks at each push, and mutation "

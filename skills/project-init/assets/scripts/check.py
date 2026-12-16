@@ -1,1093 +1,500 @@
-"""Run the project's checks and tests, for Python and for the web.
+"""Run the checks of the project with the commands of the Tools table of `docs/design.md`.
 
-Python: ruff, mypy, one class per file, pytest. Web: ESLint, tsc, Prettier, Stylelint,
-`node --test`. Both: module boundaries.
+The script names no language: each command comes from the Tools table (section 3.1 of the design
+of Sherpa). The modes:
 
-Two hooks run it, and so can you:
-    python scripts/check.py            # everything. The git pre-commit hook runs this.
-    python scripts/check.py --edited   # one edited file, with a Claude Code hook's JSON on stdin
-    python scripts/check.py --before-edit  # before an edit: refused while the runner works
-    python scripts/check.py --runner   # tells whether the milestone runner works (exit 2 if so)
+    python scripts/check.py --fast [--changed COMMIT]  # the gate of a milestone (the default mode)
+    python scripts/check.py --full                     # the checks after the last milestone
+    python scripts/check.py --edited [FILE]            # repair one edited file and print the rest
+    python scripts/check.py --commit                   # the commit hook: it runs no check
+    python scripts/check.py --clean                    # the clean machine: install, then random
+    python scripts/check.py --before-edit              # refuse an edit while the runner works
+    python scripts/check.py --runner                   # exit 2 while the milestone runner works
 
-The full run prints one line for each check of the project's stack, with its result: `passed`,
-`failed` or `skipped`. A skipped line gives the reason, such as `skipped  mypy (no Python in
-src/)`. Then the output of each failed check goes to standard error. The last line is
-`All checks passed.` when no check failed. A project with no `ruff.toml` and no `package.json`
-has no check, and the run prints `No check applied.`
+- **Fast:** the static checks, all `unit` tests, and the `e2e` and `ui` test files that are new or
+  changed since COMMIT (HEAD when not given) (CHK-005).
+- **Full:** the static checks, all tests and the three security scans (CHK-006).
+- The static checks and the scans run at the same time. The tests start only if each static check
+  passes (CHK-004). A test command must write a JUnit XML report with one test or more, else its
+  check fails, also with exit code 0 (CHK-003).
+- A check does not run again while its input hash is the same as at its last pass (CHK-001): the
+  files of its row, its command and the output of the command `versions`. The passes are in
+  `.claude/logs/passed.json`. A whole pass of the fast checks also keeps one hash of all their
+  rows, and `--commit` compares the hash of the staged files with it (CHK-002).
+- `--edited FILE` runs `fix` and then `lint` on this one file, and prints what `lint` finds
+  (CHK-007). With no FILE, it reads the JSON of a Claude Code hook on stdin, and gives the rest back
+  as a `block` decision.
+- If the Tools table has no row, each mode passes: such a project has no code yet.
 
-Each check runs once there is something for it to check. Python (with `ruff.toml`): ruff always,
-mypy and one class per file once `src/` holds Python, pytest with the 80% branch-coverage
-floor once `tests/` holds a `test_*.py`. Web (with `package.json`): ESLint and tsc (with
-`eslint.config.js`) once `src/` or `tests/` holds JavaScript, Prettier once they hold
-JavaScript, CSS or HTML, Stylelint once `src/` holds CSS, `node --test` once `tests/` holds a
-`*.test.js`. Module boundaries, with one line for the two stacks, once the design has rows for
-it.
+The Files cell of a row holds glob patterns below the root (`src/*.py`, `src/**/*.py`), and
+`{files}` in a command gets each selected file as one argument (DEC-020). `{folder}` gets the folder
+of the installed package (`SHERPA_PACKAGE`), or the root of the project.
 
-The static checks run first. When ruff check, mypy, ESLint or tsc fails, pytest and `node --test`
-do not run, and their lines say `skipped` with the failed check, such as `skipped  pytest (a
-static check failed: mypy)` (RUN-34). Code with no test still fails.
-
-Code with no test fails. The pytest check fails when `src/` holds Python code and `tests/` holds
-no `test_*.py`. A Python file is code when it holds a statement other than a docstring, so a new
-project with an empty package file can still commit. The `node --test` check fails when `src/`
-holds a JavaScript file and `tests/` holds no `*.test.js`. A file under `tests/live/` does not
-count as a test, because the normal test runs skip that folder. When every staged file is under
-`docs/`, the tests are skipped (the other checks still run): a commit of the plan or the spec
-alone cannot change a test result.
-
-Tests that passed on the same files are not run again. After a full run in which every check
-passed and a test ran, the script saves one hash to `.claude/logs/tested.txt`: the tree of the
-files that the tests saw (`git add -A` into a copy of the index, then `git write-tree`), the
-Python version, `pip freeze` and, with `package.json`, `npm ls --all`. A later full run skips
-pytest and `node --test` when the hash is the same, with the reason `passed on these files and
-versions`. A change of a file, or a package installed or removed, gives another hash, and the
-tests run. A file that git ignores is not in the hash, and neither is `docs/` (RUN-29): a build
-session deletes its milestone from the plan after the checks, and its commit must not run the
-suite again. In a meas3 milestone, the whole suite ran four times for one commit, once for 482
-seconds. Each Markdown file outside `src/` and `tests/` (`README.md`, `CLAUDE.md`,
-`.claude/rules/`) is not in the hash either (RUN-63): in unison, a commit that changed one line of
-`CLAUDE.md` ran the full check for 16 minutes.
-
-Timed tests (RUN-54): a test that asserts an elapsed time carries the marker `timed`
-(`@pytest.mark.timed`, registered in pytest.ini). Coverage and load make such a test fail at
-random, so pytest runs in two passes: `-m "not timed"` with the coverage floor, then `-m timed`
-without coverage. A failure of the timed pass is a warning, not a failure: its line says
-`warning`, a `WARN:` line names each slow test, and the checks still pass. Each slow test adds
-a row to `.claude/logs/timed.csv` (the date, the test, its requirement ID, its seconds, and
-`battery` or `mains`), which the runner turns into rows of `docs/bugs.md`. In a chat, the session
-adds the row to `docs/bugs.md` in the same commit (CLAUDE.md). The milestone runner takes the two
-passes from this script. The check `timed marker` fails a test that reads the clock
-(`perf_counter`, `monotonic`, `time.time`, or their `_ns` forms) in its body and has no `timed`
-marker on the test, its class or its module (`pytestmark`).
-
-Parallel tests (RUN-31): the untimed pass runs in `test_processes` processes of pytest-xdist
-(`-n`), from config/sherpa.json, or 4 when the file or the key is missing. The timed pass runs
-in one process, so that the load of the other tests does not change its times.
-
-One class per file: a Python file under `src/` defines at most one class at the top level.
-
-Plain docs: `scripts/ste_lint.py` lints README.md, CLAUDE.md and docs/*.md for Simplified Technical
-English. A file of 100 words or more fails over 2.5 marks for each 100 words, and a sentence of 12
-words or more fails when two of these files hold it.
-
-UTF-8 text: each staged text file must be valid UTF-8 and must not hold the replacement character
-U+FFFD, the mark of a text that was read in a wrong encoding. A shell can write a file in another
-encoding (Windows PowerShell 5.1 writes in the ANSI code page). A file with a NUL byte in its first
-8000 bytes is binary, as git counts it, and is skipped. The check is skipped when nothing is
-staged, and in a project with no check of a stack.
-
-Module boundaries: `docs/design.md` can hold a table under `### 2.4 Module boundaries`, with the
-columns `Module` and `May import`. A module is a folder or a file under `src/`, written as a path
-(`src/payments`). A Python or JavaScript file of a listed module must not import another listed
-module that its row does not permit. An import of something that the table does not list is
-always permitted. In Python, the check reads absolute imports from the project root, such as
-`import src.payments`. In JavaScript, it reads each `import`, `export ... from` and `require`
-that names a file: a path from the file (`./api.js`, `../orders/store.js`) or from the project
-root (`/src/api.js`, `src/api.js`). An import of a package names no file.
-
-The full run exits 2 if anything fails, so that git refuses the commit. With --edited, ruff,
-ESLint, Stylelint and Prettier fix what they can in that one file (tests do not run). Ruff leaves
-an unused import (F401) alone there: a session often adds an import one edit before the line that
-uses it. The full run still reports it. The check of one class per file also runs, for an edited
-Python file under `src/`. The rest goes back to Claude as a JSON `block` decision on stdout
-(exit 0). Claude Code may run hooks in PowerShell,
-which turns every failing exit code into 1, so an exit code alone would not reach Claude. A tool
-that is not installed fails the full run, but is skipped after an edit.
-
-The runner's lock: while `scripts/milestones-runner.py` runs the milestones, it writes its
-process ID to `.claude/logs/runner.lock`. Before each edit, the Claude Code hook runs
---before-edit, which refuses the edit with a JSON `deny` decision while that process lives,
-because an edit from a chat goes into the tree of the runner's session. The sessions of the runner
-carry its process ID in SHERPA_RUNNER, and may edit. A lock whose process ended counts as no lock.
-
-The time of the checks (RUN-53): at the end of a full run, the script adds one row to
-`.claude/logs/checks.csv`: the start time, the total seconds, the result (`passed` or `failed`),
-the caller and the seconds of each check that takes time (ruff, mypy, pytest, ESLint, tsc and
-`node --test`, empty when the check did not run). The caller comes from SHERPA_CALLER: the git
-pre-commit hook sets `hook`, the runner sets `runner` for its sessions and its own checks, and a
-run with no such variable is a `session`. --edited, --before-edit and --runner write no row.
-
-The start of the checks: a full run first makes `.claude/logs/check-started.txt`, with its start
-time, when the file is missing. The runner deletes the file when a build session starts, and
-reads the time of the file: in its table, the build session goes from the step Code to the step
-Check & commit at the first full run. The full run of the commit hook comes later, and does not
-change the file.
+The runner's lock: while the milestone runner works, it writes its process ID to
+`.claude/logs/runner.lock`. Before each edit, a hook runs --before-edit, which refuses the edit with
+a JSON `deny` decision while that process lives. The sessions of the runner carry its process ID in
+SHERPA_RUNNER, and may edit. A lock whose process ended counts as no lock.
 """
 
 import argparse
-import ast
-import csv
 import ctypes
+import functools
 import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
-import time
-from collections.abc import Iterable
-from functools import cache
-from importlib.util import find_spec
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple, TextIO
-from xml.etree import ElementTree
+from typing import Final, TextIO
 
-from sherpa import documents
+from sherpa import commands, reports
+from sherpa.documents import Tool, tools
 
-ROOT = Path(__file__).resolve().parent.parent
-FAILED = 2
-JS_SUFFIXES = {".js", ".mjs", ".cjs", ".ts"}
-WEB_SUFFIXES = JS_SUFFIXES | {".css", ".html"}
-DOCS_PREFIX = "docs/"
-# RUN-29, RUN-63: the files that leave the hash of the tests: docs/, and each Markdown file
-# outside src/ and tests/ (README.md, CLAUDE.md, .claude/rules/). A test can read a Markdown
-# file of tests/.
-UNTESTED_FILES = (
-    DOCS_PREFIX,
-    ":(glob)**/*.md",
-    ":(exclude,glob)src/**",
-    ":(exclude,glob)tests/**",
-)
-LIVE = "live"  # tests/live/ holds the live checks, and scripts/live_checks.py runs them
-PASS, FAIL, SKIP, WARN = "passed", "failed", "skipped", "warning"
-NO_PYTHON = "no Python in src/"
-NO_WEB = "no JavaScript, CSS or HTML in src/ or tests/"
-ONE_CLASS = "one class per file"
-UTF8 = "UTF-8 text"
-PLAIN_DOCS = "plain docs"
-# CLAUDE.md repeats the purpose of README.md on purpose, so the repeated check leaves it out.
-STE_OPTIONS = (
-    "--fail-over",
-    "2.5",
-    "--min-words",
-    "100",
-    "--repeated",
-    "12",
-    "--repeated-skip",
-    "CLAUDE.md",
-)
-REPLACEMENT_CHARACTER = chr(0xFFFD)  # what a decoder puts in place of a byte it cannot read
-BINARY_PROBE = 8000  # git counts a file as binary when a NUL byte is in its first 8000 bytes
-BOUNDARIES = "module boundaries"
-BOUNDARIES_HEADING = "Module boundaries"
-# A file that JavaScript names in an import: after `from`, `import`, `import(` or `require(`.
-SCRIPT_IMPORT = re.compile(
-    r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)(["'])([^"'\n]+)\1"""
-)
-COMMENT_STARTS = ("//", "/*", "*")
-ROOT_PREFIXES = ("/src/", "src/")  # an import path from the project root
-LOGS = Path(".claude") / "logs"  # the folder of the logs, which git ignores
-TESTED = LOGS / "tested.txt"  # the hash of the last full pass with tests
-TESTED_SKIP = "passed on these files and versions"
-TEST_CHECKS = ("pytest", "node --test")
-# RUN-34: when one of these fails, the tests of both stacks do not run.
-STATIC_CHECKS = ("ruff check", "mypy", "eslint", "tsc")
-STATIC_SKIP = "a static check failed: "
-# RUN-54: the two passes of pytest. The runner takes them from here, so that the two stay the same.
-TIMED_MARKER = "timed"
-UNTIMED_PASS = ("-m", f"not {TIMED_MARKER}")
-TIMED_PASS = ("-m", TIMED_MARKER)
-TIMED_CHECK = "pytest timed"
-SHERPA_CONFIG = Path("config") / "sherpa.json"  # the settings of sherpa (RUN-31)
-DEFAULT_PROCESSES = 4  # the processes of the untimed pass when the config gives none
-MARKER_CHECK = "timed marker"
-PYTEST_NO_TESTS = 5  # the exit code of pytest when it collected no test
-TIMED_LOG = LOGS / "timed.csv"  # the slow tests, for the runner (RUN-54)
-# USER-35c: the events of the dashboard. check.py adds the flaky tests: a full run whose tests
-# failed, then a full run whose tests passed on the same hash of the files.
-EVENTS_LOG = LOGS / "events.csv"
-EVENTS_HEADER = ("start", "id", "event", "detail")
-EVENT_TESTS_FAILED, EVENT_FLAKY = "tests-failed", "flaky"
-TIMED_HEADER = ("date", "test", "requirement", "seconds", "power")
-CLOCK_NAMES = frozenset({"perf_counter", "perf_counter_ns", "monotonic", "monotonic_ns"})
-TIME_NAMES = frozenset({"time", "time_ns"})  # time.time() and time.time_ns()
-# A requirement ID in a test name: test_nfr_003_search_is_fast names NFR-003.
-NAMED_ID = re.compile(r"(?:^|_)([A-Za-z][A-Za-z0-9]*)_(\d{3,})(?=_|$|\[)")
-NOT_REQUIREMENTS = frozenset({"EX", "SCN", "DEC", "TEST"})
-TIMED_MARK = re.compile(rf"\bmark\.{TIMED_MARKER}\b")  # @pytest.mark.timed, or in pytestmark
-AC_LINE_STATUS = {0: "battery", 1: "mains"}  # the field ACLineStatus of SYSTEM_POWER_STATUS
-RUNNER_LOCK = LOGS / "runner.lock"  # the runner's process ID, while it runs
-RUNNER_VARIABLE = "SHERPA_RUNNER"  # the runner's process ID, in the environment of its sessions
-PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
-STILL_ACTIVE = 259  # the exit code of a Windows process that still runs
-CHECKS_LOG = LOGS / "checks.csv"  # one row for each full run (RUN-53)
-CHECK_STARTED = LOGS / "check-started.txt"  # the first full run after the runner deleted it
-# USER-35b: the JUnit report of the untimed pass, and the slowest tests of each full run.
-TESTS_REPORT = LOGS / "tests.xml"
-SLOWEST_LOG = LOGS / "slowest.csv"
-SLOWEST_HEADER = ("start", "seconds", "test")
-SLOWEST_COUNT = 10
-# USER-35d: the coverage of each full run in which the tests passed.
-COVERAGE_REPORT = LOGS / "coverage.json"
-COVERAGE_LOG = LOGS / "coverage.csv"
-COVERAGE_HEADER = ("start", "branches", "requirements")
-REQUIREMENT_SUMMARY = re.compile(r"^(\d+) requirement IDs: (.+)\.$")
-COVERED_STATES = ("tested", "manual")  # the states of spec_coverage.py that count as covered
-CALLER_VARIABLE = "SHERPA_CALLER"  # who runs the checks: hook, runner, or session when not set
-CALLER_SESSION = "session"
-# The columns of checks.csv after the caller, with the checks whose seconds each one adds up.
-TIMED_COLUMNS = {
-    "ruff": ("ruff check", "ruff format"),
-    "mypy": ("mypy",),
-    "pytest": ("pytest",),
-    "pytest_timed": (TIMED_CHECK,),
-    "eslint": ("eslint",),
-    "tsc": ("tsc",),
-    "node_test": ("node --test",),
-}
-CHECKS_HEADER = ("start", "seconds", "result", "caller", *TIMED_COLUMNS)
+ROOT: Final = Path(__file__).resolve().parent.parent
+FAILED: Final = 2
+NO_START: Final = -1  # the exit code of a command that did not start
+CHECK_SECONDS: Final = 3600.0  # the time limit of one command
+LOGS: Final = Path(".claude") / "logs"
+PASSED: Final = LOGS / "passed.json"  # the input hashes of the passes, for each check
+KEPT_PASSES: Final = 20  # the passes kept for each check, such as for two branches
+FAST_KEY: Final = "fast"  # the key in passed.json of a whole pass of the fast checks
+STATIC: Final = ("lint", "complexity", "format", "types", "boundaries", "duplicates")
+TESTS: Final = ("unit", "e2e", "ui", "live", "random")
+SECURITY: Final = ("dependencies", "secrets", "security")
+GATES: Final = (*STATIC, "install")  # a failure of one of these stops the tests
+CHANGED_ONLY: Final = ("e2e", "ui")  # the fast checks run only their new and changed files
+FAST: Final = (*STATIC, "unit", *CHANGED_ONLY)
+FULL: Final = (*FAST, *SECURITY)
+CLEAN: Final = ("install", "random")
+EDITED: Final = ("fix", "lint")
+BAD_CASES: Final = ("failed", "error")
+FILES: Final = "{files}"
+FOLDER: Final = "{folder}"
+PACKAGE_VARIABLE: Final = "SHERPA_PACKAGE"
+VERSIONS: Final = "versions"
+TEST_FILES: Final = "test-files"
+SUBMODULE: Final = "160000"  # the git mode of a submodule, which is not a file
+GLOB_PART: Final = re.compile(r"\*\*/|\*\*|\*|\?")
+GLOB_REGEX: Final = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+RUNNER_LOCK: Final = LOGS / "runner.lock"  # the runner's process ID, while it runs
+RUNNER_VARIABLE: Final = "SHERPA_RUNNER"  # the runner's process ID, in its sessions
+PROCESS_QUERY_LIMITED_INFORMATION: Final = 0x1000
+STILL_ACTIVE: Final = 259  # the exit code of a Windows process that still runs
 
 
-class Result(NamedTuple):
-    """The result of one check. `detail` is the reason of a skip, or the report of a failure.
+class CheckError(Exception):
+    """A fault that stops the checks before a result, such as a failed git command."""
 
-    `seconds` is the time of the command of the check, or 0 when no command ran.
-    """
+
+@dataclass(frozen=True)
+class CheckResult:
+    """The result of one check: passed, failed or skipped (DEC-021)."""
 
     name: str
     state: str
-    detail: str = ""
-    seconds: float = 0.0
-
-
-class Slow(NamedTuple):
-    """A timed test that failed: its name, the requirement ID that its name holds, its seconds."""
-
-    test: str
-    requirement: str
+    detail: str
     seconds: float
+    cached: bool  # True when the check did not run, because it passed on the same input
 
 
-def run(command: list[str], extra: dict[str, str] | None = None) -> tuple[int, str]:
-    """Run a command in the project root. Return its exit code and its output, without colors.
+@dataclass(frozen=True)
+class State:
+    """The project for one call: its tools, its files with their git object IDs, and versions."""
 
-    `extra` holds more environment variables for the command.
+    root: Path
+    table: dict[str, Tool]
+    files: dict[str, str]
+    versions: str
+
+
+@dataclass(frozen=True)
+class Job:
+    """One command to run for one or more checks that share a row, on the selected files."""
+
+    names: tuple[str, ...]
+    tool: Tool
+    selection: tuple[str, ...]
+    key: str  # the input hash of this run, or "" when the run must not count as a pass
+    limited: bool  # True when only some files count, such as the changed ones
+
+
+# The files of a row.
+
+
+def pattern_regex(pattern: str) -> str:
+    """Return the regular expression of one glob pattern of a Files cell (DEC-020).
+
+    `**/` is any number of folders, `*` is any text in one name, and `?` is one character of a
+    name. A pattern that names a folder also selects each file below it.
     """
-    result = subprocess.run(
-        command,
-        cwd=ROOT,
-        env={**os.environ, "NO_COLOR": "1", "FORCE_COLOR": "0", **(extra or {})},
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    return result.returncode, (result.stdout + result.stderr).strip()
+    text = pattern.strip().replace("\\", "/").removeprefix("./").removeprefix("/").rstrip("/")
+    pieces: list[str] = []
+    last = 0
+    for found in GLOB_PART.finditer(text):
+        pieces += [re.escape(text[last : found.start()]), GLOB_REGEX[found.group()]]
+        last = found.end()
+    return "".join([*pieces, re.escape(text[last:]), "(?:/.*)?"])
 
 
-def python_tool(*args: str) -> list[str]:
-    """Return the command that runs a Python tool from this environment."""
-    return [sys.executable, "-m", *args]
+@functools.cache
+def compiled(patterns: tuple[str, ...]) -> re.Pattern[str] | None:
+    """Return one regular expression for the patterns, or None if there is no pattern."""
+    if not patterns:
+        return None
+    return re.compile("|".join(f"(?:{pattern_regex(pattern)})" for pattern in patterns))
 
 
-def has_files(folders: list[str], suffixes: set[str]) -> bool:
-    """Return True if any of the folders holds a file with one of the suffixes."""
-    return any(p.suffix in suffixes for folder in folders for p in (ROOT / folder).rglob("*"))
+def matches(name: str, patterns: tuple[str, ...]) -> bool:
+    """Tell if a file, as a path below the root with `/`, matches one of the patterns."""
+    regex = compiled(patterns)
+    return bool(regex and regex.fullmatch(name))
 
 
-def has_tests(pattern: str) -> bool:
-    """Return True if `tests/` holds a file whose name matches the pattern.
+def git(root: Path, *args: str, stdin: bytes = b"") -> bytes:
+    """Run git in the root, and return its output.
 
-    A file under `tests/live/` does not count: the normal test runs skip that folder.
+    Raises:
+        CheckError: If git is not on the PATH or fails.
     """
-    tests = ROOT / "tests"
-    return any(path.relative_to(tests).parts[0] != LIVE for path in tests.rglob(pattern))
+    program = shutil.which("git")
+    if program is None:
+        raise CheckError("git is not on the PATH. The checks need it.")
+    done = subprocess.run([program, *args], cwd=root, input=stdin, capture_output=True, check=False)
+    if done.returncode:
+        error = done.stderr.decode("utf-8", errors="replace").strip()
+        raise CheckError(f"git {' '.join(args)} failed: {error}")
+    return done.stdout
 
 
-def staged_files() -> list[str]:
-    """Return the paths staged for the next commit; a moved file lists both of its paths."""
-    git = shutil.which("git") or "git"
-    code, output = run([git, "diff", "--cached", "--name-only", "--no-renames"])
-    return output.splitlines() if code == 0 else []
+def names_of(output: bytes) -> list[str]:
+    """Return the paths of a git output that a NUL byte separates."""
+    return [item.decode("utf-8", errors="surrogateescape") for item in output.split(b"\0") if item]
 
 
-def staged_bytes(path: str) -> bytes | None:
-    """Return the staged content of a file, or None when the index has none (a deleted file)."""
-    git = shutil.which("git") or "git"
-    done = subprocess.run([git, "show", f":{path}"], cwd=ROOT, capture_output=True, check=False)
-    return done.stdout if done.returncode == 0 else None
+def listed_files(root: Path) -> set[str]:
+    """Return each file of the project that git does not ignore, also when git does not track it."""
+    found = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    return {name for name in names_of(found) if (root / name).is_file()}
 
 
-def encoding_problems(paths: list[str]) -> list[str]:
-    """Return one message for each staged text file that is not clean UTF-8."""
-    problems: list[str] = []
-    for path in paths:
-        data = staged_bytes(path)
-        if data is None or b"\0" in data[:BINARY_PROBE]:
-            continue
-        if REPLACEMENT_CHARACTER in data.decode("utf-8", errors="replace"):
-            problems.append(
-                f"{path} is not valid UTF-8, or it holds the character U+FFFD. Write the file "
-                "again with the Edit or Write tool, not through the shell."
-            )
-    return problems
+def working_files(root: Path, patterns: tuple[str, ...]) -> dict[str, str]:
+    """Return each file of the project that matches the patterns, with the git ID of its text.
 
-
-def encoding_result() -> Result:
-    """Return the result of the check that each staged text file is UTF-8."""
-    staged = staged_files()
-    if not staged:
-        return Result(UTF8, SKIP, "no staged file")
-    return problems_result(UTF8, encoding_problems(staged))
-
-
-def docs_result() -> Result:
-    """Return the result of the lint of the docs that a person reads (scripts/ste_lint.py)."""
-    script = ROOT / "scripts" / "ste_lint.py"
-    names = [name for name in ("README.md", "CLAUDE.md") if (ROOT / name).is_file()]
-    names += sorted(relative(path) for path in (ROOT / "docs").glob("*.md"))
-    if not script.is_file() or not names:
-        return Result(PLAIN_DOCS, SKIP, "no scripts/ste_lint.py, or no doc to lint")
-    code, output = run([sys.executable, str(script), *STE_OPTIONS, *names])
-    return (
-        failure(PLAIN_DOCS, "python scripts/ste_lint.py", output)
-        if code
-        else Result(PLAIN_DOCS, PASS)
-    )
-
-
-def only_docs_staged() -> bool:
-    """Return True if files are staged and every one of them is under `docs/`."""
-    staged = staged_files()
-    return bool(staged) and all(path.startswith(DOCS_PREFIX) for path in staged)
-
-
-def why_not_runnable(command: list[str]) -> str:
-    """Return why a check cannot run (its tool is not installed), or '' if it can."""
-    if command[1:2] == ["-m"]:
-        plugins = {"pytest_cov": "--cov=src" in command, "xdist": "-n" in command}
-        modules = [command[2], *(module for module, used in plugins.items() if used)]
-        names = {"xdist": "pytest-xdist"}
-        missing = [names.get(m, m.replace("_", "-")) for m in modules if find_spec(m) is None]
-        if missing:
-            return f"`{'`, `'.join(missing)}` not installed in this environment. See the README."
-        return ""
-    if shutil.which(command[0]) is None:
-        return f"`{Path(command[0]).name}` is not installed."
-    if not (ROOT / "node_modules").is_dir():
-        return "The JavaScript tools are not installed. Run `npm install`."
-    return ""
-
-
-def label(command: list[str]) -> str:
-    """Return a short name for a command, such as `ruff check .` or `npm run lint`."""
-    words = command[2:] if command[1:2] == ["-m"] else [Path(command[0]).stem, *command[1:]]
-    return " ".join(words)
-
-
-def failure(name: str, title: str, problem: str) -> Result:
-    """Return a failed result. Its report starts with the title, then gives the problem."""
-    return Result(name, FAIL, f"`{title}` failed:\n{problem}")
-
-
-def command_result(name: str, command: list[str]) -> Result:
-    """Run the command of a check and return its result. A tool that is not installed fails."""
-    problem = why_not_runnable(command)
-    started = time.monotonic()
-    if not problem:
-        code, output = run(command)
-        problem = output if code else ""
-    result = failure(name, label(command), problem) if problem else Result(name, PASS)
-    return result._replace(seconds=time.monotonic() - started)
-
-
-def problems_result(name: str, problems: list[str]) -> Result:
-    """Return the result of a check that this script does itself, from the problems it found."""
-    return failure(name, name, "\n".join(problems)) if problems else Result(name, PASS)
-
-
-def tests_result(name: str, command: list[str], pattern: str, code: str) -> Result:
-    """Return the result of a test check. Code with no test fails.
-
-    Args:
-        name: The name of the check.
-        command: The command that runs the tests.
-        pattern: The file name pattern of a test, such as `test_*.py`.
-        code: The language of the code that `src/` holds, or '' when it holds none.
+    git computes the ID as `git add` would, so that it is the ID of the same text when it is staged.
     """
-    if only_docs_staged():
-        return Result(name, SKIP, f"only files under {DOCS_PREFIX} are staged")
-    if has_tests(pattern):
-        if tested_before():
-            return Result(name, SKIP, TESTED_SKIP)
-        return command_result(name, command)
-    if code:
-        problem = f"`src/` holds {code} code, and `tests/` holds no `{pattern}` file. Write a test."
-        return failure(name, name, problem)
-    return Result(name, SKIP, f"no {pattern} in tests/")
+    chosen = sorted(name for name in listed_files(root) if matches(name, patterns))
+    if not chosen:
+        return {}
+    paths = "".join(f"{name}\n" for name in chosen).encode("utf-8", errors="surrogateescape")
+    ids = git(root, "hash-object", "--stdin-paths", stdin=paths).decode("ascii").split()
+    return dict(zip(chosen, ids, strict=True))
 
 
-def process_count() -> int:
-    """Return `test_processes` of config/sherpa.json, or 4 when the file or the key is missing."""
-    try:
-        settings = json.loads((ROOT / SHERPA_CONFIG).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return DEFAULT_PROCESSES
-    value = settings.get("test_processes") if isinstance(settings, dict) else None
-    return value if isinstance(value, int) and value > 0 else DEFAULT_PROCESSES
-
-
-def untimed_pass() -> tuple[str, ...]:
-    """Return the options of the untimed pass: no timed test, in parallel processes (RUN-31)."""
-    return (*UNTIMED_PASS, "-n", str(process_count()))
-
-
-def power_source() -> str:
-    """Return `battery` or `mains`, from GetSystemPowerStatus on Windows, else `unknown`."""
-    if sys.platform != "win32":
-        return "unknown"
-    status = (ctypes.c_ubyte * 12)()  # SYSTEM_POWER_STATUS: 4 bytes, then 2 DWORDs
-    if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status)):
-        return "unknown"
-    return AC_LINE_STATUS.get(status[0], "unknown")
-
-
-def requirement_of(test: str) -> str:
-    """Return the requirement ID that a test name holds (test_nfr_003_x gives NFR-003), or ''."""
-    for found in NAMED_ID.finditer(test):
-        if found[1].upper() not in NOT_REQUIREMENTS:
-            return f"{found[1].upper()}-{found[2]}"
-    return ""
-
-
-def slow_tests(report: Path) -> list[Slow]:
-    """Return each test that failed in a JUnit report of pytest, with its seconds."""
-    slow: list[Slow] = []
-    for case in ElementTree.parse(report).getroot().iter("testcase"):
-        if case.find("failure") is not None or case.find("error") is not None:
-            name = case.get("name", "")
-            test = f"{case.get('classname', '')}::{name}"
-            slow.append(Slow(test, requirement_of(name), float(case.get("time", "0") or 0)))
-    return slow
-
-
-def record_slow(slow: list[Slow]) -> None:
-    """Add one row for each slow test to .claude/logs/timed.csv, for the runner (RUN-54)."""
-    if not slow:
-        return
-    path = ROOT / TIMED_LOG
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new, date, power = not path.is_file(), time.strftime("%Y-%m-%d"), power_source()
-    with path.open("a", newline="", encoding="utf-8") as file:
-        writer = csv.writer(file)
-        if new:
-            writer.writerow(TIMED_HEADER)
-        for test in slow:
-            writer.writerow([date, test.test, test.requirement, f"{test.seconds:.2f}", power])
-
-
-def run_timed(paths: Iterable[str] = ()) -> tuple[int, str, list[Slow]]:
-    """Run the timed pass of pytest, without coverage, and record each slow test (RUN-54).
-
-    The milestone runner calls it too, with the older test files, so that its pass is the same.
-
-    Returns:
-        The exit code of pytest, its output, and the tests that failed.
-    """
-    with tempfile.TemporaryDirectory() as folder:
-        report = Path(folder) / "timed.xml"
-        code, output = run(python_tool("pytest", "-q", *TIMED_PASS, f"--junitxml={report}", *paths))
-        slow = slow_tests(report) if report.is_file() else []
-    record_slow(slow)
-    return code, output, slow
-
-
-def warn_lines(slow: list[Slow], output: str) -> str:
-    """Return the WARN line of each slow test, or of the timed pass when it names no test."""
-    if not slow:
-        return f"WARN: the timed tests failed, and a timed test is not a failure:\n{output}"
-    power = power_source()
-    return "\n".join(
-        f"WARN: the timed test {test.test} ({test.requirement or 'no requirement ID'}) failed "
-        f"after {test.seconds:.2f} s on {power}. Add its row to docs/bugs.md in this commit."
-        for test in slow
-    )
-
-
-def timed_result(untimed: Result) -> Result:
-    """Return the result of the timed pass, which runs after the untimed pass passed (RUN-54).
-
-    A failure is a warning: the checks still pass.
-    """
-    if untimed.state == SKIP:
-        return Result(TIMED_CHECK, SKIP, untimed.detail)
-    if untimed.state == FAIL:
-        return Result(TIMED_CHECK, SKIP, "the untimed tests failed")
-    started = time.monotonic()
-    code, output, slow = run_timed()
-    seconds = time.monotonic() - started
-    if code == PYTEST_NO_TESTS:
-        return Result(TIMED_CHECK, SKIP, "no timed test", seconds)
-    if code == 0:
-        return Result(TIMED_CHECK, PASS, seconds=seconds)
-    return Result(TIMED_CHECK, WARN, warn_lines(slow, output), seconds)
-
-
-def test_files() -> list[Path]:
-    """Return the `test_*.py` files of `tests/`, outside `tests/live/`, in a fixed order."""
-    tests = ROOT / "tests"
-    return sorted(p for p in tests.rglob("test_*.py") if p.relative_to(tests).parts[0] != LIVE)
-
-
-def is_marked(nodes: Iterable[ast.expr]) -> bool:
-    """Tell whether one of these decorators or `pytestmark` values holds the `timed` marker."""
-    return any(TIMED_MARK.search(ast.unparse(node)) for node in nodes)
-
-
-def pytestmark_values(body: list[ast.stmt]) -> list[ast.expr]:
-    """Return the values given to `pytestmark` in a module or a class."""
-    return [
-        node.value
-        for node in body
-        if isinstance(node, ast.Assign)
-        and any(
-            isinstance(target, ast.Name) and target.id == "pytestmark" for target in node.targets
-        )
-    ]
-
-
-def test_functions(
-    tree: ast.Module,
-) -> list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, list[ast.expr]]]:
-    """Return each test function of a module, with the markers of its module and its class."""
-    functions = (ast.FunctionDef, ast.AsyncFunctionDef)
-    module = pytestmark_values(tree.body)
-    found: list[tuple[ast.FunctionDef | ast.AsyncFunctionDef, list[ast.expr]]] = []
-    for node in tree.body:
-        if isinstance(node, functions) and node.name.startswith("test"):
-            found.append((node, module))
-        elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
-            around = [*module, *node.decorator_list, *pytestmark_values(node.body)]
-            found += [
-                (item, around)
-                for item in node.body
-                if isinstance(item, functions) and item.name.startswith("test")
-            ]
+def staged_files(root: Path, patterns: tuple[str, ...]) -> dict[str, str]:
+    """Return each staged file that matches the patterns, with the git object ID of its text."""
+    found: dict[str, str] = {}
+    for entry in filter(None, git(root, "ls-files", "-z", "--stage").split(b"\0")):
+        info, _, path = entry.partition(b"\t")
+        mode, object_id, *_ = info.decode("ascii").split()
+        name = path.decode("utf-8", errors="surrogateescape")
+        if mode != SUBMODULE and matches(name, patterns):
+            found[name] = object_id
     return found
 
 
-def clock_read(function: ast.AST) -> str:
-    """Return the first read of the clock in a test, such as `time.perf_counter`, or ''."""
-    for node in ast.walk(function):
-        if isinstance(node, ast.Attribute) and (
-            node.attr in CLOCK_NAMES
-            or (
-                node.attr in TIME_NAMES
-                and isinstance(node.value, ast.Name)
-                and node.value.id == "time"
-            )
-        ):
-            return ast.unparse(node)
-        if isinstance(node, ast.Name) and node.id in CLOCK_NAMES:
-            return node.id
-    return ""
+def changed_files(root: Path, base: str) -> set[str]:
+    """Return the files that are new or changed since the commit `base`, also the untracked ones.
 
-
-def clock_problems(path: Path) -> list[str]:
-    """Return one message for each test of a file that reads the clock with no `timed` marker."""
-    tree = parse(path)
-    problems: list[str] = []
-    for function, around in test_functions(tree) if tree else []:
-        read = clock_read(function)
-        if read and not is_marked([*around, *function.decorator_list]):
-            problems.append(
-                f"{relative(path)}:{function.lineno} {function.name} reads the clock ({read}) "
-                "and has no `timed` marker. Mark it with @pytest.mark.timed, or take the clock out."
-            )
-    return problems
-
-
-def marker_result() -> Result:
-    """Return the result of the check that each test that reads the clock is marked `timed`."""
-    files = test_files()
-    if not files:
-        return Result(MARKER_CHECK, SKIP, "no test_*.py in tests/")
-    return problems_result(MARKER_CHECK, [p for path in files for p in clock_problems(path)])
-
-
-def relative(path: Path) -> str:
-    """Return the path of a project file from the project root, with forward slashes."""
-    return path.relative_to(ROOT).as_posix()
-
-
-def source_files() -> list[Path]:
-    """Return the Python files under `src/`, in a fixed order."""
-    return sorted((ROOT / "src").rglob("*.py"))
-
-
-def script_files() -> list[Path]:
-    """Return the JavaScript files under `src/`, in a fixed order."""
-    return sorted(p for p in (ROOT / "src").rglob("*") if p.suffix in JS_SUFFIXES)
-
-
-def parse(path: Path) -> ast.Module | None:
-    """Return the syntax tree of a Python file, or None if it does not parse (ruff reports it)."""
+    With no commit yet, each file is new.
+    """
+    untracked = names_of(git(root, "ls-files", "-z", "--others", "--exclude-standard"))
     try:
-        return ast.parse(path.read_bytes())
-    except (SyntaxError, ValueError):
-        return None
+        git(root, "rev-parse", "--verify", "--quiet", base + "^{commit}")
+    except CheckError:
+        if base != "HEAD":
+            raise
+        return listed_files(root)
+    return {*names_of(git(root, "diff", "--name-only", "-z", base, "--")), *untracked}
 
 
-def is_code(path: Path) -> bool:
-    """Return True if a Python file holds a statement other than a docstring."""
-    tree = parse(path)
-    if tree is None:
-        return False
-    has_docstring = ast.get_docstring(tree, clean=False) is not None
-    return len(tree.body) > (1 if has_docstring else 0)
+# The input of a check.
 
 
-def class_problems(paths: list[Path]) -> list[str]:
-    """Return one message for each Python file that defines more than one top-level class."""
-    problems: list[str] = []
-    for path in paths:
-        tree = parse(path)
-        names = [node.name for node in tree.body if isinstance(node, ast.ClassDef)] if tree else []
-        if len(names) > 1:
-            found = f"{relative(path)} defines {len(names)} classes: {', '.join(names)}."
-            problems.append(f"{found} Keep one class in a file.")
-    return problems
+def run_command(root: Path, command: str, seconds: float = CHECK_SECONDS) -> commands.Done:
+    """Run one command in the root. A command that cannot start gives the exit code NO_START."""
+    try:
+        return commands.run(command, root, seconds)
+    except OSError as error:
+        return commands.Done(NO_START, f"The command did not start: {error}", 0.0, False)
 
 
-def one_class_result() -> Result:
-    """Return the result of the check of one class per file, for `src/`."""
-    files = source_files()
-    if not files:
-        return Result(ONE_CLASS, SKIP, NO_PYTHON)
-    return problems_result(ONE_CLASS, class_problems(files))
+def versions_output(root: Path, table: dict[str, Tool]) -> str:
+    """Return the exit code and the output of the command `versions`, or "" with no such command."""
+    tool = table.get(VERSIONS)
+    if tool is None or not tool.command:
+        return ""
+    done = run_command(root, tool.command)
+    return f"{done.code}\n{done.output}"
 
 
-def dotted(path: str) -> str:
-    """Return a module path of the design (`src/payments`) as a dotted name (`src.payments`).
-
-    The suffix of a file (`src/clock.py`, `src/api.js`) is not part of the name.
-    """
-    name = Path(path.strip().strip("`").strip("/"))
-    if name.suffix in JS_SUFFIXES | {".py"}:
-        name = name.with_suffix("")
-    return ".".join(name.parts)
-
-
-def permitted(cell: str) -> set[str]:
-    """Return the dotted names of the modules that a `May import` cell lists."""
-    names = {dotted(name) for name in cell.split(",")}
-    return names - {"", "none"}
-
-
-def boundaries() -> dict[str, set[str]] | None:
-    """Return each module of the design's table with the modules it may import.
-
-    Returns:
-        The rows of the table, with dotted names. None when the design has no such table.
-    """
-    design = documents.path_of(ROOT, "design")
-    text = design.read_text(encoding="utf-8") if design.is_file() else ""
-    found = documents.find(text.splitlines(), BOUNDARIES_HEADING)
-    if "Module" not in found.header or "May import" not in found.header:
-        return None
-    module, allowed = found.header.index("Module"), found.header.index("May import")
-    table: dict[str, set[str]] = {}
-    for _, row in found.rows:
-        name = dotted(row[module])
-        if name:
-            table[name] = permitted(row[allowed])
-    return table
-
-
-def owner(name: str, modules: Iterable[str]) -> str:
-    """Return the most specific listed module that holds a dotted name, or '' if none does."""
-    holders = [module for module in modules if f"{name}.".startswith(f"{module}.")]
-    return max(holders, key=len, default="")
-
-
-def imported_names(tree: ast.Module) -> list[tuple[int, str]]:
-    """Return the line and the dotted name of each absolute import in a syntax tree."""
-    names: list[tuple[int, str]] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names += [(node.lineno, alias.name) for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            names += [(node.lineno, f"{node.module}.{alias.name}") for alias in node.names]
-    return names
-
-
-def script_target(path: Path, specifier: str) -> str:
-    """Return the dotted name of the project file that a JavaScript import names, or ''.
-
-    A specifier that starts with `.` is a path from the file. One that starts with `/src/` or
-    `src/` is a path from the project root. Each other specifier names a package.
-    """
-    if specifier.startswith("."):
-        target = (path.parent / specifier).resolve()
-    elif specifier.startswith(ROOT_PREFIXES):
-        target = (ROOT / specifier.lstrip("/")).resolve()
+def snapshot(root: Path, table: dict[str, Tool], chosen: Iterable[Tool], staged: bool) -> State:
+    """Return the state of the project for the chosen tools: the working or the staged files."""
+    patterns = tuple(sorted({pattern for tool in chosen for pattern in tool.files}))
+    if not patterns:
+        files: dict[str, str] = {}
     else:
-        return ""
-    return dotted(relative(target)) if target.is_relative_to(ROOT) else ""
+        files = staged_files(root, patterns) if staged else working_files(root, patterns)
+    return State(root, table, files, versions_output(root, table))
 
 
-def script_imports(path: Path) -> list[tuple[int, str]]:
-    """Return the line and the dotted name of each project file that a JavaScript file imports.
+def package_folder(root: Path) -> str:
+    """Return the folder that `{folder}` gets: the installed package, or the root of the project."""
+    return os.environ.get(PACKAGE_VARIABLE) or str(root)
 
-    The file is read as text, one line at a time. A line that starts a comment is skipped.
+
+def digest(data: object) -> str:
+    """Return the SHA-256 of a value that JSON can write."""
+    text = json.dumps(data, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8", errors="surrogateescape")).hexdigest()
+
+
+def row_hash(state: State, tool: Tool) -> str:
+    """Return the input hash of a row: its files, its command and the output of `versions`."""
+    contents = sorted(item for item in state.files.items() if matches(item[0], tool.files))
+    command = tool.command.replace(FOLDER, package_folder(state.root))
+    return digest([command, list(tool.files), tool.report, contents, state.versions])
+
+
+def input_hash(root: Path, tool: Tool, staged: bool = False) -> str:
+    """Return the input hash of a check: the files of its row, its command and the packages.
+
+    With `staged`, the hash uses the staged text of each file, as the commit hook sees it.
     """
-    names: list[tuple[int, str]] = []
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    for number, line in enumerate(lines, start=1):
-        if line.lstrip().startswith(COMMENT_STARTS):
-            continue
-        targets = (script_target(path, found.group(2)) for found in SCRIPT_IMPORT.finditer(line))
-        names += [(number, target) for target in targets if target]
-    return names
+    table = tools(root)
+    return row_hash(snapshot(root, table, [tool], staged), tool)
 
 
-def imports_of(path: Path) -> list[tuple[int, str]]:
-    """Return the line and the dotted name of each import of a Python or JavaScript file."""
-    if path.suffix != ".py":
-        return script_imports(path)
-    tree = parse(path)
-    return imported_names(tree) if tree else []
+def fast_hash(state: State, names: Sequence[str]) -> str:
+    """Return one hash of the input of all the fast checks of the project."""
+    return digest([[name, row_hash(state, state.table[name])] for name in names])
 
 
-def file_boundary_problems(path: Path, table: dict[str, set[str]]) -> list[str]:
-    """Return one message for each import of one file that its module's row does not permit."""
-    home = owner(dotted(relative(path)), table)
-    problems: list[str] = []
-    for line, name in imports_of(path) if home else []:
-        target = owner(name, table)
-        if target and target != home and target not in table[home]:
-            imports = f"{relative(path)}:{line} imports {target.replace('.', '/')}."
-            problems.append(f"{imports} The row of {home.replace('.', '/')} does not permit it.")
-    return problems
+# The passes.
 
 
-def boundaries_result() -> Result:
-    """Return the result of the check of module boundaries, or a skip if the design has no row."""
-    table = boundaries()
-    if table is None:
-        return Result(BOUNDARIES, SKIP, "docs/design.md has no table of module boundaries")
-    if not table:
-        return Result(BOUNDARIES, SKIP, "the table of module boundaries has no row")
-    files = source_files() + script_files()
-    problems = [p for path in files for p in file_boundary_problems(path, table)]
-    return problems_result(BOUNDARIES, problems)
-
-
-def files_tree() -> str:
-    """Return the git tree of the files that the tests see, or '' when git cannot tell.
-
-    It adds every file that git does not ignore to a copy of the index, so the real index (what
-    the next commit holds) does not change. It then removes `docs/` and each Markdown file outside
-    `src/` and `tests/` from that copy: an edit of the docs alone cannot change a test result.
-    """
-    git = shutil.which("git")
-    if git is None:
-        return ""
-    code, index = run([git, "rev-parse", "--git-path", "index"])
-    if code:
-        return ""
-    with tempfile.TemporaryDirectory() as folder:
-        copy = Path(folder) / "index"
-        if (ROOT / index).is_file():
-            shutil.copyfile(ROOT / index, copy)
-        extra = {"GIT_INDEX_FILE": str(copy)}
-        if run([git, "add", "-A"], extra)[0]:
-            return ""
-        docs = [git, "rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", *UNTESTED_FILES]
-        if run(docs, extra)[0]:
-            return ""
-        code, tree = run([git, "write-tree"], extra)
-    return tree if code == 0 else ""
-
-
-def tested_hash() -> str:
-    """Return the hash of the files that the tests see and of the installed versions, or ''."""
-    tree = files_tree()
-    if not tree:
-        return ""
-    parts = [tree, sys.version, run(python_tool("pip", "freeze", "--all"))[1]]
-    if (ROOT / "package.json").is_file():
-        parts.append(run([shutil.which("npm") or "npm", "ls", "--all"])[1])
-    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
-
-
-@cache
-def hash_before_tests() -> str:
-    """Return the hash of tested_hash() as it was before the first test check of this run."""
-    return tested_hash()
-
-
-def tested_before() -> bool:
-    """Tell whether the tests passed before on the same files and the same installed versions."""
+def read_passes(root: Path) -> dict[str, list[str]]:
+    """Return the input hashes of the passes of each check, the oldest first."""
     try:
-        saved = (ROOT / TESTED).read_text(encoding="utf-8").strip()
-    except OSError:
-        return False
-    return saved != "" and saved == hash_before_tests()
+        data = json.loads((root / PASSED).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        name: [item for item in hashes if isinstance(item, str)]
+        for name, hashes in data.items()
+        if isinstance(hashes, list)
+    }
 
 
-def save_tested(results: list[Result]) -> None:
-    """Save the hash after a full pass in which a test ran, if no file changed during the run."""
-    ran = any(result.name in TEST_CHECKS and result.state == PASS for result in results)
-    if not ran or any(result.state == FAIL for result in results):
-        return
-    before = hash_before_tests()
-    if before and tested_hash() == before:
-        (ROOT / TESTED).parent.mkdir(parents=True, exist_ok=True)
-        (ROOT / TESTED).write_text(before + "\n", encoding="utf-8")
+def add_pass(passes: dict[str, list[str]], name: str, key: str) -> None:
+    """Add one input hash to the passes of a check, and keep only the last ones."""
+    kept = [item for item in passes.get(name, []) if item != key]
+    passes[name] = [*kept, key][-KEPT_PASSES:]
 
 
-def static_skip(results: list[Result]) -> str:
-    """Return why the tests do not run: the static checks that failed, or '' (RUN-34)."""
-    failed = [r.name for r in results if r.name in STATIC_CHECKS and r.state == FAIL]
-    return STATIC_SKIP + ", ".join(failed) if failed else ""
+def save_passes(root: Path, passes: dict[str, list[str]]) -> None:
+    """Write the passes to .claude/logs/passed.json."""
+    path = root / PASSED
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(passes, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def python_static_results() -> list[Result]:
-    """Return the result of each Python check that runs no test, or none with no `ruff.toml`."""
-    if not (ROOT / "ruff.toml").is_file():
-        return []
-    files = source_files()
-    return [
-        command_result("ruff check", python_tool("ruff", "check", ".")),
-        command_result("ruff format", python_tool("ruff", "format", "--check", ".")),
-        command_result("mypy", python_tool("mypy")) if files else Result("mypy", SKIP, NO_PYTHON),
-        one_class_result(),
-        boundaries_result(),
-        marker_result(),
-    ]
+# The jobs.
 
 
-def python_test_results(skip: str) -> list[Result]:
-    """Return the results of the two passes of pytest, or two skips when `skip` gives a reason.
+def whole_selection(state: State, name: str) -> list[str]:
+    """Return all the files of the row of a check. A test check gets only the files of the tests.
 
-    The skip needs a test to skip: code with no test still fails.
+    The files of the tests are the files of the row `test-files`, when the table has one.
     """
-    if not (ROOT / "ruff.toml").is_file():
-        return []
-    if skip and has_tests("test_*.py"):
-        return [Result("pytest", SKIP, skip), Result(TIMED_CHECK, SKIP, skip)]
-    coverage = ["--cov=src", "--cov-branch", "--cov-fail-under=80"]
-    code = "Python" if any(is_code(path) for path in source_files()) else ""
-    reports = [
-        f"--junitxml={TESTS_REPORT.as_posix()}",
-        "--cov-report=term",
-        f"--cov-report=json:{COVERAGE_REPORT.as_posix()}",
-    ]
-    for old in (TESTS_REPORT, COVERAGE_REPORT):
-        (ROOT / old).unlink(missing_ok=True)  # a report of an older run is not this run's
-    untimed = python_tool("pytest", "-q", *coverage, *untimed_pass(), *reports)
-    tests = tests_result("pytest", untimed, "test_*.py", code)
-    return [tests, timed_result(tests)]
+    tool = state.table[name]
+    chosen = sorted(item for item in state.files if matches(item, tool.files))
+    test_files = state.table.get(TEST_FILES)
+    if name in TESTS and test_files is not None and test_files.files:
+        chosen = [item for item in chosen if matches(item, test_files.files)]
+    return chosen
 
 
-def npm_command(script: str) -> list[str]:
-    """Return the command that runs a script of package.json."""
-    return [shutil.which("npm") or "npm", "run", script]
+def job_of(state: State, name: str, only: Sequence[str] | None) -> Job:
+    """Return the job of one check. `only` limits its files, such as to the changed ones."""
+    tool = state.table[name]
+    whole = whole_selection(state, name)
+    limit = set(whole if only is None else only)
+    selection = [item for item in whole if item in limit]
+    row = row_hash(state, tool) if tool.files else ""
+    key = row
+    if row and FILES in tool.command and selection != whole:
+        key = digest([row, selection])
+    return Job((name,), tool, tuple(selection), key, only is not None)
 
 
-def npm_result(name: str, script: str, skip: str) -> Result:
-    """Run a script of package.json and return its result, or a skip if `skip` gives a reason."""
-    return Result(name, SKIP, skip) if skip else command_result(name, npm_command(script))
+def jobs_of(state: State, wanted: Mapping[str, Sequence[str] | None]) -> list[Job]:
+    """Return the jobs of the checks. Two checks of one row with the same files share one job."""
+    jobs: dict[tuple[str, tuple[str, ...], str, tuple[str, ...]], Job] = {}
+    for name, only in wanted.items():
+        job = job_of(state, name, only)
+        same = (job.tool.command, job.tool.files, job.tool.report, job.selection)
+        if same in jobs:
+            first = jobs[same]
+            job = Job((*first.names, name), first.tool, first.selection, first.key, first.limited)
+        jobs[same] = job
+    return list(jobs.values())
 
 
-def lint_skip() -> str:
-    """Return why ESLint and tsc have nothing to check, or '' if they have."""
-    if not (ROOT / "eslint.config.js").is_file():
-        return "no eslint.config.js"
-    return "" if has_files(["src", "tests"], JS_SUFFIXES) else "no JavaScript in src/ or tests/"
+def quoted(items: Sequence[str]) -> str:
+    """Return the items as arguments of one command, each of them one argument."""
+    if sys.platform == "win32":
+        return subprocess.list2cmdline(items)
+    else:  # with this form, the type checker finds no unreachable line on each system
+        return shlex.join(items)
 
 
-def web_static_results() -> list[Result]:
-    """Return the result of each web check that runs no test, or none with no `package.json`."""
-    if not (ROOT / "package.json").is_file():
-        return []
-    lint = lint_skip()
-    web = has_files(["src", "tests"], WEB_SUFFIXES)
-    css = has_files(["src"], {".css"})
-    # A project with Python already has the line of the module boundaries.
-    boundary = [] if (ROOT / "ruff.toml").is_file() else [boundaries_result()]
-    return [
-        npm_result("eslint", "lint", lint),
-        npm_result("tsc", "typecheck", lint),
-        npm_result("prettier", "format:check", "" if web else NO_WEB),
-        npm_result("stylelint", "lint:css", "" if css else "no CSS in src/"),
-        *boundary,
-    ]
+def expand(command: str, root: Path, files: Sequence[str]) -> str:
+    """Return the command with the folder of the package and the selected files in it."""
+    return command.replace(FOLDER, quoted([package_folder(root)])).replace(FILES, quoted(files))
 
 
-def web_test_results(skip: str) -> list[Result]:
-    """Return the result of `node --test`, or a skip when `skip` gives a reason and a test exists.
+def test_outcome(root: Path, tool: Tool, done: commands.Done) -> tuple[str, str]:
+    """Return the state and the detail of a test command from its exit code and its report.
 
-    Code with no test still fails.
+    A report that is missing or has no test is a failure, also with exit code 0 (CHK-003).
     """
-    if not (ROOT / "package.json").is_file():
-        return []
-    if skip and has_tests("*.test.js"):
-        return [Result("node --test", SKIP, skip)]
-    code = "JavaScript" if has_files(["src"], JS_SUFFIXES) else ""
-    return [tests_result("node --test", npm_command("test"), "*.test.js", code)]
+    if not tool.report:
+        return "failed", "The Tools table names no report for this test command."
+    cases = reports.case_results(root / tool.report)
+    bad = [f"{case.state}: {case.name} {case.message}" for case in cases if case.state in BAD_CASES]
+    if not cases:
+        return "failed", f"{done.output}\nThe command wrote no report with a test: {tool.report}"
+    if done.code or bad:
+        return "failed", "\n".join([done.output, *bad]).strip()
+    return "passed", f"{len(cases)} tests"
 
 
-def stack_results() -> list[Result]:
-    """Return the results of both stacks: the static checks first, then the tests (RUN-34).
-
-    The tests of both stacks do not run when ruff, mypy, ESLint or tsc failed: a type error shows
-    in about a minute, and the tests can take many more. The skip line names the failed check, so
-    that nobody reads it as a pass.
-    """
-    python, web = python_static_results(), web_static_results()
-    skip = static_skip(python + web)
-    return [*python, *python_test_results(skip), *web, *web_test_results(skip)]
+def outcome(state: State, job: Job, done: commands.Done) -> tuple[str, str]:
+    """Return the state and the detail of a command that ended."""
+    if done.timed_out:
+        return "failed", f"{done.output}\nThe command did not end in {CHECK_SECONDS:.0f} seconds."
+    if any(name in TESTS for name in job.names):
+        return test_outcome(state.root, job.tool, done)
+    return ("failed", done.output.strip()) if done.code else ("passed", "")
 
 
-def inventory_line(result: Result) -> str:
-    """Return the line of one check: its result, its name, and the reason of a skip."""
-    reason = f" ({result.detail})" if result.state == SKIP else ""
-    return f"{result.state:<9}{result.name}{reason}"
+def skip_reason(job: Job, passes: dict[str, list[str]]) -> tuple[str, str] | None:
+    """Return the state and the reason when the job does not run, else None."""
+    if not job.tool.command:
+        return "skipped", f"not applicable: {job.tool.reason}"
+    if (FILES in job.tool.command or job.limited) and not job.selection:
+        return "skipped", "no file to check"
+    if job.key and job.key in passes.get(job.names[0], []):
+        return "passed", "passed before on the same files"
+    return None
 
 
-def column_seconds(results: list[Result], names: tuple[str, ...]) -> str:
-    """Return the seconds of the checks with these names, or '' when none of them ran."""
-    ran = [result.seconds for result in results if result.name in names and result.state != SKIP]
-    return f"{sum(ran):.1f}" if ran else ""
+def run_job(state: State, job: Job, passes: dict[str, list[str]]) -> list[CheckResult]:
+    """Run the command of one job, and return the result of each check of the job."""
+    skip = skip_reason(job, passes)
+    if skip is not None:
+        cached = skip[0] == "passed"
+        return [CheckResult(name, *skip, 0.0, cached) for name in job.names]
+    if job.tool.report and any(name in TESTS for name in job.names):
+        (state.root / job.tool.report).unlink(missing_ok=True)  # an old report is not a result
+    done = run_command(state.root, expand(job.tool.command, state.root, job.selection))
+    found, detail = outcome(state, job, done)
+    return [CheckResult(name, found, detail, done.seconds, False) for name in job.names]
 
 
-def slowest_tests(report: Path) -> list[tuple[str, float]]:
-    """Return the slowest tests of a JUnit report of pytest, with their seconds, slowest first."""
-    try:
-        cases = list(ElementTree.parse(report).getroot().iter("testcase"))
-    except (OSError, ElementTree.ParseError):
-        return []
-    times = [
-        (f"{case.get('classname', '')}::{case.get('name', '')}", float(case.get("time") or 0))
-        for case in cases
-    ]
-    return sorted(times, key=lambda item: item[1], reverse=True)[:SLOWEST_COUNT]
-
-
-def log_slowest(started: str) -> None:
-    """Add the slowest tests of this full run to .claude/logs/slowest.csv, when pytest ran."""
-    slowest = slowest_tests(ROOT / TESTS_REPORT)
-    if slowest:
-        rows = [[started, f"{seconds:.1f}", test] for test, seconds in slowest]
-        append_rows(SLOWEST_LOG, SLOWEST_HEADER, rows)
-
-
-def append_rows(log: Path, header: Iterable[str], rows: list[list[str]]) -> None:
-    """Add rows to a log of .claude/logs/; a new file gets the header first."""
-    path = ROOT / log
-    new = not path.is_file()
-    with path.open("a", newline="", encoding="utf-8") as file:
-        writer = csv.writer(file)
-        if new:
-            writer.writerow(header)
-        writer.writerows(rows)
-
-
-def last_test_event() -> tuple[str, str]:
-    """Return the event and the detail of the last row of events.csv about the tests, or ''."""
-    try:
-        with (ROOT / EVENTS_LOG).open(encoding="utf-8", newline="") as file:
-            rows = list(csv.DictReader(file))
-    except (OSError, csv.Error):
-        return "", ""
-    kinds = (EVENT_TESTS_FAILED, EVENT_FLAKY)
-    empty: dict[str, str] = {}
-    last = next((row for row in reversed(rows) if row.get("event") in kinds), empty)
-    return last.get("event") or "", last.get("detail") or ""
-
-
-def log_flaky(started: str, results: list[Result]) -> None:
-    """Add a failed pytest pass to events.csv, and a pass on the hash of that failure as flaky."""
-    state = next((result.state for result in results if result.name == "pytest"), SKIP)
-    if state not in (PASS, FAIL):
-        return
-    files = hash_before_tests()
-    if state == FAIL:
-        event = EVENT_TESTS_FAILED
-    elif state == PASS and files and last_test_event() == (EVENT_TESTS_FAILED, files):
-        event = EVENT_FLAKY
+def run_jobs(
+    state: State, jobs: Sequence[Job], passes: dict[str, list[str]], together: bool
+) -> list[CheckResult]:
+    """Run the jobs, at the same time or one after the other, and add the passes."""
+    if together and len(jobs) > 1:
+        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+            groups = list(pool.map(lambda job: run_job(state, job, passes), jobs))
     else:
-        return
-    append_rows(EVENTS_LOG, EVENTS_HEADER, [[started, "", event, files]])
+        groups = [run_job(state, job, passes) for job in jobs]
+    for job, results in zip(jobs, groups, strict=True):
+        if job.key and all(item.state == "passed" for item in results):
+            for name in job.names:
+                add_pass(passes, name, job.key)
+    return [result for results in groups for result in results]
 
 
-def branch_share() -> str:
-    """Return the share of the branches of src/ that the tests ran, from the JSON report, or ''."""
-    try:
-        totals = json.loads((ROOT / COVERAGE_REPORT).read_text(encoding="utf-8"))["totals"]
-        return f"{totals['covered_branches'] / totals['num_branches']:.4f}"
-    except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError):
-        return ""
+def execute(state: State, wanted: Mapping[str, Sequence[str] | None]) -> list[CheckResult]:
+    """Run the checks: the static checks and the scans at the same time, then the tests (CHK-004).
 
-
-def requirement_share() -> str:
-    """Return the share of the requirements with a test or a human check, or '' with none.
-
-    The count comes from the summary line of `spec_coverage.py`, such as
-    "4 requirement IDs: 1 missing, 3 tested.".
+    The tests start only if each static check passes. Else each test check is `skipped`.
     """
-    script = ROOT / "scripts" / "spec_coverage.py"
-    if not script.is_file():
-        return ""
-    _, output = run([sys.executable, str(script)])
-    for line in output.splitlines():
-        match = REQUIREMENT_SUMMARY.match(line.strip())
-        if match and int(match[1]):
-            counts = (part.split(" ", 1) for part in match[2].split(", "))
-            covered = sum(int(n) for n, state in counts if state in COVERED_STATES)
-            return f"{covered / int(match[1]):.4f}"
-    return ""
+    passes = read_passes(state.root)
+    jobs = jobs_of(state, wanted)
+    results = run_jobs(state, [job for job in jobs if job.names[0] not in TESTS], passes, True)
+    failed = [item.name for item in results if item.name in GATES and item.state == "failed"]
+    tests = [job for job in jobs if job.names[0] in TESTS]
+    if failed:
+        reason = f"a check failed: {', '.join(failed)}"
+        names = [name for job in tests for name in job.names]
+        results += [CheckResult(name, "skipped", reason, 0.0, False) for name in names]
+    else:
+        results += run_jobs(state, tests, passes, False)
+    save_passes(state.root, passes)
+    order = list(wanted)
+    return sorted(results, key=lambda item: order.index(item.name))
 
 
-def log_coverage(started: str, results: list[Result]) -> None:
-    """Add the branch and the requirement coverage of a full pass of pytest to coverage.csv."""
-    if next((result.state for result in results if result.name == "pytest"), SKIP) != PASS:
-        return
-    branches, requirements = branch_share(), requirement_share()
-    if branches or requirements:
-        append_rows(COVERAGE_LOG, COVERAGE_HEADER, [[started, branches, requirements]])
+def run_checks(root: Path, names: Sequence[str], files: Sequence[str] = ()) -> list[CheckResult]:
+    """Run the named checks of the Tools table, and give one result for each of them.
 
-
-def log_checks(started: str, seconds: float, results: list[Result]) -> None:
-    """Add the row of this full run to .claude/logs/checks.csv; a new file gets the header first."""
-    path = ROOT / CHECKS_LOG
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new = not path.is_file()
-    state = FAIL if any(result.state == FAIL for result in results) else PASS
-    caller = os.environ.get(CALLER_VARIABLE) or CALLER_SESSION
-    columns = [column_seconds(results, names) for names in TIMED_COLUMNS.values()]
-    with path.open("a", newline="", encoding="utf-8") as file:
-        writer = csv.writer(file)
-        if new:
-            writer.writerow(CHECKS_HEADER)
-        writer.writerow([started, f"{seconds:.1f}", state, caller, *columns])
-    log_slowest(started)
-    log_flaky(started, results)
-    log_coverage(started, results)
-
-
-def record_start() -> str:
-    """Return the start of this full run, and write it to .claude/logs/check-started.txt.
-
-    The file is written only when it is missing. The runner deletes the file when a build
-    session starts, and reads the time of the file: from then on, the build session is in the
-    step Check & commit of its table. A later full run, such as the run of the commit hook,
-    leaves the file as it is.
+    A check that the table does not name has no result. With `files`, a command with `{files}`
+    gets only these files of its row, as paths below the root with `/`.
     """
-    started = time.strftime("%Y-%m-%d %H:%M:%S")
-    path = ROOT / CHECK_STARTED
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with path.open("x", encoding="utf-8") as file:
-            file.write(f"{started}\n")
-    except FileExistsError:
-        pass
-    return started
+    table = tools(root)
+    chosen = [name for name in dict.fromkeys(names) if name in table]
+    state = snapshot(root, table, [table[name] for name in chosen], staged=False)
+    only = list(files) if files else None
+    return execute(state, dict.fromkeys(chosen, only))
+
+
+# The modes.
+
+
+def present(table: dict[str, Tool], names: Sequence[str]) -> list[str]:
+    """Return the names that the table has, in their order."""
+    return [name for name in names if name in table]
+
+
+def checks_of_mode(root: Path, names: Sequence[str], base: str = "") -> list[CheckResult]:
+    """Run the checks of a mode. With `base`, the e2e and ui checks get only the changed files.
+
+    A whole pass of the fast checks keeps one hash of all their rows, for the commit hook.
+    """
+    table = tools(root)
+    chosen = present(table, names)
+    state = snapshot(root, table, [table[name] for name in chosen], staged=False)
+    changed = sorted(changed_files(root, base)) if base else None
+    wanted = {name: changed if name in CHANGED_ONLY else None for name in chosen}
+    results = execute(state, wanted)
+    fast = present(table, FAST)
+    if fast and set(fast) <= set(chosen) and all(item.state != "failed" for item in results):
+        passes = read_passes(root)
+        add_pass(passes, FAST_KEY, fast_hash(state, fast))
+        save_passes(root, passes)
+    return results
 
 
 def printable(text: str, stream: TextIO) -> str:
@@ -1099,111 +506,109 @@ def printable(text: str, stream: TextIO) -> str:
     return text.encode(encoding, errors="backslashreplace").decode(encoding)
 
 
-def print_lines(results: list[Result]) -> None:
-    """Print the line of each check, then the WARN lines of a warning (RUN-54)."""
+def line_of(result: CheckResult) -> str:
+    """Return the line of one check: its state, its name, and the reason of a skip or a cache."""
+    reason = f" ({result.detail})" if result.state == "skipped" or result.cached else ""
+    return f"{result.state:<9}{result.name}{reason}"
+
+
+def report(results: Sequence[CheckResult]) -> int:
+    """Print the line of each check, then the output of each failure. Return 0 or FAILED."""
+    if not results:
+        print("No check in the Tools table.")
+        return 0
     for result in results:
-        print(printable(inventory_line(result), sys.stdout))
-    for result in results:
-        if result.state == WARN:
-            print(printable(result.detail, sys.stdout))
-
-
-def print_failures(failures: list[str]) -> None:
-    """Print the report of each failure to stderr, after the lines of the checks on stdout."""
-    sys.stdout.flush()
-    print(printable("\n\n".join(failures), sys.stderr), file=sys.stderr)
-
-
-def check_all() -> int:
-    """Run every check, print the line of each one, then each failure. Return 0 or FAILED.
-
-    A run with at least one check adds its row to .claude/logs/checks.csv (RUN-53).
-    """
-    started, clock = record_start(), time.monotonic()
-    results = stack_results()
-    if results:
-        results = [encoding_result(), docs_result(), *results]
-    print_lines(results)
-    failures = [result.detail for result in results if result.state == FAIL]
+        print(printable(line_of(result), sys.stdout))
+    failures = [item for item in results if item.state == "failed"]
     if failures:
-        print_failures(failures)
-        log_checks(started, time.monotonic() - clock, results)
+        sys.stdout.flush()
+        text = "\n\n".join(f"--- {item.name} ---\n{item.detail}" for item in failures)
+        print(printable(text, sys.stderr), file=sys.stderr)
         return FAILED
-    save_tested(results)
-    if results:
-        log_checks(started, time.monotonic() - clock, results)
-    print("All checks passed." if results else "No check applied.")
+    print("All checks passed.")
     return 0
 
 
-def edited_file(hook_input: str) -> Path | None:
-    """Return the file a Claude Code hook says was edited, if it is a file in this project."""
-    tool_input = json.loads(hook_input or "{}").get("tool_input", {})
-    raw = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
-    path = (ROOT / raw).resolve()
-    return path if raw and path.is_relative_to(ROOT) and path.is_file() else None
+def check_commit(root: Path) -> int:
+    """Refuse the commit unless the staged files have a pass of the fast checks (CHK-002).
 
-
-def node_tool(name: str) -> str | None:
-    """Return the path of a tool `npm install` put in node_modules, or None."""
-    return shutil.which(name, path=str(ROOT / "node_modules" / ".bin"))
-
-
-def web_fix_commands(path: Path, relative_path: str) -> list[list[str]]:
-    """Return the linter's fixes (ESLint or Stylelint), then Prettier's formatting, for one file."""
-    linter = (
-        "stylelint" if path.suffix == ".css" else "eslint" if path.suffix in JS_SUFFIXES else ""
-    )
-    commands: list[list[str]] = []
-    for tool, option in [(linter, "--fix"), ("prettier", "--write")]:
-        executable = node_tool(tool) if tool else None
-        if executable:
-            commands.append([executable, option, relative_path])
-    return commands
-
-
-def fix_commands(path: Path) -> list[list[str]]:
-    """Return the commands that fix one file and report what they cannot fix.
-
-    Python is formatted before the fixes (so line breaks do not count as errors) and after them
-    (so a fix leaves no blank line behind). The fixes leave an unused import (F401): the next edit
-    can use it, and the full run reports it if no edit does.
+    It runs no check, only the command `versions`.
     """
-    relative_path = str(path.relative_to(ROOT))
-    if path.suffix == ".py" and (ROOT / "ruff.toml").is_file():
-        formatting = python_tool("ruff", "format", relative_path)
-        fixes = python_tool(
-            "ruff", "check", "--fix", "--ignore", "F401", "--output-format=concise", relative_path
-        )
-        return [formatting, fixes, formatting]
-    if path.suffix in WEB_SUFFIXES:
-        return web_fix_commands(path, relative_path)
-    return []
+    table = tools(root)
+    fast = present(table, FAST)
+    if not fast:
+        print("No check in the Tools table.")
+        return 0
+    state = snapshot(root, table, [table[name] for name in fast], staged=True)
+    if fast_hash(state, fast) in read_passes(root).get(FAST_KEY, []):
+        print("The staged files passed the fast checks.")
+        return 0
+    message = (
+        "The staged files have no pass of the fast checks. Run `python scripts/check.py --fast`, "
+        "then stage the files that passed."
+    )
+    print(message, file=sys.stderr)
+    return FAILED
 
 
-def tool_problems(path: Path) -> list[str]:
-    """Fix one file with its tools. Return what they cannot fix, or nothing if one is missing."""
-    commands = fix_commands(path)
-    if any(why_not_runnable(command) for command in commands):
-        return []
-    results = [run(command) for command in commands]
-    return list(dict.fromkeys(output for code, output in results if code))
+# One edited file.
 
 
-def edited_class_problems(path: Path) -> list[str]:
-    """Return the problem of one class per file, for a Python file under `src/`."""
-    checked = (ROOT / "ruff.toml").is_file() and path.suffix == ".py"
-    return class_problems([path]) if checked and path.is_relative_to(ROOT / "src") else []
+def relative_file(root: Path, name: str) -> str:
+    """Return a file of the project as a path below the root with `/`, or "" if it is not one."""
+    path = Path(name)
+    full = (path if path.is_absolute() else Path.cwd() / path).resolve()
+    base = root.resolve()
+    if not full.is_file() or not full.is_relative_to(base):
+        return ""
+    return full.relative_to(base).as_posix()
 
 
-def check_edited(hook_input: str) -> int:
-    """Fix and check the file named in the hook input. Print what is left as a block decision."""
-    path = edited_file(hook_input)
-    problems = tool_problems(path) + edited_class_problems(path) if path else []
+def edited_problems(root: Path, name: str) -> str:
+    """Run `fix`, then `lint`, on one file, and return what is left (CHK-007, DEC-021).
+
+    A command that has no `{files}`, or whose row does not select the file, does not run.
+    """
+    relative = relative_file(root, name)
+    table = tools(root) if relative else {}
+    ran: set[str] = set()
+    problems: list[str] = []
+    for check in present(table, EDITED):
+        tool = table[check]
+        selects = not tool.files or matches(relative, tool.files)
+        if FILES not in tool.command or not selects or tool.command in ran:
+            continue
+        ran.add(tool.command)
+        done = run_command(root, expand(tool.command, root, [relative]))
+        if done.code:
+            problems.append(done.output.strip())
+    return "\n".join(problems)
+
+
+def check_edited(root: Path, name: str) -> int:
+    """Repair one file and print what is left. Return FAILED when something is left."""
+    problems = edited_problems(root, name)
     if problems:
-        reason = f"Checks failed for {path}. Fix these:\n" + "\n".join(problems)
+        print(printable(problems, sys.stdout))
+        return FAILED
+    return 0
+
+
+def check_edited_hook(root: Path, hook_input: str) -> int:
+    """Repair the file of a Claude Code hook, and give what is left as a `block` decision.
+
+    It always exits 0: PowerShell turns each failing exit code into 1, so only JSON reaches Claude.
+    """
+    tool_input = json.loads(hook_input or "{}").get("tool_input", {})
+    name = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+    problems = edited_problems(root, name) if name else ""
+    if problems:
+        reason = f"Checks failed for {name}. Fix these:\n{problems}"
         print(json.dumps({"decision": "block", "reason": reason}))
     return 0
+
+
+# The runner's lock.
 
 
 def process_lives(pid: int) -> bool:
@@ -1281,32 +686,50 @@ def check_runner() -> int:
     return FAILED
 
 
-def parse_args() -> argparse.Namespace:
+# The command line.
+
+
+def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Read the command-line options."""
-    parser = argparse.ArgumentParser(description="Run the project's checks.")
+    parser = argparse.ArgumentParser(description="Run the checks of the Tools table.")
     group = parser.add_mutually_exclusive_group()
+    group.add_argument("--fast", action="store_true", help="the gate of a milestone (default)")
+    group.add_argument("--full", action="store_true", help="all tests and the security scans")
     group.add_argument(
-        "--edited", action="store_true", help="check one file named by a hook's JSON on stdin"
+        "--edited", nargs="?", const="", metavar="FILE", help="repair one file (no FILE: hook JSON)"
     )
-    group.add_argument(
-        "--before-edit", action="store_true", help="refuse an edit while the runner works"
-    )
-    group.add_argument(
-        "--runner", action="store_true", help="tell whether the milestone runner works"
-    )
-    return parser.parse_args()
+    group.add_argument("--commit", action="store_true", help="refuse staged files with no pass")
+    group.add_argument("--clean", action="store_true", help="install, then the random tests")
+    group.add_argument("--before-edit", action="store_true", help="refuse an edit in a run")
+    group.add_argument("--runner", action="store_true", help="tell whether the runner works")
+    parser.add_argument("--changed", metavar="COMMIT", default="HEAD", help="the base of --fast")
+    return parser.parse_args(argv)
 
 
-def main() -> int:
-    """Run the full checks, the checks for one edited file, or a check of the runner's lock."""
-    options = parse_args()
-    if options.edited:
-        return check_edited(sys.stdin.buffer.read().decode("utf-8"))
-    if options.before_edit:
-        return check_before_edit()
-    if options.runner:
-        return check_runner()
-    return check_all()
+def mode_of(options: argparse.Namespace) -> Callable[[], int]:
+    """Return the function of the mode that the options select."""
+    if options.edited is not None:
+        if options.edited:
+            return lambda: check_edited(ROOT, options.edited)
+        return lambda: check_edited_hook(ROOT, sys.stdin.buffer.read().decode("utf-8"))
+    modes: dict[str, Callable[[], int]] = {
+        "before_edit": check_before_edit,
+        "runner": check_runner,
+        "commit": lambda: check_commit(ROOT),
+        "full": lambda: report(checks_of_mode(ROOT, FULL)),
+        "clean": lambda: report(checks_of_mode(ROOT, CLEAN)),
+    }
+    chosen = [function for name, function in modes.items() if getattr(options, name)]
+    return chosen[0] if chosen else lambda: report(checks_of_mode(ROOT, FAST, options.changed))
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run the mode of the options. A fault of the Tools table or of git exits with FAILED."""
+    try:
+        return mode_of(parse_args(argv))()
+    except (CheckError, ValueError) as error:
+        print(printable(f"The checks cannot run: {error}", sys.stderr), file=sys.stderr)
+        return FAILED
 
 
 if __name__ == "__main__":
