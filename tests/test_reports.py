@@ -204,6 +204,41 @@ def test_tool_002_covered_lines_of_an_uncovered_file(tmp_path: Path) -> None:
     assert set(result) <= {"src/never.py", "src/reader.py"}
 
 
+@pytest.mark.parametrize(
+    "character",
+    ["\u2028", "\u2029", "\x85", "\x0c", "\x0b", "\x1c"],
+    ids=["U+2028", "U+2029", "U+0085", "U+000C", "U+000B", "U+001C"],
+)
+def test_tool_002_covered_lines_keep_a_file_name_with_another_break(
+    tmp_path: Path, character: str
+) -> None:
+    """DEC-016, DEC-018: an LCOV line ends at LF, CR or CRLF only, so a name keeps its character."""
+    name = f"src/a{character}b.py"
+    records = [
+        ["TN:", f"SF:{name}", "DA:1,1", "DA:2,0", "end_of_record"],
+        ["TN:", "SF:src/c.py", "DA:5,3", "end_of_record"],
+    ]
+    text = "".join(line + "\n" for record in records for line in record)
+
+    result = covered_lines(write_report(tmp_path, "lcov.info", text))
+
+    assert result == {name: {1: 1}, "src/c.py": {5: 3}}
+
+
+@pytest.mark.parametrize("line_end", ["\n", "\r", "\r\n"], ids=["LF", "CR", "CRLF"])
+def test_tool_002_covered_lines_read_each_line_end_of_lcov(tmp_path: Path, line_end: str) -> None:
+    """An LCOV report with LF, CR or CRLF line ends gives the same lines and the same share."""
+    text = LCOV_REPORT.replace("\n", line_end)
+    report = tmp_path / "lcov.info"
+    report.write_bytes(text.encode("utf-8"))
+
+    assert covered_lines(report) == {
+        "src/reader.py": {3: 2, 4: 7, 6: 1},
+        "src/writer.py": {1: 1},
+    }
+    assert branch_share(report) == pytest.approx(4 / 8)
+
+
 def test_tool_002_covered_lines_add_the_counts_of_a_repeated_file(tmp_path: Path) -> None:
     """A second record of the same file adds to the counts of the first, not replacing them."""
     result = covered_lines(write_report(tmp_path, "lcov.info", LCOV_REPEATED_FILE))
@@ -221,6 +256,7 @@ def test_tool_002_covered_lines_add_the_counts_of_a_repeated_file(tmp_path: Path
         '<?xml version="1.0"?><html><body><p>not a report</p></body></html>',
         '<?xml version="1.0"?><testsuites><testsuite name="empty" tests="0"/></testsuites>',
         None,
+        '<?xml version="1.0" encoding="foo"?><testsuite name="x"><testcase name="a"/></testsuite>',
     ],
     ids=[
         "text",
@@ -229,6 +265,7 @@ def test_tool_002_covered_lines_add_the_counts_of_a_repeated_file(tmp_path: Path
         "xml of another kind",
         "no test",
         "no file",
+        "unknown encoding",
     ],
 )
 def test_tool_002_report_that_is_not_xml_has_no_result(tmp_path: Path, text: str | None) -> None:
@@ -238,4 +275,46 @@ def test_tool_002_report_that_is_not_xml_has_no_result(tmp_path: Path, text: str
         write_report(tmp_path, "report.xml", text)
 
     # A report that cannot be read must give no result. An error of any kind fails this test.
-    assert case_results(report) == []
+    try:
+        results = case_results(report)
+    except Exception as error:
+        raise AssertionError(f"case_results raised {type(error).__name__}: {error}") from error
+    assert results == []
+
+
+NAMESPACED_JAVA_REPORT = JAVA_REPORT.replace(
+    '<testsuite name="com.example', '<testsuite xmlns="http://x" name="com.example', 1
+)
+NAMESPACED_PYTEST_REPORT = PYTEST_REPORT.replace("<testsuites ", '<testsuites xmlns="http://x" ', 1)
+PREFIXED_REPORT = """<?xml version="1.0" encoding="utf-8"?>
+<j:testsuite xmlns:j="http://x" name="p"><j:testcase name="ok" classname="p"/>\
+<j:testcase name="bad" classname="p"><j:failure message="boom">trace</j:failure></j:testcase>\
+</j:testsuite>
+"""
+
+
+def test_tool_002_case_results_read_a_report_with_a_namespace(tmp_path: Path) -> None:
+    """A report whose tags have a namespace is a valid report: its tests are not lost."""
+    assert NAMESPACED_JAVA_REPORT != JAVA_REPORT
+    assert NAMESPACED_PYTEST_REPORT != PYTEST_REPORT
+
+    java = case_results(write_report(tmp_path, "java.xml", NAMESPACED_JAVA_REPORT))
+    python = case_results(write_report(tmp_path, "python.xml", NAMESPACED_PYTEST_REPORT))
+
+    assert len(java) == len(JAVA_CASES)
+    for name, state, text in JAVA_CASES:
+        found = state_of(java, name)
+        assert (found.state, text in found.message) == (state, True), name
+    assert len(python) == len(PYTHON_CASES)
+    for name, state, text in PYTHON_CASES:
+        found = state_of(python, name)
+        assert (found.state, text in found.message) == (state, True), name
+
+
+def test_tool_002_case_results_read_a_report_with_a_prefixed_namespace(tmp_path: Path) -> None:
+    """A report whose tags carry a namespace prefix is a valid report: its tests are not lost."""
+    prefixed = case_results(write_report(tmp_path, "prefixed.xml", PREFIXED_REPORT))
+    assert len(prefixed) == 2
+    assert state_of(prefixed, "ok").state == "passed"
+    bad = state_of(prefixed, "bad")
+    assert (bad.state, "boom" in bad.message) == ("failed", True)

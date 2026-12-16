@@ -299,6 +299,67 @@ def test_tool_001_repeated_check_name_is_refused(tmp_path: Path) -> None:
     assert str(refusal) != ""
 
 
+def refused_tools(root: Path, text: str) -> ValueError:
+    """Write the design, call tools and give the ValueError it raises. Any other outcome fails."""
+    write_document(root, "design", text)
+    refusal: ValueError | None = None
+    result: object = None
+    try:
+        result = tools(root)
+    except ValueError as error:
+        refusal = error
+    assert refusal is not None, f"tools returned {result!r} and did not refuse the table"
+    assert str(refusal) != ""
+    return refusal
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "| Check | Cmd | Files | Report |\n| --- | --- | --- | --- |\n",
+        "| Check | Command | Files |\n| --- | --- | --- |\n",
+        "| Check | Command | Report |\n| --- | --- | --- |\n",
+        "| Name | Command | Files | Report |\n| --- | --- | --- | --- |\n",
+    ],
+    ids=["Cmd for Command", "no Report", "no Files", "Name for Check"],
+)
+def test_tool_001_table_with_a_missing_column_is_refused(tmp_path: Path, header: str) -> None:
+    """DEC-017: a header with a missing column is a fault of the design, not a tool-less check."""
+    cells = header.splitlines()[0].count("|") - 1
+    row = "| lint " + "| python lint.py " * (cells - 1) + "|\n"
+    text = "# Design\n\n### 2.5 Tools\n\n" + header + row
+
+    refused_tools(tmp_path, text)
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "| unit | | | |",
+        "| unit |   | tests/*.py | .claude/logs/unit.xml |",
+        "| unit | not applicable: | | |",
+        "| unit | not applicable:   | | |",
+    ],
+    ids=["empty row", "files but no command", "empty reason", "blank reason"],
+)
+def test_tool_001_check_with_no_command_and_no_reason_is_refused(tmp_path: Path, row: str) -> None:
+    """DEC-017: a check has a command, or `not applicable:` with a reason. It never has neither."""
+    text = "# Design\n\n### 2.5 Tools\n\n" + TOOLS_HEADER + row + "\n"
+
+    refused_tools(tmp_path, text)
+
+
+def test_tool_001_row_with_an_empty_check_cell_is_refused(tmp_path: Path) -> None:
+    """A row with no check name is not dropped: the design is wrong, and tools says so."""
+    text = (
+        "# Design\n\n### 2.5 Tools\n\n"
+        + TOOLS_HEADER
+        + "| lint | python lint.py | | |\n| | python unit.py | | |\n"
+    )
+
+    refused_tools(tmp_path, text)
+
+
 @pytest.mark.parametrize(
     "text",
     [

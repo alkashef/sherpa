@@ -18,6 +18,7 @@ ESCAPED_BAR: Final = "\\|"
 EMPTY_ROW: Final = "-: "  # a row with only these characters is the line below the header
 CELL_PARTS: Final = 3  # the key of the row, the column and the value
 TOOLS_TITLE: Final = "Tools"
+TOOLS_COLUMNS: Final = ("Check", "Command", "Files", "Report")
 NOT_APPLICABLE: Final = re.compile(r"^not applicable\s*(?::\s*(.*))?$", re.IGNORECASE | re.DOTALL)
 # A line with its end. Markdown ends a line only at LF, CR or CRLF (DEC-016), not at each break of
 # str.splitlines, such as U+2028, which can be in a value of a cell.
@@ -114,12 +115,15 @@ def tool_of(check: str, row: dict[str, str]) -> Tool:
     """Return the tool of one check from its row. `not applicable: <reason>` has no command."""
     command = row.get("Command", "").strip()
     not_applicable = NOT_APPLICABLE.match(command)
+    reason = (not_applicable[1] or "").strip() if not_applicable else ""
+    if not command or (not_applicable and not_applicable[1] is not None and not reason):
+        raise ValueError(f"The check {check} has no command and no reason in the Tools table.")
     return Tool(
         check=check,
         command="" if not_applicable else command,
         files=names_in(row.get("Files", "")),
         report=row.get("Report", "").strip(),
-        reason=(not_applicable[1] or "").strip() if not_applicable else "",
+        reason=reason,
     )
 
 
@@ -130,11 +134,19 @@ def tools(root: Path) -> dict[str, Tool]:
     with no such table, or with no row in it, has no tool.
 
     Raises:
-        ValueError: If one check is named twice, as it would have two commands.
+        ValueError: If one check is named twice, as it would have two commands. Also if the table
+            lacks one of the columns Check, Command, Files and Report, if a row has no check name,
+            or if a check has neither a command nor a reason (DEC-019).
     """
     found: dict[str, Tool] = {}
     for row in table(root, "design", TOOLS_TITLE):
-        for check in names_in(row.get("Check", "")):
+        missing = [column for column in TOOLS_COLUMNS if column not in row]
+        if missing:
+            raise ValueError(f"The Tools table has no column {', '.join(missing)}.")
+        checks = names_in(row["Check"])
+        if not checks:
+            raise ValueError("A row of the Tools table has no check name.")
+        for check in checks:
             if check in found:
                 raise ValueError(f"The Tools table names the check {check} more than once.")
             found[check] = tool_of(check, row)

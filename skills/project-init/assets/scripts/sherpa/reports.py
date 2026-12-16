@@ -4,6 +4,7 @@ A report that is missing, empty, cut short or of another kind gives no result an
 (DEC-018): the check decides what that means. This module imports no other module of Sherpa.
 """
 
+import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,7 @@ FILE: Final = "SF:"
 LINE: Final = "DA:"
 BRANCHES_FOUND: Final = "BRF:"
 BRANCHES_HIT: Final = "BRH:"
+LINE_END: Final = re.compile(r"\r\n|\r|\n")
 
 
 @dataclass(frozen=True)
@@ -26,10 +28,16 @@ class CaseResult:
     message: str
 
 
+def local_name(element: ET.Element) -> str:
+    """Return the tag of an element without its namespace, or "" for a comment or an instruction."""
+    tag = element.tag
+    return tag.rpartition("}")[2] if isinstance(tag, str) else ""
+
+
 def case_result(case: ET.Element) -> CaseResult:
     """Return the result of one `testcase` element."""
     for tag, state in STATES:
-        child = case.find(tag)
+        child = next((item for item in case if local_name(item) == tag), None)
         if child is not None:
             message = child.get("message") or (child.text or "")
             return CaseResult(case.get("name", ""), state, message.strip())
@@ -40,21 +48,26 @@ def case_results(report: Path) -> list[CaseResult]:
     """Return the result of each test of a JUnit XML report, in the order of the report.
 
     The root can be `testsuites` or one `testsuite`. A report that is missing, empty, cut short,
-    not XML, or XML with no `testcase` gives an empty list.
+    not XML, with an encoding that Python does not know, or XML with no `testcase` gives an empty
+    list. A namespace or a prefix on a tag does not matter (DEC-019).
     """
     try:
         root = ET.parse(report).getroot()  # noqa: S314 - a report of a local test command
-    except (OSError, ET.ParseError):
+    except (OSError, ET.ParseError, LookupError, ValueError):
         return []
-    return [case_result(case) for case in root.iter("testcase")]
+    return [case_result(case) for case in root.iter() if local_name(case) == "testcase"]
 
 
 def lcov_lines(report: Path) -> list[str]:
-    """Return the lines of an LCOV report, or none if the file cannot be read."""
+    """Return the lines of an LCOV report, or none if the file cannot be read.
+
+    A line ends at LF, CR or CRLF only (DEC-019), so that a file name can hold another break.
+    """
     try:
-        return report.read_text(encoding="utf-8", errors="replace").splitlines()
+        text = report.read_bytes().decode("utf-8", errors="replace")
     except OSError:
         return []
+    return LINE_END.split(text)
 
 
 def to_int(text: str) -> int | None:
