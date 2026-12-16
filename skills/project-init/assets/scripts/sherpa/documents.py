@@ -557,8 +557,9 @@ def add_milestone(root: Path, milestone: Milestone) -> int:
     A milestone with the number 0 gets the next free number. The counter of the plan goes up.
 
     Raises:
-        ValueError: If the plan has the number already, if a text has a line end, or if the plan
-            has no table Milestones at a glance or no heading Milestones.
+        ValueError: If the plan has the number already, if a text has a line end, if the
+            milestone would read back as another milestone (DEC-035), or if the plan has no table
+            Milestones at a glance or no heading Milestones.
     """
     check_texts(milestone)
     plan = read_plan(root)
@@ -570,9 +571,27 @@ def add_milestone(root: Path, milestone: Milestone) -> int:
     table_end(plan.lines)  # refuse a plan with no table before a change
     insert_block(plan.lines, block_text(added))
     plan.lines.insert(table_end(plan.lines), row_text(added))
+    _check_read_back(plan.lines, added)
     count_up(plan.lines, number)
     write_plan(plan)
     return number
+
+
+def _check_read_back(lines: list[str], added: Milestone) -> None:
+    """Refuse a milestone that the new lines of the plan give back as another milestone (DEC-035).
+
+    Raises:
+        ValueError: If the block and the row of the milestone read back different, such as a title
+            with spaces at its ends, an empty build step, or an example among the requirements.
+    """
+    row = glance_rows(lines).get(added.id, (0, {}))[1]
+    read = milestone_of(lines, block_numbered(lines, added.id), row)
+    different = [name for name in vars(added) if getattr(read, name) != getattr(added, name)]
+    if different:
+        raise ValueError(
+            f"The milestone M{added.id} would read back as another milestone: "
+            f"{', '.join(different)} would change."
+        )
 
 
 def remove_milestone(root: Path, number: int) -> None:

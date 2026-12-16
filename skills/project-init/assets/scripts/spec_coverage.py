@@ -328,11 +328,12 @@ def level_rows(design_lines: list[str]) -> list[list[str]]:
     return _table_cells(design_lines, TEST_LEVELS)
 
 
-def tools_problems(design_lines: list[str]) -> list[str]:
+def tools_problems(root: Path, design_lines: list[str]) -> list[str]:
     """Return a problem for each check that a Tools table with a row names in no row (DEC-034).
 
     A table with a row that lacks a column of `documents.tools` is one problem: `tools` refuses it
-    (DEC-019, DEC-032).
+    (DEC-019). Each other table that `tools` refuses is one problem too, with the reason of `tools`
+    (DEC-036).
     """
     found = documents.find(design_lines, TOOLS)
     if not found.rows:
@@ -343,6 +344,10 @@ def tools_problems(design_lines: list[str]) -> list[str]:
             f"The table Tools of {DESIGN_PATH.as_posix()} has no column {', '.join(missing)}: "
             f"its columns are {', '.join(documents.TOOLS_COLUMNS)}."
         ]
+    try:
+        documents.tools(root)
+    except ValueError as error:
+        return [f"The table Tools of {DESIGN_PATH.as_posix()} is refused: {error}"]
     column = found.header.index(CHECK_COLUMN)
     named = {name for _, row in found.rows for name in documents.names_in(row[column])}
     return [
@@ -506,7 +511,7 @@ def consistency_problems(root: Path) -> list[str]:
     problems += plan_problems(blocks, spec_rows, design_rows)
     problems += proposed_problems(blocks, proposed_decisions(design_lines))
     problems += undefined_problems(spec_lines, spec_rows)
-    problems += open_question_problems(spec_lines) + tools_problems(design_lines)
+    problems += open_question_problems(spec_lines) + tools_problems(root, design_lines)
     return unique(problems + level_problems(spec_ids_of(spec_lines), levels))
 
 

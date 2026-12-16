@@ -538,6 +538,53 @@ def test_plan_001_module_with_backticks_reads_back_equal_or_is_refused(
         assert milestones(tmp_path) == [PAY, milestone]
 
 
+@pytest.mark.parametrize(
+    "milestone",
+    [
+        replace(REFUND, title=" Pay "),
+        replace(REFUND, build=("",)),
+        replace(REFUND, requirements=("pay-001",)),
+        replace(REFUND, requirements=("EX-002",)),
+        replace(REFUND, requirements=("DEC-002",)),
+        replace(REFUND, depends_on=("PAY-001 and more",)),
+        replace(REFUND, stays=" x "),
+    ],
+    ids=[
+        "title with spaces at the ends",
+        "empty build step",
+        "requirement in lower case",
+        "example as a requirement",
+        "decision as a requirement",
+        "dependency that is more than one ID",
+        "reason with spaces at the ends",
+    ],
+)
+def test_plan_001_milestone_that_reads_back_different_is_refused(
+    tmp_path: Path, milestone: Milestone
+) -> None:
+    """EX-022, DEC-035: `add_milestone` reads its new lines back before it writes the plan.
+
+    Each of these milestones would read back as another milestone: the spaces cut, the step or
+    the ID dropped, or an example read as an example and not as a requirement. `add_milestone`
+    refuses it with `ValueError` and leaves the plan as it was.
+    """
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    add_milestone(tmp_path, PAY)
+    before = plan_text(tmp_path)
+
+    try:
+        add_milestone(tmp_path, milestone)
+    except ValueError as error:
+        refusal = str(error) or "a ValueError with no message"
+    else:
+        refusal = "none"
+
+    assert refusal != "none", "add_milestone wrote a milestone that reads back different"
+    assert refusal != "a ValueError with no message"
+    assert plan_text(tmp_path) == before
+    assert milestones(tmp_path) == [PAY]
+
+
 def test_plan_001_removed_milestone_leaves_the_others(tmp_path: Path) -> None:
     """The block and the row of one milestone leave, and each other milestone stays the same.
 

@@ -315,6 +315,34 @@ def test_plan_003_consistency_refuses_a_tools_table_with_no_check_column(tmp_pat
     assert naming(lines, "Check"), lines
 
 
+UNIT_ROW = f"| unit | {TOOL_CELLS['unit']} |"
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (UNIT_ROW, UNIT_ROW + "\n| lint | python lint2.py | src/*.py |  |"),
+        (UNIT_ROW, "| unit |  | tests/*.py | .reports/unit.xml |"),
+        (UNIT_ROW, "| unit | not applicable: | tests/*.py | .reports/unit.xml |"),
+        (UNIT_ROW, UNIT_ROW + "\n|  | python extra.py | src/*.py |  |"),
+    ],
+    ids=["lint in two rows", "empty command", "no reason", "empty check cell"],
+)
+def test_plan_003_consistency_refuses_a_tools_table_that_tools_refuses(
+    tmp_path: Path, old: str, new: str
+) -> None:
+    # Review of M8: `documents.tools` refuses these tables with `ValueError` (DEC-017, DEC-019).
+    # The consistency check shows the same fault as one problem, and does not pass.
+    design = design_with_tools(TOOL_NAMES)
+    assert old in design, design
+    design = design.replace(old, new, 1)
+    assert new in design
+    code, lines = consistency(project(tmp_path, design=design))
+    assert code == 1, lines
+    assert CONSISTENT not in lines, lines
+    assert lines, lines
+
+
 @pytest.mark.parametrize("name", ["PAY-009", "NFR-009"])
 def test_the_table_of_test_levels_names_only_rows_of_the_spec(tmp_path: Path, name: str) -> None:
     # The first cell of a row names the requirement, also when the row gives no level.
