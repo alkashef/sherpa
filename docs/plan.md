@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | approved |
+| **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | blocked |
 | **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | open |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
@@ -92,6 +92,12 @@ python scripts/milestones-runner.py
   the last text of the entry. After a blank line, a line with no indent ends the entry, as now.
   Add tests: `milestones()` reads an ID on such a line of Refs and of Depends on, and
   `--consistency` gives exit code 1 for an unknown ID on such a line of each entry.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_spec_coverage.py:285 | PLAN-003 (EX-024); the error check is incomplete and repeats logic from DEC-019 | `tools_problems` (`spec_coverage.py:331`) checks only for missing columns and missing names. I ran four Tools tables that `documents.tools()` refuses with `ValueError`: `lint` in two rows, `unit` with an empty Command, `unit | not applicable:` with no reason, and a row with an empty Check cell. `--consistency` reported no problem for any of them. The fix: have `tools_problems` call `documents.tools(root)` and turn its `ValueError` into a problem (this also removes the second copy of the column check). Add a test where each of the four tables gives exit code 1. (requirement PLAN-003 in docs/spec.md)
+  - FINDING: high | tests/test_documents.py:485 | PLAN-001 (EX-022); the error is hidden and the comment disagrees with the code | `check_texts` (`documents.py:493`) says it refuses "a milestone that its block cannot hold", but it refuses only a line end and a module in backticks. I ran these through `add_milestone`, which returned success each time, and each read back different: title `' Pay '` came back as `'Pay'`; build `('',)` as `()`; requirements `('pay-001',)` as `()`; requirements `('EX-002',)` came back as an example; `('DEC-002',)` was dropped; depends_on `('PAY-001 and more',)` came back as `('PAY-001',)`; stays `' x '` as `'x'`. The fix: make `check_texts` refuse text with spaces at either end, an empty step, and a requirement or dependency that is not exactly one ID of the right kind. Add cases to the round-trip test that must either read back equal or raise `ValueError`. (requirement PLAN-001 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M9 — Approvals
 
