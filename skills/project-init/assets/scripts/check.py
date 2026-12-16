@@ -13,7 +13,8 @@ of Sherpa). The modes:
 
 - **Fast:** the static checks, all `unit` tests, and the `e2e` and `ui` test files that are new or
   changed since COMMIT (HEAD when not given) (CHK-005).
-- **Full:** the static checks, all tests and the three security scans (CHK-006).
+- **Full:** the static checks, the `unit`, `e2e` and `ui` tests and the three security scans
+  (CHK-006, DEC-022).
 - The static checks and the scans run at the same time. The tests start only if each static check
   passes (CHK-004). A test command must write a JUnit XML report with one test or more, else its
   check fails, also with exit code 0 (CHK-003).
@@ -27,7 +28,9 @@ of Sherpa). The modes:
 - If the Tools table has no row, each mode passes: such a project has no code yet.
 
 The Files cell of a row holds glob patterns below the root (`src/*.py`, `src/**/*.py`), and
-`{files}` in a command gets each selected file as one argument (DEC-020). `{folder}` gets the folder
+`{files}` in a command gets each selected file as one argument (DEC-020). When the command line is
+too long for Windows, the command runs more times, each time on a part of the files (DEC-023).
+`{folder}` gets the folder
 of the installed package (`SHERPA_PACKAGE`), or the root of the project.
 
 The runner's lock: while the milestone runner works, it writes its process ID to
@@ -60,6 +63,7 @@ ROOT: Final = Path(__file__).resolve().parent.parent
 FAILED: Final = 2
 NO_START: Final = -1  # the exit code of a command that did not start
 CHECK_SECONDS: Final = 3600.0  # the time limit of one command
+COMMAND_CHARACTERS: Final = 8000  # below the 8191 characters of a `cmd /c` command line
 LOGS: Final = Path(".claude") / "logs"
 PASSED: Final = LOGS / "passed.json"  # the input hashes of the passes, for each check
 KEPT_PASSES: Final = 20  # the passes kept for each check, such as for two branches
@@ -338,9 +342,10 @@ def job_of(state: State, name: str, only: Sequence[str] | None) -> Job:
     whole = whole_selection(state, name)
     limit = set(whole if only is None else only)
     selection = [item for item in whole if item in limit]
+    row_files = sorted(item for item in state.files if matches(item, tool.files))
     row = row_hash(state, tool) if tool.files else ""
     key = row
-    if row and FILES in tool.command and selection != whole:
+    if row and FILES in tool.command and selection != row_files:  # also a `test-files` selection
         key = digest([row, selection])
     return Job((name,), tool, tuple(selection), key, only is not None)
 
@@ -369,6 +374,22 @@ def quoted(items: Sequence[str]) -> str:
 def expand(command: str, root: Path, files: Sequence[str]) -> str:
     """Return the command with the folder of the package and the selected files in it."""
     return command.replace(FOLDER, quoted([package_folder(root)])).replace(FILES, quoted(files))
+
+
+def batches(command: str, root: Path, files: Sequence[str]) -> list[str]:
+    """Return the commands that give each selected file to `{files}` one time (DEC-023).
+
+    Each command is at most COMMAND_CHARACTERS long, except when one file alone makes it longer.
+    A command with no `{files}`, or a short selection, gives one command.
+    """
+    if FILES not in command:
+        return [expand(command, root, files)]
+    groups: list[list[str]] = [[]]
+    for name in files:
+        if groups[-1] and len(expand(command, root, [*groups[-1], name])) > COMMAND_CHARACTERS:
+            groups.append([])
+        groups[-1].append(name)
+    return [expand(command, root, group) for group in groups]
 
 
 def test_outcome(root: Path, tool: Tool, done: commands.Done) -> tuple[str, str]:
@@ -408,16 +429,26 @@ def skip_reason(job: Job, passes: dict[str, list[str]]) -> tuple[str, str] | Non
 
 
 def run_job(state: State, job: Job, passes: dict[str, list[str]]) -> list[CheckResult]:
-    """Run the command of one job, and return the result of each check of the job."""
+    """Run the command of one job, and return the result of each check of the job.
+
+    A long selection runs in batches (DEC-023). The job fails if one batch fails.
+    """
     skip = skip_reason(job, passes)
     if skip is not None:
         cached = skip[0] == "passed"
         return [CheckResult(name, *skip, 0.0, cached) for name in job.names]
-    if job.tool.report and any(name in TESTS for name in job.names):
-        (state.root / job.tool.report).unlink(missing_ok=True)  # an old report is not a result
-    done = run_command(state.root, expand(job.tool.command, state.root, job.selection))
-    found, detail = outcome(state, job, done)
-    return [CheckResult(name, found, detail, done.seconds, False) for name in job.names]
+    ends: list[tuple[str, str]] = []
+    seconds = 0.0
+    for command in batches(job.tool.command, state.root, job.selection):
+        if job.tool.report and any(name in TESTS for name in job.names):
+            (state.root / job.tool.report).unlink(missing_ok=True)  # an old report is no result
+        done = run_command(state.root, command)
+        ends.append(outcome(state, job, done))
+        seconds += done.seconds
+    failed = [detail for found, detail in ends if found == "failed"]
+    found = "failed" if failed else "passed"
+    detail = "\n".join(failed or [detail for _, detail in ends])
+    return [CheckResult(name, found, detail, seconds, False) for name in job.names]
 
 
 def run_jobs(
@@ -567,20 +598,22 @@ def relative_file(root: Path, name: str) -> str:
 def edited_problems(root: Path, name: str) -> str:
     """Run `fix`, then `lint`, on one file, and return what is left (CHK-007, DEC-021).
 
-    A command that has no `{files}`, or whose row does not select the file, does not run.
+    A command that has no `{files}`, or whose row does not select the file, does not run. Only the
+    output of the `lint` command counts: `fix` can name the faults that it repaired.
     """
     relative = relative_file(root, name)
     table = tools(root) if relative else {}
+    lint = table.get("lint")
     ran: set[str] = set()
     problems: list[str] = []
     for check in present(table, EDITED):
         tool = table[check]
-        selects = not tool.files or matches(relative, tool.files)
+        selects = matches(relative, tool.files)
         if FILES not in tool.command or not selects or tool.command in ran:
             continue
         ran.add(tool.command)
         done = run_command(root, expand(tool.command, root, [relative]))
-        if done.code:
+        if done.code and lint is not None and tool.command == lint.command:
             problems.append(done.output.strip())
     return "\n".join(problems)
 
@@ -598,12 +631,19 @@ def check_edited_hook(root: Path, hook_input: str) -> int:
     """Repair the file of a Claude Code hook, and give what is left as a `block` decision.
 
     It always exits 0: PowerShell turns each failing exit code into 1, so only JSON reaches Claude.
+    A fault of the hook JSON, of the Tools table or of git is the reason of the decision.
     """
-    tool_input = json.loads(hook_input or "{}").get("tool_input", {})
-    name = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
-    problems = edited_problems(root, name) if name else ""
+    name = ""
+    try:
+        data = json.loads(hook_input or "{}")
+        tool_input = data.get("tool_input") if isinstance(data, dict) else None
+        if isinstance(tool_input, dict):
+            name = str(tool_input.get("file_path") or tool_input.get("notebook_path") or "")
+        problems = edited_problems(root, name) if name else ""
+    except (CheckError, ValueError) as error:
+        problems = f"The checks cannot run: {error}"
     if problems:
-        reason = f"Checks failed for {name}. Fix these:\n{problems}"
+        reason = f"Checks failed for {name or 'the edited file'}. Fix these:\n{problems}"
         print(json.dumps({"decision": "block", "reason": reason}))
     return 0
 
@@ -711,7 +751,7 @@ def mode_of(options: argparse.Namespace) -> Callable[[], int]:
     if options.edited is not None:
         if options.edited:
             return lambda: check_edited(ROOT, options.edited)
-        return lambda: check_edited_hook(ROOT, sys.stdin.buffer.read().decode("utf-8"))
+        return lambda: check_edited_hook(ROOT, sys.stdin.buffer.read().decode("utf-8", "replace"))
     modes: dict[str, Callable[[], int]] = {
         "before_edit": check_before_edit,
         "runner": check_runner,

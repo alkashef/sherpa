@@ -173,7 +173,7 @@ class CheckProject:
     """A sample project for check.py: the shipped scripts, the hooks, git, and the sample tool."""
 
     root: Path
-    log: Path  # each call of the sample tool adds one line here, outside the project
+    log: Path  # a folder outside the project: each call of the sample tool writes one file here
     versions: Path  # the text that the `versions` command gives, outside the project
     env: dict[str, str]
 
@@ -218,9 +218,11 @@ class CheckProject:
 
     def calls(self, label: str) -> list[list[str]]:
         """Return the arguments of each call of the sample tool with this label, in order."""
-        if not self.log.exists():
+        if not self.log.is_dir():
             return []
-        lines = [json.loads(line) for line in self.log.read_text("utf-8").splitlines()]
+        # A file name starts with the time of the call, so the sorted names give the order.
+        entries = sorted(self.log.glob("*.json"), key=lambda path: path.name)
+        lines = [json.loads(path.read_text("utf-8")) for path in entries]
         return [line["args"] for line in lines if line["label"] == label]
 
     def received(self, label: str, skip: int = 0) -> set[Path]:
@@ -247,6 +249,6 @@ def make_check_project(root: Path) -> CheckProject:
     )
     versions = root / "versions.txt"
     versions.write_text("sample-tool==1.0\n", encoding="utf-8")
-    project = CheckProject(folder, root / "tool.log", versions, env)
+    project = CheckProject(folder, root / "tool.log.d", versions, env)
     project.git("init", "-b", "main")
     return project

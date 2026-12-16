@@ -2,8 +2,9 @@
 
 Usage: sample_tool.py LOG ACTION LABEL [ARGUMENTS...]
 
-Each call adds one JSON line to LOG with the label and the arguments, so that a test knows which
-check ran and which files it got. An argument with a `*` is a pattern below the current folder.
+Each call writes one JSON file into the folder LOG with the label and the arguments, so that a
+test knows which check ran and which files it got. A file of its own for each call keeps the calls
+of checks that run at the same time. An argument with a `*` is a pattern below the current folder.
 
 - `versions LABEL FILE`: write the text of FILE, as a list of installed packages.
 - `lint LABEL FILES...`: write `<file>:<line>: <WORD> fault` for each AUTOFIX or MANUAL; exit 1 if
@@ -16,7 +17,9 @@ check ran and which files it got. An argument with a `*` is a pattern below the 
 """
 
 import json
+import os
 import sys
+import time
 from pathlib import Path
 
 FAULTS = ("AUTOFIX", "MANUAL")
@@ -77,8 +80,11 @@ def test(label: str, report: Path, mode: str, files: list[Path]) -> int:
 def main(arguments: list[str]) -> int:
     """Log the call, then do the action."""
     log, action, label, *rest = arguments
-    with Path(log).open("a", encoding="utf-8") as file:
-        file.write(json.dumps({"label": label, "action": action, "args": rest}) + "\n")
+    # One file for each call: processes that run at the same time never write to one file.
+    folder = Path(log)
+    folder.mkdir(parents=True, exist_ok=True)
+    entry = folder / f"{time.time_ns():020d}-{os.getpid()}.json"
+    entry.write_text(json.dumps({"label": label, "action": action, "args": rest}), "utf-8")
     if action == "versions":
         sys.stdout.write(Path(rest[0]).read_text(encoding="utf-8"))
         return 0
