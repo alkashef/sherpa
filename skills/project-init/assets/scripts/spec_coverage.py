@@ -72,12 +72,8 @@ OTHER_PREFIXES = (EXAMPLE_PREFIX, DECISION_PREFIX)
 REQUIREMENT_SHAPE = re.compile(r"^[A-Z][A-Z0-9]*-\d{3}$")  # AREA-NNN: three digits
 STANDARD_NAMES = ("AES", "CVE", "ECMA", "IEC", "ISO", "RFC", "RSA", "SHA", "UTF")
 CODE_SPAN = re.compile(r"`[^`\n]*`")
-ANY_ID = r"[A-Z][A-Z0-9]*-\d{3,}"
-SPEC_ID = re.compile(rf"\b{ANY_ID}\b")
-SPEC_ROW = re.compile(rf"^\|\s*({ANY_ID})\s*\|")
-MILESTONE_HEADING = re.compile(r"^### M(\d+)\b")
-ANY_HEADING = re.compile(r"^#{1,3} ")
-ENTRY_START = re.compile(r"^- \*\*")
+SPEC_ID = documents.ANY_ID
+SPEC_ROW = re.compile(rf"^\|\s*({documents.ANY_ID.pattern})\s*\|")
 WITHDRAWN = "withdrawn"
 PROPOSED = "proposed"
 STATUS_CELL = 1  # the cells of a decision row: ID, Status, Decision, Why
@@ -200,34 +196,28 @@ def examples_of(spec_lines: list[str]) -> dict[str, list[str]]:
     }
 
 
-def milestone_blocks(plan_lines: list[str]) -> dict[int, list[str]]:
-    """Return the lines of each `### M<n>` block of the plan, by milestone number."""
-    blocks: dict[int, list[str]] = {}
-    current: list[str] | None = None
-    for line in plan_lines:
-        if ANY_HEADING.match(line):
-            match = MILESTONE_HEADING.match(line)
-            current = blocks.setdefault(int(match[1]), []) if match is not None else None
-        if current is not None:
-            current.append(line)
-    return blocks
+# The entries of one milestone block of the plan (`documents.entries`), with its number.
+Block = tuple[int, dict[str, list[str]]]
 
 
-def entry_text(block: list[str], label: str) -> str:
-    """Return the text of the `- **<label>:**` entry of a block, with its continuation lines."""
-    start = f"- **{label}:**"
-    lines: list[str] = []
-    for line in block:
-        if line.startswith(start):
-            lines = [line]
-        elif lines and (ENTRY_START.match(line) or not line.strip()):
-            break
-        elif lines:
-            lines.append(line)
-    return " ".join(lines)
+def milestone_blocks(root: Path) -> list[Block]:
+    """Return the entries of each milestone block of the plan, in the order of the file.
+
+    The plan is read as `documents.milestones` reads it (`documents.blocks_of`, `entries`).
+    """
+    lines = documents.read_plan(root).lines
+    return [
+        (block.number, documents.entries(lines[block.start + 1 : block.end]))
+        for block in documents.blocks_of(lines)
+    ]
 
 
-def refs_ids(block: list[str]) -> list[str]:
+def entry_text(block: Block, label: str) -> str:
+    """Return the text of the `- **<label>:**` entry of a block, with its nested items."""
+    return " ".join(block[1].get(label, []))
+
+
+def refs_ids(block: Block) -> list[str]:
     """Return the requirement IDs in the Refs entry of a milestone block."""
     return requirement_ids(entry_text(block, "Refs"))
 
@@ -256,25 +246,23 @@ def unknown_names(source: Path, named: list[str], rows: list[str], kind: str) ->
     ]
 
 
-def entry_texts(blocks: dict[int, list[str]], label: str) -> str:
+def entry_texts(blocks: list[Block], label: str) -> str:
     """Return the text of the `- **<label>:**` entry of every milestone block, as one text."""
-    return " ".join(entry_text(block, label) for block in blocks.values())
+    return " ".join(entry_text(block, label) for block in blocks)
 
 
-def plan_problems(
-    blocks: dict[int, list[str]], spec_rows: list[str], design_rows: list[str]
-) -> list[str]:
+def plan_problems(blocks: list[Block], spec_rows: list[str], design_rows: list[str]) -> list[str]:
     """Return a problem for each ID in a fixed place of the plan that is not the ID of a row.
 
     The Refs entry of a block names requirement IDs, acceptance examples and design decisions. Its
     Depends on entry names requirement IDs only (PLAN-003).
 
     Args:
-        blocks: The lines of each milestone block of the plan.
+        blocks: The entries of each milestone block of the plan.
         spec_rows: The ID of each table row of the spec.
         design_rows: The ID of each table row of the design.
     """
-    requirements = unique([spec_id for block in blocks.values() for spec_id in refs_ids(block)])
+    requirements = unique([spec_id for block in blocks for spec_id in refs_ids(block)])
     examples = ids_with_prefix(entry_texts(blocks, "Refs"), EXAMPLE_PREFIX)
     decisions = ids_with_prefix(entry_texts(blocks, "Refs"), DECISION_PREFIX)
     dependencies = named_ids(entry_texts(blocks, "Depends on"))
@@ -296,18 +284,18 @@ def proposed_decisions(design_lines: list[str]) -> list[str]:
     ]
 
 
-def proposed_problems(blocks: dict[int, list[str]], proposed: list[str]) -> list[str]:
+def proposed_problems(blocks: list[Block], proposed: list[str]) -> list[str]:
     """Return a problem for each `Proposed` decision that the Refs of a milestone block name.
 
     Args:
-        blocks: The lines of each milestone block of the plan.
+        blocks: The entries of each milestone block of the plan.
         proposed: The ID of each decision of the design whose Status is `Proposed`.
     """
     return [
-        f"{PLAN_PATH.as_posix()} names {name} in the Refs of milestone M{number}, but {name} is "
+        f"{PLAN_PATH.as_posix()} names {name} in the Refs of milestone M{block[0]}, but {name} is "
         f"Proposed in {DESIGN_PATH.as_posix()}. The user must confirm it as Decided with "
         "/write-design first."
-        for number, block in sorted(blocks.items())
+        for block in sorted(blocks, key=lambda block: block[0])
         for name in ids_with_prefix(entry_text(block, "Refs"), DECISION_PREFIX)
         if name in proposed
     ]
@@ -487,7 +475,7 @@ def consistency_problems(root: Path) -> list[str]:
         return missing
     spec_lines = read_lines(root / SPEC_PATH)
     design_lines = read_lines(root / DESIGN_PATH)
-    blocks = milestone_blocks(read_lines(root / PLAN_PATH))
+    blocks = milestone_blocks(root)
     spec_rows = [cells[0] for cells in id_rows(spec_lines)]
     design_rows = [cells[0] for cells in id_rows(design_lines)]
     levels = level_rows(design_lines)
