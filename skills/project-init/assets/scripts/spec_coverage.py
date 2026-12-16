@@ -1,41 +1,32 @@
-"""List which requirement IDs and acceptance examples have a test, and check the documents.
+"""Check the documents: the gaps of the spec, and the consistency of the spec, design and plan.
 
 A requirement ID (AREA-NNN, such as PAY-001, or NFR-NNN) is the first cell of a table row of
 docs/spec.md. An acceptance example (EX-NNN) is also a row of docs/spec.md. Its second cell cites
 its requirement IDs. Acceptance examples and design decisions (DEC-NNN) are not requirements. A
-row with a cell `Withdrawn` is skipped. Each requirement ID and each acceptance example has one
-state:
+row with a cell `Withdrawn` is skipped. The gate and the release read the reports of the tests to
+know which requirement has a test, so this script lists no state of an ID.
 
-- tested: a test under tests/ has the ID in its name. PAY-001 is `test_pay_001_...` in a
-  `test_*.py` file, or a title such as `test("PAY-001 ...")` in a `*.test.js` file. EX-003 is
-  `test_pay_001_ex_003_...`, or a title such as `test("PAY-001 EX-003 ...")`.
-- manual: a `Manual:` entry of a milestone block, or the section "Human checks" of docs/plan.md,
-  names the ID.
-- planned: the Refs of a milestone block in docs/plan.md name the requirement ID. An acceptance
-  example is planned when the Refs name a requirement ID that it cites.
-- missing: none of these.
+The script has two modes. It only reads files.
 
-The script has four modes. It only reads files.
-
-- Without an argument, it lists every requirement ID and every acceptance example with its state.
-- With `M<n>`, it checks the requirement IDs in the Refs of that milestone's block. Each must be
-  in the spec, and be tested or manual (docs/workflow.md, Execute). Each acceptance example that
-  cites one of these requirement IDs must also be tested or manual.
-- With `--consistency`, it compares docs/spec.md, docs/design.md and docs/plan.md. It prints each
-  problem on its own line, and exits with 1 when it finds one. It checks an ID only in the places
-  below, so a text such as "SHA-256" in the design is not an ID. The problems:
+- With `--consistency`, it compares docs/spec.md, docs/design.md and docs/plan.md (PLAN-003). It
+  prints each problem on its own line, and exits with 1 when it finds one. It checks an ID only in
+  the places below, so a text such as "SHA-256" in the design is not an ID. The problems:
   - One of the three files is missing. The other checks then do not run.
-  - The Refs entry of a milestone block names a requirement ID that is not a row of the spec.
-  - The first cell of a row of the design's table "Test design" names such a requirement ID.
-  - The Refs entry of a milestone block names a design decision that is not a row of the design.
+  - The Refs entry of a milestone block names a requirement ID, an acceptance example or a design
+    decision that is not a row of the spec or of the design.
+  - The Depends on entry of a milestone block names an ID that is not a requirement row of the
+    spec.
+  - The first cell of a row of the design's table "Test levels" names a requirement ID that is
+    not a row of the spec.
   - The Refs entry of a milestone block names a design decision whose Status is `Proposed`. The
-    design is approved only when no decision is `Proposed` (docs/workflow.md, step 2), and a
-    milestone builds only from an approved design. Only the user confirms a decision.
-  - The Tests first entry of a milestone block names an acceptance example (as `EX-003`, also in
-    a `Manual:` part) that is not a row of the spec. An example ID in a test name does not count.
-  - A requirement ID of the spec has no test level. The table in the design's section "Test
-    design" gives the level. The first cell of a row names the requirement IDs, and the second
-    cell names `unit`, `e2e`, `ui` or `live`. A withdrawn requirement needs no level.
+    design is approved only when no decision is `Proposed`, and a milestone builds only from an
+    approved design. Only the user confirms a decision.
+  - The table "Tools" of the design has a row, and a check of the design of Sherpa (section 3.1)
+    is in no row. A table with no row is no problem: a new project has no tool before its plan
+    step (DEC-029).
+  - A requirement ID of the spec has no test level. The design's table "Test levels" gives the
+    level. The first cell of a row names the requirement IDs, and the second cell names `unit`,
+    `e2e`, `ui` or `live`. A withdrawn requirement needs no level.
   - The spec names a requirement ID (AREA-NNN, three digits) that no table row of the spec
     defines, such as a requirement written in a list item. No coverage check sees it, so it
     would never get a test (a real run). An ID in a `code` span, and a standard name such as
@@ -54,7 +45,7 @@ The script has four modes. It only reads files.
   - A row in the table "Open questions", approved or not.
 
 Run:
-    python scripts/spec_coverage.py [M<n> | --consistency | --spec] [--root FOLDER]
+    python scripts/spec_coverage.py (--consistency | --spec) [--root FOLDER]
 """
 
 import argparse
@@ -62,7 +53,6 @@ import logging
 import re
 import sys
 from collections import Counter
-from dataclasses import dataclass
 from pathlib import Path
 
 from sherpa import documents
@@ -73,9 +63,6 @@ ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = Path("docs") / "spec.md"
 DESIGN_PATH = Path("docs") / "design.md"
 PLAN_PATH = Path("docs") / "plan.md"
-TESTS_DIR = "tests"
-PYTHON_TESTS = "test_*.py"
-WEB_TESTS = ("*.test.js", "*.test.mjs", "*.test.ts")
 
 # The IDs of docs/spec.md and docs/design.md that are not requirements: acceptance examples and
 # design decisions. Every other ID that starts a table row of the spec is one.
@@ -88,22 +75,29 @@ CODE_SPAN = re.compile(r"`[^`\n]*`")
 ANY_ID = r"[A-Z][A-Z0-9]*-\d{3,}"
 SPEC_ID = re.compile(rf"\b{ANY_ID}\b")
 SPEC_ROW = re.compile(rf"^\|\s*({ANY_ID})\s*\|")
-PYTHON_TEST_NAME = re.compile(r"^\s*(?:async\s+)?def\s+(test_\w+)", re.MULTILINE)
-WEB_TEST_NAME = re.compile(r"""\b(?:test|it)\(\s*(["'`])(.*?)\1""")
-MANUAL_ENTRY = re.compile(rf"Manual:((?:[\s,`]|and|{ANY_ID})+)")
-MILESTONE_ARGUMENT = re.compile(r"M(\d+)", re.IGNORECASE)
 MILESTONE_HEADING = re.compile(r"^### M(\d+)\b")
-HUMAN_CHECKS_HEADING = re.compile(r"^## Human checks", re.IGNORECASE)
 ANY_HEADING = re.compile(r"^#{1,3} ")
 ENTRY_START = re.compile(r"^- \*\*")
 WITHDRAWN = "withdrawn"
 PROPOSED = "proposed"
 STATUS_CELL = 1  # the cells of a decision row: ID, Status, Decision, Why
 
-# The table of the design's section "5. Test design" gives each requirement a test level, in the
-# second cell of a row.
-TEST_DESIGN = "Test design"
+# The design's table "Test levels" gives each requirement a test level, in the second cell of a
+# row (the design of Sherpa, section 3.2).
+TEST_LEVELS = "Test levels"
 TEST_LEVEL = re.compile(r"\b(?:unit|e2e|ui|live)\b", re.IGNORECASE)
+
+# The design's table "Tools" names each of these checks in its column Check, when it has a row (the
+# design of Sherpa, section 3.1, and DEC-029).
+TOOLS = "Tools"
+CHECK_COLUMN = "Check"
+CHECK_NAMES = (
+    *("install", "versions", "test-files", "locked-files", "missing-part", "real-services"),
+    *("fix", "lint", "complexity", "format", "types", "boundaries", "duplicates"),
+    *("unit", "e2e", "ui", "live", "random", "coverage"),
+    *("dependencies", "secrets", "security"),
+    *("build", "install-package", "start", "update", "publish"),
+)
 
 # The spec's table "Open questions" is in section 8.2. The Status line is near the top of the spec.
 OPEN_QUESTIONS = "Open questions"
@@ -130,54 +124,8 @@ REQUIREMENT_ROW = "a requirement row of docs/spec.md"
 EXAMPLE_ROW = "an acceptance example row of docs/spec.md"
 DECISION_ROW = "a decision row of docs/design.md"
 
-STATE_TESTED = "tested"
-STATE_MANUAL = "manual"
-STATE_PLANNED = "planned"
-STATE_MISSING = "missing"
-STATE_UNKNOWN = "not in the spec"
-COVERED_STATES = (STATE_TESTED, STATE_MANUAL)
-
 EXIT_OK = 0
-EXIT_NOT_COVERED = 1
 EXIT_INCONSISTENT = 1
-EXIT_USAGE = 2
-
-
-@dataclass(frozen=True)
-class Coverage:
-    """Holds what the spec, the tests and the plan say about the requirements and the examples.
-
-    Attributes:
-        spec_ids: The requirement IDs of the spec, without withdrawn rows.
-        examples: The requirement IDs that each acceptance example cites, by example ID.
-        tested: The requirement and example IDs that a test name carries.
-        manual: The IDs that a `Manual:` entry or the section "Human checks" names.
-        planned: The requirement IDs in the Refs of the plan, and the examples that cite one.
-    """
-
-    spec_ids: list[str]
-    examples: dict[str, list[str]]
-    tested: set[str]
-    manual: set[str]
-    planned: set[str]
-
-    def state(self, spec_id: str) -> str:
-        """Return the state of one ID: tested, manual, planned, missing or not in the spec."""
-        if spec_id not in self.spec_ids and spec_id not in self.examples:
-            return STATE_UNKNOWN
-        if spec_id in self.tested:
-            return STATE_TESTED
-        if spec_id in self.manual:
-            return STATE_MANUAL
-        if spec_id in self.planned:
-            return STATE_PLANNED
-        return STATE_MISSING
-
-    def examples_citing(self, requirements: list[str]) -> list[str]:
-        """Return the acceptance examples that cite at least one of the requirement IDs."""
-        return [
-            example for example, cited in self.examples.items() if set(cited) & set(requirements)
-        ]
 
 
 def read_lines(path: Path) -> list[str]:
@@ -252,50 +200,6 @@ def examples_of(spec_lines: list[str]) -> dict[str, list[str]]:
     }
 
 
-def section_lines(lines: list[str], start: re.Pattern[str], end: re.Pattern[str]) -> list[str]:
-    """Return the lines below each heading that matches start, up to the next end heading."""
-    section: list[str] = []
-    inside = False
-    for line in lines:
-        if end.match(line):
-            inside = start.match(line) is not None
-        elif inside:
-            section.append(line)
-    return section
-
-
-def test_names_in(tests_dir: Path) -> list[str]:
-    """Return the name of every Python test function and the title of every web test."""
-    names: list[str] = []
-    if not tests_dir.is_dir():
-        return names
-    for path in sorted(tests_dir.rglob(PYTHON_TESTS)):
-        names.extend(PYTHON_TEST_NAME.findall(path.read_text(encoding="utf-8-sig")))
-    for pattern in WEB_TESTS:
-        for path in sorted(tests_dir.rglob(pattern)):
-            titles = WEB_TEST_NAME.findall(path.read_text(encoding="utf-8-sig"))
-            names.extend(title for _, title in titles)
-    return names
-
-
-def name_has_id(name: str, spec_id: str) -> bool:
-    """Tell whether a test name carries the ID: PAY-001 is `pay_001`, and FR-001 is not `nfr_001`.
-
-    The name is compared in lower case with every other character as `_`, so `test_pay_001_x` and
-    the title "PAY-001: x" both carry PAY-001.
-    """
-    token = spec_id.lower().replace("-", "_")
-    plain = re.sub(r"[^a-z0-9]", "_", name.lower())
-    return re.search(rf"(?<![a-z0-9]){token}(?![0-9])", plain) is not None
-
-
-def tested_ids(spec_ids: list[str], test_names: list[str]) -> set[str]:
-    """Return the IDs, of requirements or examples, that at least one test name carries."""
-    return {
-        spec_id for spec_id in spec_ids if any(name_has_id(name, spec_id) for name in test_names)
-    }
-
-
 def milestone_blocks(plan_lines: list[str]) -> dict[int, list[str]]:
     """Return the lines of each `### M<n>` block of the plan, by milestone number."""
     blocks: dict[int, list[str]] = {}
@@ -326,77 +230,6 @@ def entry_text(block: list[str], label: str) -> str:
 def refs_ids(block: list[str]) -> list[str]:
     """Return the requirement IDs in the Refs entry of a milestone block."""
     return requirement_ids(entry_text(block, "Refs"))
-
-
-def manual_ids(block: list[str]) -> list[str]:
-    """Return the IDs that the `Manual:` parts of the Tests first entry name."""
-    parts = MANUAL_ENTRY.findall(entry_text(block, "Tests first"))
-    return named_ids(" ".join(parts))
-
-
-def human_check_ids(plan_lines: list[str]) -> list[str]:
-    """Return the IDs that the section "Human checks" of the plan names."""
-    lines = section_lines(plan_lines, HUMAN_CHECKS_HEADING, ANY_HEADING)
-    return named_ids(" ".join(lines))
-
-
-def read_coverage(root: Path, blocks: dict[int, list[str]], plan_lines: list[str]) -> Coverage:
-    """Read the spec and the tests under root, and join them with the plan's blocks."""
-    spec_lines = read_lines(root / SPEC_PATH)
-    spec_ids = spec_ids_of(spec_lines)
-    examples = examples_of(spec_lines)
-    manual = set(human_check_ids(plan_lines))
-    planned: set[str] = set()
-    for block in blocks.values():
-        manual.update(manual_ids(block))
-        planned.update(refs_ids(block))
-    planned.update([example for example, cited in examples.items() if planned & set(cited)])
-    tested = tested_ids([*spec_ids, *examples], test_names_in(root / TESTS_DIR))
-    return Coverage(spec_ids, examples, tested, manual, planned)
-
-
-def list_states(coverage: Coverage, ids: list[str], label: str) -> None:
-    """Log each ID with its state, then the count of each state under the label."""
-    counts: dict[str, int] = {}
-    for spec_id in ids:
-        state = coverage.state(spec_id)
-        counts[state] = counts.get(state, 0) + 1
-        logger.info("%-9s %s", spec_id, state)
-    summary = ", ".join(f"{count} {state}" for state, count in sorted(counts.items()))
-    logger.info("%d %s: %s.", len(ids), label, summary or "none")
-
-
-def list_all(coverage: Coverage) -> int:
-    """Log every requirement ID, then every acceptance example, with its state. It always passes."""
-    list_states(coverage, coverage.spec_ids, "requirement IDs")
-    list_states(coverage, list(coverage.examples), "acceptance examples")
-    return EXIT_OK
-
-
-def check_milestone(coverage: Coverage, milestone_id: int, block: list[str]) -> int:
-    """Log the state of each requirement ID in the block's Refs, and of each example that cites one.
-
-    Returns:
-        The exit code: 1 when a requirement ID or an example is not tested and not manual.
-    """
-    ids = refs_ids(block)
-    examples = coverage.examples_citing(ids)
-    failed = []
-    for spec_id in [*ids, *examples]:
-        state = coverage.state(spec_id)
-        logger.info("%-9s %s", spec_id, state)
-        if state not in COVERED_STATES:
-            failed.append(spec_id)
-    if failed:
-        logger.error("M%d: no test and no Manual entry for %s.", milestone_id, ", ".join(failed))
-        return EXIT_NOT_COVERED
-    logger.info("M%d: %d requirement ID(s) in Refs, all tested or manual.", milestone_id, len(ids))
-    logger.info(
-        "M%d: %d acceptance example(s) cite them, all tested or manual.",
-        milestone_id,
-        len(examples),
-    )
-    return EXIT_OK
 
 
 def missing_files(root: Path) -> list[str]:
@@ -433,8 +266,8 @@ def plan_problems(
 ) -> list[str]:
     """Return a problem for each ID in a fixed place of the plan that is not the ID of a row.
 
-    The Refs entry of a block names requirement IDs and design decisions. Its Tests first entry
-    names acceptance examples, as IDs such as EX-003. An example ID in a test name does not count.
+    The Refs entry of a block names requirement IDs, acceptance examples and design decisions. Its
+    Depends on entry names requirement IDs only (PLAN-003).
 
     Args:
         blocks: The lines of each milestone block of the plan.
@@ -442,11 +275,14 @@ def plan_problems(
         design_rows: The ID of each table row of the design.
     """
     requirements = unique([spec_id for block in blocks.values() for spec_id in refs_ids(block)])
-    examples = ids_with_prefix(entry_texts(blocks, "Tests first"), EXAMPLE_PREFIX)
+    examples = ids_with_prefix(entry_texts(blocks, "Refs"), EXAMPLE_PREFIX)
     decisions = ids_with_prefix(entry_texts(blocks, "Refs"), DECISION_PREFIX)
+    dependencies = named_ids(entry_texts(blocks, "Depends on"))
+    requirement_rows = [row for row in spec_rows if is_requirement(row)]
     problems = unknown_names(PLAN_PATH, requirements, spec_rows, REQUIREMENT_ROW)
     problems += unknown_names(PLAN_PATH, examples, spec_rows, EXAMPLE_ROW)
-    return problems + unknown_names(PLAN_PATH, decisions, design_rows, DECISION_ROW)
+    problems += unknown_names(PLAN_PATH, decisions, design_rows, DECISION_ROW)
+    return problems + unknown_names(PLAN_PATH, dependencies, requirement_rows, REQUIREMENT_ROW)
 
 
 def proposed_decisions(design_lines: list[str]) -> list[str]:
@@ -478,15 +314,30 @@ def proposed_problems(blocks: dict[int, list[str]], proposed: list[str]) -> list
 
 
 def level_rows(design_lines: list[str]) -> list[list[str]]:
-    """Return the cells of each table row in the design's section "Test design"."""
-    return _table_cells(design_lines, TEST_DESIGN)
+    """Return the cells of each row of the design's table "Test levels"."""
+    return _table_cells(design_lines, TEST_LEVELS)
+
+
+def tools_problems(design_lines: list[str]) -> list[str]:
+    """Return a problem for each check that a Tools table with a row names in no row (DEC-029)."""
+    found = documents.find(design_lines, TOOLS)
+    if not found.rows:
+        return []
+    column = found.header.index(CHECK_COLUMN) if CHECK_COLUMN in found.header else 0
+    named = {name for _, row in found.rows for name in documents.names_in(row[column])}
+    return [
+        f"The table Tools of {DESIGN_PATH.as_posix()} has no row for the check {name}: add one "
+        "with its command, or with `not applicable: <reason>`."
+        for name in CHECK_NAMES
+        if name not in named
+    ]
 
 
 def design_problems(levels: list[list[str]], spec_rows: list[str]) -> list[str]:
-    """Return a problem for each requirement ID of the Test design table that the spec lacks.
+    """Return a problem for each requirement ID of the table Test levels that the spec lacks.
 
     Args:
-        levels: The cells of each row of the Test design table. The first cell names the IDs.
+        levels: The cells of each row of the table Test levels. The first cell names the IDs.
         spec_rows: The ID of each table row of the spec.
     """
     named = requirement_ids(" ".join(cells[0] for cells in levels))
@@ -494,7 +345,7 @@ def design_problems(levels: list[list[str]], spec_rows: list[str]) -> list[str]:
 
 
 def leveled_ids(levels: list[list[str]]) -> set[str]:
-    """Return the requirement IDs that a row of the Test design table gives a level."""
+    """Return the requirement IDs that a row of the table Test levels gives a level."""
     ids: set[str] = set()
     for cells in levels:
         if len(cells) > 1 and TEST_LEVEL.search(cells[1]):
@@ -506,7 +357,7 @@ def level_problems(spec_ids: list[str], levels: list[list[str]]) -> list[str]:
     """Return a problem for each requirement ID of the spec that has no test level in the design."""
     leveled = leveled_ids(levels)
     return [
-        f"{spec_id} has no test level (unit, e2e, ui or live) in the Test design table "
+        f"{spec_id} has no test level (unit, e2e, ui or live) in the table Test levels "
         f"of {DESIGN_PATH.as_posix()}."
         for spec_id in spec_ids
         if spec_id not in leveled
@@ -634,8 +485,8 @@ def consistency_problems(root: Path) -> list[str]:
     problems += plan_problems(blocks, spec_rows, design_rows)
     problems += proposed_problems(blocks, proposed_decisions(design_lines))
     problems += undefined_problems(spec_lines, spec_rows)
-    problems += open_question_problems(spec_lines)
-    return problems + level_problems(spec_ids_of(spec_lines), levels)
+    problems += open_question_problems(spec_lines) + tools_problems(design_lines)
+    return unique(problems + level_problems(spec_ids_of(spec_lines), levels))
 
 
 def check_consistency(root: Path) -> int:
@@ -661,17 +512,11 @@ def check_spec(root: Path) -> int:
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    """Read the command line: a milestone (M<n>) or --consistency, and an optional root folder."""
+    """Read the command line: --consistency or --spec, and an optional root folder."""
     parser = argparse.ArgumentParser(
-        description=(
-            "List which requirement IDs and acceptance examples have a test, check those of one "
-            "milestone, compare the spec, the design and the plan, or find the gaps of the spec."
-        )
+        description="Compare the spec, the design and the plan, or find the gaps of the spec."
     )
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument(
-        "milestone", nargs="?", help="check only the Refs of this milestone, for example M3"
-    )
+    mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument(
         "--consistency",
         action="store_true",
@@ -682,34 +527,18 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         action="store_true",
         help="find the gaps of the spec: an example, a launch part, a duplicate ID, a question",
     )
-    parser.add_argument(
-        "--root", type=Path, default=ROOT, help="the folder that holds docs/ and tests/"
-    )
+    parser.add_argument("--root", type=Path, default=ROOT, help="the folder that holds docs/")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
-    """List every ID, check one milestone, or compare the documents. Return the exit code."""
+    """Compare the documents, or find the gaps of the spec. Return the exit code."""
     arguments = parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     root = arguments.root.resolve()
     if arguments.consistency:
         return check_consistency(root)
-    if arguments.spec:
-        return check_spec(root)
-    if not (root / SPEC_PATH).is_file():
-        logger.error("%s is missing in %s.", SPEC_PATH.as_posix(), root)
-        return EXIT_USAGE
-    plan_lines = read_lines(root / PLAN_PATH)
-    blocks = milestone_blocks(plan_lines)
-    coverage = read_coverage(root, blocks, plan_lines)
-    if arguments.milestone is None:
-        return list_all(coverage)
-    match = MILESTONE_ARGUMENT.fullmatch(arguments.milestone)
-    if match is None or int(match[1]) not in blocks:
-        logger.error("No block '### %s' in %s.", arguments.milestone, PLAN_PATH.as_posix())
-        return EXIT_USAGE
-    return check_milestone(coverage, int(match[1]), blocks[int(match[1])])
+    return check_spec(root)
 
 
 if __name__ == "__main__":

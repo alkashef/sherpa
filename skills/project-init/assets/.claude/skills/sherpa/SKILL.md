@@ -100,30 +100,9 @@ unapproved ideas, and the next command.
 
 - **Default:** give the runner command for the open rows:
   `python scripts/milestones-runner.py` (with `--start` and `--end` when the user names milestones).
-  The user runs it in a terminal; it handles retries, timeouts and logs.
-- **When the user asks to build a milestone in this chat:** run it as `docs/workflow.md`, Execute,
-  says, in this order:
-  1. Make the branch: `git switch -c milestone/M<n>`.
-  2. Run `python scripts/milestones-runner.py --tests-only M<n>`. It runs the test session in a
-     folder without the code, with the test writer of `config/sherpa.json`, and checks the
-     tests. If it reports a problem or a block, stop and show it to the user.
-  3. Build in this session without changing any file in `tests/`, run the checks, and commit. Do
-     not push.
-  4. Run `python scripts/milestones-runner.py --review-only M<n>`: the review with
-     `/code-review-sherpa`, in a worktree.
-     Repair the findings about the code. For the findings about tests, run
-     `python scripts/milestones-runner.py --tests-only M<n> --review-findings`; if it changed a
-     test, make the tests pass and commit as `M<n>: test repairs`. Then run `--review-only M<n>`
-     one more time. A finding of that last review that is `high`, or `medium` with a requirement
-     ID as its rule, blocks the milestone: ask the user. Report each other finding as a `FINDING:`
-     line.
-  5. Merge: `git switch main` (the base branch), `git merge --ff-only milestone/M<n>`, `git push`
-     and `git branch -d milestone/M<n>`.
-  6. If the block has a **Human test** entry, tell the user what to test, and wait for the answer.
-
-  Ask the user only for a blocker of step 5 of the workflow; decide everything else as the Rules of
-  `docs/workflow.md` say, and report each decision as a `DECISION:` line. One milestone per
-  request.
+  The user runs it in a terminal; it handles retries, timeouts and logs. A milestone is not built
+  in a chat: its test session (`/write-tests`), its build session and its review session
+  (`/code-review-sherpa`) each run alone, with the runner.
 - **When the user asks for a release:** give the command `python scripts/release.py M<n>`, where
   M<n> is the last milestone of the release. The user runs it in a terminal.
 

@@ -220,7 +220,6 @@ class Design:
     decisions: tuple[Row, ...]
     questions: tuple[str, ...]
     folders: tuple[list[str], list[list[str]]]
-    modules: tuple[list[str], list[list[str]]]
     libraries: tuple[list[str], list[list[str]]]
     services: tuple[list[str], list[list[str]]]
     components: list[str]
@@ -375,7 +374,6 @@ def read_design() -> Design:
         tuple(table_rows(lines, "Decisions")),
         tuple(question for question in questions if question.strip("- ")),
         first_table(lines, "Directory structure"),
-        first_table(lines, "Rules modules"),
         first_table(lines, "Libraries"),
         first_table(lines, "External services"),
         blocks_from_first(section_of(lines, "Components")),
@@ -655,12 +653,11 @@ def spec_review_view(spec: Spec, names: list[str]) -> str:
 
 
 def design_review_view(design: Design, version: Version, names: list[str]) -> str:
-    """Return the design review: libraries, folders, modules, components, data, UI, services."""
+    """Return the design review: libraries, folders, components, data, UI, services."""
     libraries, folders, services = design.libraries, design.folders, design.services
     parts = [
         ("libraries", "Libraries", table(*libraries, "The design names no library.")),
         ("folders", "Directory structure", table(*folders, "The design has no folder table.")),
-        ("modules", "Rules modules", table(*design.modules, "The design names no module.")),
         (
             "components",
             "Layers and components",

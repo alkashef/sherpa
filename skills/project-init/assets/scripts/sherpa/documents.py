@@ -1,13 +1,27 @@
-"""Read and change the tables of the documents in `docs/` (DOC-001).
+"""Read and change the tables of the documents in `docs/` (DOC-001), and the milestones of the plan.
 
 A table is the first Markdown table below a heading, up to the next heading of the same level or a
 higher level. The number of a heading (`## 2.5 Parts`) is not part of its title, and a line in a
 code block is never a heading. A bar after a backslash in a cell is a bar of the value. This module
 imports no other module of Sherpa.
+
+A milestone of the plan (PLAN-001) is a row of the table Milestones at a glance and a block below
+the heading Milestones, in the form of section 3.3 of the design of Sherpa:
+
+    ### M<n> — <title>
+
+    - **Refs:** <requirement IDs and EX-NNN>
+    - **Module:** <the module>
+    - **Depends on:** <requirement IDs, or none>
+    - **Build:** <one step, or one nested item for each step>
+    - **Human test:** <the same form>
+    - **Fixes:** <M-numbers>
+    - **Stays:** <the reason>
 """
 
 import re
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final
 
@@ -208,3 +222,394 @@ def place(found: Found, key: str, column: str, name: str) -> tuple[int, int]:
     if line is None:
         raise ValueError(f"{name} has no row {key}.")
     return line, found.header.index(column)
+
+
+@dataclass(frozen=True)
+class Milestone:
+    """One milestone of the plan: its row in the table and its block (PLAN-001).
+
+    `stays` is the reason why the run kept the milestone in the plan, or "" when it is open.
+    """
+
+    id: int
+    title: str
+    model: str
+    effort: str
+    requirements: tuple[str, ...]
+    examples: tuple[str, ...]
+    module: str
+    depends_on: tuple[str, ...]
+    build: tuple[str, ...]
+    human_test: tuple[str, ...]
+    fixes: tuple[int, ...]
+    stays: str
+
+
+@dataclass(frozen=True)
+class Block:
+    """The place of the block of one milestone: from its heading up to the next heading."""
+
+    number: int
+    title: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
+class Plan:
+    """The lines of `docs/plan.md` with no line end, and the form that writes them back."""
+
+    path: Path
+    lines: list[str]
+    newline: str
+    bom: str
+
+
+PLAN: Final = "plan"
+GLANCE: Final = "Milestones at a glance"
+BLOCKS_TITLE: Final = "Milestones"
+STATUS: Final = "Status"
+OPEN: Final = "open"
+STAYS: Final = "stays"
+NONE_PLANNED: Final = "None planned."
+BOM: Final = "﻿"
+BLOCK_LEVEL: Final = 3  # a block ends at the next heading of this level or a higher level
+LINE_END: Final = re.compile(r"\r\n|\r|\n")
+DASHES: Final = "-" + chr(0x2013) + chr(0x2014)  # a hyphen, an en dash and an em dash
+BLOCK_HEADING: Final = re.compile(rf"^###\s+M(\d+)\b(?:\s+[{DASHES}]\s*(.*?))?\s*$")
+NUMBER: Final = re.compile(r"\bM(\d+)\b")
+ENTRY: Final = re.compile(r"^- \*\*(.+?):\*\*(.*)$")
+STEP: Final = re.compile(r"^\s+[-*]\s+(.*)$")
+ANY_ID: Final = re.compile(r"\b[A-Z][A-Z0-9]*-\d{3,}\b")
+COUNTER: Final = re.compile(r"^(\*\*Next milestone number: M)(\d+)(\*\*\s*)$")
+NOT_REQUIREMENTS: Final = ("EX", "DEC")  # the prefixes of an example and of a decision
+
+
+def read_plan(root: Path) -> Plan:
+    """Return the lines of `docs/plan.md` below root. A line ends at LF, CR or CRLF (DEC-016)."""
+    path = path_of(root, PLAN)
+    text = path.read_bytes().decode("utf-8")
+    bom = BOM if text.startswith(BOM) else ""
+    text = text.removeprefix(BOM)
+    lines = LINE_END.split(text)
+    if lines[-1] == "":
+        lines.pop()
+    return Plan(path, lines, "\r\n" if "\r\n" in text else "\n", bom)
+
+
+def write_plan(plan: Plan) -> None:
+    """Write the lines of the plan back, with no blank line at the end of the file."""
+    lines = list(plan.lines)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    text = plan.bom + plan.newline.join(lines) + plan.newline
+    plan.path.write_bytes(text.encode("utf-8"))
+
+
+def heading_lines(lines: list[str]) -> list[int]:
+    """Return the index of each heading of level 1 to 3. A line in a code block is no heading."""
+    found: list[int] = []
+    in_code = False
+    for index, line in enumerate(lines):
+        in_code ^= line.lstrip().startswith(FENCE)
+        match = None if in_code else HEADING.match(line)
+        if match and len(match[1]) <= BLOCK_LEVEL:
+            found.append(index)
+    return found
+
+
+def blocks_of(lines: list[str]) -> list[Block]:
+    """Return the block of each milestone of the plan, in the order of the file."""
+    starts = heading_lines(lines)
+    found: list[Block] = []
+    for start, end in zip(starts, [*starts[1:], len(lines)], strict=True):
+        match = BLOCK_HEADING.match(lines[start])
+        if match:
+            found.append(Block(int(match[1]), (match[2] or "").strip(), start, end))
+    return found
+
+
+def block_numbered(lines: list[str], number: int) -> Block:
+    """Return the block of the milestone with this number.
+
+    Raises:
+        ValueError: If the plan has no such block.
+    """
+    block = next((block for block in blocks_of(lines) if block.number == number), None)
+    if block is None:
+        raise ValueError(f"The plan has no milestone M{number}.")
+    return block
+
+
+def glance_rows(lines: list[str]) -> dict[int, tuple[int, dict[str, str]]]:
+    """Return the index of the line and the cells of each row of the plan table, by number."""
+    found = find(lines, GLANCE)
+    rows: dict[int, tuple[int, dict[str, str]]] = {}
+    for index, row in found.rows:
+        number = NUMBER.search(row[0])
+        if number:
+            rows.setdefault(int(number[1]), (index, dict(zip(found.header, row, strict=True))))
+    return rows
+
+
+def add_text(texts: list[str], line: str) -> list[str] | None:
+    """Add a nested item or a next line to the texts of an entry. None: the entry ended."""
+    if not line.strip():
+        return texts
+    if not line[:1].isspace():
+        return None
+    step = STEP.match(line)
+    if step or not texts:
+        texts.append((step[1] if step else line).strip())
+    else:
+        texts[-1] = f"{texts[-1]} {line.strip()}"
+    return texts
+
+
+def entries(lines: list[str]) -> dict[str, list[str]]:
+    """Return the texts of each `- **<label>:**` entry: its own text, then each nested item."""
+    found: dict[str, list[str]] = {}
+    texts: list[str] | None = None
+    for line in lines:
+        entry = ENTRY.match(line)
+        if entry:
+            texts = found.setdefault(entry[1].strip(), [])
+            texts.extend([entry[2].strip()] if entry[2].strip() else [])
+        elif texts is not None:
+            texts = add_text(texts, line)
+    return found
+
+
+def ids_in(texts: list[str]) -> tuple[str, ...]:
+    """Return each ID (such as PAY-001 or EX-002) that the texts name, in order, one time each."""
+    return tuple(dict.fromkeys(ANY_ID.findall(" ".join(texts))))
+
+
+def plain(text: str) -> str:
+    """Return the text without the backticks around it, as `src/pay.py` gives src/pay.py."""
+    inner = text.strip()
+    if len(inner) > 1 and inner[0] == inner[-1] == "`" and "`" not in inner[1:-1]:
+        return inner[1:-1]
+    return inner
+
+
+def milestone_of(lines: list[str], block: Block, row: dict[str, str]) -> Milestone:
+    """Return the milestone of one block, with the model and the effort of its row."""
+    found = entries(lines[block.start + 1 : block.end])
+    refs = ids_in(found.get("Refs", []))
+    return Milestone(
+        id=block.number,
+        title=block.title,
+        model=row.get("Model", ""),
+        effort=row.get("Effort", ""),
+        requirements=tuple(ref for ref in refs if ref.split("-")[0] not in NOT_REQUIREMENTS),
+        examples=tuple(ref for ref in refs if ref.split("-")[0] == NOT_REQUIREMENTS[0]),
+        module=plain(" ".join(found.get("Module", []))),
+        depends_on=ids_in(found.get("Depends on", [])),
+        build=tuple(found.get("Build", [])),
+        human_test=tuple(found.get("Human test", [])),
+        fixes=tuple(int(number) for number in NUMBER.findall(" ".join(found.get("Fixes", [])))),
+        stays=" ".join(found.get("Stays", [])),
+    )
+
+
+def milestones(root: Path) -> list[Milestone]:
+    """Return each milestone of `docs/plan.md`, in the order of the file (PLAN-001).
+
+    A missing plan, or a plan with no block, gives no milestone. A block with no row in the table
+    has no model and no effort.
+    """
+    if not path_of(root, PLAN).is_file():
+        return []
+    lines = read_plan(root).lines
+    rows = glance_rows(lines)
+    return [
+        milestone_of(lines, block, rows.get(block.number, (0, {}))[1]) for block in blocks_of(lines)
+    ]
+
+
+def entry_lines(label: str, texts: Sequence[str]) -> list[str]:
+    """Return the lines of one entry: no line with no text, one text in its line, else items."""
+    if not texts:
+        return []
+    if len(texts) == 1:
+        return [f"- **{label}:** {texts[0]}"]
+    return [f"- **{label}:**", *(f"  - {text}" for text in texts)]
+
+
+def block_text(milestone: Milestone) -> list[str]:
+    """Return the lines of the block of a milestone (section 3.3 of the design of Sherpa)."""
+    refs = ", ".join((*milestone.requirements, *milestone.examples)) or "none"
+    module = f"`{milestone.module}`" if milestone.module and "`" not in milestone.module else ""
+    lines = [f"### M{milestone.id} — {milestone.title}".rstrip(), "", f"- **Refs:** {refs}"]
+    lines.append(f"- **Module:** {module or milestone.module}".rstrip())
+    lines.append(f"- **Depends on:** {', '.join(milestone.depends_on) or 'none'}")
+    lines += entry_lines("Build", milestone.build)
+    lines += entry_lines("Human test", milestone.human_test)
+    fixes = ", ".join(f"M{number}" for number in milestone.fixes)
+    return (
+        lines
+        + entry_lines("Fixes", [fixes] if fixes else [])
+        + entry_lines("Stays", [milestone.stays] if milestone.stays else [])
+    )
+
+
+def row_text(milestone: Milestone) -> str:
+    """Return the row of a milestone in the table Milestones at a glance."""
+    values = (
+        f"**M{milestone.id}** {milestone.title}",
+        milestone.title,
+        milestone.model,
+        milestone.effort,
+        "yes" if milestone.human_test else "no",
+        STAYS if milestone.stays else OPEN,
+    )
+    return "| " + " | ".join(value.replace("|", ESCAPED_BAR) for value in values) + " |"
+
+
+def check_texts(milestone: Milestone) -> None:
+    """Refuse a milestone with a line end in one of its texts, as no entry could hold it.
+
+    Raises:
+        ValueError: If a text has a line end.
+    """
+    texts = (milestone.title, milestone.model, milestone.effort, milestone.module, milestone.stays)
+    lists = (milestone.requirements, milestone.examples, milestone.depends_on)
+    every = [*texts, *(text for part in lists for text in part)]
+    if any(LINE_END.search(text) for text in [*every, *milestone.build, *milestone.human_test]):
+        raise ValueError("A text of a milestone cannot have a line end.")
+
+
+def table_end(lines: list[str]) -> int:
+    """Return the index after the last line of the table Milestones at a glance.
+
+    Raises:
+        ValueError: If the plan has no such table.
+    """
+    rows = section(lines, GLANCE)
+    end = next((index for index in rows if lines[index].lstrip().startswith("|")), None)
+    if end is None:
+        raise ValueError(f"The plan has no table {GLANCE}.")
+    while end < rows.stop and lines[end].lstrip().startswith("|"):
+        end += 1
+    return end
+
+
+def insert_block(lines: list[str], block: list[str]) -> None:
+    """Put the block at the end of the section Milestones, in place of `None planned.`.
+
+    Raises:
+        ValueError: If the plan has no heading Milestones.
+    """
+    place = section(lines, BLOCKS_TITLE)
+    if place.start == 0:  # a heading that is there starts its range below it
+        raise ValueError(f"The plan has no heading {BLOCKS_TITLE}.")
+    body = [line for line in lines[place.start : place.stop] if line.strip() != NONE_PLANNED]
+    while body and not body[-1].strip():
+        body.pop()
+    after = [""] if place.stop < len(lines) else []
+    lines[place.start : place.stop] = [*body, "", *block, *after]
+
+
+def next_number(lines: list[str], taken: list[int]) -> int:
+    """Return the next free number: the counter of the plan, or one more than the last number."""
+    counters = [int(match[2]) for match in map(COUNTER.match, lines) if match]
+    return max([*counters, *(number + 1 for number in taken), 1])
+
+
+def count_up(lines: list[str], number: int) -> None:
+    """Set the counter `Next milestone number` of the plan above the number, if it is not."""
+    for index, line in enumerate(lines):
+        match = COUNTER.match(line)
+        if match and int(match[2]) <= number:
+            lines[index] = f"{match[1]}{number + 1}{match[3]}"
+
+
+def add_milestone(root: Path, milestone: Milestone) -> int:
+    """Add the row and the block of a milestone to `docs/plan.md`, and return its number.
+
+    A milestone with the number 0 gets the next free number. The counter of the plan goes up.
+
+    Raises:
+        ValueError: If the plan has the number already, if a text has a line end, or if the plan
+            has no table Milestones at a glance or no heading Milestones.
+    """
+    check_texts(milestone)
+    plan = read_plan(root)
+    taken = [block.number for block in blocks_of(plan.lines)]
+    number = milestone.id if milestone.id > 0 else next_number(plan.lines, taken)
+    if number in taken:
+        raise ValueError(f"The plan has the milestone M{number} already.")
+    added = replace(milestone, id=number)
+    table_end(plan.lines)  # refuse a plan with no table before a change
+    insert_block(plan.lines, block_text(added))
+    plan.lines.insert(table_end(plan.lines), row_text(added))
+    count_up(plan.lines, number)
+    write_plan(plan)
+    return number
+
+
+def remove_milestone(root: Path, number: int) -> None:
+    """Delete the block and the row of one milestone from `docs/plan.md`. The others stay the same.
+
+    Raises:
+        ValueError: If the plan has no block of the milestone.
+    """
+    plan = read_plan(root)
+    block = block_numbered(plan.lines, number)
+    row = glance_rows(plan.lines).get(number)
+    spans = [(block.start, block.end), *([(row[0], row[0] + 1)] if row else [])]
+    for start, end in sorted(spans, reverse=True):
+        del plan.lines[start:end]
+    write_plan(plan)
+
+
+def with_stays(lines: list[str], reason: str) -> list[str]:
+    """Return the lines of a block with one Stays entry, the reason, after its last line of text."""
+    kept: list[str] = []
+    inside = False
+    for line in lines:
+        entry = ENTRY.match(line)
+        inside = entry[1].strip() == "Stays" if entry else inside and line[:1].isspace()
+        if not inside:
+            kept.append(line)
+    end = len(kept)
+    while end and not kept[end - 1].strip():
+        end -= 1
+    return [*kept[:end], f"- **Stays:** {reason}", *kept[end:]]
+
+
+def keep_milestone(root: Path, number: int, reason: str) -> None:
+    """Keep a milestone in the plan: the reason goes into its block, and its Status is `stays`.
+
+    Raises:
+        ValueError: If the reason is empty or has a line end, or if the plan has no block or no
+            row of the milestone.
+    """
+    if not reason.strip() or LINE_END.search(reason):
+        raise ValueError("The reason of a kept milestone is one line of text.")
+    plan = read_plan(root)
+    block = block_numbered(plan.lines, number)
+    row = glance_rows(plan.lines).get(number)
+    header = find(plan.lines, GLANCE).header
+    if row is None or STATUS not in header:
+        raise ValueError(f"The table {GLANCE} has no Status of the milestone M{number}.")
+    plan.lines[row[0]] = with_cell(plan.lines[row[0]], header.index(STATUS), STAYS)
+    plan.lines[block.start : block.end] = with_stays(
+        plan.lines[block.start : block.end], reason.strip()
+    )
+    write_plan(plan)
+
+
+def waits_for(milestone: Milestone, staying: Sequence[Milestone]) -> str:
+    """Return the first dependency of the milestone that a staying milestone holds, or "".
+
+    PLAN-002: while a requirement stays in the plan, each milestone that depends on it waits.
+    """
+    held = {
+        requirement
+        for other in staying
+        if other.id != milestone.id
+        for requirement in other.requirements
+    }
+    return next((requirement for requirement in milestone.depends_on if requirement in held), "")

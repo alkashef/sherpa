@@ -410,22 +410,68 @@ def test_a_milestone_has_a_test_a_build_and_a_review_session() -> None:
     assert "/write-tests" in skill_text("write-design")
 
 
-def test_the_design_template_of_the_skill_is_the_template_of_the_docs() -> None:
-    # The copies drifted apart once: the design template had no table of module boundaries. The
-    # spec has one template only since M7. M8 does the same for the design.
-    fills = {
-        "{{PROJECT_NAME}}": "<project name>",
-        "{{PURPOSE}}": "<purpose>",
-        "{{STACK}}": "<stack>",
-        "{{DIRECTORY_STRUCTURE}}": "<directory structure>",
+def header_below(text: str, name: str) -> list[str]:
+    """Return the cells of the first table row below the one heading `name`, or [] if none.
+
+    The heading can have a number, as `### 2.5 Tools`. The next heading ends the search.
+    """
+    heading = re.compile(rf"^#+\s+(?:\d+(?:\.\d+)*\.?\s+)?{re.escape(name)}\s*$")
+    lines = text.splitlines()
+    starts = [index for index, line in enumerate(lines) if heading.match(line)]
+    assert len(starts) == 1, f"docs/design.md has {len(starts)} headings {name!r}."
+    for line in lines[starts[0] + 1 :]:
+        if line.startswith("#"):
+            break
+        if line.startswith("|"):
+            return [cell.strip() for cell in line.strip().strip("|").split("|")]
+    return []
+
+
+def test_des_001_new_design_template_has_the_three_tables() -> None:
+    # EX-020: the design of a new project has the three tables, with their columns (docs/design.md
+    # of Sherpa, sections 3.1 and 3.2). Each table is below a heading with its name.
+    design = (ASSETS / "docs" / "design.md").read_text(encoding="utf-8")
+    tables = {
+        "Approved parts": ["Part", "Kind", "Why", "Ceiling", "Check"],
+        "Test levels": ["Requirement", "Level", "Real part or fake"],
+        "Tools": ["Check", "Command", "Files", "Report"],
     }
+    found = {name: header_below(design, name) for name in tables}
+    assert found == tables
+
+
+def test_des_002_transition_rule_is_in_write_design() -> None:
+    # EX-021: after the first release, a change that breaks the data or an interface of a released
+    # version needs a design decision that records the transition (point 43). `/write-design`
+    # asks for it in one rule: a paragraph or an item of a list.
+    text = skill_text("write-design")
+    parts = re.split(r"\n\s*\n|\n(?=\s*(?:[-*]|\d+\.)\s)", text)
+    words = ("DEC-", "transition", "releas", "break", "data", "interface")
+    rules = [
+        part
+        for part in (" ".join(piece.split()) for piece in parts)
+        if all(word.lower() in part.lower() for word in words)
+    ]
+    assert rules != [], "write-design/SKILL.md has no rule for the transition after a release."
+
+
+def test_nfr_001_design_and_plan_skills_name_no_language() -> None:
+    # M8: `/write-design` and `/write-plan` leave `NOT_YET`. Each file of the two skills, and its
+    # path, names no tool of a language.
+    words = ("pytest", "ruff", "mypy", "npm", "eslint", "tsc", "playwright", "conda")
+    pattern = re.compile(rf"(?<![a-z0-9])({'|'.join(words)})(?![a-z0-9])", re.IGNORECASE)
     skills = ASSETS / ".claude" / "skills"
-    pairs = {"design.md": skills / "write-design" / "assets" / "design-template.md"}
-    for doc, template in pairs.items():
-        text = (ASSETS / "docs" / doc).read_text(encoding="utf-8")
-        for placeholder, value in fills.items():
-            text = text.replace(placeholder, value)
-        assert template.read_text(encoding="utf-8") == text, doc
+    found: dict[str, list[str]] = {}
+    for skill in ("write-design", "write-plan"):
+        files = [p for p in (skills / skill).rglob("*") if p.is_file()]
+        assert files, skill
+        for path in files:
+            name = path.relative_to(ASSETS).as_posix()
+            text = name + "\n" + path.read_bytes().decode("utf-8", errors="replace")
+            named = sorted({match.group(1).lower() for match in pattern.finditer(text)})
+            if named:
+                found[name] = named
+    assert found == {}
 
 
 def test_the_spec_has_a_glossary_and_the_design_a_data_model() -> None:
@@ -461,12 +507,11 @@ def test_a_rule_for_all_inputs_gets_a_property_test() -> None:
 
 
 def test_the_test_levels_are_the_same_everywhere() -> None:
-    # The design gives each requirement a level, the plan groups the test names by it, and the
-    # test session writes each test in that level's folder.
+    # The design gives each requirement a level, and the test session writes each test in that
+    # level's folder. The plan names no test since M8 (point 14), so it groups no test name.
     levels = ("unit:", "e2e:", "ui:", "live:")
     sources = {
         "workflow": workflow_text(),
-        "write-plan": skill_text("write-plan"),
         "write-tests": skill_text("write-tests"),
     }
     assert [(name, lv) for name, text in sources.items() for lv in levels if lv not in text] == []

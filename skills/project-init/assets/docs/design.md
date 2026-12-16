@@ -37,40 +37,61 @@ Create a folder only when it is listed here, and update this table in the same c
 ### 2.4 Module boundaries
 
 A module is a folder or a file under `src/`. `May import` lists the other modules of this table
-that it can import, or `none`. `scripts/check.py` fails when the code breaks a row.
+that it can import, or `none`. The check `boundaries` of the table Tools fails when the code breaks
+a row.
 
 | Module | May import |
 | --- | --- |
 
-### 2.5 Libraries
+### 2.5 Approved parts
 
-Each third-party library that the code uses, and why and how. A row is the user's approval of the
-library: a milestone that needs a library that this table does not name stops (`docs/workflow.md`,
-Blocked), and no milestone session changes a row. The check and test tools of the project are
-approved without a row. The exact versions stay in the dependency files. The Library column gives
-the install name in backticks (`fastapi`): before a run, the runner checks that it is installed.
+Each library, external service, permission and device that the run needs. A row is the approval
+of the user. A milestone that needs a part that this table does not name stops, and no milestone
+session changes a row. The check and test tools of the project are approved with the table Tools.
+Kind is `library`, `service`, `permission` or `device`. Ceiling is the budget of a service that
+costs money, as an amount and a currency (`5 USD`), or `none`. Check is a command that ends with
+exit code 0 when the part is available: the run does not start when a check fails.
+
+| Part | Kind | Why | Ceiling | Check |
+| --- | --- | --- | --- | --- |
+
+### 2.6 Libraries
+
+How the code uses each library of the table Approved parts. The Library column gives the install
+name in backticks. The exact versions stay in the dependency files.
 
 | Library | Why | How it is used |
 | --- | --- | --- |
 
-### 2.6 External services
+### 2.7 External services
 
-Each service outside the machine that the app calls, the data that it gets, and its cost. A row is
-the user's approval of that flow of data. A milestone that sends data to a service that this table
-does not name stops, and no milestone session changes a row. With no row, the app calls no
-external service.
+Each service of the table Approved parts that the software calls outside the machine, the data
+that it gets, and its cost. With no row, the software calls no external service.
 
 | Service | Data it gets | Cost |
 | --- | --- | --- |
 
-### 2.7 Rules modules
+### 2.8 Tools
 
-The rules files in `.claude/rules/` that the design adds for its language or its components, if it
-adds some: for each, the folders that the file covers (the `paths:` globs at its top). A new
-project has none. The user approves this table with the design.
+The command of each check, in the language of the project. `scripts/check.py` and the runner read
+each command here, and no other file repeats it. `/write-design` writes the rows, and the plan step
+(`/write-plan`) writes the config of each tool. A check with no tool has `not applicable: <reason>`
+as its command, and then the review looks for the faults of that check. Two checks with one command
+share a row (`lint, complexity`). In a command, `{files}` gets the selected files, and `{folder}` gets the
+folder of the package. Files holds glob patterns. Each test command writes a JUnit XML report to
+the file in Report, and `unit` also writes an LCOV report. When the table has a row,
+`scripts/spec_coverage.py --consistency` fails if one of these checks has no row:
 
-| Module | Rules file | Paths |
-| --- | --- | --- |
+- Project: `install`, `versions`, `test-files`, `locked-files`, `missing-part` (a pattern of the
+  message "this part does not exist yet"), `real-services` (the setting `NAME=value` that selects
+  the real services).
+- Static: `fix`, `lint`, `complexity`, `format`, `types`, `boundaries`, `duplicates`.
+- Tests: `unit`, `e2e`, `ui`, `live`, `random`, `coverage`.
+- Security: `dependencies`, `secrets`, `security`.
+- Package: `build`, `install-package`, `start`, `update`, `publish`.
+
+| Check | Command | Files | Report |
+| --- | --- | --- | --- |
 
 ## 3. Data model
 
@@ -88,15 +109,17 @@ attributes. The tests are written from the spec and this file, without the code.
 
 TBD
 
-## 5. Test design
+## 5. Test levels
 
-The test level of each requirement (`unit`, `e2e`, `ui` or `live`), the test tool, and the real
-local part or the fake that the test uses. `CLAUDE.md` (Testing) owns the test
-rules.
-`scripts/spec_coverage.py --consistency` fails when a requirement has no row here.
+The level of each requirement is the lowest level that can prove it. `unit` runs the code alone.
+`e2e` runs the software with its real local parts and its fakes, through an interface with no
+screen. `ui` runs the started software through its screens. `live` runs the installed software with
+the real external services. A test uses a real local part where one exists, such as a database file
+in a temporary folder, and a fake only for an external service. `scripts/spec_coverage.py
+--consistency` fails when a requirement has no row here.
 
-| Requirement | Level | Test tool | Real local part or fake |
-| --- | --- | --- | --- |
+| Requirement | Level | Real part or fake |
+| --- | --- | --- |
 
 ## 6. Open design questions
 

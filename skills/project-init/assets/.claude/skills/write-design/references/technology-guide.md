@@ -29,7 +29,7 @@ In project-init, `requirements.txt` or `package.json` owns the installed direct 
 
 Identify existing, approved, proposed, and unverified technologies clearly.
 A proposed library remains proposed until the user grants any required dependency approval.
-A dependency is approved when the table Libraries of `docs/design.md` names it, with why and how it is used. An unattended milestone stops at a library that the table does not name (`docs/workflow.md`, Blocked). An external service is approved the same way, in the table External services, with the data that it gets and its cost.
+A dependency is approved when the table Approved parts of `docs/design.md` names it, with its kind, why, its ceiling and its check. An unattended milestone stops at a part that the table does not name. An external service is approved the same way, and the table External services gives the data that it gets and its cost.
 
 ## Explain choices to non-programmers
 
@@ -44,7 +44,7 @@ Do not infer shared access merely from the number of employees in the organizati
 
 ## Design tools and quality checks
 
-Reuse the project's check tools where adequate. The browser test tool is Playwright. Name its package and its browser in a decision, so that the user installs them before a run. Give its package a row in the table Libraries, with the install name in backticks (`pytest-playwright` or `@playwright/test`): the runner then starts each browser that the design names before the first milestone.
+Reuse the project's check tools where adequate. Select one tool for each check of the table Tools, in the language of the project, and write `not applicable: <reason>` where the language has no tool. Name the browser test tool of the `ui` tests and its browser in a decision, and give each of them a row in the table Approved parts, with a check that starts it: the run does not start when that check fails.
 Use a real local part in a test where one exists: a database file in a temporary folder, a server that the test starts on 127.0.0.1. Define a fake only for an external service.
 Keep live services and private data out of the tests that a milestone runs. A test that only a live external service can prove has the level `live`: it uses a test account, and it runs only as a live check (`docs/workflow.md`, Rules). Name the test account setting and what one run costs.
 Treat coverage and lint as implementation checks. Define separate evidence for requirement behavior and important quality attributes.

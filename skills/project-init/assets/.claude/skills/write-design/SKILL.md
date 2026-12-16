@@ -21,7 +21,7 @@ Treat this as an adaptation of ADD, not the official method or a guarantee of te
 
 Read [the design guide](references/design-guide.md) when choosing drivers, boundaries, or validation methods.
 Read [the technology guide](references/technology-guide.md) before recommending a stack or new dependency.
-Use [the design template](assets/design-template.md) only for a new document. Preserve an existing format.
+A new project gets `docs/design.md` with all its headings and tables. Write into it, and preserve its format.
 
 ## Keep each fact in its proper file
 
@@ -69,21 +69,22 @@ Do not require a technical reviewer for every routine choice or claim that an AI
 
 ## Write the design
 
-Preserve the project's headings. For project-init, retain Decisions, Architecture, Data model, Interfaces, Test design, and Open design questions.
+Preserve the project's headings. For project-init, retain Decisions, Architecture, Data model, Interfaces, Test levels, and Open design questions, and the tables Approved parts, Test levels and Tools, each below the heading with its name.
 Add compact subsections for drivers, technology choices, important flows, and unresolved risks only when needed.
 Cover these concerns where they apply:
 
 - Components, layers, responsibilities, import rules, and the directory structure.
 - Languages, runtime, frameworks, database, major libraries, and verification tools.
-- Each third-party library as a row of the table "Libraries" (Library, Why, How it is used), with its install name in backticks in the Library column (`fastapi`, `@playwright/test`): the runner checks before a run that each one is installed. Give Playwright its row too, when the tests use it, and name its browser.
-- Each external service as a row of "External services" (Service, Data it gets, Cost). A row is the user's approval of that library or that flow of data: add or change one only with the user's answer in this session. No milestone session changes a row, and a milestone that needs a library or a service that the table does not name stops.
+- Each library, external service, permission and device that the run needs as a row of the table "Approved parts" (Part, Kind, Why, Ceiling, Check). Kind is `library`, `service`, `permission` or `device`. Ceiling is the budget of a service that costs money, such as `5 USD`, or `none`. Check is a command that ends with exit code 0 when the part is available. A row is the user's approval of that part: add or change one only with the user's answer in this session. No milestone session changes a row, and a milestone that needs a part that the table does not name stops.
+- How the code uses each approved library, as a row of the table "Libraries" (Library, Why, How it is used), with its install name in backticks. The data that each approved external service gets, as a row of "External services" (Service, Data it gets, Cost). The browser test tool of the `ui` tests and its browser are approved parts too.
+- The tool of each check as a row of the table "Tools" (Check, Command, Files, Report): one row for each check name that the table lists, in the language of the project. A check with no tool in that language has `not applicable: <reason>` as its command. Each test command writes a JUnit XML report, and the `unit` command also an LCOV report. The scripts read each command there, so no other file repeats it. `/write-plan` writes the config of each tool.
 - Data types, identities, ownership, relationships, integrity, persistence, and migration boundaries.
 - Public contracts, authorization boundaries, validation, errors, and recovery behavior.
 - Deployment, external data flows, secrets, settings, and operational failure handling.
-- How each requirement is tested, as one row of the table in "Test design": its level (`unit` for logic, `e2e` through the outermost non-browser entry point, `ui` for what only the page shows, `live` for what only a live external service can prove), the test tool, and the real local part or the fake that the test uses.
+- How each requirement is tested, as one row of the table "Test levels": its level, the lowest one that can prove it (`unit` for the code alone, `e2e` through the outermost entry point with no screen, `ui` for what only the screen shows, `live` for what only a live external service can prove), and the real local part or the fake that the test uses.
 - A test uses a real local part where one exists: a database file in a temporary folder, a server that the test starts on 127.0.0.1. Name a fake only for an external service.
-- Every user scenario of a project with a browser front end gets a `ui` test. The browser tool is Playwright.
-- The module boundaries, as rows of the table "Module boundaries": each module under `src/`, and the other modules that it can import. `scripts/check.py` fails when the code breaks a row.
+- Every user scenario of a project with a browser front end gets a `ui` test.
+- The module boundaries, as rows of the table "Module boundaries": each module under `src/`, and the other modules that it can import. The check `boundaries` of the table Tools fails when the code breaks a row.
 
 The test writer reads only the spec and the design, never the code (`/write-tests`). So name every interface a test needs: entry points, request and response fields, stored records, and public functions.
 
@@ -92,7 +93,7 @@ Draw the data model under "Data model" as one Mermaid `erDiagram`: each entity w
 For an AI feature, define the provider or local runtime, outgoing data, output validation, failure handling, and test boundaries. Respect project rules.
 Draw one Mermaid diagram of the components and their interfaces under "Components". This diagram is required: show each component, each connection, and the contract or the data on each important connection. Add another diagram only when it clarifies boundaries, dependencies, or runtime behavior. Use the least detail that helps implementation.
 A retry, a fallback or a recovery needs a requirement that asks for it. Then a `Decided` decision says how, and the test design names the test that covers it (`CLAUDE.md`, Error handling).
-When `docs/releases.md` lists a release, and a change breaks the stored data or a public interface of a released version, record the transition in a decision: how the old data or the old callers move to the new version.
+After the first release (`docs/releases.md` lists a release), a change that breaks the stored data or an interface of a released version needs a `DEC-NNN` that records the transition: how the old data or the old callers move to the new version. Ask the user for that decision, and do not finish the design without it.
 Keep directory entries and technical settings concrete. Reference requirement IDs for user-visible rules and limits.
 
 ## Record decisions and evidence

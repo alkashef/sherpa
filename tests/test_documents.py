@@ -1,10 +1,27 @@
-"""Tests of sherpa/documents.py: the tables of the documents (DOC-001, TOOL-001, EX-003, EX-008)."""
+"""Tests of sherpa/documents.py: the tables of the documents (DOC-001, TOOL-001, EX-003, EX-008).
 
+M8: the milestones of the plan (PLAN-001, PLAN-002, EX-022, EX-023).
+"""
+
+import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from helpers import ASSETS
 
-from sherpa.documents import Tool, set_cell, table, tools
+from sherpa.documents import (
+    Milestone,
+    Tool,
+    add_milestone,
+    keep_milestone,
+    milestones,
+    remove_milestone,
+    set_cell,
+    table,
+    tools,
+    waits_for,
+)
 
 PARTS = """# Design
 
@@ -374,3 +391,179 @@ def test_tool_001_project_with_no_tools_table_has_no_tool(tmp_path: Path, text: 
     write_document(tmp_path, "design", text)
 
     assert tools(tmp_path) == {}
+
+
+# --- the milestones of the plan (M8: PLAN-001, PLAN-002) -----------------------------------------
+# A plan in the form of docs/design.md, sections 3.2 and 3.3: the table Milestones at a glance and
+# one block for each milestone. It has no milestone yet.
+
+EMPTY_PLAN = """# Plan
+
+The milestones of the version, in their order.
+
+## Milestones at a glance
+
+| Milestone | Description | Model | Effort | Human test | Status |
+| --- | --- | --- | --- | --- | --- |
+
+## Milestones
+"""
+
+PAY = Milestone(
+    id=1,
+    title="Pay",
+    model="sonnet",
+    effort="medium",
+    requirements=("PAY-001", "PAY-002"),
+    examples=("EX-001", "EX-002"),
+    module="src/pay.py",
+    depends_on=(),
+    build=("Add `record_payment`, which lowers the balance.", "Refuse a payment over the limit."),
+    human_test=(),
+    fixes=(),
+    stays="",
+)
+REFUND = Milestone(
+    id=2,
+    title="Refund a payment",
+    model="opus",
+    effort="high",
+    requirements=("REF-001",),
+    examples=("EX-003",),
+    module="src/refund.py",
+    depends_on=("PAY-001", "TAX-001"),
+    build=("Add `refund`.",),
+    human_test=("Print the receipt of a refund.", "The receipt shows the refund and the date."),
+    fixes=(),
+    stays="",
+)
+FIX = Milestone(
+    id=3,
+    title="Fix the balance",
+    model="sonnet",
+    effort="low",
+    requirements=("PAY-001",),
+    examples=(),
+    module="src/pay.py",
+    depends_on=(),
+    build=("Round the balance to the cent.",),
+    human_test=(),
+    fixes=(1, 2),
+    stays="",
+)
+TAX = Milestone(
+    id=4,
+    title="Tax",
+    model="sonnet",
+    effort="medium",
+    requirements=("TAX-001", "TAX-002"),
+    examples=("EX-004",),
+    module="src/tax.py",
+    depends_on=(),
+    build=("Add `tax`.",),
+    human_test=(),
+    fixes=(),
+    stays="",
+)
+
+
+def glance(root: Path) -> list[tuple[str, str, str, str]]:
+    """Give the model, the effort, the human test and the status of each row of the plan table."""
+    rows = table(root, "plan", "Milestones at a glance")
+    return [(row["Model"], row["Effort"], row["Human test"], row["Status"]) for row in rows]
+
+
+def new_project_plan(root: Path) -> Path:
+    """Copy the plan that a new project gets to root/docs/plan.md, and return root."""
+    template = ASSETS / "docs" / "plan.md"
+    assert template.is_file(), template
+    (root / "docs").mkdir(parents=True)
+    shutil.copyfile(template, root / "docs" / "plan.md")
+    return root
+
+
+def test_plan_001_milestone_round_trip(tmp_path: Path) -> None:
+    """EX-022: `add_milestone`, then `milestones`, gives an equal object.
+
+    Each entry of the block of section 3.3 is in the cases: the requirements, the examples, the
+    module, the dependencies, the build steps, the model, the effort, a human test and the fixes.
+    """
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    assert milestones(tmp_path) == []
+
+    for milestone in (PAY, REFUND, FIX):
+        assert add_milestone(tmp_path, milestone) == milestone.id
+
+    assert milestones(tmp_path) == [PAY, REFUND, FIX]
+    # Each milestone also has its row in the table, with the human test `yes` only for REFUND.
+    assert glance(tmp_path) == [
+        ("sonnet", "medium", "no", "open"),
+        ("opus", "high", "yes", "open"),
+        ("sonnet", "low", "no", "open"),
+    ]
+    names = [row["Milestone"] for row in table(tmp_path, "plan", "Milestones at a glance")]
+    assert [name for number, name in enumerate(names, 1) if f"M{number}" not in name] == []
+
+    # The second case: the plan that a new project gets has no milestone, and one added reads back.
+    new_project = new_project_plan(tmp_path / "new")
+    assert milestones(new_project) == []
+
+    assert add_milestone(new_project, PAY) == 1
+    assert add_milestone(new_project, REFUND) == 2
+
+    assert milestones(new_project) == [PAY, REFUND]
+
+
+def test_plan_001_removed_milestone_leaves_the_others(tmp_path: Path) -> None:
+    """The block and the row of one milestone leave, and each other milestone stays the same.
+
+    M1 is not M10 or M11, and the last block of the file leaves too.
+    """
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    added = [replace(PAY, id=number, title=f"Part {number} of the pay") for number in range(1, 12)]
+    for milestone in added:
+        add_milestone(tmp_path, milestone)
+
+    remove_milestone(tmp_path, 1)
+
+    assert milestones(tmp_path) == added[1:]
+    assert len(table(tmp_path, "plan", "Milestones at a glance")) == 10
+
+    remove_milestone(tmp_path, 11)
+
+    assert milestones(tmp_path) == added[1:10]
+    assert len(table(tmp_path, "plan", "Milestones at a glance")) == 9
+    text = (tmp_path / "docs" / "plan.md").read_text(encoding="utf-8")
+    assert "Part 1 of the pay" not in text
+    assert "Part 11 of the pay" not in text
+    assert "Part 10 of the pay" in text
+
+
+def test_plan_001_kept_milestone_has_its_reason_and_its_status(tmp_path: Path) -> None:
+    """A kept milestone stays in its place, with its reason in the block and `stays` as status."""
+    write_document(tmp_path, "plan", EMPTY_PLAN)
+    for milestone in (PAY, REFUND, FIX):
+        add_milestone(tmp_path, milestone)
+    reason = "The gate failed two times: no passed test has REF-001 in its name."
+
+    keep_milestone(tmp_path, 2, reason)
+
+    assert milestones(tmp_path) == [PAY, replace(REFUND, stays=reason), FIX]
+    assert [status for *_, status in glance(tmp_path)] == ["open", "stays", "open"]
+
+
+def test_plan_002_waits_for_names_the_requirement() -> None:
+    """EX-023: M2 depends on PAY-001, and the milestone of PAY-001 stays: M2 waits for PAY-001."""
+    reason = "The build session failed two times."
+    pay_stays = replace(PAY, stays=reason)
+    tax_stays = replace(TAX, stays=reason)
+
+    assert waits_for(REFUND, [pay_stays]) == "PAY-001"
+    assert waits_for(REFUND, [tax_stays]) == "TAX-001"
+    # No milestone stays, or none that holds a requirement of the dependencies: no wait.
+    assert waits_for(REFUND, []) == ""
+    assert waits_for(REFUND, [replace(FIX, requirements=("NFR-001",), stays=reason)]) == ""
+    # A milestone with no dependency never waits.
+    assert waits_for(PAY, [replace(REFUND, stays=reason), tax_stays]) == ""
+    # The whole ID counts: PAY-0011 is not PAY-001.
+    assert waits_for(REFUND, [replace(PAY, requirements=("PAY-0011",), stays=reason)]) == ""

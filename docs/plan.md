@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | approved |
 | **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | open |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
@@ -50,63 +49,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M8 — Design and plan step
-
-- **Refs:** DES-001, DES-002, PLAN-001, PLAN-002, PLAN-003; DEC-002
-- **Owner:** `S/sherpa/documents.py` and `S/spec_coverage.py`
-- **Tests first:** in `tests/test_documents.py`, `tests/test_spec_coverage.py` and
-  `tests/test_assets.py`
-  - `test_plan_001_milestone_round_trip`: `add_milestone`, then `milestones`, gives an equal object.
-  - `test_plan_001_removed_milestone_leaves_the_others`
-  - `test_plan_001_kept_milestone_has_its_reason_and_its_status`
-  - `test_plan_002_waits_for_names_the_requirement`
-  - `test_plan_003_consistency_refuses_an_unknown_dependency`
-  - `test_plan_003_consistency_refuses_a_tools_table_with_a_missing_check`: a table with no row is
-    no problem.
-  - `test_des_001_new_design_template_has_the_three_tables`
-  - `test_des_002_transition_rule_is_in_write_design`
-- **Old tests:** the tests of the entries `Tests first`, `Gate`, `Blocked` and `Approval`, of the
-  states of a requirement, of the mode `M<n>`, of the table Rules modules and of the template in the
-  skill leave.
-- **Build:** the functions of a milestone, the consistency, the two skills and the two templates.
-  - `A/docs/design.md` gets the tables Approved parts, Test levels and Tools, and `A/docs/plan.md`
-    the block of `docs/design.md`, section 3.3.
-  - `K/write-plan/` runs on a design with no approval. It writes the config of each tool, the
-    dependency files and the workflow of the clean machine, `.github/workflows/clean.yml`, which
-    runs `check.py --clean`.
-  - After the first release, `K/write-design/` asks for a `DEC-NNN` with the transition when a
-    change breaks the data or an interface of a released version.
-  - `spec_coverage.py` loses the mode `M<n>` and the list of the states. The gate (M16) and the
-    release (M24) read the reports of the tests in their place.
-  - Delete the copy of the template in `K/write-design/assets/`, the table Rules modules and the
-    build in a chat. The two skills leave `NOT_YET`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M8` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | tests/test_spec_coverage.py:204 | PLAN-003 (EX-024): `documents.add_text` (documents.py:355) ends an entry at the first line with no indent. So in `- **Refs:** PAY-001,` with `PAY-009, EX-001` on the next line (with no indent), the second line is dropped. I ran this case: `milestones()` gives only `PAY-001`, and `--consistency` passes with the unknown `PAY-009`. The old `entry_text` kept such lines. | Make `add_text` keep a line with no indent that is not a new `- **X:**` entry, up to the next blank line, as the old parser did. Add a test where an unknown ID on an unindented continuation line of Refs and of Depends on gives exit code 1. (requirement PLAN-003 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way: an entry keeps a line with no indent when the line is not
-  blank, is not a new `- **X:**` entry, and the line before it is not blank. The line continues
-  the last text of the entry. After a blank line, a line with no indent ends the entry, as now.
-  Add tests: `milestones()` reads an ID on such a line of Refs and of Depends on, and
-  `--consistency` gives exit code 1 for an unknown ID on such a line of each entry.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | tests/test_spec_coverage.py:285 | PLAN-003 (EX-024); the error check is incomplete and repeats logic from DEC-019 | `tools_problems` (`spec_coverage.py:331`) checks only for missing columns and missing names. I ran four Tools tables that `documents.tools()` refuses with `ValueError`: `lint` in two rows, `unit` with an empty Command, `unit | not applicable:` with no reason, and a row with an empty Check cell. `--consistency` reported no problem for any of them. The fix: have `tools_problems` call `documents.tools(root)` and turn its `ValueError` into a problem (this also removes the second copy of the column check). Add a test where each of the four tables gives exit code 1. (requirement PLAN-003 in docs/spec.md)
-  - FINDING: high | tests/test_documents.py:485 | PLAN-001 (EX-022); the error is hidden and the comment disagrees with the code | `check_texts` (`documents.py:493`) says it refuses "a milestone that its block cannot hold", but it refuses only a line end and a module in backticks. I ran these through `add_milestone`, which returned success each time, and each read back different: title `' Pay '` came back as `'Pay'`; build `('',)` as `()`; requirements `('pay-001',)` as `()`; requirements `('EX-002',)` came back as an example; `('DEC-002',)` was dropped; depends_on `('PAY-001 and more',)` came back as `('PAY-001',)`; stays `' x '` as `'x'`. The fix: make `check_texts` refuse text with spaces at either end, an empty step, and a requirement or dependency that is not exactly one ID of the right kind. Add cases to the round-trip test that must either read back equal or raise `ValueError`. (requirement PLAN-001 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way, with one rule for each finding, so that no case of the
-  same kind stays:
-  - `tools_problems` calls `documents.tools` and turns its `ValueError` into one problem. Then it
-    looks for the missing checks, as now. Delete its own check of the columns. Add a test where each
-    of the four tables gives exit code 1.
-  - `add_milestone` reads its new lines back with the parser of `milestones()` before it writes the
-    file. If the result is not equal to the given milestone with its number, it raises `ValueError`
-    and the plan stays the same. This rule takes the place of the special cases of `check_texts`.
-    Add a test where each of the seven cases raises `ValueError` and leaves the plan the same.
 
 ### M9 — Approvals
 
