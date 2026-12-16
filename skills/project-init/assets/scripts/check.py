@@ -19,7 +19,8 @@ of Sherpa). The modes:
   passes (CHK-004). A test command must write a JUnit XML report with one test or more, else its
   check fails, also with exit code 0 (CHK-003).
 - A check does not run again while its input hash is the same as at its last pass (CHK-001): the
-  files of its row, its command and the output of the command `versions`. The passes are in
+  files of its row and of the row `locked-files` (DEC-024), its command and the output of the
+  command `versions`. The passes are in
   `.claude/logs/passed.json`. A whole pass of the fast checks also keeps one hash of all their
   rows, and `--commit` compares the hash of the staged files with it (CHK-002).
 - `--edited FILE` runs `fix` and then `lint` on this one file, and prints what `lint` finds
@@ -82,6 +83,7 @@ FOLDER: Final = "{folder}"
 PACKAGE_VARIABLE: Final = "SHERPA_PACKAGE"
 VERSIONS: Final = "versions"
 TEST_FILES: Final = "test-files"
+LOCKED_FILES: Final = "locked-files"  # its files, such as the configs, are in each row hash
 SUBMODULE: Final = "160000"  # the git mode of a submodule, which is not a file
 GLOB_PART: Final = re.compile(r"\*\*/|\*\*|\*|\?")
 GLOB_REGEX: Final = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
@@ -247,8 +249,12 @@ def versions_output(root: Path, table: dict[str, Tool]) -> str:
 
 
 def snapshot(root: Path, table: dict[str, Tool], chosen: Iterable[Tool], staged: bool) -> State:
-    """Return the state of the project for the chosen tools: the working or the staged files."""
-    patterns = tuple(sorted({pattern for tool in chosen for pattern in tool.files}))
+    """Return the state of the project for the chosen tools: the working or the staged files.
+
+    The files also include the locked files, because each row hash covers them (DEC-024).
+    """
+    rows = [*chosen, *locked_rows(table)]
+    patterns = tuple(sorted({pattern for tool in rows for pattern in tool.files}))
     if not patterns:
         files: dict[str, str] = {}
     else:
@@ -267,9 +273,20 @@ def digest(data: object) -> str:
     return hashlib.sha256(text.encode("utf-8", errors="surrogateescape")).hexdigest()
 
 
+def locked_rows(table: dict[str, Tool]) -> list[Tool]:
+    """Return the row `locked-files` as a list, or an empty list when the table has no such row."""
+    tool = table.get(LOCKED_FILES)
+    return [] if tool is None else [tool]
+
+
 def row_hash(state: State, tool: Tool) -> str:
-    """Return the input hash of a row: its files, its command and the output of `versions`."""
-    contents = sorted(item for item in state.files.items() if matches(item[0], tool.files))
+    """Return the input hash of a row: its files, its command and the output of `versions`.
+
+    The files include the locked files, such as the config of a linter, which a command with
+    `{files}` cannot get as an argument (DEC-024).
+    """
+    patterns = (*tool.files, *(item for row in locked_rows(state.table) for item in row.files))
+    contents = sorted(item for item in state.files.items() if matches(item[0], patterns))
     command = tool.command.replace(FOLDER, package_folder(state.root))
     return digest([command, list(tool.files), tool.report, contents, state.versions])
 
