@@ -26,3 +26,7 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
 - 2026-12-16, M8: the last review found a fault, and the run stopped. The third time. The repair of
   an earlier finding (two parsers of the plan) made the fault: the new parser drops a line with no
   indent. Prevented by REV-001 and FIX-001.
+- 2026-12-16, M8: after the approved repair, the last review found two faults, and the run stopped
+  again. The fourth time. The last review before it gave the same two faults as medium. Each last
+  review of M8 found other cases of a parser or a check that is not complete. Prevented by REV-001
+  and FIX-001.

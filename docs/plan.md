@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | blocked |
+| **M8** Design and plan step | The three tables of the design, and the new block of a milestone | opus | high | no | approved |
 | **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | open |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
@@ -98,6 +98,15 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way, with one rule for each finding, so that no case of the
+  same kind stays:
+  - `tools_problems` calls `documents.tools` and turns its `ValueError` into one problem. Then it
+    looks for the missing checks, as now. Delete its own check of the columns. Add a test where each
+    of the four tables gives exit code 1.
+  - `add_milestone` reads its new lines back with the parser of `milestones()` before it writes the
+    file. If the result is not equal to the given milestone with its number, it raises `ValueError`
+    and the plan stays the same. This rule takes the place of the special cases of `check_texts`.
+    Add a test where each of the seven cases raises `ValueError` and leaves the plan the same.
 
 ### M9 — Approvals
 
