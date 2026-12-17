@@ -443,6 +443,83 @@ def check_fresh_page_approves(project: Sandbox, port: int, old_hash: str) -> Non
     assert new_hash in approvals_text(root)
 
 
+FOREIGN_HOST = "The request has a foreign Host."
+
+
+def request_with_host(
+    port: int, method: str, path: str, *, host: str, headers: dict[str, str] | None = None
+) -> tuple[int, str]:
+    """Send one request with the given `Host` header (DEC-041); return the status and the text."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+    try:
+        connection.request(method, path, headers={"Host": host, **(headers or {})})
+        answer = connection.getresponse()
+        return answer.status, answer.read().decode("utf-8")
+    finally:
+        connection.close()
+
+
+def check_foreign_host_refused(port: int, page: str, host: str) -> None:
+    """A GET and a POST with the foreign Host get 403 and the text, and the token does not leak."""
+    token = token_of(page)
+    view = view_of(page, "spec-review")
+    sent = {
+        "X-Sherpa-Token": token,
+        "X-Sherpa-Hash": shown_hash(view, "spec"),
+    }
+    for path in ("/", "/health"):
+        status, body = request_with_host(port, "GET", path, host=host)
+        assert status == 403, f"GET {path} with Host {host}"
+        assert FOREIGN_HOST in body
+        assert token not in body
+    # The POST has the token and the hash of the page, so only the Host is wrong.
+    for document in ("spec", "design"):
+        status, body = request_with_host(
+            port, "POST", f"/approve/{document}", host=host, headers=sent
+        )
+        assert status == 403, f"POST {document} with Host {host}"
+        assert FOREIGN_HOST in body
+        assert token not in body
+
+
+@pytest.mark.parametrize("name", ["evil.example", "[::1]"])
+def test_appr_003_foreign_host_gets_403_for_get_and_post(
+    served: tuple[Sandbox, int], name: str
+) -> None:
+    """DEC-041: a request with a foreign Host gets 403, changes nothing, and leaks no token."""
+    project, port = served
+    root = project.folder
+    head = head_of(project)
+    page = request(port, "GET", "/")[1]
+    check_foreign_host_refused(port, page, f"{name}:{port}")
+    assert is_approved(root, "spec") is False
+    assert is_approved(root, "design") is False
+    assert not (root / "docs" / "approvals.json").exists()
+    assert head_of(project) == head
+    # The server still serves its own page and approves with the right Host.
+    assert press(port, page, "spec") < 400
+    assert is_approved(root, "spec") is True
+
+
+def test_appr_003_localhost_host_is_accepted(served: tuple[Sandbox, int]) -> None:
+    """DEC-041: `localhost:<port>` and `127.0.0.1:<port>` are the server's own Host."""
+    project, port = served
+    root = project.folder
+    for host in (f"localhost:{port}", f"127.0.0.1:{port}"):
+        status, body = request_with_host(port, "GET", "/", host=host)
+        assert status == 200, f"GET with Host {host}"
+        assert FOREIGN_HOST not in body
+        assert token_of(body)
+    page = request_with_host(port, "GET", "/", host=f"localhost:{port}")[1]
+    view = view_of(page, "spec-review")
+    sent = {"X-Sherpa-Token": token_of(page), "X-Sherpa-Hash": shown_hash(view, "spec")}
+    status, _ = request_with_host(
+        port, "POST", "/approve/spec", host=f"localhost:{port}", headers=sent
+    )
+    assert status < 400
+    assert is_approved(root, "spec") is True
+
+
 # --- APPR-004: a document with a problem has no button -------------------------------------------
 
 
