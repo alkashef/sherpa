@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M28** Session paths | Tests for the decision line, the full paths and the `%` refusal, and the folder check | sonnet | medium | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
@@ -48,26 +47,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M28 — Session paths
-
-- **Refs:** SES-002, SES-003
-- **Owner:** `S/sherpa/sessions.py`
-- **Tests first:** in `tests/test_sessions.py`
-  - `test_ses_003_decision_with_a_mark_before_the_colon_is_recorded`: `**DECISION**: a | b | c`
-    gives a `decision` record, as `**DECISION:** …` and `` `DECISION: …` `` do. The docstring of
-    the old case cites DEC-053, not DEC-052, and does not say that this form is not tested.
-  - `test_ses_002_relative_root_gives_full_paths_to_claude`: with `monkeypatch.chdir`,
-    `run_session` gets a relative root and a relative folder. `--plugin-dir` and `--mcp-config`
-    are full paths to the right files.
-  - `test_ses_002_percent_in_a_path_is_refused`: a root with `%` in its path, and a folder outside
-    the root with `%` in its path. Each raises `ValueError` that names the path, and the fake
-    `claude` logs no call.
-- **Old tests:** none.
-- **Build:** `_full_paths` also refuses a folder whose full path holds `%`, with the same
-  `ValueError`. The decision of `_full_paths` in `docs/design.md` (DEC-053 of M10) names the
-  folder too.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M28` pass.
 
 ### M11 — Guard
 

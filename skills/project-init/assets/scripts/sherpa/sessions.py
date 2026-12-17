@@ -394,14 +394,16 @@ def _full_paths(root: Path, folder: Sequence[Path]) -> tuple[Path, Path]:
     The session runs in its folder, so a relative path of an option would name another file.
 
     Raises:
-        ValueError: If the path of the root holds a `%`: cmd.exe, which starts `claude.cmd`,
-            changes `%NAME%` also in quotes, so the paths of the plugin and of the servers would
-            reach `claude` changed.
+        ValueError: If the path of the root or of the folder holds a `%` (DEC-054): cmd.exe,
+            which starts `claude.cmd`, changes `%NAME%` also in quotes, so the paths of the
+            plugin and of the servers would reach `claude` changed.
     """
     root = root.resolve()
-    if "%" in str(root):
-        raise ValueError(f"The path of the root {root} holds a %, which cmd.exe changes.")
-    return root, folder_of(root, folder).resolve()
+    where = folder_of(root, folder).resolve()
+    for name, path in (("root", root), ("folder", where)):
+        if "%" in str(path):
+            raise ValueError(f"The path of the {name} {path} holds a %, which cmd.exe changes.")
+    return root, where
 
 
 def run_session(

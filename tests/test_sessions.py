@@ -400,10 +400,9 @@ MARKS = " *`_"  # the marks of Markdown that a report may put around a line or i
 def test_ses_003_decision_line_with_marks_becomes_a_record(
     project: Project, monkeypatch: pytest.MonkeyPatch, line: str
 ) -> None:
-    """DEC-052: a DECISION line in bold or in backticks is a record, not lost with no trace.
+    """DEC-053: a DECISION line in bold or in backticks is a record, not lost with no trace.
 
-    DEC-052 names the marks before the word and its colon, so `**DECISION**:` (a mark between
-    the word and the colon) is not a form that it defines, and no case here tests it.
+    The form with a mark between the word and the colon, `**DECISION**:`, has its own test.
     """
     report = report_of(project, monkeypatch, [line])
 
@@ -418,6 +417,73 @@ def test_ses_003_decision_line_with_marks_becomes_a_record(
     assert tuple(part.strip(MARKS) for part in parts) == DECISION, record
     assert record["milestone"] == 10
     assert project.records("broken") == []
+
+
+def test_ses_003_decision_with_a_mark_before_the_colon_is_recorded(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DEC-053: `**DECISION**: a | b | c` gives a record `decision`, as the other two forms do."""
+    report = report_of(project, monkeypatch, ["**DECISION**: " + " | ".join(DECISION)])
+
+    found_lines = report.lines.get("DECISION", [])
+    assert len(found_lines) == 1, report.lines
+    assert tuple(part.strip(MARKS) for part in found_lines[0]) == DECISION, found_lines
+    records = project.records("decision")
+    assert len(records) == 1, records
+    record = records[0]
+    parts = (record["decision"], record["reason"], record["cost"])
+    assert tuple(part.strip(MARKS) for part in parts) == DECISION, record
+    assert record["milestone"] == 10
+    assert project.records("broken") == []
+
+
+def test_ses_002_relative_root_gives_full_paths_to_claude(
+    project: Project, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """DEC-053: the session runs in its folder, so a relative path would name another file."""
+    folder = tmp_path / "wt"
+    folder.mkdir()
+    (folder / ".mcp.json").write_text('{"mcpServers": {}}\n', encoding="utf-8")
+    check_plugin(project.root / PLUGIN)
+    monkeypatch.chdir(tmp_path)
+
+    report = run_session(Path("project"), "build", "Build the sample.", MILESTONE, Path("wt"))
+
+    assert report.state == "finished"
+    [args] = project.calls()
+    expected = (("--plugin-dir", project.root / PLUGIN), ("--mcp-config", folder / ".mcp.json"))
+    for option, path in expected:
+        [value] = option_values(args, option)
+        assert Path(value).is_absolute(), (option, value)
+        assert Path(value).samefile(path), (option, value)
+    [session] = project.sessions()
+    assert Path(session["folder"]).samefile(folder)
+
+
+def test_ses_002_percent_in_a_path_is_refused(
+    project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DEC-053: cmd.exe changes `%NAME%` in a path, even in quotes, so the path is refused.
+
+    A root with `%` and a folder outside the root with `%` each give `ValueError` with the path
+    in its message, and the fake `claude` logs no call. Each case has its own check, so a
+    failure names the case that is not refused.
+    """
+    monkeypatch.chdir(tmp_path)
+    cent_root = tmp_path / "100%done" / "app"
+    write_project(cent_root)
+    cent_folder = tmp_path / "50%off"
+    cent_folder.mkdir()
+    (cent_folder / ".mcp.json").write_text('{"mcpServers": {}}\n', encoding="utf-8")
+    cases = [
+        ("root with %", cent_root, (), "100%done"),
+        ("absolute folder with %", project.root, (cent_folder,), "50%off"),
+        ("relative folder with %", project.root, (Path("50%off"),), "50%off"),
+    ]
+    for label, root, folder, text in cases:
+        with pytest.raises(ValueError, match=re.escape(text)):
+            run_session(root, "build", "Build the sample.", MILESTONE, *folder)
+        assert project.calls() == [], label
 
 
 def test_ses_003_prompt_holds_the_rules_of_a_run(project: Project) -> None:
