@@ -337,6 +337,16 @@ def test_appr_001_no_asset_says_that_a_status_approves_a_document() -> None:
     assert 'is_approved(root, "spec")' in flat_skill
     assert 'is_approved(root, "design")' in flat_skill
     assert "Approve" in flat_skill
+    # Rows 5 and 6 of the routing themselves read the hash of the design, and no row routes on a
+    # `Proposed` status alone.
+    rows = re.findall(r"(?:^|\s)([1-9]\d?)\. (.*?)(?=\s[1-9]\d?\. \*\*|$)", flat_skill)
+    by_number = {int(number): body for number, body in rows if body.startswith("**")}
+    for number in (5, 6):
+        assert number in by_number, f"routing row {number} not found"
+        assert 'is_approved(root, "design")' in by_number[number], f"row {number}"
+    for number, body in by_number.items():
+        if "Proposed" in body:
+            assert "is_approved(" in body, f"row {number} routes on a Proposed status"
 
 
 def stage_labels() -> list[str]:
