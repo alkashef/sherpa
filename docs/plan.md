@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | approved |
+| **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | blocked |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
@@ -114,6 +114,13 @@ python scripts/milestones-runner.py
   6. `cmd.exe` expands `%NAME%` also in quotes, and no quote stops it. Thus `run_session` refuses
      a root path with `%`: it gives a clear message and does not start `claude`. Add a test case
      for this refusal.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_sessions.py:392 | SES-003 / approval item 2 of M10 not done (the parametrize list has no `**DECISION**: …` case, and the docstring at 403–407 cites the superseded DEC-052 and says on purpose that this form is not tested. If `LINE` goes back to `^\W*(WORD):`, no test fails, and the decision is lost with no record) | Add the case `"**DECISION**: " + " \| ".join(DECISION)` and change the docstring to cite DEC-053, with the mark between the word and the colon. (requirement SES-003 in docs/spec.md)
+  - FINDING: high | tests/test_sessions.py:313 | SES-002 / approval items 5 and 6 of M10 not done (there is no test with a relative folder and no test of the `%` refusal. If you remove `.resolve()` or the `%` check from `_full_paths`, the suite still passes, and a build session can lose its plugin or its `.mcp.json` again with no test to show it) | Add a test that calls `run_session` with a relative root or folder (use `monkeypatch.chdir`) and checks that `--plugin-dir` and `--mcp-config` are full paths to the right files. Add a test that a root with `%` in its path raises `ValueError` naming the path, and that the fake `claude` logs no call. (requirement SES-002 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/scripts/sherpa/sessions.py:402 | SES-002 / incomplete check (only the root is checked for `%`. The `--mcp-config` path is built from the session folder (line 211), and that path also goes through `cmd.exe`, so a folder outside the root with `%NAME%` in its path reaches `claude` changed) | Check the full path of the folder for `%` too, in `_full_paths`, with the same `ValueError`. Then add that to DEC-053 and to the `%` test. (requirement SES-002 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M11 — Guard
 
