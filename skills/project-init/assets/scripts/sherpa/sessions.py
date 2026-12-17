@@ -44,9 +44,10 @@ MCP_CONFIG: Final = ".mcp.json"  # the servers of the project
 # The signs that make cmd.exe split or change an argument that has no quotes around it.
 CMD_SIGNS: Final = frozenset("&|<>^() \t")
 # The report lines of section 3.4 of the design, with the number of parts of each one. Marks that
-# are not words, such as `- `, `**` or a backtick, can come before the word (DEC-052).
+# are not words, such as `- `, `**` or a backtick, can come before the word and between the word
+# and its colon (DEC-053).
 FORMS: Final = {"DECISION": 3, "TESTFAULT": 3, "CANNOT": 2, "FINDING": 4, "QUESTION": 4}
-LINE: Final = re.compile(r"^\W*(" + "|".join(FORMS) + r"):(.*)$")
+LINE: Final = re.compile(r"^\W*(" + "|".join(FORMS) + r")\W*:(.*)$")
 MARKS: Final = " \t*`"  # the spaces and the marks of Markdown that a part loses at its two ends
 USAGE_LIMIT: Final = "You've hit your"  # the start of the text of claude at the usage limit
 LIMIT_ERROR: Final = "usage_limit_reached"  # the `api_error` of the JSON at the usage limit
@@ -387,6 +388,22 @@ def folder_of(root: Path, folder: Sequence[Path]) -> Path:
     return folder[0] if folder else root
 
 
+def _full_paths(root: Path, folder: Sequence[Path]) -> tuple[Path, Path]:
+    """Return the full paths of the root and of the folder of a session (DEC-053).
+
+    The session runs in its folder, so a relative path of an option would name another file.
+
+    Raises:
+        ValueError: If the path of the root holds a `%`: cmd.exe, which starts `claude.cmd`,
+            changes `%NAME%` also in quotes, so the paths of the plugin and of the servers would
+            reach `claude` changed.
+    """
+    root = root.resolve()
+    if "%" in str(root):
+        raise ValueError(f"The path of the root {root} holds a %, which cmd.exe changes.")
+    return root, folder_of(root, folder).resolve()
+
+
 def run_session(
     root: Path, role: str, prompt: str, milestone: Milestone | None, *folder: Path
 ) -> SessionReport:
@@ -403,11 +420,11 @@ def run_session(
         The report of the session.
 
     Raises:
-        ValueError: If the role is not a role of the design.
+        ValueError: If the role is not a role of the design, or the path of the root holds a `%`.
     """
     if role not in ROLES:
         raise ValueError(f"{role!r} is not a role of a session.")
-    where = folder_of(root, folder)
+    root, where = _full_paths(root, folder)
     command = tuple(session_command(root, role, milestone, where))
     began = time.monotonic()
     starts = starts_with_waits(root, Job(command, where, full_prompt(prompt), role))

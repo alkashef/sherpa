@@ -1,6 +1,6 @@
 {
   "name": "superpowers",
-  "description": "The skills of a build session of Sherpa: systematic-debugging and verification-before-completion of superpowers 7.0.2, with no change.",
+  "description": "The skills of a build session of Sherpa: systematic-debugging and verification-before-completion of superpowers 7.0.2, with the cuts of NFR-001 and SES-002.",
   "version": "7.0.2",
   "author": {
     "name": "Jesse Vincent"

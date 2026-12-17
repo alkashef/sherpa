@@ -88,12 +88,11 @@ def stop_tree(process: subprocess.Popen[str], job: int | None = None) -> None:
 
     On Windows, a stop of the process alone leaves its children, which hold its output open, so a
     read of the output waits until they end (a session of a real run went on 49 minutes after its
-    limit of 90). The stop of the job reaches each process in it, and `taskkill /T` stops the
-    tree of a process that works.
+    limit of 90). `taskkill /T` comes first, while the process works: it stops its tree, also a
+    child that started before the join. Then the stop of the job reaches each process in it, also
+    a child of a parent that ended.
     """
     if sys.platform == "win32":
-        if job is not None:
-            _kernel().TerminateJobObject(job, KILLED)
         taskkill = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "taskkill.exe"
         subprocess.run(
             [str(taskkill), "/T", "/F", "/PID", str(process.pid)],
@@ -102,6 +101,8 @@ def stop_tree(process: subprocess.Popen[str], job: int | None = None) -> None:
             stderr=subprocess.DEVNULL,
             check=False,
         )
+        if job is not None:
+            _kernel().TerminateJobObject(job, KILLED)
     else:
         try:
             os.killpg(process.pid, KILLED)
