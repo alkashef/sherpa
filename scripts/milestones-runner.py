@@ -87,9 +87,11 @@ alone on the base branch as `M<n>: blocked` (through the hook), pushes, and prin
 its question. A milestone that the last review blocks keeps its commits in its branch; the runner
 writes the Blocked entry with the findings into the plan of the base branch, and commits and
 pushes it in the same way. The user adds an Approval entry, sets the Status to `approved`,
-commits, and runs again. After the approval of a block that a session made (not the last
-review), a test session gets the decision first: only a test session may change a test, and it
-changes one only when the decision says so. Then the build goes on from the kept work.
+commits, and runs again. When the Approval of a block by the last review chooses option 1 (it
+starts with `1.`), no session runs: the milestone merges as it is. After the approval of a block
+that a session made (not the last review), a test session gets the decision first: only a test
+session may change a test, and it changes one only when the decision says so. Then the build goes
+on from the kept work.
 
 A branch `milestone/M<n>` that exists when its milestone starts is left from an earlier run. The
 runner handles these states:
@@ -3721,7 +3723,10 @@ def decision_note(running: Running) -> list[str]:
     """Return the line that gives a repair the user's decision on an earlier block, if any."""
     if not running.decision:
         return []
-    return [f"The user's decision on an earlier review: {' '.join(running.decision)}"]
+    return [
+        "The user's decision on an earlier review. It is stronger than a finding and than a rule "
+        f"below: do only what it permits. {' '.join(running.decision)}"
+    ]
 
 
 def repair_job(session: Session, running: Running, findings: Sequence[str]) -> Job:
@@ -4809,13 +4814,17 @@ def review_milestone(session: Session, running: Running) -> tuple[ClaudeRun, Ver
 def review_approved(session: Session, running: Running) -> tuple[ClaudeRun, Verdict]:
     """Give the decision and the findings of an approved block to the repairs (RUN-08).
 
-    The approval covers the code that the user saw. When the repairs change nothing (the user
-    chose to merge), the milestone merges with no new review, and the approved findings stay.
+    The approval covers the code that the user saw. When the user chose option 1 (merge it as it
+    is), no session runs, and the milestone merges with the approved findings. When the repairs
+    change nothing, the milestone merges with no new review, and the approved findings stay.
     When they commit a change, the last review checks it, and its findings block as usual.
 
     Returns:
         The run of the last session, and its verdict: done, failed, or blocked.
     """
+    if merges_as_it_is(running.decision):
+        running.findings = len(running.approved)
+        return ClaudeRun([], 0), Verdict(OUTCOME_DONE, "")
     root = session.paths.root
     head = git_head(root)
     run, verdict = repair_findings(session, running, running.approved)
@@ -4825,6 +4834,14 @@ def review_approved(session: Session, running: Running) -> tuple[ClaudeRun, Verd
         running.findings = len(running.approved)
         return run, verdict
     return last_review(session, running)
+
+
+def merges_as_it_is(decision: Sequence[str]) -> bool:
+    """Tell whether the user chose option 1 of a block by the last review: merge it as it is.
+
+    Then no session runs: a repair session that gets this decision can still change the code.
+    """
+    return bool(decision) and decision[0].strip().startswith("1.")
 
 
 BLOCKED_BY_REVIEW: Final = "the last review found a fault that blocks the merge."

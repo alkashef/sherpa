@@ -46,3 +46,7 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
   new race finding, and one finding was wrong. The approval merges it as it is. The merge keeps a test
   that is missing (the 409 of the server for a text that changed) and the low findings. Prevented
   by REV-001 and FIX-001.
+- 2026-12-17, M9: the approval said to merge as it is, but the repair session repaired the finding
+  that the approval rejected. Then the last review found four faults, and the run stopped. The
+  eighth stop by the last review, and the fifth of M9. Prevented by REV-001 and FIX-001. The rig
+  now merges with no session for this answer.

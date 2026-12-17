@@ -23,13 +23,14 @@ python scripts/milestones-runner.py
 - A `blocked` milestone has a question in its block. `workflow.md` says how to answer it.
 - You can change a model or an effort in the table before a run.
 
-**Next milestone number: M27**
+**Next milestone number: M28**
 
 ## Milestones at a glance
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | blocked |
+| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | approved |
+| **M27** Stale text answer | The server answers 409 for a text that changed, by the type of the error | sonnet | medium | no | open |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
@@ -117,6 +118,29 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way:
+  - Remove the code of commit `6f01f31` (`_changed_since_read`, `_commit_checked` and
+    `_undo_commit`). It repaired a finding that the approval before this one rejected. The second
+    finding then has no code to test.
+  - The first finding: a review page reads each document one time. The view, `data-hash` and
+    `data-spec-hash` come from that same text. Add the test that the finding names.
+  - The third finding and the fourth finding: repair them as they say, with their tests.
+  - Do not repair other races: M27 has the 409 of the server for a text that changed.
+
+### M27 — Stale text answer
+
+- **Refs:** APPR-001
+- **Owner:** `S/sherpa/documents.py` and `S/dashboard.py`
+- **Tests first:** in `tests/test_approvals.py`
+  - `test_appr_001_text_changed_after_the_check_gets_409_from_the_server`: a POST with a valid
+    token and the shown hash, and `documents.approve` raises `documents.StaleTextError` with any
+    words. The server answers 409, `docs/approvals.json` does not change, and no commit is made.
+- **Old tests:** none.
+- **Build:** `documents.StaleTextError`, a subclass of `ValueError`.
+  - `approve` raises it when a shown hash is not the hash of the text that it reads.
+  - The server answers 409 for it by its type, not by the words of its message. Another
+    `ValueError` still gets 500.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M27` pass.
 
 ### M10 — Sessions
 

@@ -53,7 +53,8 @@ last review. The runner keeps the work in the branch, writes the question into t
 
 1. Read the entry **Blocked** in `docs/plan.md`.
 2. Write the entry `- **Approval:** <the decision>` below it, and set the Status to `approved`.
-   Claude can do this in a chat.
+   Claude can do this in a chat. For a block by the last review, an Approval that starts with `1.`
+   merges the milestone as it is, and no session runs.
 3. Commit, push and start the runner again. It continues from the work of the branch.
 
 For all other things, a session decides. It takes the most careful option, adds a `DEC-NNN` with the
