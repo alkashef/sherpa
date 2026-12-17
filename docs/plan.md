@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | approved |
+| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | blocked |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
@@ -109,6 +109,14 @@ python scripts/milestones-runner.py
     the approved hash, so `is_approved` gives False: this is the rule of APPR-001, not a fault.
   - The first finding can wait. The server answers 409 for this error now, and only a test of that
     path is missing.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | skills/project-init/assets/scripts/dashboard.py:677 | APPR-001 / DEC-039 (found by the built-in review, and I confirmed it): `shown_hash` re-reads the file after `app()` already parsed the text into the page. An edit in that gap puts the hash of the new text on the button while the page shows the old text. `_stale_text` and `documents.approve` both compare against the disk, so both pass and an unread text is approved. The same gap exists for `data-spec-hash` on the design page. Remedy: read each document once per page build and hash those same bytes for the view and for the button. Add a test in `tests/test_approvals.py` that edits the spec between the read of the view and `approval_block`, then checks that the button hash is the hash of the text shown. (requirement APPR-001 in docs/spec.md)
+  - FINDING: medium | tests/test_approvals.py:544 | APPR-001 (DEC-038): no test covers `_changed_since_read`, `_commit_checked` or `_undo_commit` (the "changed during the approval/commit" errors, and the undo of a commit that was made). Replacing the code with a plain `commit_paths` call, or breaking the undo, passes every test. The user also judged the finding that led to this code wrong, so no entry of the block asks for it. Remedy: add tests that edit the document inside `git_run` for the commit, and that assert `RuntimeError`, no approval, no new HEAD, and the empty-repository branch (`update-ref -d`). Or remove the code. (requirement APPR-001 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/.claude/skills/sherpa/SKILL.md:22 | APPR-001 / DEC-006: the Design bullet still says the design is approved when no decision is `Proposed` and no question is open. The Spec bullet next to it was changed to the hash, and the dashboard and `workflow.html` now use the hash of `design.md`. A routing session can treat an unapproved design as approved. Remedy: change the Design bullet to read `is_approved(root, "design")`, and extend the stale-text test in `tests/test_assets.py` to catch this sentence. (requirement APPR-001 in docs/spec.md)
+  - FINDING: medium | tests/test_approvals.py:441 | APPR-002 (DEC-042): `approval_problems("design")` tests only `"spec" not in read_approvals`. A row such as `{"spec": {}}` (no `sha256`, no `text`) counts as an earlier approval, so the design page offers `Approve` with no spec change shown. Remedy: require a row with a 64-digit `sha256` and a string `text` in `dashboard.py:149`. Add a test in `tests/test_approvals.py` that a spec row with no text gives no design button and a 409. (requirement APPR-002 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M10 — Sessions
 
