@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
+| **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | blocked |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
@@ -76,6 +76,11 @@ python scripts/milestones-runner.py
     The installer copies them.
   - The tests of the words skip this folder.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M10` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | docs/spec.md:263 | NFR-001 (new project files name `npm`, and the `.ts` file implies TypeScript; the plugin is copied unchanged, and `test_nfr_001` now skips it while the spec is unchanged) | With the user's approval, change NFR-001 so it exempts `.claude/plugins/build/` in the same commit, or remove `find-polluter.sh`, `condition-based-waiting-example.ts` and the `npm` lines from the copied plugin (requirement NFR-001 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M11 — Guard
 
