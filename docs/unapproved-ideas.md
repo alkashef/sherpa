@@ -41,3 +41,8 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
   again. The sixth stop by the last review. One fault was in the last review before it, as low:
   the same finding changes its severity from one review to the next, the second time (M8).
   Prevented by REV-001 and FIX-001.
+- 2026-12-17, M9: after the approved repair, the last review found two faults, and the run stopped
+  again. The seventh stop by the last review, and the fourth of M9. The repair of a race made a
+  new race finding, and one finding was wrong. The approval merges it as it is. The merge keeps a test
+  that is missing (the 409 of the server for a text that changed) and the low findings. Prevented
+  by REV-001 and FIX-001.

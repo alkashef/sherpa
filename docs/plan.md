@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | blocked |
+| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | approved |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
@@ -104,6 +104,11 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 1. Merge it as it is. Change no file and make no commit.
+  - The second finding is wrong. An edit after the check of the hash gives a hash that differs from
+    the approved hash, so `is_approved` gives False: this is the rule of APPR-001, not a fault.
+  - The first finding can wait. The server answers 409 for this error now, and only a test of that
+    path is missing.
 
 ### M10 — Sessions
 
