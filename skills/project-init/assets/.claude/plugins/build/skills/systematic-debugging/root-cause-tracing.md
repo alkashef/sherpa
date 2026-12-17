@@ -84,10 +84,7 @@ async function gitInit(directory: string) {
 
 **Critical:** Use `console.error()` in tests (not logger - may not show)
 
-**Run and capture:**
-```bash
-npm test 2>&1 | grep 'DEBUG git init'
-```
+**Run and capture:** run the tests, and keep only the output lines that hold `DEBUG git init`.
 
 **Analyze stack traces:**
 - Look for test file names
@@ -98,13 +95,7 @@ npm test 2>&1 | grep 'DEBUG git init'
 
 If something appears during tests but you don't know which test:
 
-Use the bisection script `find-polluter.sh` in this directory:
-
-```bash
-bash ./find-polluter.sh '.git' 'src/**/*.test.ts'
-```
-
-Runs tests one-by-one, stops at first polluter. See script for usage.
+Run the test files one at a time, and stop at the first test file after which the polluting file or folder (for example `.git`) exists.
 
 ## Real Example: Empty projectDir
 
