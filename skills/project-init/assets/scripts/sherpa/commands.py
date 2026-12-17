@@ -185,7 +185,18 @@ def run(command: str, folder: Path, seconds: float, extra: Mapping[str, str] | N
         OSError: If the program of the command cannot start.
     """
     began = time.monotonic()
-    process = start(command, folder, extra)
+    return finish(start(command, folder, extra), seconds, began)
+
+
+def finish(process: subprocess.Popen[str], seconds: float, began: float) -> Done:
+    """Wait for a process that started at `began`, and stop it with its children at the limit.
+
+    A caller that must start the process in another way, such as with a text on its standard
+    input, starts it and then calls this function at once. Its output must be a pipe of text.
+
+    Returns:
+        The exit code, the output with the errors, the seconds, and True if the limit stopped it.
+    """
     job = _join_job(process)
     try:
         output, timed_out = wait(process, seconds, job)

@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | approved |
 | **M28** Session paths | Tests for the decision line, the full paths and the `%` refusal, and the folder check | sonnet | medium | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
@@ -49,81 +48,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M10 — Sessions
-
-- **Refs:** CMD-001, SES-001, SES-002, SES-003; DEC-007, DEC-008
-- **Owner:** `S/sherpa/sessions.py`
-- **Tests first:** in `tests/test_sessions.py`, with `tests/fake_claude.py`
-  - `test_ses_001_usage_limit_waits_and_is_not_a_try`: the fake gives the JSON of `docs/design.md`,
-    section 2.7, one time.
-  - `test_ses_001_six_hours_of_waits_end_the_session_as_failed`
-  - `test_ses_002_session_gets_only_the_skills_of_its_role`: only `build` has `--plugin-dir`.
-  - `test_ses_002_session_loads_only_the_settings_of_the_project`
-  - `test_ses_003_decision_line_becomes_a_record`
-  - `test_ses_003_line_with_too_few_parts_is_recorded_as_broken`
-  - `test_cmd_001_session_over_its_time_limit_is_timed_out`
-- **Old tests:** none.
-- **Build:** `SessionReport` and `run_session`, with the lines, the roles and the records of
-  `docs/design.md`, sections 3.4 to 3.6.
-  - Move the start of `claude`, its options, its time limit and its tokens from
-    `scripts/milestones-runner.py`.
-  - The waits are 1, 5 and 15 minutes, then each 15 minutes, up to 6 hours. Each wait is a record.
-  - The prompt says that a rule of the prompt is stronger than a rule of a skill: the session does
-    not ask, does not use a skill that it does not have, and records a decision.
-  - `A/.claude/plugins/build/` gets the skills `systematic-debugging` and
-    `verification-before-completion` of superpowers 7.0.2, its license and a `plugin.json`. They
-    are in `~/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.2/`. The installer
-    copies them. NFR-001 is stronger than the copy: the plugin names no tool of a language.
-  - The tests of the words skip this folder, but `test_nfr_001` reads it.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M10` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | docs/spec.md:263 | NFR-001 (new project files name `npm`, and the `.ts` file implies TypeScript; the plugin is copied unchanged, and `test_nfr_001` now skips it while the spec is unchanged) | With the user's approval, change NFR-001 so it exempts `.claude/plugins/build/` in the same commit, or remove `find-polluter.sh`, `condition-based-waiting-example.ts` and the `npm` lines from the copied plugin (requirement NFR-001 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way: the spec is stronger than the plan, so NFR-001 stays as it
-  is. In `A/.claude/plugins/build/skills/systematic-debugging/`, remove `find-polluter.sh` and
-  `condition-based-waiting-example.ts`. In `condition-based-waiting.md` and
-  `root-cause-tracing.md`, remove each line that names these two files, `npm` or a `.ts` file, or
-  write it with no tool of a language. In `test_nfr_001_new_project_names_no_language`, remove the
-  skip of the plugin, so that the test reads its files too. The other tests of the words still
-  skip the plugin.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | tests/test_build_instance.py:137 | NFR-001 / approval of M10 not done (the approval says to remove the plugin skip; `or is_plugin(name)` is still there, so the plugin can bring back `npm` and no test fails) | Remove `or is_plugin(name)` from `test_nfr_001_new_project_names_no_language`. The plugin text has none of the NFR-001 words now, so the test still passes. Also correct DEC-045 in `docs/design.md`: it says "with no change" and says the NFR-001 search skips the folder; the `plugin.json` description says "with no change" too. (requirement NFR-001 in docs/spec.md)
-  - FINDING: high | tests/test_sessions.py:408 | SES-003 (`LINE` needs the colon right after the word, so `**DECISION**: a | b | c` gives no `decision` record and no `broken` record. The decision is lost with no trace, and no test covers the DEC-052 bold and backtick forms) | In `sessions.py`, allow non-word marks between the word and the colon (for example `^\W*(WORD)\W*:`). Add test cases for `**DECISION:** …`, `` `DECISION: …` `` and `**DECISION**: …`. (requirement SES-003 in docs/spec.md)
-  - FINDING: high | skills/project-init/assets/scripts/sherpa/commands.py:96 | CMD-001 / comment disagrees with code (`_join_job` says `taskkill /T` reaches a child that started before the join "while its parent works". But `stop_tree` ends the job first, which kills `cmd.exe`. Then `taskkill /T` runs on a dead PID, and a `node`/`claude` child that `claude.cmd` started before the join keeps running after `timed out`) | In `stop_tree`, run `taskkill /T /F` before `TerminateJobObject`, or start the process suspended and resume it after it joins the job. (requirement CMD-001 in docs/spec.md)
-  - FINDING: medium | skills/project-init/assets/.claude/plugins/build/skills/systematic-debugging/SKILL.md:177 | SES-002 / prompt conflict (the skill tells the build session to use `superpowers:test-driven-development` to write failing tests. The plugin does not have that skill, and the build role may not write tests, against the run rule "use only the skills that this session has") | Remove or rewrite this line, as the approved repair did for the `npm` and `.ts` lines. (requirement SES-002 in docs/spec.md)
-  - FINDING: medium | skills/project-init/assets/scripts/sherpa/sessions.py:210 | SES-002 (`--mcp-config` and `--plugin-dir` are passed as given, but the process runs with `cwd=folder`. A relative folder such as `Path("wt")` gives `wt\.mcp.json`, which `claude` reads as `wt\wt\.mcp.json`) | Pass `.resolve()` paths: `str((folder / MCP_CONFIG).resolve())` and `str((root / PLUGIN).resolve())`, or resolve `root` and `where` at the start of `run_session`. (requirement SES-002 in docs/spec.md)
-  - FINDING: medium | skills/project-init/assets/scripts/sherpa/sessions.py:45 | SES-002 (`CMD_SIGNS` leaves out `%`. When `cmd.exe` starts `claude.cmd`, it expands `%NAME%` even inside quotes, so a root path with `%…%` reaches `claude` changed, and the build session loses its plugin) | Handle `%` in `_quoted` (for example `^%` outside quotes), and add `%` to the `SIGNS` test of `test_sessions.py`. (requirement SES-002 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way:
-  1. In `test_nfr_001_new_project_names_no_language`, remove `or is_plugin(name)` and its comment.
-     In DEC-045 of `docs/design.md` and in the `description` of `plugin.json`, remove "with no
-     change". Say that the copy has the cuts of NFR-001 and SES-002, and that the search of
-     NFR-001 reads the folder.
-  2. In `sessions.py`, let `LINE` accept marks between the word and the colon
-     (`^\W*(WORD)\W*:`). Add test cases for `**DECISION:** …`, `` `DECISION: …` `` and
-     `**DECISION**: …`.
-  3. In `stop_tree`, run `taskkill /T /F` before `TerminateJobObject`.
-  4. In the copied `systematic-debugging/SKILL.md`, remove the line that names
-     `superpowers:test-driven-development`.
-  5. At the start of `run_session`, resolve `root` and the folder, so that `--mcp-config` and
-     `--plugin-dir` get full paths. Add a test case with a relative folder.
-  6. `cmd.exe` expands `%NAME%` also in quotes, and no quote stops it. Thus `run_session` refuses
-     a root path with `%`: it gives a clear message and does not start `claude`. Add a test case
-     for this refusal.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | tests/test_sessions.py:392 | SES-003 / approval item 2 of M10 not done (the parametrize list has no `**DECISION**: …` case, and the docstring at 403–407 cites the superseded DEC-052 and says on purpose that this form is not tested. If `LINE` goes back to `^\W*(WORD):`, no test fails, and the decision is lost with no record) | Add the case `"**DECISION**: " + " \| ".join(DECISION)` and change the docstring to cite DEC-053, with the mark between the word and the colon. (requirement SES-003 in docs/spec.md)
-  - FINDING: high | tests/test_sessions.py:313 | SES-002 / approval items 5 and 6 of M10 not done (there is no test with a relative folder and no test of the `%` refusal. If you remove `.resolve()` or the `%` check from `_full_paths`, the suite still passes, and a build session can lose its plugin or its `.mcp.json` again with no test to show it) | Add a test that calls `run_session` with a relative root or folder (use `monkeypatch.chdir`) and checks that `--plugin-dir` and `--mcp-config` are full paths to the right files. Add a test that a root with `%` in its path raises `ValueError` naming the path, and that the fake `claude` logs no call. (requirement SES-002 in docs/spec.md)
-  - FINDING: medium | skills/project-init/assets/scripts/sherpa/sessions.py:402 | SES-002 / incomplete check (only the root is checked for `%`. The `--mcp-config` path is built from the session folder (line 211), and that path also goes through `cmd.exe`, so a folder outside the root with `%NAME%` in its path reaches `claude` changed) | Check the full path of the folder for `%` too, in `_full_paths`, with the same `ValueError`. Then add that to DEC-053 and to the `%` test. (requirement SES-002 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 1. Merge it as it is. The three findings are real, and they can wait: the code of
-  items 2, 5 and 6 is there, and M28 adds their tests and the check of the folder.
 
 ### M28 — Session paths
 

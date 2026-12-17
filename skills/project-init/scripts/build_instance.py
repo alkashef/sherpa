@@ -50,7 +50,8 @@ FOLDERS = {
     "scripts/": "The scripts of Sherpa: `check.py` and `spec_coverage.py` (the checks), "
     "`dashboard.py`, `release.py`, `run-check.sh` (it starts `check.py` for the hooks), and "
     "`sherpa/` (the modules that the scripts share).",
-    ".claude/": "The Claude Code settings, with the hooks, and the skills of the workflow.",
+    ".claude/": "The Claude Code settings, with the hooks, the skills of the workflow, and in "
+    "`plugins/build/` the skills of a build session.",
     ".githooks/": "`pre-commit`: it refuses a commit unless the checks passed.",
 }
 
@@ -100,8 +101,12 @@ def files_below(folder: str) -> list[str]:
 
 
 def copied_files() -> list[str]:
-    """Return the asset files that a project gets as they are: settings, docs, skills, scripts."""
-    return [*COPIED, *files_below(".claude/skills"), *files_below("scripts")]
+    """Return the asset files that a project gets as they are.
+
+    These are the settings, the docs, the skills, the plugin of the build sessions and the scripts.
+    """
+    skills = [*files_below(".claude/skills"), *files_below(".claude/plugins/build")]
+    return [*COPIED, *skills, *files_below("scripts")]
 
 
 def folder_table() -> str:

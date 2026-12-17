@@ -1,17 +1,13 @@
 """Tests of sherpa/commands.py: one command with a time limit (CMD-001, EX-005)."""
 
-import ctypes
-import os
 import sys
 import threading
-import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
+
+from helpers import child_of
 
 from sherpa.commands import Done, run
 
-WINDOWS = os.name == "nt"
 LIMIT = 1.0  # seconds: the time limit of the command
 NEVER = 30  # seconds: the sleep of a process that the limit must stop
 
@@ -49,63 +45,6 @@ Path("where.txt").write_text(text, encoding="utf-8")
 print("done", flush=True)
 sys.exit(3)
 """
-
-
-class Process:
-    """A process that the test did not start, held so that its ID cannot go to a new process.
-
-    On Windows, an open handle keeps the ID. Sherpa supports only Windows, so the other systems
-    get a simple check by the ID.
-    """
-
-    def __init__(self, pid: int) -> None:
-        """Open the process, while it still works."""
-        self.pid = pid
-        self.handle = 0
-        if WINDOWS:
-            access = 0x00100000 | 0x1000 | 0x0001  # wait, query and terminate
-            self.handle = ctypes.windll.kernel32.OpenProcess(access, False, pid)
-            assert self.handle, f"the child {pid} ended before the time limit"
-
-    def ended(self, seconds: float) -> bool:
-        """Give True if the process ended, or ends within the seconds."""
-        if WINDOWS:
-            wait = ctypes.windll.kernel32.WaitForSingleObject
-            return bool(wait(self.handle, int(seconds * 1000)) == 0)
-        end = time.monotonic() + seconds
-        while True:
-            try:
-                os.kill(self.pid, 0)
-            except ProcessLookupError:
-                return True
-            if time.monotonic() >= end:
-                return False
-            time.sleep(0.02)
-
-    def close(self) -> None:
-        """Stop the process if it still works, and free its handle."""
-        if WINDOWS:
-            ctypes.windll.kernel32.TerminateProcess(self.handle, 1)
-            ctypes.windll.kernel32.CloseHandle(self.handle)
-        elif not self.ended(0):
-            os.kill(self.pid, 9)
-
-
-@contextmanager
-def child_of(pid_file: Path, worker: threading.Thread) -> Iterator[Process]:
-    """Wait for the ID of the child while the command works, and hold the child until the end."""
-    while True:
-        alive = worker.is_alive()  # before the read: an ended command wrote all it will write
-        text = pid_file.read_text(encoding="utf-8").strip() if pid_file.is_file() else ""
-        if text:
-            break
-        assert alive, "the command ended before it started its child"
-        time.sleep(0.01)
-    process = Process(int(text))
-    try:
-        yield process
-    finally:
-        process.close()
 
 
 def test_cmd_001_run_stops_the_tree_at_the_time_limit(tmp_path: Path) -> None:

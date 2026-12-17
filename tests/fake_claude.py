@@ -63,6 +63,18 @@ test session works in the folder of the test writer, which has no git.
     "review-edits"   the review session changes a file of the code (in its worktree)
     "review-error"   the review session ends with exit code 1
 
+The states that start with `session` play one session of `run_session` (M10). They act on any
+prompt, and they log each call to `claude-sessions.jsonl` with the kind `session`, the milestone 0,
+the arguments, the prompt, the folder, and the values of SHERPA_ROLE and SHERPA_RUN.
+
+    "session"        the session finishes with the report in FAKE_CLAUDE_REPORT, or `Done.`
+    "session-usage-limit" each start ends at the usage limit: exit code 1 and, with
+                     `--output-format`, the JSON of docs/design.md, section 2.7
+    "session-usage-limit-once" the first start ends at the usage limit; a later one is as
+                     "session"
+    "session-hang"   the session starts a child that never ends, writes the ID of the child to
+                     `child.pid` in the folder of the log, and never ends either
+
 With `--output-format json` (as the runner calls claude), the report goes into one JSON object of
 type `result`, with the token counts of FAKE_USAGE, as claude writes it.
 
@@ -78,6 +90,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -115,6 +128,16 @@ FINDINGS = (
     "FINDING: low | src/m<n>.py:5 | Dead Code | Delete the name that nothing uses.",
 )
 REPAIR_STATES = ("findings", "repair-tamper", "blocking")  # the repair session commits a repair
+SESSION_STATES = ("session", "session-usage-limit", "session-usage-limit-once", "session-hang")
+USAGE_LIMIT = "You've hit your limit - resets 3pm (Europe/Berlin)"
+USAGE_LIMIT_FIELDS = {  # docs/design.md, section 2.7
+    "is_error": True,
+    "api_error_status": 429,
+    "terminal_reason": "api_error",
+    "api_error": "usage_limit_reached",
+}
+CHILD_PID = "child.pid"
+NEVER = 30  # seconds: the sleep of a session that the time limit must stop
 
 
 @dataclass(frozen=True)
@@ -510,8 +533,58 @@ def read_call(prompt: str) -> Call | None:
     return None
 
 
+def log_run_session(args: list[str], prompt: str) -> None:
+    """Append one call of a session of `run_session` to the sessions file."""
+    record = {
+        "kind": "session",
+        "milestone": 0,
+        "args": args,
+        "prompt": prompt,
+        "folder": str(Path.cwd()),
+        "role": os.environ.get("SHERPA_ROLE", ""),
+        "run": os.environ.get("SHERPA_RUN", ""),
+    }
+    with sessions_path().open("a", encoding="utf-8") as log:
+        log.write(json.dumps(record) + "\n")
+
+
+def answer(args: list[str], report: str, code: int, fields: dict[str, object]) -> int:
+    """Write the report as claude does: as text, or with --output-format as one JSON result."""
+    if "--output-format" not in args:
+        sys.stdout.write(report + "\n")
+        return code
+    usage = FAKE_USAGE if code == 0 else dict.fromkeys(FAKE_USAGE, 0)
+    result = {"type": "result", "is_error": code != 0, "result": report, "usage": usage, **fields}
+    sys.stdout.write(json.dumps(result) + "\n")
+    return code
+
+
+def hang() -> int:
+    """Start a child that never ends, write its ID next to the log, and never end either."""
+    child = subprocess.Popen([sys.executable, "-S", "-c", f"import time; time.sleep({NEVER})"])
+    log_path().with_name(CHILD_PID).write_text(str(child.pid), encoding="utf-8")
+    time.sleep(NEVER)
+    return 0
+
+
+def act_session(args: list[str], state: str) -> int:
+    """Act as one session of `run_session`, by the state; see the states that start with session."""
+    log_call(args)
+    prompt = read_prompt(args)
+    earlier = earlier_sessions("session", 0)
+    log_run_session(args, prompt)
+    if state == "session-hang":
+        return hang()
+    if state == "session-usage-limit" or (state == "session-usage-limit-once" and earlier == 0):
+        return answer(args, USAGE_LIMIT, 1, USAGE_LIMIT_FIELDS)
+    return answer(args, os.environ.get("FAKE_CLAUDE_REPORT", "Done."), 0, {})
+
+
 def main() -> int:
     """Act as claude; with --output-format json, put the report and the tokens in a JSON result."""
+    state = os.environ.get("FAKE_CLAUDE_STATE", "")
+    if state in SESSION_STATES:
+        return act_session(sys.argv[1:], state)
     if "--output-format" not in sys.argv[1:]:
         return act()
     real, sys.stdout = sys.stdout, io.StringIO()

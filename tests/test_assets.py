@@ -10,9 +10,14 @@ import re
 from pathlib import Path
 from typing import Any
 
-from helpers import ASSETS
+from helpers import ASSETS, is_plugin
 
 SHELLS = ("Bash", "PowerShell")
+
+
+def written_by_sherpa(path: Path) -> bool:
+    """Return False for a file of the plugin of the role build: the tests of the words skip it."""
+    return not (path.is_relative_to(ASSETS) and is_plugin(path.relative_to(ASSETS).as_posix()))
 
 
 def project_settings() -> dict[str, Any]:
@@ -146,6 +151,7 @@ def test_no_file_of_the_skill_names_a_users_folder() -> None:
         if path.is_file()
         and path.suffix in {".md", ".py", ".json", ".sh", ".html", ".yml", ".toml", ".ini"}
         and "cache" not in str(path)
+        and written_by_sherpa(path)
         and user_folder.search(path.read_text("utf-8", errors="replace"))
     ]
     assert found == []
@@ -289,7 +295,10 @@ def test_appr_001_no_asset_says_that_the_ai_sets_a_status_of_the_spec() -> None:
     sources = [
         path
         for path in ASSETS.rglob("*")
-        if path.is_file() and path.suffix in {".md", ".html"} and "cache" not in str(path)
+        if path.is_file()
+        and path.suffix in {".md", ".html"}
+        and "cache" not in str(path)
+        and written_by_sherpa(path)
     ]
     assert ASSETS / "docs" / "spec.md" in sources
     assert ASSETS / "docs" / "workflow.html" in sources

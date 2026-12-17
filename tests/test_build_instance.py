@@ -9,15 +9,16 @@ import re
 import sys
 from pathlib import Path
 
-from helpers import ASSETS, SCRIPTS, Sandbox, build, is_not_yet, run, text_files
+from helpers import ASSETS, PLUGIN, SCRIPTS, Sandbox, build, is_not_yet, is_plugin, run, text_files
 
 SHARED_MODULES = ("commands.py", "documents.py", "records.py")
 OLD_SCRIPTS = ("milestones-runner.py", "live_checks.py")  # M17 and M19 make new ones
 # The words of NFR-001: the tools of a language, which no file of a new project names.
 LANGUAGE_WORDS = ("pytest", "ruff", "mypy", "npm", "eslint", "tsc", "playwright", "conda")
-# The fixed list of INIT-001 (DEC-026, which supersedes DEC-025 and adds `.gitattributes`): the
-# files of a new project outside `scripts/` and `.claude/skills/`. `scripts/` holds a copy of each
-# file of `S`, and `.claude/skills/` the skills.
+# The fixed list of INIT-001 (DEC-045, which supersedes DEC-026 and adds the plugin of the role
+# `build`): the files of a new project outside `scripts/`, `.claude/skills/` and
+# `.claude/plugins/build/`. `scripts/` holds a copy of each file of `S`, `.claude/skills/` the
+# skills, and `.claude/plugins/build/` a copy of each file of that folder of `A`.
 FIXED_FILES = (
     ".claude/settings.json",
     ".gitattributes",
@@ -71,15 +72,23 @@ def shipped_scripts() -> list[str]:
     return sorted(f"scripts/{p.relative_to(shipped).as_posix()}" for p in files)
 
 
+def plugin_files() -> list[str]:
+    """Return the path in a project of each file of the plugin of the role build (M10)."""
+    plugin = ASSETS / PLUGIN
+    files = [p for p in plugin.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+    return sorted(p.relative_to(ASSETS).as_posix() for p in files)
+
+
 def fixed_list(files: list[str]) -> list[str]:
     """Return the fixed list of INIT-001 with the files of the skills that a project has.
 
-    The files of a skill are free, but each one must be a file of that skill in `K`.
+    The files of a skill are free, but each one must be a file of that skill in `K`. The plugin of
+    the role build is a copy of its folder in `A`, with each file.
     """
     skills = [name for name in files if name.startswith(SKILLS_FOLDER)]
     shipped = ASSETS / ".claude" / "skills"
     known = [name for name in skills if (shipped / name.removeprefix(SKILLS_FOLDER)).is_file()]
-    return sorted([*FIXED_FILES, *shipped_scripts(), *known])
+    return sorted([*FIXED_FILES, *shipped_scripts(), *known, *plugin_files()])
 
 
 def test_init_001_new_project_has_no_file_for_a_language(sandbox: Sandbox, tmp_path: Path) -> None:
@@ -122,7 +131,7 @@ def test_nfr_001_new_project_names_no_language(tmp_path: Path) -> None:
     pattern = re.compile(rf"(?<![a-z0-9])({words})(?![a-z0-9])", re.IGNORECASE)
     found: dict[str, list[str]] = {}
     for name in files:
-        if is_not_yet(name):
+        if is_not_yet(name) or is_plugin(name):  # Sherpa does not write the text of the plugin
             continue
         # The path counts too: a file such as `ruff.toml` names its tool.
         text = name + "\n" + (project / name).read_bytes().decode("utf-8", errors="replace")

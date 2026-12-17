@@ -1,10 +1,15 @@
 """Helpers for the tests: running the skill's scripts, git, the fake gh, and a conda that logs."""
 
+import ctypes
 import json
 import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,9 +27,15 @@ NOT_YET = {
     ".claude/skills/write-tests/",
     ".claude/skills/code-review-sherpa/",
 }
+# The plugin of the role `build` (M10, DEC-045), as a path below ASSETS and below a project: skills
+# of superpowers, copied with no change. Sherpa does not write their text, so the tests of the
+# words skip this folder.
+PLUGIN = ".claude/plugins/build/"
 SAMPLE_TOOL = Path(__file__).resolve().with_name("sample_tool.py")
 TOOLS_HEADER = "| Check | Command | Files | Report |\n| --- | --- | --- | --- |\n"
 FAKE_GH = Path(__file__).resolve().with_name("fake_gh.py")
+FAKE_CLAUDE = Path(__file__).resolve().with_name("fake_claude.py")
+WINDOWS = os.name == "nt"
 REAL_TOOLS = ("gh.exe", "gh.cmd", "gh", "conda.exe", "conda.bat", "conda.cmd")
 IDENTITY = "[user]\n\tname = Test User\n\temail = test@example.com\n"
 
@@ -70,6 +81,68 @@ def is_not_yet(name: str) -> bool:
     """Return True when a path below ASSETS is in NOT_YET, by itself or by its folder."""
     folders = [entry for entry in NOT_YET if entry.endswith("/")]
     return name in NOT_YET or any(name.startswith(folder) for folder in folders)
+
+
+def is_plugin(name: str) -> bool:
+    """Return True when a POSIX path below ASSETS, or below a project, is a file of the plugin."""
+    return name.startswith(PLUGIN)
+
+
+class Process:
+    """A process that the test did not start, held so that its ID cannot go to a new process.
+
+    On Windows, an open handle keeps the ID. Sherpa supports only Windows, so the other systems
+    get a simple check by the ID.
+    """
+
+    def __init__(self, pid: int) -> None:
+        """Open the process, while it still works."""
+        self.pid = pid
+        self.handle = 0
+        if WINDOWS:
+            access = 0x00100000 | 0x1000 | 0x0001  # wait, query and terminate
+            self.handle = ctypes.windll.kernel32.OpenProcess(access, False, pid)
+            assert self.handle, f"the child {pid} ended before the time limit"
+
+    def ended(self, seconds: float) -> bool:
+        """Give True if the process ended, or ends within the seconds."""
+        if WINDOWS:
+            wait = ctypes.windll.kernel32.WaitForSingleObject
+            return bool(wait(self.handle, int(seconds * 1000)) == 0)
+        end = time.monotonic() + seconds
+        while True:
+            try:
+                os.kill(self.pid, 0)
+            except ProcessLookupError:
+                return True
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.02)
+
+    def close(self) -> None:
+        """Stop the process if it still works, and free its handle."""
+        if WINDOWS:
+            ctypes.windll.kernel32.TerminateProcess(self.handle, 1)
+            ctypes.windll.kernel32.CloseHandle(self.handle)
+        elif not self.ended(0):
+            os.kill(self.pid, 9)
+
+
+@contextmanager
+def child_of(pid_file: Path, worker: threading.Thread) -> Iterator[Process]:
+    """Wait for the ID of the child while the worker works, and hold the child until the end."""
+    while True:
+        alive = worker.is_alive()  # before the read: an ended worker wrote all it will write
+        text = pid_file.read_text(encoding="utf-8").strip() if pid_file.is_file() else ""
+        if text:
+            break
+        assert alive, "the command ended before it started its child"
+        time.sleep(0.01)
+    process = Process(int(text))
+    try:
+        yield process
+    finally:
+        process.close()
 
 
 def build(target: Path, *options: str) -> subprocess.CompletedProcess[str]:

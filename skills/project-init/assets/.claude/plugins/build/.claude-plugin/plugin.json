@@ -1,0 +1,11 @@
+{
+  "name": "sherpa-build",
+  "description": "The skills of a build session of Sherpa: systematic-debugging and verification-before-completion of superpowers 7.0.2, with no change.",
+  "version": "7.0.2",
+  "author": {
+    "name": "Jesse Vincent"
+  },
+  "homepage": "https://github.com/obra/superpowers",
+  "repository": "https://github.com/obra/superpowers",
+  "license": "MIT"
+}

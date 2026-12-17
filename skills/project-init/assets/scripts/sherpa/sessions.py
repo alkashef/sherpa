@@ -1,0 +1,370 @@
+"""Start one session of `claude` with its role, its prompt and its skills (SES-001 to SES-003).
+
+The session reads its prompt on its standard input, and it loads only the settings and the servers
+of the project. Only the role `build` gets the plugin with its two skills (DEC-046). The time limit
+stops the session with each process that it started (CMD-001). At the usage limit or an outage, the
+session waits and starts again, and the wait is not a try (DEC-008, DEC-047). The report lines of
+section 3.4 of the design become records of `run.jsonl` (DEC-007).
+"""
+
+import contextlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import IO, Any, Final
+
+from sherpa import commands, records
+from sherpa.documents import Milestone
+
+MINUTE: Final = 60
+# The waits after the usage limit or an outage, in seconds: 1, 5 and 15 minutes, then each 15
+# minutes, up to six hours (DEC-047). A test makes them short.
+WAITS: tuple[float, ...] = (1 * MINUTE, 5 * MINUTE, *(15 * MINUTE,) * 23)
+TIME_LIMIT: float = 180 * MINUTE  # the time limit of one start of `claude`; a test makes it short
+ROLES: Final = ("test", "build", "review", "use", "questions")  # section 3.6 of the design
+PLUGIN: Final = Path(".claude") / "plugins" / "build"  # the skills of the role build
+MCP_CONFIG: Final = ".mcp.json"  # the servers of the project
+# The report lines of section 3.4 of the design, with the number of parts of each one.
+FORMS: Final = {"DECISION": 3, "TESTFAULT": 3, "CANNOT": 2, "FINDING": 4, "QUESTION": 4}
+LINE: Final = re.compile(r"^\s*(?:[-*]\s+)?(" + "|".join(FORMS) + r"):(.*)$")
+USAGE_LIMIT: Final = "You've hit your"  # the start of the text of claude at the usage limit
+LIMIT_ERROR: Final = "usage_limit_reached"  # the `api_error` of the JSON at the usage limit
+LIMIT_STATUS: Final = 429  # the `api_error_status` of the JSON at the usage limit
+API_ERROR: Final = "API Error:"  # the start of the text of claude when its service fails
+USAGE_KEYS: Final = (
+    "input_tokens",
+    "cache_creation_input_tokens",
+    "cache_read_input_tokens",
+    "output_tokens",
+)
+MODEL_KEYS: Final = (
+    "inputTokens",
+    "cacheCreationInputTokens",
+    "cacheReadInputTokens",
+    "outputTokens",
+)
+RULES: Final = (
+    "",
+    "Rules of this run. A rule of this prompt is stronger than a rule of a skill.",
+    "- Nobody can answer a question during this run. Do not ask a question, and do not wait.",
+    "- Use only the skills that this session has. Do not try to use another skill.",
+    "- When you must decide, select the most conservative option and continue. Write each",
+    "  decision as one line of your report, in this form:",
+    "DECISION: <decision> | <reason> | <cost if it is wrong>",
+    "- A report line starts with its word and a colon, and `|` separates its parts. A line with",
+    "  fewer parts or an empty part is not data.",
+)
+
+
+@dataclass(frozen=True)
+class SessionReport:
+    """The end of one session: its state, its report lines, its tokens, model and seconds.
+
+    The state is `finished`, `failed` or `timed out`. The lines are by the word before the colon,
+    each one as its parts. Refused holds the paths of the changes that the guard refused.
+    """
+
+    state: str
+    lines: dict[str, list[tuple[str, ...]]]
+    tokens: int
+    model: str
+    seconds: float
+    refused: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Job:
+    """What each start of one session gets: its command, its folder, its prompt and its role."""
+
+    command: tuple[str, ...]
+    folder: Path
+    prompt: str
+    role: str
+
+
+@dataclass(frozen=True)
+class Start:
+    """One start of `claude`: its end, the text of its report, its tokens and its model.
+
+    The cause is `usage-limit` or `outage` when the start ended for one of them, else "".
+    """
+
+    done: commands.Done
+    text: str
+    tokens: int
+    model: str
+    failed: bool
+    cause: str
+
+
+def result_of(output: str) -> dict[str, Any] | None:
+    """Return the JSON object of type `result` that `claude` wrote last, or None."""
+    for line in reversed(output.splitlines()):
+        text = line.strip()
+        if not text.startswith("{"):
+            continue
+        try:
+            data = json.loads(text)
+        except ValueError:  # a line of other text that starts with a brace
+            continue
+        if isinstance(data, dict) and data.get("type") == "result":
+            return data
+    return None
+
+
+def last_line(text: str) -> str:
+    """Return the last line of the text that is not empty, with no spaces at its ends."""
+    return next((line.strip() for line in reversed(text.splitlines()) if line.strip()), "")
+
+
+def cause_of(done: commands.Done, data: Mapping[str, Any], text: str) -> str:
+    """Return `usage-limit` or `outage` if the start ended for one of them, else "".
+
+    Section 2.7 of the design gives the JSON and the text of `claude` at the usage limit.
+    """
+    if done.timed_out or done.code == 0:
+        return ""
+    words = (text.strip(), last_line(text))
+    limit = data.get("api_error") == LIMIT_ERROR or data.get("api_error_status") == LIMIT_STATUS
+    if limit or any(line.startswith(USAGE_LIMIT) for line in words):
+        return "usage-limit"
+    if data.get("terminal_reason") == "api_error" or any(w.startswith(API_ERROR) for w in words):
+        return "outage"
+    return ""
+
+
+def count(usage: object, keys: Sequence[str]) -> int:
+    """Return the sum of the whole numbers of these keys in a usage object of `claude`."""
+    if not isinstance(usage, dict):
+        return 0
+    values = (usage.get(key) for key in keys)
+    return sum(value for value in values if isinstance(value, int) and value > 0)
+
+
+def tokens_of(data: Mapping[str, Any]) -> int:
+    """Return the tokens of a result: the sum of its `modelUsage` (with subagents), else `usage`."""
+    models = data.get("modelUsage")
+    if isinstance(models, dict) and models:
+        return sum(count(model, MODEL_KEYS) for model in models.values())
+    return count(data.get("usage"), USAGE_KEYS)
+
+
+def model_of(data: Mapping[str, Any]) -> str:
+    """Return the model that used the most tokens in a result, or "" when the result names none."""
+    models = data.get("modelUsage")
+    if not isinstance(models, dict) or not models:
+        return ""
+    return str(max(models, key=lambda name: count(models[name], MODEL_KEYS)))
+
+
+def session_command(root: Path, role: str, milestone: Milestone | None, folder: Path) -> list[str]:
+    """Return the command of one session of the role, in the folder (DEC-046).
+
+    Raises:
+        FileNotFoundError: If no program `claude` is on the PATH.
+    """
+    program = shutil.which("claude")
+    if program is None:
+        raise FileNotFoundError("The program claude is not on the PATH.")
+    command = [program, "-p", "--permission-mode", "bypassPermissions"]
+    command += ["--setting-sources", "project", "--strict-mcp-config", "--output-format", "json"]
+    if (folder / MCP_CONFIG).is_file():
+        command += ["--mcp-config", str(folder / MCP_CONFIG)]
+    if milestone is not None and milestone.model:
+        command += ["--model", milestone.model]
+    if milestone is not None and milestone.effort:
+        command += ["--effort", milestone.effort]
+    if role == "build":
+        command += ["--plugin-dir", str(root / PLUGIN)]
+    return command
+
+
+def feed(stream: IO[str] | None, text: str) -> None:
+    """Write the text as UTF-8 to the standard input of a process, and close it.
+
+    A process that ends before it reads all of the text closes the pipe: that is not a fault here,
+    because the end of the process tells it.
+    """
+    if stream is None:
+        return
+    try:
+        with contextlib.suppress(OSError):
+            if isinstance(stream, io.TextIOWrapper):  # the bytes, with no change of a line end
+                stream.buffer.write(text.encode("utf-8"))
+            else:
+                stream.write(text)
+    finally:
+        with contextlib.suppress(OSError):
+            stream.close()
+
+
+def start_once(job: Job) -> Start:
+    """Start `claude` one time with the prompt on its standard input, up to the time limit.
+
+    The prompt goes through a pipe, in a thread: `cmd.exe`, which starts a `.cmd` program on
+    Windows, gives its program no text of a file on its standard input.
+    """
+    began = time.monotonic()
+    process = subprocess.Popen(
+        list(job.command),
+        cwd=job.folder,
+        env={**os.environ, "SHERPA_ROLE": job.role},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        start_new_session=True,
+    )
+    threading.Thread(target=feed, args=(process.stdin, job.prompt), daemon=True).start()
+    return start_of(commands.finish(process, TIME_LIMIT, began))
+
+
+def start_of(done: commands.Done) -> Start:
+    """Return the start that this end of `claude` gives: its report, tokens, model and cause."""
+    data = result_of(done.output)
+    found = data or {}
+    text = str(found.get("result") or "") if data is not None else done.output
+    failed = done.timed_out or done.code != 0 or found.get("is_error") is True
+    cause = cause_of(done, found, text)
+    return Start(done, text, tokens_of(found), model_of(found), failed, cause)
+
+
+def starts_with_waits(root: Path, job: Job) -> list[Start]:
+    """Start the session, and start it again after each wait for the usage limit or an outage.
+
+    Each wait is a record `wait` with its cause, its reason and its seconds. After the last wait,
+    the last start stays as it ended.
+    """
+    waits = list(WAITS)
+    starts = [start_once(job)]
+    while starts[-1].cause and waits:
+        wait, last = waits.pop(0), starts[-1]
+        reason = last_line(last.text) or f"claude ended with the exit code {last.done.code}"
+        records.add(root, "wait", cause=last.cause, reason=reason, seconds=wait)
+        time.sleep(wait)
+        starts.append(start_once(job))
+    return starts
+
+
+def parts_of(text: str, size: int) -> tuple[str, ...] | None:
+    """Return the parts of a report line, or None if it has fewer than its form or an empty one.
+
+    A line with more parts than its form keeps the rest in its last part.
+    """
+    parts = [part.strip() for part in text.split("|")]
+    if len(parts) < size:
+        return None
+    parts = [*parts[: size - 1], " | ".join(parts[size - 1 :])]
+    return tuple(parts) if all(parts) else None
+
+
+def report_lines(text: str) -> tuple[dict[str, list[tuple[str, ...]]], list[str]]:
+    """Return the report lines of the text by their word, and the lines with too few parts."""
+    lines: dict[str, list[tuple[str, ...]]] = {word: [] for word in FORMS}
+    broken: list[str] = []
+    for raw in text.splitlines():
+        match = LINE.match(raw)
+        if match is None:
+            continue
+        parts = parts_of(match[2], FORMS[match[1]])
+        if parts is None:
+            broken.append(raw.strip())
+        else:
+            lines[match[1]].append(parts)
+    return lines, broken
+
+
+def record_lines(
+    root: Path, number: int, lines: Mapping[str, list[tuple[str, ...]]], broken: Sequence[str]
+) -> None:
+    """Add a record `decision` for each DECISION line, and a record `broken` for each bad line."""
+    for decision, reason, cost in lines["DECISION"]:
+        records.add(root, "decision", milestone=number, decision=decision, reason=reason, cost=cost)
+    for text in broken:
+        records.add(root, "broken", milestone=number, text=text)
+
+
+def state_of(start: Start) -> str:
+    """Return the state of a session from its last start: finished, failed or timed out."""
+    if start.done.timed_out:
+        return "timed out"
+    return "failed" if start.failed else "finished"
+
+
+def report_of(
+    starts: Sequence[Start], milestone: Milestone | None, seconds: float
+) -> SessionReport:
+    """Return the report of a session from its starts: the lines come from the last start."""
+    last = starts[-1]
+    lines = report_lines(last.text)[0]
+    tokens = sum(start.tokens for start in starts)
+    model = next((s.model for s in reversed(starts) if s.model), "")
+    if not model and milestone is not None:
+        model = milestone.model
+    return SessionReport(state_of(last), lines, tokens, model, seconds, ())
+
+
+def full_prompt(prompt: str) -> str:
+    """Return the prompt of the caller with the rules of a session of a run."""
+    return "\n".join([prompt.rstrip(), *RULES]) + "\n"
+
+
+def folder_of(root: Path, folder: Sequence[Path]) -> Path:
+    """Return the folder of a session: the one that the caller gives, else the root.
+
+    Raises:
+        TypeError: If the caller gives more than one folder.
+    """
+    if len(folder) > 1:
+        raise TypeError("run_session takes one folder at most.")
+    return folder[0] if folder else root
+
+
+def run_session(
+    root: Path, role: str, prompt: str, milestone: Milestone | None, *folder: Path
+) -> SessionReport:
+    """Run one session of the role with the prompt, and record its end, its decisions and its waits.
+
+    Args:
+        root: The root of the project, which holds the log of the run and the plugin.
+        role: A role of section 3.6 of the design. The session gets it in SHERPA_ROLE.
+        prompt: The text of the caller. The session gets it with the rules of a run.
+        milestone: The milestone of the session, or None. Its model and its effort go to claude.
+        folder: The folder of the session, at most one (DEC-048). With none, the root.
+
+    Returns:
+        The report of the session.
+
+    Raises:
+        ValueError: If the role is not a role of the design.
+    """
+    if role not in ROLES:
+        raise ValueError(f"{role!r} is not a role of a session.")
+    where = folder_of(root, folder)
+    command = tuple(session_command(root, role, milestone, where))
+    began = time.monotonic()
+    starts = starts_with_waits(root, Job(command, where, full_prompt(prompt), role))
+    report = report_of(starts, milestone, time.monotonic() - began)
+    number = milestone.id if milestone is not None else 0
+    record_lines(root, number, report.lines, report_lines(starts[-1].text)[1])
+    records.add(
+        root,
+        "session",
+        milestone=number,
+        role=role,
+        state=report.state,
+        seconds=report.seconds,
+        tokens=report.tokens,
+        model=report.model,
+    )
+    return report
