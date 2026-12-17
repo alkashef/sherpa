@@ -33,9 +33,9 @@ The script has two modes. It only reads files.
     defines, such as a requirement written in a list item. No coverage check sees it, so it
     would never get a test (a real run). An ID in a `code` span, and a standard name such as
     SHA-256, do not count.
-  - The spec is approved (its hash is in docs/approvals.json, or it has `Status: Approved`) and
-    its table "Open questions" has a row. Each stage asks the user for all its input before the
-    next one starts, so the spec defers no question (USER-29).
+  - The spec is approved (its hash is in docs/approvals.json; a line `Status: Approved` is no
+    approval) and its table "Open questions" has a row. Each stage asks the user for all its input
+    before the next one starts, so the spec defers no question (USER-29).
 
   For these checks, a withdrawn row of the spec is still a row.
 - With `--spec`, it reads only docs/spec.md. It prints each gap on its own line, and exits with 1
@@ -97,9 +97,8 @@ CHECK_NAMES = (
     *("build", "install-package", "start", "update", "publish"),
 )
 
-# The spec's table "Open questions" is in section 8.2. The Status line is near the top of the spec.
+# The spec's table "Open questions" is in section 8.2.
 OPEN_QUESTIONS = "Open questions"
-APPROVED_STATUS = re.compile(r"^Status:\s*`?Approved`?\s*$", re.IGNORECASE)
 
 # The table "Launch checklist" of the spec has one row for each of these ten parts (SPEC-002).
 LAUNCH_CHECKLIST = "Launch checklist"
@@ -400,12 +399,11 @@ def open_question_rows(spec_lines: list[str]) -> list[list[str]]:
 def open_question_problems(spec_lines: list[str], approved_by_hash: bool = False) -> list[str]:
     """Return a problem when the spec is approved and its table "Open questions" has a row.
 
-    The spec is approved when `approved_by_hash` is true (its hash is in docs/approvals.json), or
-    when it has the line `Status: Approved`.
+    The spec is approved when `approved_by_hash` is true: its hash is in docs/approvals.json
+    (DEC-006). A line `Status: Approved` is no approval.
     """
-    approved = approved_by_hash or any(APPROVED_STATUS.match(line.strip()) for line in spec_lines)
     count = len(open_question_rows(spec_lines))
-    if not approved or count == 0:
+    if not approved_by_hash or count == 0:
         return []
     return [
         f"{SPEC_PATH.as_posix()} is approved, and its table Open questions has {count} row(s). "

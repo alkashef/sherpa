@@ -52,6 +52,7 @@ The user approved these decisions on December 15, 2026.
 | DEC-040 | Proposed | DEC-039, and the button of the design also carries `data-spec-hash='<64 hex digits>'`: the SHA-256 of the text of the spec as the page was made. It sends it in the header `X-Sherpa-Spec-Hash`. After the check of the problems (DEC-038), a POST to `/approve/design` whose design hash or spec hash is missing or is not the hash of the text on the disk gets 409 and no approval, and the server writes nothing. The button of the spec carries no spec hash. | DEC-037: the approval of the design approves the text of the spec. A spec that changed after the page was made would be approved without a read. Supersedes DEC-039. Auto-decided in M9, review |
 | DEC-041 | Proposed | The server answers a GET or a POST whose `Host` header is not `127.0.0.1:<port>` or `localhost:<port>` (the port of the server) with 403 and the text `The request has a foreign Host.`, and changes nothing. A request with `Host: [::1]:<port>` gets 403 too. | APPR-003: the page holds the token (DEC-037), so a page that rebinds a name of its own to 127.0.0.1 could read the token with a GET and then send the POST. The check on `Host` stops that, for the GET and for the POST. Auto-decided in M9, review |
 | DEC-042 | Proposed | The page of the design offers `Approve` only when `docs/approvals.json` has a row for the spec from an earlier approval. A POST to `/approve/design` with no such row gets 409 and the line `The spec has no earlier approval. Approve the spec first.`, and the server writes nothing. The rule reads the row, not `is_approved("spec")`: after an answer of the question gate changes the spec, the row stays, and one button approves the two documents. | APPR-002: the approval of the design approves the text of the spec, so a spec that was never approved must not be approved by the button of the design. Auto-decided in M9, review |
+| DEC-043 | Proposed | `approve(root, document, *, sha256=None, spec_sha256=None)` takes the hashes that the page showed (DEC-039, DEC-040). It reads the text of the document, and for `design` the text of the spec, and compares each given hash with the SHA-256 of that text (DEC-037) before it writes. A hash that differs gives `ValueError` whose message holds the word `changed`, and nothing is written or committed. The server answers that `ValueError` with 409. A hash that is `None` is not compared. | DEC-037, DEC-039, DEC-040: the server checks the shown hash, and the text can change between that check and the write, so `approve` checks again. A keyword argument and a message are the smallest form that a test can follow. Auto-decided in M9, review |
 
 ## 2. Architecture
 
@@ -306,7 +307,7 @@ def add_milestone(root: Path, milestone: Milestone) -> int      # gives the numb
 def remove_milestone(root: Path, number: int) -> None
 def keep_milestone(root: Path, number: int, reason: str) -> None
 def waits_for(milestone: Milestone, staying: Sequence[Milestone]) -> str   # a requirement, or ""
-def approve(root: Path, document: str) -> None
+def approve(root: Path, document: str, *, sha256: str | None = None, spec_sha256: str | None = None) -> None   # DEC-043
 def is_approved(root: Path, document: str) -> bool        # the hash of today is the approved hash
 def change_since_approval(root: Path, document: str) -> str       # a diff, or ""
 

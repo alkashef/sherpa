@@ -5,6 +5,8 @@ into a temporary folder and runs the script on it with --root. The mode `M<n>` a
 states of an ID left in M8: the gate and the release read the reports of the tests in their place.
 """
 
+import hashlib
+import json
 import sys
 from pathlib import Path
 
@@ -536,24 +538,52 @@ OPEN_QUESTIONS = """
 """
 
 
+def approve_by_hash(root: Path, approval: str) -> None:
+    """Write docs/approvals.json for the spec on disk (APPR-001, DEC-006, DEC-038).
+
+    `current`: the row has the hash of the spec text (LF line ends, DEC-037). `stale`: the row has
+    the hash of another text, so the spec has a change with no approval. `none`: no file.
+    """
+    if approval == "none":
+        return
+    text = (root / "docs" / "spec.md").read_bytes().decode("utf-8").replace("\r\n", "\n")
+    approved = text if approval == "current" else text + "\nAnother text.\n"
+    digest = hashlib.sha256(approved.encode("utf-8")).hexdigest()
+    row = {"sha256": digest, "text": approved}
+    (root / "docs" / "approvals.json").write_bytes(json.dumps({"spec": row}).encode("utf-8"))
+
+
+QUESTION_ROW = "| May a clerk undo a payment? | PAY-002 |\n"
+
+
 @pytest.mark.parametrize(
-    ("status", "rows", "refused"),
+    "case",
     [
-        ("Approved", "| May a clerk undo a payment? | PAY-002 |\n", True),
-        ("`Approved`", "| May a clerk undo a payment? | PAY-002 |\n", True),
-        ("Draft", "| May a clerk undo a payment? | PAY-002 |\n", False),
-        ("Approved", "", False),
-        ("Approved", "|  |  |\n", False),
+        # An approval is the hash only (DEC-006): a row of docs/approvals.json with the hash of the
+        # text of the spec. The line `Status: Approved` is no approval.
+        ("Draft", "current", QUESTION_ROW, True),
+        ("Approved", "current", QUESTION_ROW, True),
+        ("Draft", "stale", QUESTION_ROW, False),
+        ("Draft", "none", QUESTION_ROW, False),
+        ("Approved", "none", QUESTION_ROW, False),
+        ("`Approved`", "none", QUESTION_ROW, False),
+        ("Draft", "stale", "", False),
+        ("Draft", "current", "", False),
+        ("Draft", "current", "|  |  |\n", False),
     ],
 )
 def test_an_approved_spec_defers_no_open_question(
-    tmp_path: Path, status: str, rows: str, refused: bool
+    tmp_path: Path, case: tuple[str, str, str, bool]
 ) -> None:
+    # The case is the status line, the approval, the rows of the table and the refusal.
+    status, approval, rows, refused = case
     # Each stage asks for all its input before the next one starts (USER-29). An assumption is
     # a stated fact, not a question, so its table does not count.
     spec = f"# Spec\n\nStatus: {status}\n" + SPEC.removeprefix("# Spec\n")
     spec += OPEN_QUESTIONS.format(rows=rows)
-    code, lines = consistency(project(tmp_path, spec=spec, design=DESIGN))
+    root = project(tmp_path, spec=spec, design=DESIGN)
+    approve_by_hash(root, approval)
+    code, lines = consistency(root)
     problem = (
         "docs/spec.md is approved, and its table Open questions has 1 row(s). Ask the user each "
         "question, and record the answer in the spec. Nothing is deferred."

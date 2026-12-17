@@ -1423,9 +1423,15 @@ class PageHandler(BaseHTTPRequestHandler):
                 self.send(say, "text/plain", status=409)
                 return
             try:
-                documents.approve(ROOT, document)
+                documents.approve(
+                    ROOT,
+                    document,
+                    sha256=shown,
+                    spec_sha256=shown_spec if document == "design" else None,
+                )
             except (OSError, ValueError, RuntimeError) as error:
-                self.send(str(error), "text/plain", status=500)
+                changed = isinstance(error, ValueError) and "changed" in str(error)
+                self.send(str(error), "text/plain", status=409 if changed else 500)
                 return
         self.send(json.dumps({"approved": document}), "application/json")
 

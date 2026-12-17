@@ -761,31 +761,55 @@ def approval_rows(root: Path, names: Sequence[str]) -> dict[str, dict[str, Any]]
     return rows
 
 
-def approve(root: Path, document: str) -> None:
-    """Approve the document as it is now, and commit the approval with the document.
+def _check_shown_hashes(rows: dict[str, dict[str, Any]], shown: dict[str, str | None]) -> None:
+    """Raise ValueError if a text differs from the hash that the page showed (DEC-043).
 
-    The row has the SHA-256 of the text with LF line ends. The approval of the design also approves
-    the text of the spec (APPR-002), and commits both documents. A commit that fails leaves the
-    approvals as they were.
-
-    Raises:
-        ValueError: If the document is not `spec` or `design`, or a document to approve is missing.
-        RuntimeError: If git does not commit (the approvals stay as they were).
+    `shown` maps a document to its shown hash. A hash that is None, or of a document that is not in
+    `rows`, is not compared.
     """
-    names = APPROVABLE if approvable(document) == "design" else (document,)
-    rows = {**read_approvals(root), **approval_rows(root, names)}
+    for name, hash_shown in shown.items():
+        if name in rows and hash_shown is not None and hash_shown != rows[name]["sha256"]:
+            raise ValueError(f"The {name} changed after the page was made.")
+
+
+def _write_and_commit(
+    root: Path, rows: dict[str, dict[str, Any]], paths: list[str], message: str
+) -> None:
+    """Write the approvals and commit the paths. A commit that fails restores the approvals."""
     path = root / APPROVALS
     before = path.read_bytes() if path.is_file() else None
     write_approvals(root, rows)
-    paths = [APPROVALS, *(f"docs/{name}.md" for name in names)]
     try:
-        commit_paths(root, paths, f"Approve {document}")
+        commit_paths(root, paths, message)
     except RuntimeError:
         if before is None:
             path.unlink(missing_ok=True)
         else:
             path.write_bytes(before)
         raise
+
+
+def approve(
+    root: Path, document: str, *, sha256: str | None = None, spec_sha256: str | None = None
+) -> None:
+    """Approve the document as it is now, and commit the approval with the document.
+
+    The row has the SHA-256 of the text with LF line ends. The approval of the design also approves
+    the text of the spec (APPR-002), and commits both documents. A commit that fails leaves the
+    approvals as they were. `sha256` is the hash of the document that the page showed, and
+    `spec_sha256` the hash of the spec for the design (DEC-043): the text read here must have them,
+    or nothing is written. A hash that is None is not compared.
+
+    Raises:
+        ValueError: If the document is not `spec` or `design`, a document to approve is missing, or
+            a text changed after the page showed its hash (the message holds `changed`).
+        RuntimeError: If git does not commit (the approvals stay as they were).
+    """
+    names = APPROVABLE if approvable(document) == "design" else (document,)
+    new_rows = approval_rows(root, names)
+    _check_shown_hashes(new_rows, {"spec": spec_sha256, document: sha256})
+    paths = [APPROVALS, *(f"docs/{name}.md" for name in names)]
+    _write_and_commit(root, {**read_approvals(root), **new_rows}, paths, f"Approve {document}")
 
 
 def is_approved(root: Path, document: str) -> bool:

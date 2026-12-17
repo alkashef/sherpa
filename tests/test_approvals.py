@@ -15,6 +15,7 @@ never approved by the button of the design.
 import hashlib
 import html
 import http.client
+import inspect
 import json
 import re
 import socket
@@ -516,6 +517,85 @@ def check_fresh_page_approves(project: Sandbox, port: int, old_hash: str) -> Non
     assert press(port, fresh, "spec") < 400
     assert is_approved(root, "spec") is True
     assert new_hash in approvals_text(root)
+
+
+CHANGED = "changed"
+
+
+def approve_with_hashes(
+    root: Path, document: str, *, sha256: str | None = None, spec_sha256: str | None = None
+) -> None:
+    """Call `approve` with the shown hashes (DEC-043).
+
+    The check of the signature comes first, so that the missing behavior is an AssertionError and
+    not a TypeError.
+    """
+    parameters = inspect.signature(approve).parameters
+    assert "sha256" in parameters, "DEC-043: approve takes the keyword `sha256`"
+    assert "spec_sha256" in parameters, "DEC-043: approve takes the keyword `spec_sha256`"
+    approve(root, document, sha256=sha256, spec_sha256=spec_sha256)
+
+
+def head_in(repo: Path) -> str:
+    """The commit that HEAD names in the repository."""
+    return run([git_path(), "rev-parse", "HEAD"], repo).stdout
+
+
+def test_appr_003_text_changed_after_the_hash_check_is_refused_by_approve(repo: Path) -> None:
+    """DEC-043: `approve` compares the shown hashes with the text that it reads before it writes.
+
+    The server checks the shown hash, and the text can change before the write. `approve` takes the
+    hashes that the page showed (`sha256`, and `spec_sha256` for the design), and a text that
+    differs gives ValueError, which the server answers with 409. Nothing is written or committed.
+    """
+    spec = repo / "docs" / "spec.md"
+    shown_spec = sha256_of(read_text(spec))
+    head = head_in(repo)
+    write_text(spec, read_text(spec).replace(SPEC_LINE, ANSWER, 1))
+    with pytest.raises(ValueError, match=CHANGED):
+        approve_with_hashes(repo, "spec", sha256=shown_spec)
+    assert not (repo / "docs" / "approvals.json").exists()
+    assert head_in(repo) == head
+
+
+def test_appr_003_old_spec_hash_refuses_the_design_and_the_disk_hashes_approve(repo: Path) -> None:
+    """DEC-043: the design hash is right, the spec hash is old, and the design is refused."""
+    spec, design = repo / "docs" / "spec.md", repo / "docs" / "design.md"
+    shown_spec = sha256_of(read_text(spec))
+    shown_design = sha256_of(read_text(design))
+    write_text(spec, read_text(spec).replace(SPEC_LINE, ANSWER, 1))
+    approve(repo, "spec")
+    rows, head = approvals_bytes(repo), head_in(repo)
+    with pytest.raises(ValueError, match=CHANGED):
+        approve_with_hashes(repo, "design", sha256=shown_design, spec_sha256=shown_spec)
+    assert approvals_bytes(repo) == rows
+    assert is_approved(repo, "design") is False
+    assert head_in(repo) == head
+    # With the hashes of the text on the disk, the same call approves.
+    approve_with_hashes(
+        repo,
+        "design",
+        sha256=sha256_of(read_text(design)),
+        spec_sha256=sha256_of(read_text(spec)),
+    )
+    assert is_approved(repo, "design") is True
+
+
+def test_appr_003_text_changed_after_the_hash_check_leaves_the_design_unapproved(
+    repo: Path,
+) -> None:
+    """A design text that differs from the shown hash gives ValueError, and no approval."""
+    design = repo / "docs" / "design.md"
+    approve(repo, "spec")
+    rows, head = approvals_bytes(repo), head_in(repo)
+    shown_design = sha256_of(read_text(design))
+    write_text(design, read_text(design) + "\nNote.\n")
+    spec_hash = sha256_of(read_text(repo / "docs" / "spec.md"))
+    with pytest.raises(ValueError, match=CHANGED):
+        approve_with_hashes(repo, "design", sha256=shown_design, spec_sha256=spec_hash)
+    assert approvals_bytes(repo) == rows
+    assert is_approved(repo, "design") is False
+    assert run([git_path(), "rev-parse", "HEAD"], repo).stdout == head
 
 
 FOREIGN_HOST = "The request has a foreign Host."
