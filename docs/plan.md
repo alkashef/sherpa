@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | blocked |
+| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | approved |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
@@ -89,6 +89,15 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way:
+  - Tests: `test_an_approved_spec_defers_no_open_question` approves the spec with a row in
+    `docs/approvals.json` in place of `Status: Approved`, and has a case where the hash is stale
+    and no problem comes. In `tests/test_approvals.py`, add a test where the text changes between
+    the check of the shown hash and the write: the server answers 409 and writes nothing.
+  - Code: `documents.approve` takes the shown hashes, and compares them with the text that it reads
+    before it writes. A mismatch raises `ValueError`, and the server answers 409 for it.
+  - Also remove `APPROVED_STATUS` and the `Status: Approved` fallback from `spec_coverage.py`, and
+    update its docstring. Four reviews of M9 found it. An approval is the hash only (DEC-006).
 
 ### M10 — Sessions
 

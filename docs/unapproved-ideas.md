@@ -37,3 +37,7 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
 - 2026-12-17, M9: the last review found a fault, and the run stopped. The fifth stop by the last
   review. The design button approved a spec that had no approval. Prevented by REV-001 and
   FIX-001.
+- 2026-12-17, M9: after the approved repair, the last review found two faults, and the run stopped
+  again. The sixth stop by the last review. One fault was in the last review before it, as low:
+  the same finding changes its severity from one review to the next, the second time (M8).
+  Prevented by REV-001 and FIX-001.
