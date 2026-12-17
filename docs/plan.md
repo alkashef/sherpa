@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | blocked |
+| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | approved |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
@@ -76,6 +76,13 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: the design page offers `Approve` only when
+  `docs/approvals.json` has a row for the spec, from an earlier approval. A POST to
+  `/approve/design` with no such row gets 409, and the server writes nothing. Do not use
+  `is_approved(spec)` for this: after an answer of the question gate changes the spec, one button
+  still approves the two documents (EX-026). Record the rule in a new DEC. Add tests: a spec that
+  was never approved gives no design button and a 409. A spec that was approved, then changed,
+  gives a design button that approves the two documents.
 
 ### M10 — Sessions
 

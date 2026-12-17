@@ -34,3 +34,6 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
   at 10:52 on the next day. The time limit of 30 minutes counts the time of the sleep, so the runner
   stopped the check, and the run failed. The tests do not hang: the file runs in 39 seconds.
   Prevented by none. The first time.
+- 2026-12-17, M9: the last review found a fault, and the run stopped. The fifth stop by the last
+  review. The design button approved a spec that had no approval. Prevented by REV-001 and
+  FIX-001.
