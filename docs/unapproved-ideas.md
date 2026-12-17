@@ -53,3 +53,8 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
 - 2026-12-17, M9: after the approved repair, the last review found three faults (a missing test
   and stale words in two assets), and the run stopped. The ninth stop by the last review, and the
   sixth of M9. M9 merges as it is, and M27 repairs the three. Prevented by REV-001 and FIX-001.
+- 2026-12-17, M10: the last review found that the copied plugin names `npm` and a `.ts` file,
+  against NFR-001. The plan said to copy it with no change, and its test skipped the folder. The
+  tenth stop by the last review, and the first of M10. The user decided that the spec is stronger
+  than the plan, and the repair trims the plugin. Prevented by none: the plan and the spec
+  disagreed, and no check compares them.

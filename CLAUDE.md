@@ -146,6 +146,8 @@ each push, `.github/workflows/suite.yml` runs the same script on a clean Windows
 
 ## Rules for changing the docs
 
+- When the spec and the plan disagree, the spec is right: change the plan, not the spec (decided
+  on December 17, 2026).
 - In `design-choices.md`, a point and a reference keep their numbers, because other texts cite
   them. Add a new point or a new reference at the end. Each point names its aims and its
   principles, and each reference has one line for each point that cites it.
