@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | blocked |
+| **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | approved |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
@@ -98,6 +98,22 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way:
+  1. In `test_nfr_001_new_project_names_no_language`, remove `or is_plugin(name)` and its comment.
+     In DEC-045 of `docs/design.md` and in the `description` of `plugin.json`, remove "with no
+     change". Say that the copy has the cuts of NFR-001 and SES-002, and that the search of
+     NFR-001 reads the folder.
+  2. In `sessions.py`, let `LINE` accept marks between the word and the colon
+     (`^\W*(WORD)\W*:`). Add test cases for `**DECISION:** …`, `` `DECISION: …` `` and
+     `**DECISION**: …`.
+  3. In `stop_tree`, run `taskkill /T /F` before `TerminateJobObject`.
+  4. In the copied `systematic-debugging/SKILL.md`, remove the line that names
+     `superpowers:test-driven-development`.
+  5. At the start of `run_session`, resolve `root` and the folder, so that `--mcp-config` and
+     `--plugin-dir` get full paths. Add a test case with a relative folder.
+  6. `cmd.exe` expands `%NAME%` also in quotes, and no quote stops it. Thus `run_session` refuses
+     a root path with `%`: it gives a clear message and does not start `claude`. Add a test case
+     for this refusal.
 
 ### M11 — Guard
 

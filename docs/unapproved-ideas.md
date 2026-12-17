@@ -58,3 +58,8 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
   tenth stop by the last review, and the first of M10. The user decided that the spec is stronger
   than the plan, and the repair trims the plugin. Prevented by none: the plan and the spec
   disagreed, and no check compares them.
+- 2026-12-17, M10: the approved repair did not remove the skip in `test_nfr_001`, and the last
+  review found it, with five new faults. The rig sends a finding by the file of the finding, and
+  that file was `docs/spec.md`, so the repair session got the change to the test and did not make
+  it. The eleventh stop by the last review, and the second of M10. Prevented by REV-001 and
+  FIX-001. The first time that an approval named a test file in a finding about another file.
