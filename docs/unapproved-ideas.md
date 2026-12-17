@@ -63,3 +63,8 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
   that file was `docs/spec.md`, so the repair session got the change to the test and did not make
   it. The eleventh stop by the last review, and the second of M10. Prevented by REV-001 and
   FIX-001. The first time that an approval named a test file in a finding about another file.
+- 2026-12-17, M10: after the second approved repair, the last review found that three of its
+  items have code but no test, and that the `%` check skips the folder. The twelfth stop by the
+  last review, and the third of M10. M10 merges as it is, and M28 adds the tests and the check.
+  The test session did not write all the tests that the approval named. Prevented by REV-001 and
+  FIX-001.
