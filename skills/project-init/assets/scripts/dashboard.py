@@ -72,7 +72,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import spec_coverage
 
@@ -497,9 +497,24 @@ def approval_problems(document: str) -> list[str]:
         # DEC-042: the design button does not approve a spec that has no earlier approval. The
         # rule reads the row, not `is_approved`, so a spec that changed after its approval stays
         # approvable with the design.
-        if "spec" not in documents.read_approvals(ROOT):
+        if not _spec_row_counts(documents.read_approvals(ROOT).get("spec")):
             found.append("The spec has no earlier approval. Approve the spec first.")
     return list(dict.fromkeys(found))
+
+
+def _spec_row_counts(row: dict[str, Any] | None) -> bool:
+    """Say if a row of the spec in docs/approvals.json is an earlier approval (DEC-042).
+
+    The row needs a `sha256` of 64 hexadecimal digits and a `text` string.
+    """
+    if row is None:
+        return False
+    sha256, text = row.get("sha256"), row.get("text")
+    return (
+        isinstance(sha256, str)
+        and re.fullmatch(r"[0-9a-fA-F]{64}", sha256) is not None
+        and isinstance(text, str)
+    )
 
 
 def checked(check: Callable[[Path], list[str]]) -> list[str]:

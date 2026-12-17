@@ -452,6 +452,61 @@ def test_appr_002_never_approved_spec_stays_refused_when_it_changes(
     check_never_approved_spec_refused(project, port, page)
 
 
+ZERO_HASH = "0" * 64
+BAD_SPEC_ROWS = {
+    "empty-row": {},
+    "no-text": {"sha256": ZERO_HASH},
+    "no-sha256": {"text": "A spec text.\n"},
+    "short-sha256": {"sha256": "abc123", "text": "A spec text.\n"},
+    "non-hex-sha256": {"sha256": "z" * 64, "text": "A spec text.\n"},
+    "number-text": {"sha256": ZERO_HASH, "text": 5},
+    "null-text": {"sha256": ZERO_HASH, "text": None},
+    "number-sha256": {"sha256": 5, "text": "A spec text.\n"},
+    "string-row": "approved",
+    "list-row": [ZERO_HASH],
+}
+
+
+def check_design_post_refused(project: Sandbox, port: int, page: str) -> None:
+    """A POST of the design that is right in all else gets 409 and writes nothing."""
+    root = project.folder
+    head, rows = head_of(project), approvals_bytes(root)
+    design_hash = sha256_of(read_text(root / "docs" / "design.md"))
+    spec_hash = sha256_of(read_text(root / "docs" / "spec.md"))
+    status, _ = request(
+        port, "POST", "/approve/design", token_of(page), sha256=design_hash, spec_sha256=spec_hash
+    )
+    assert status == 409
+    assert approvals_bytes(root) == rows
+    assert is_approved(root, "design") is False
+    assert head_of(project) == head
+
+
+@pytest.mark.parametrize("row", BAD_SPEC_ROWS.values(), ids=BAD_SPEC_ROWS.keys())
+def test_appr_002_spec_row_with_no_hash_or_no_text_is_no_earlier_approval(
+    served: tuple[Sandbox, int], row: object
+) -> None:
+    """DEC-042: a row of the spec needs a 64-digit `sha256` and a `text` string to count.
+
+    A row that lacks them is no earlier approval, so the page of the design shows no `Approve`
+    and no change of the spec, and a POST that is right in all else gets 409 and writes nothing.
+    """
+    project, port = served
+    root = project.folder
+    (root / "docs" / "approvals.json").write_bytes(json.dumps({"spec": row}).encode("utf-8"))
+    assert spec_problems(root) == []
+    assert consistency_problems(root) == []
+    page = request(port, "GET", "/")[1]
+    assert not button(view_of(page, "design-review"), "design")
+    check_design_post_refused(project, port, page)
+    # The spec still has its own button; after a real approval of the spec, the design page
+    # offers its button.
+    assert button(view_of(page, "spec-review"), "spec")
+    assert press(port, page, "spec") < 400
+    assert is_approved(root, "spec") is True
+    assert button(view_of(request(port, "GET", "/")[1], "design-review"), "design")
+
+
 # --- APPR-003: a POST needs the token of the page ------------------------------------------------
 
 
