@@ -728,15 +728,19 @@ def commit_paths(root: Path, paths: Sequence[str], message: str) -> None:
 
     Raises:
         RuntimeError: If git refuses, for example when the folder is no repository or the hook of
-            the commit fails. The paths are then not staged.
+            the commit fails. The paths are then not staged, except those that the user had staged
+            before the call.
     """
+    staged = set(git_run(root, "diff", "--cached", "--name-only", "--", *paths).stdout.split())
     done = git_run(root, "add", "--", *paths)
     if done.returncode == 0:
         if not git_run(root, "status", "--porcelain", "--", *paths).stdout.strip():
             return
         done = git_run(root, "commit", "-m", message, "--", *paths)
     if done.returncode:
-        git_run(root, "reset", "-q", "--", *paths)
+        unstaged = [path for path in paths if Path(path).as_posix() not in staged]
+        if unstaged:
+            git_run(root, "reset", "-q", "--", *unstaged)
         raise RuntimeError(f"git did not commit the approval: {done.stderr}{done.stdout}".strip())
 
 
