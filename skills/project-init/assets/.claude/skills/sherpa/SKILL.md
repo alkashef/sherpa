@@ -19,8 +19,8 @@ Read the files, not memory:
   `docs/approvals.json`), its table "Open questions" (section 8), and whether
   `docs/reference/ui/ui.md` exists.
 - **Design:** the Status of each decision in `docs/design.md` (`Decided`, `Proposed` or
-  `Superseded`), and its table "Open design questions". The design is approved when no decision is
-  `Proposed` and no question is open. Compare the date of the last commit of each file
+  `Superseded`), and its table "Open design questions". The design is approved when
+  `is_approved(root, "design")` is true (the hash in `docs/approvals.json`). Compare the date of the last commit of each file
   (`git log -1 --format=%cs -- docs/spec.md`, then the same for `docs/design.md`). A spec commit
   newer than the last design commit means the design may be stale.
 - **Plan:** the rows of "Milestones at a glance" in `docs/plan.md`, and the Status of each (`open`,

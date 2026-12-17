@@ -772,55 +772,15 @@ def _check_shown_hashes(rows: dict[str, dict[str, Any]], shown: dict[str, str | 
             raise ValueError(f"The {name} changed after the page was made.")
 
 
-def _changed_since_read(root: Path, new_rows: dict[str, dict[str, Any]]) -> bool:
-    """Say if a document of `new_rows` has not the hash that its row holds (APPR-001)."""
-    try:
-        return any(digest(normalized_text(root, n)) != row["sha256"] for n, row in new_rows.items())
-    except (OSError, UnicodeDecodeError):
-        return True
-
-
-def _undo_commit(root: Path, head_before: str, paths: Sequence[str]) -> None:
-    """Remove the commit that was just made, if there is one, and unstage its paths."""
-    if git_run(root, "rev-parse", "-q", "--verify", "HEAD").stdout.strip() == head_before:
-        return
-    if head_before:
-        git_run(root, "reset", "--soft", head_before)
-    else:
-        git_run(root, "update-ref", "-d", "HEAD")
-    git_run(root, "reset", "-q", "--", *paths)
-
-
-def _commit_checked(
-    root: Path, new_rows: dict[str, dict[str, Any]], paths: list[str], message: str
-) -> None:
-    """Commit the paths if the documents of `new_rows` keep their hashes (APPR-001).
-
-    Raises:
-        RuntimeError: If git does not commit, or a document changed. A commit that was made is
-            then removed.
-    """
-    head_before = git_run(root, "rev-parse", "-q", "--verify", "HEAD").stdout.strip()
-    if _changed_since_read(root, new_rows):
-        raise RuntimeError("A document changed during the approval, so it is not approved.")
-    commit_paths(root, paths, message)
-    if _changed_since_read(root, new_rows):
-        _undo_commit(root, head_before, paths)
-        raise RuntimeError("A document changed during the commit, so it is not approved.")
-
-
 def _write_and_commit(
-    root: Path, rows: dict[str, dict[str, Any]], new_rows: dict[str, dict[str, Any]], message: str
+    root: Path, rows: dict[str, dict[str, Any]], paths: list[str], message: str
 ) -> None:
-    """Write the approvals and commit them with the documents of `new_rows`.
-
-    A commit that fails, or a document that changes before or during it, restores the approvals.
-    """
+    """Write the approvals and commit the paths. A commit that fails restores the approvals."""
     path = root / APPROVALS
     before = path.read_bytes() if path.is_file() else None
     write_approvals(root, rows)
     try:
-        _commit_checked(root, new_rows, [APPROVALS, *(f"docs/{n}.md" for n in new_rows)], message)
+        commit_paths(root, paths, message)
     except RuntimeError:
         if before is None:
             path.unlink(missing_ok=True)
@@ -843,13 +803,13 @@ def approve(
     Raises:
         ValueError: If the document is not `spec` or `design`, a document to approve is missing, or
             a text changed after the page showed its hash (the message holds `changed`).
-        RuntimeError: If git does not commit, or a document changes during the commit (the
-            approvals stay as they were, and a commit that was made is removed).
+        RuntimeError: If git does not commit (the approvals stay as they were).
     """
     names = APPROVABLE if approvable(document) == "design" else (document,)
     new_rows = approval_rows(root, names)
     _check_shown_hashes(new_rows, {"spec": spec_sha256, document: sha256})
-    _write_and_commit(root, {**read_approvals(root), **new_rows}, new_rows, f"Approve {document}")
+    paths = [APPROVALS, *(f"docs/{name}.md" for name in names)]
+    _write_and_commit(root, {**read_approvals(root), **new_rows}, paths, f"Approve {document}")
 
 
 def is_approved(root: Path, document: str) -> bool:

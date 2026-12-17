@@ -229,12 +229,14 @@ class Spec:
     functional: tuple[Row, ...]
     non_functional: tuple[Row, ...]
     open_questions: tuple[str, ...]
+    sha256: str  # the hash of the text that these parts come from (DEC-039)
 
 
 @dataclass(frozen=True)
 class Design:
     """The parts of docs/design.md that the page shows."""
 
+    sha256: str  # the hash of the text that these parts come from (DEC-039)
     decisions: tuple[Row, ...]
     questions: tuple[str, ...]
     folders: tuple[list[str], list[list[str]]]
@@ -264,6 +266,25 @@ def read(relative: str) -> list[str]:
     """Return the lines of a project file, or no line when it does not exist."""
     path = ROOT / relative
     return path.read_text(encoding="utf-8-sig").splitlines() if path.is_file() else []
+
+
+def _read_with_hash(document: str) -> tuple[list[str], str]:
+    """Read `docs/<document>.md` one time, and return its lines and the hash of that same text.
+
+    The button of a review carries this hash (DEC-039), so the text that the page shows and the
+    hash that the button sends come from one read. A missing file gives no line and no hash.
+    """
+    try:
+        text = documents.normalized_text(ROOT, document)
+    except FileNotFoundError:
+        return [], ""
+    return text.splitlines(), documents.digest(text)
+
+
+def _approved_as_read(document: str, sha256: str) -> bool:
+    """Say if the approved hash of the document is the hash of the text that the page read."""
+    row = documents.read_approvals(ROOT).get(document)
+    return bool(sha256) and row is not None and row.get("sha256") == sha256
 
 
 def run(command: list[str]) -> subprocess.CompletedProcess[str]:
@@ -354,9 +375,10 @@ def _read_scenarios(lines: list[str]) -> tuple[Scenario, ...]:
 def read_spec() -> Spec:
     """Read the approval, the version, the scenarios, the requirements and the open questions.
 
-    The spec is approved when its hash is the approved hash of docs/approvals.json (APPR-001).
+    The spec is approved when its hash is the approved hash of docs/approvals.json (APPR-001). The
+    file is read one time: the parts, the approval and `sha256` come from the same text.
     """
-    lines = read("docs/spec.md")
+    lines, sha256 = _read_with_hash("spec")
     scenarios = _read_scenarios(lines)
     functional = [
         row
@@ -370,20 +392,25 @@ def read_spec() -> Spec:
     ]
     _, questions = first_table(lines, "Open questions")
     return Spec(
-        documents.is_approved(ROOT, "spec"),
+        _approved_as_read("spec", sha256),
         read_version(lines),
         scenarios,
         tuple(functional),
         tuple(non_functional),
         tuple(row[0] for row in questions if row[0]),
+        sha256,
     )
 
 
 def read_design() -> Design:
-    """Read the decisions, the open questions, the architecture tables and the diagrams."""
-    lines = read("docs/design.md")
+    """Read the decisions, the open questions, the architecture tables and the diagrams.
+
+    The file is read one time: the parts and `sha256` come from the same text.
+    """
+    lines, sha256 = _read_with_hash("design")
     questions = [row.get("Question", "") for row in table_rows(lines, "Open design questions")]
     return Design(
+        sha256,
         tuple(table_rows(lines, "Decisions")),
         tuple(question for question in questions if question.strip("- ")),
         first_table(lines, "Directory structure"),
@@ -674,12 +701,16 @@ def requirement_items(rows: Iterable[Row]) -> str:
 # --- the pages of the stages ---------------------------------------------------------------------
 
 
-def approval_block(document: str, problems: list[str], approved: bool) -> str:
+def approval_block(
+    document: str, problems: list[str], approved: bool, shown: dict[str, str]
+) -> str:
     """Return the approval part of a review: each problem, or the note, or the button Approve.
 
     A document with a problem has no button (APPR-004): the page shows each problem line as the
     script gives it. The button is the only way to approve (DEC-037): it sends a POST with the
-    token of the page and the hash of the text that the page shows (`data-hash`, DEC-039).
+    token of the page and the hash of the text that the page shows (`data-hash`, DEC-039). `shown`
+    maps `spec` and `design` to the hashes of the texts that the page was built from
+    (`Spec.sha256`, `Design.sha256`), never to a new read of the file.
     """
     if problems:
         say = f"The {document} has {counted(len(problems), 'problem')}. Repair each one, then read."
@@ -689,10 +720,10 @@ def approval_block(document: str, problems: list[str], approved: bool) -> str:
         return quiet(f"The {document} is approved. A change of its text ends the approval.")
     # The approval of the design also approves the text of the spec (DEC-037), so its button holds
     # the hash of the spec that the page shows (DEC-040).
-    spec_hash = f" data-spec-hash='{shown_hash('spec')}'" if document == "design" else ""
+    spec_hash = f" data-spec-hash='{shown['spec']}'" if document == "design" else ""
     return (
         f"<p class='approval'><button type='button' class='approve' data-approve='{document}' "
-        f"data-hash='{shown_hash(document)}'{spec_hash}>Approve</button></p>"
+        f"data-hash='{shown[document]}'{spec_hash}>Approve</button></p>"
         "<p class='note' data-approve-note hidden></p>"
     )
 
@@ -749,7 +780,9 @@ def spec_review_view(spec: Spec, names: list[str], problems: list[str]) -> str:
         "From docs/spec.md, with the UI screens. The text is copied, not changed. Answer in the "
         "chat, one question at a time. You approve the whole spec once, with the button below."
     )
-    intro_html = quiet(intro) + approval_block("spec", problems, spec.approved)
+    intro_html = quiet(intro) + approval_block(
+        "spec", problems, spec.approved, {"spec": spec.sha256}
+    )
     return parted("spec-review", f"Spec review: {spec.version.name}", intro_html, parts)
 
 
@@ -764,9 +797,7 @@ def spec_change_part(change: str) -> list[Part]:
     return [("spec-change", "Change of the spec", body)]
 
 
-def design_review_view(
-    design: Design, version: Version, names: list[str], problems: list[str]
-) -> str:
+def design_review_view(design: Design, spec: Spec, names: list[str], problems: list[str]) -> str:
     """Return the design review: libraries, folders, components, data, UI, services.
 
     The approval part shows the change of the spec since its approval, because the approval of the
@@ -795,9 +826,10 @@ def design_review_view(
         "the chat, one question at a time. You approve the whole design once, with the button "
         "below."
     )
-    approved = documents.is_approved(ROOT, "design") and documents.is_approved(ROOT, "spec")
-    intro_html = quiet(intro) + approval_block("design", problems, approved)
-    return parted("design-review", f"Design review: {version.name}", intro_html, parts)
+    approved = _approved_as_read("design", design.sha256) and spec.approved
+    shown = {"design": design.sha256, "spec": spec.sha256}
+    intro_html = quiet(intro) + approval_block("design", problems, approved, shown)
+    return parted("design-review", f"Design review: {spec.version.name}", intro_html, parts)
 
 
 def ui_parts(names: list[str]) -> list[Part]:
@@ -1060,7 +1092,7 @@ def app() -> str:
     views = [
         stage_views(spec, design, names),
         spec_review_view(spec, names, approval_problems("spec")),
-        design_review_view(design, spec.version, names, approval_problems("design")),
+        design_review_view(design, spec, names, approval_problems("design")),
         older_view(releases, stages),
     ]
     return (
