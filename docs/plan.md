@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | approved |
+| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | blocked |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
@@ -83,6 +83,12 @@ python scripts/milestones-runner.py
   still approves the two documents (EX-026). Record the rule in a new DEC. Add tests: a spec that
   was never approved gives no design button and a 409. A spec that was approved, then changed,
   gives a design button that approves the two documents.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: medium | tests/test_spec_coverage.py:549 | APPR-001: no test sends `approved_by_hash=True` through `consistency_problems` (open question plus approved by hash gives a problem). The only test of the open-question rule still uses `Status: Approved`, so the new hash path in `spec_coverage.py:518` could break and every test would still pass | Change `test_an_approved_spec_defers_no_open_question` to approve the spec with `documents.approve` or an `approvals.json` file, and add a case where the hash is stale and no problem comes (requirement APPR-001 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/scripts/dashboard.py:1420 | APPR-001 / DEC-039: the check of the shown hash (`_stale_text`) and `documents.approve` read the files at different moments, and `APPROVAL_LOCK` does not stop an edit between them. A text the human did not read can be approved | Pass the shown hashes to `documents.approve`, compare them with `approval_rows` before the write, and raise `ValueError` on a mismatch (the server then answers 409). Add a test in `tests/test_approvals.py` that edits the file between the check and the approval (requirement APPR-001 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M10 — Sessions
 
