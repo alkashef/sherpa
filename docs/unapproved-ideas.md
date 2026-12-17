@@ -30,3 +30,7 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
   again. The fourth time. The last review before it gave the same two faults as medium. Each last
   review of M8 found other cases of a parser or a check that is not complete. Prevented by REV-001
   and FIX-001.
+- 2026-12-16, M9: the computer went to sleep at 19:21, during the check of the new tests, and woke
+  at 10:52 on the next day. The time limit of 30 minutes counts the time of the sleep, so the runner
+  stopped the check, and the run failed. The tests do not hang: the file runs in 39 seconds.
+  Prevented by none. The first time.
