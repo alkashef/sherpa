@@ -43,9 +43,11 @@ ROLE_SKILLS: Final = {  # the project skills of each role, section 3.6 of the de
 MCP_CONFIG: Final = ".mcp.json"  # the servers of the project
 # The signs that make cmd.exe split or change an argument that has no quotes around it.
 CMD_SIGNS: Final = frozenset("&|<>^() \t")
-# The report lines of section 3.4 of the design, with the number of parts of each one.
+# The report lines of section 3.4 of the design, with the number of parts of each one. Marks that
+# are not words, such as `- `, `**` or a backtick, can come before the word (DEC-052).
 FORMS: Final = {"DECISION": 3, "TESTFAULT": 3, "CANNOT": 2, "FINDING": 4, "QUESTION": 4}
-LINE: Final = re.compile(r"^\s*(?:[-*]\s+)?(" + "|".join(FORMS) + r"):(.*)$")
+LINE: Final = re.compile(r"^\W*(" + "|".join(FORMS) + r"):(.*)$")
+MARKS: Final = " \t*`"  # the spaces and the marks of Markdown that a part loses at its two ends
 USAGE_LIMIT: Final = "You've hit your"  # the start of the text of claude at the usage limit
 LIMIT_ERROR: Final = "usage_limit_reached"  # the `api_error` of the JSON at the usage limit
 LIMIT_STATUS: Final = 429  # the `api_error_status` of the JSON at the usage limit
@@ -312,9 +314,10 @@ def starts_with_waits(root: Path, job: Job) -> list[Start]:
 def parts_of(text: str, size: int) -> tuple[str, ...] | None:
     """Return the parts of a report line, or None if it has fewer than its form or an empty one.
 
-    A line with more parts than its form keeps the rest in its last part.
+    Each part loses its spaces and its Markdown marks at its two ends. A line with more parts than
+    its form keeps the rest in its last part.
     """
-    parts = [part.strip() for part in text.split("|")]
+    parts = [part.strip(MARKS) for part in text.split("|")]
     if len(parts) < size or not all(parts):
         return None
     return (*parts[: size - 1], " | ".join(parts[size - 1 :]))
