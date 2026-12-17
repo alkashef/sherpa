@@ -1,8 +1,15 @@
-"""Approvals of the spec and the design (M9: APPR-001 to APPR-004, DEC-006, DEC-037).
+"""Approvals of the spec and the design (M9: APPR-001 to APPR-004, DEC-006, DEC-037, DEC-042).
 
 An approval is a row in docs/approvals.json with the SHA-256 of the document. The dashboard is
 the only part that offers it: a button on the page of the document, and a POST that carries the
 token of the page. The tests start the real dashboard of a new project on 127.0.0.1.
+
+DEC-042 (the rule of the design button, from the review of M9): the page of the design offers
+`Approve` only when docs/approvals.json has a row for the spec, from an earlier approval. A POST
+to /approve/design with no such row gets 409, and the server writes nothing. The rule reads the
+row, not `is_approved("spec")`: after an answer of the question gate changes the spec, the row
+stays, and one button approves the two documents (EX-026). A spec that was never approved is
+never approved by the button of the design.
 """
 
 import hashlib
@@ -65,6 +72,12 @@ def approvals_text(root: Path) -> str:
     path = root / "docs" / "approvals.json"
     assert path.is_file(), "an approval writes docs/approvals.json"
     return read_text(path)
+
+
+def approvals_bytes(root: Path) -> bytes | None:
+    """Return the bytes of docs/approvals.json, or None when the file is not there."""
+    path = root / "docs" / "approvals.json"
+    return path.read_bytes() if path.is_file() else None
 
 
 @pytest.fixture
@@ -361,12 +374,20 @@ def test_appr_002_spec_edited_after_the_page_cannot_be_approved_by_the_design_bu
     """APPR-002: the design approval approves the spec text, so its button holds the spec hash."""
     project, port = served
     root = project.folder
-    head = head_of(project)
+    # The spec has an earlier approval (DEC-042), so the page of the design offers its button.
+    approve(root, "spec")
+    head, rows = head_of(project), approvals_bytes(root)
     page = request(port, "GET", "/")[1]
     check_stale_spec_refused(project, port, page)
-    check_nothing_approved(project, head)
     assert is_approved(root, "design") is False
-    # A page made after the edit shows the new spec hash, and its button approves both texts.
+    assert approvals_bytes(root) == rows
+    assert head_of(project) == head
+    check_fresh_design_page_approves_both(project, port)
+
+
+def check_fresh_design_page_approves_both(project: Sandbox, port: int) -> None:
+    """A page made after the edit shows the new spec hash, and its button approves both texts."""
+    root = project.folder
     fresh = request(port, "GET", "/")[1]
     new_spec_hash = shown_spec_hash(view_of(fresh, "design-review"))
     assert new_spec_hash == sha256_of(read_text(root / "docs" / "spec.md"))
@@ -374,6 +395,60 @@ def test_appr_002_spec_edited_after_the_page_cannot_be_approved_by_the_design_bu
     assert is_approved(root, "design") is True
     assert is_approved(root, "spec") is True
     assert new_spec_hash in approvals_text(root)
+
+
+def check_never_approved_spec_refused(project: Sandbox, port: int, page: str) -> None:
+    """The page of the design has no button, and a POST that is right in all else gets 409."""
+    root = project.folder
+    head = head_of(project)
+    assert not button(view_of(page, "design-review"), "design")
+    # The documents have no problem, and the hashes are those of the text on the disk, so the
+    # only fault of the request is that the spec has no approval (DEC-042).
+    assert spec_problems(root) == []
+    assert consistency_problems(root) == []
+    design_hash = sha256_of(read_text(root / "docs" / "design.md"))
+    spec_hash = sha256_of(read_text(root / "docs" / "spec.md"))
+    token = token_of(page)
+    status, _ = request(
+        port, "POST", "/approve/design", token, sha256=design_hash, spec_sha256=spec_hash
+    )
+    assert status == 409
+    check_nothing_approved(project, head)
+    assert is_approved(root, "design") is False
+
+
+def test_appr_002_never_approved_spec_gives_no_design_button_and_a_409(
+    served: tuple[Sandbox, int],
+) -> None:
+    """DEC-042: the design button does not approve a spec that has no earlier approval."""
+    project, port = served
+    root = project.folder
+    page = request(port, "GET", "/")[1]
+    # The page of the spec has its button, and the page of the design has none.
+    assert button(view_of(page, "spec-review"), "spec")
+    check_never_approved_spec_refused(project, port, page)
+    # After the approval of the spec, the same page of the design offers its button.
+    assert press(port, page, "spec") < 400
+    assert is_approved(root, "spec") is True
+    fresh = request(port, "GET", "/")[1]
+    assert button(view_of(fresh, "design-review"), "design")
+    assert press(port, fresh, "design") < 400
+    assert is_approved(root, "design") is True
+    assert is_approved(root, "spec") is True
+
+
+def test_appr_002_never_approved_spec_stays_refused_when_it_changes(
+    served: tuple[Sandbox, int],
+) -> None:
+    """DEC-042: an edit of a spec that was never approved gives it no row, and no design button."""
+    project, port = served
+    root = project.folder
+    spec = root / "docs" / "spec.md"
+    write_text(spec, read_text(spec).replace(SPEC_LINE, ANSWER, 1))
+    assert spec_problems(root) == []
+    assert consistency_problems(root) == []
+    page = request(port, "GET", "/")[1]
+    check_never_approved_spec_refused(project, port, page)
 
 
 # --- APPR-003: a POST needs the token of the page ------------------------------------------------
@@ -538,6 +613,18 @@ def shows_each(view: str, problems: list[str]) -> bool:
     return all(" ".join(problem.split()) in shown for problem in problems)
 
 
+def approve_then_edit_spec(root: Path) -> None:
+    """Approve an answered spec, then put back the first spec: a row and no approval (DEC-042)."""
+    spec = root / "docs" / "spec.md"
+    first = read_text(spec)
+    write_text(spec, first.replace(SPEC_LINE, ANSWER, 1))
+    approve(root, "spec")
+    write_text(spec, first)
+    assert is_approved(root, "spec") is False
+    assert spec_problems(root) == []
+    assert consistency_problems(root) == []
+
+
 def check_open_question(project: Sandbox) -> None:
     """EX-028: the spec has an open question (SPEC-003), so its page has no button."""
     write_text(project.folder / "docs" / "spec.md", spec_of(ONE_QUESTION))
@@ -572,6 +659,11 @@ def test_appr_004_document_with_a_problem_has_no_button(
     assert consistency_problems(root) == []
     page = page_of(sandbox)
     assert button(view_of(page, "spec-review"), "spec")
+    # The design has no problem, but the spec has no earlier approval, so it has no button.
+    assert not button(view_of(page, "design-review"), "design")
+    approve_then_edit_spec(root)
+    page = page_of(sandbox)
+    assert button(view_of(page, "spec-review"), "spec")
     assert button(view_of(page, "design-review"), "design")
     check_open_question(sandbox)
     check_unknown_id(sandbox)
@@ -601,14 +693,17 @@ def check_refused_with_problems(
 ) -> None:
     """A POST with the token of the page for a document with a problem: 409 and no change."""
     root = project.folder
-    head = head_of(project)
+    head, rows = head_of(project), approvals_bytes(root)
     token = token_of(request(port, "GET", "/")[1])
     text = read_text(root / "docs" / f"{document}.md")
-    status, body = request(port, "POST", f"/approve/{document}", token, sha256=sha256_of(text))
+    spec_hash = sha256_of(read_text(root / "docs" / "spec.md"))
+    status, body = request(
+        port, "POST", f"/approve/{document}", token, sha256=sha256_of(text), spec_sha256=spec_hash
+    )
     assert status == 409
     shown = answer_text(body)
     assert [p for p in problems if " ".join(p.split()) not in shown] == []
-    assert not (root / "docs" / "approvals.json").exists()
+    assert approvals_bytes(root) == rows
     assert is_approved(root, "spec") is False
     assert is_approved(root, "design") is False
     assert head_of(project) == head
@@ -620,13 +715,9 @@ def test_appr_004_server_refuses_a_post_for_a_document_with_a_problem(
     """A request that has the token but no button still gets 409 with the problem lines."""
     project, port = served
     root = project.folder
-    # EX-028: the spec has an open question (SPEC-003).
-    write_text(root / "docs" / "spec.md", spec_of(ONE_QUESTION))
-    problems = spec_problems(root)
-    assert problems != []
-    check_refused_with_problems(project, port, "spec", problems)
-    # The approval of the design approves the text of the spec, so the same problem refuses it.
-    check_refused_with_problems(project, port, "design", problems)
+    # The spec has an earlier approval (DEC-042), so a 409 for the design comes from the problems.
+    approve_then_edit_spec(root)
+    check_open_question_refused(project, port)
     # The plan names an ID that the spec does not have (PLAN-003): the design is refused.
     write_text(root / "docs" / "spec.md", spec_of())
     plan = PLAN.replace("- **Depends on:** PAY-001", "- **Depends on:** PAY-001, PAY-009")
@@ -635,6 +726,17 @@ def test_appr_004_server_refuses_a_post_for_a_document_with_a_problem(
     inconsistent = consistency_problems(root)
     assert inconsistent != []
     check_refused_with_problems(project, port, "design", inconsistent)
+
+
+def check_open_question_refused(project: Sandbox, port: int) -> None:
+    """EX-028: the spec has an open question (SPEC-003), and the two documents are refused."""
+    root = project.folder
+    write_text(root / "docs" / "spec.md", spec_of(ONE_QUESTION))
+    problems = spec_problems(root)
+    assert problems != []
+    check_refused_with_problems(project, port, "spec", problems)
+    # The approval of the design approves the text of the spec, so the same problem refuses it.
+    check_refused_with_problems(project, port, "design", problems)
 
 
 # --- DEC-038: a commit that git refuses leaves the approvals as they were ------------------------
@@ -737,6 +839,8 @@ def test_dec_038_approved_document_shows_a_note_in_place_of_the_button(
 ) -> None:
     """A document with no problem and an approved hash has no button, and a note on its page."""
     root = new_project(sandbox, monkeypatch)
+    # The design has a button only when the spec has an earlier approval (DEC-042).
+    approve_then_edit_spec(root)
     before = page_of(sandbox)
     spec_before = visible(view_of(before, "spec-review"))
     design_before = visible(view_of(before, "design-review"))

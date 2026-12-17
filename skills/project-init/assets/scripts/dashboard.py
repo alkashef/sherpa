@@ -494,6 +494,11 @@ def approval_problems(document: str) -> list[str]:
     found = checked(spec_coverage.spec_problems)
     if document == "design":
         found = found + checked(spec_coverage.consistency_problems)
+        # DEC-042: the design button does not approve a spec that has no earlier approval. The
+        # rule reads the row, not `is_approved`, so a spec that changed after its approval stays
+        # approvable with the design.
+        if "spec" not in documents.read_approvals(ROOT):
+            found.append("The spec has no earlier approval. Approve the spec first.")
     return list(dict.fromkeys(found))
 
 
