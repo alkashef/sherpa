@@ -74,12 +74,12 @@ the stage of the user, and its skill comes next:
    `docs/reference/ui/ui.md`: `/write-ui`.
 4. **Spec review:** `is_approved(root, "spec")` is false: `/write-spec`. It gives the link of the
    spec review. The human presses `Approve` there.
-5. **Design:** an open design question, or a design older than the approved spec (the design is
-   then not approved: `is_approved(root, "design")` is false): `/write-design`.
+5. **Design:** an open design question, or `is_approved(root, "spec")` is true and
+   `is_approved(root, "design")` is false: `/write-design`.
 6. **Design review:** a `Proposed` decision, and no milestone row, while
-   `is_approved(root, "design")` is false: `/write-design`. It gives the
-   link of the design review. The human presses `Approve` there. A `Proposed` decision that a milestone adds does
-   not stop the build: the Build page of the dashboard lists it, and this stage comes after the last
+   `is_approved(root, "design")` is false: `/write-design`. It gives the link of the design
+   review. The human presses `Approve` there. A `Proposed` decision that a milestone adds does not
+   stop the build: the Build page of the dashboard lists it, and this stage comes after the last
    milestone, before the release.
 7. **Plan:** no milestone row, and no milestone commit since the last release tag: `/write-plan`.
 8. **Build:** milestone rows. A `blocked` milestone comes before every other milestone: show its
@@ -92,8 +92,8 @@ If the request skips a stage (for example, "build X" when X is not in the spec),
 comes first and why, and route there.
 
 No going back: a stage that the user approved does not open again for a new wish. While
-`is_approved(root, "spec")` is true and its version has no release, a request for new or changed behavior is an idea
-for the next version: note it (section 2), tell the user that the next version starts after the
+`is_approved(root, "spec")` is true and its version has no release, a request for new or changed
+behavior is an idea for the next version: note it (section 2), tell the user that the next version starts after the
 release, and stop. Only a real fault goes back to an approved stage, as one question.
 
 Before you start the skill, tell the user in two lines: the stage you found, with the link of the
