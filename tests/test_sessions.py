@@ -49,6 +49,22 @@ SIX_HOURS = 6 * 60 * 60  # seconds
 LIMIT = 3.0  # seconds: the time limit of a session in the test of CMD-001
 NEVER = 30  # seconds: the sleep of the fake session that the limit must stop
 DECISION = ("keep the value in a function", "the simplest way", "one more call later")
+DECISION_FORM = re.compile(r"DECISION:[^|\n]+\|[^|\n]+\|[^|\n]+")  # section 3.4: three parts
+NOT = r"(?:do(?:es)?\s+not|don't|never|must\s+not)"
+PROMPT_RULES = {  # the rules of a run that the prompt of each session holds (DEC-049)
+    "the session does not ask": re.compile(rf"\b{NOT}\s+ask\b", re.IGNORECASE),
+    "the session uses no other skill": re.compile(
+        rf"\b(?:uses?\s+no\s+(?:other\s+)?skills?"
+        rf"|{NOT}\s+use\s+(?:any\s+|a\s+)?(?:other\s+)?skills?)\b",
+        re.IGNORECASE,
+    ),
+    "a rule of the prompt is stronger than a skill": re.compile(
+        r"\bprompt\b[\s\S]{0,80}?\b(?:(?:is|are)\s+stronger\s+than|overrides?"
+        r"|takes?\s+precedence\s+over|wins?\s+over)\b[\s\S]{0,80}?\bskills?\b",
+        re.IGNORECASE,
+    ),
+}
+SIGNS = "R&D^1"  # a folder name that cmd.exe splits or changes when a path is not quoted
 MILESTONE = Milestone(
     id=10,
     title="Sessions",
@@ -187,6 +203,15 @@ def check_plugin(plugin: Path) -> None:
     assert [path for path in plugin.rglob("*") if path.name.upper().startswith("LICENSE")]
 
 
+def check_whole_path(args: list[str], option: str, path: Path) -> None:
+    """The option has one value: the path, with the signs of cmd.exe kept."""
+    values = option_values(args, option)
+    assert len(values) == 1, (option, args)
+    assert SIGNS in values[0], (option, args)
+    assert Path(values[0]).exists(), (option, args)
+    assert Path(values[0]).samefile(path), (option, args)
+
+
 def session_with_a_child(project: Project) -> SessionReport:
     """Run a build session in a thread, and check that its child is gone when it returns."""
     reports: list[SessionReport] = []
@@ -285,6 +310,32 @@ def test_ses_002_session_gets_only_the_skills_of_its_role(project: Project) -> N
             assert folders == [], (role, args)
 
 
+def test_ses_002_build_session_gets_whole_paths_in_a_folder_with_cmd_signs(
+    project: Project,
+) -> None:
+    """A root with `&` and `^`: cmd.exe starts `claude.cmd`, and the paths must reach it whole.
+
+    The build session gets the one plugin folder and the `.mcp.json` of the project (DEC-046,
+    DEC-049), not a part cut at `&` or a path without its `^`.
+    """
+    root = project.root.parent / SIGNS / "app"
+    write_project(root)
+    (root / ".mcp.json").write_text('{"mcpServers": {}}\n', encoding="utf-8")
+    check_plugin(root / PLUGIN)
+    signs = Project(root, project.logs)
+
+    report = run_session(root, "build", "Build the sample.", MILESTONE)
+
+    assert report.state == "finished"
+    [args] = signs.calls()
+    check_whole_path(args, "--plugin-dir", root / PLUGIN)
+    check_whole_path(args, "--mcp-config", root / ".mcp.json")
+    [session] = signs.sessions()
+    assert session["role"] == "build"
+    assert Path(session["folder"]).samefile(root)
+    assert "Build the sample." in session["prompt"]
+
+
 def test_ses_002_session_cannot_use_the_project_skills_of_other_roles(project: Project) -> None:
     """Each session is denied each project skill that is not in its row of section 3.6.
 
@@ -333,10 +384,25 @@ def test_ses_003_decision_line_becomes_a_record(
     parts = (record["decision"], record["reason"], record["cost"])
     assert (record["milestone"], parts) == (10, DECISION)
     assert project.records("broken") == []
-    # The session does not ask: its prompt gives the line of a decision.
+
+
+def test_ses_003_prompt_holds_the_rules_of_a_run(project: Project) -> None:
+    """DEC-049: the text of the caller comes first, then the rules of a run and the decision line.
+
+    The session does not ask, uses no other skill, and a rule of the prompt is stronger than a
+    rule of a skill. Each rule is checked alone, so a prompt without one of them fails.
+    """
+    report = run_session(project.root, "build", "Build the sample.", MILESTONE)
+
+    assert report.state == "finished"
     [session] = project.sessions()
-    assert "Build the sample." in session["prompt"]
-    assert "DECISION:" in session["prompt"]
+    prompt = session["prompt"]
+    assert prompt.lstrip().startswith("Build the sample."), prompt
+    caller_end = prompt.index("Build the sample.") + len("Build the sample.")
+    for rule, pattern in PROMPT_RULES.items():
+        found = pattern.search(prompt, caller_end)
+        assert found is not None, f"the prompt lacks the rule: {rule}\n{prompt}"
+    assert DECISION_FORM.search(prompt, caller_end), prompt
 
 
 def test_ses_003_line_with_too_few_parts_is_recorded_as_broken(

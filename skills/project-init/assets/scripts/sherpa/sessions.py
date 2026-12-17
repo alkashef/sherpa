@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Mapping, Sequence
@@ -40,6 +41,8 @@ ROLE_SKILLS: Final = {  # the project skills of each role, section 3.6 of the de
     "questions": frozenset(),
 }
 MCP_CONFIG: Final = ".mcp.json"  # the servers of the project
+# The signs that make cmd.exe split or change an argument that has no quotes around it.
+CMD_SIGNS: Final = frozenset("&|<>^() \t")
 # The report lines of section 3.4 of the design, with the number of parts of each one.
 FORMS: Final = {"DECISION": 3, "TESTFAULT": 3, "CANNOT": 2, "FINDING": 4, "QUESTION": 4}
 LINE: Final = re.compile(r"^\s*(?:[-*]\s+)?(" + "|".join(FORMS) + r"):(.*)$")
@@ -63,7 +66,7 @@ RULES: Final = (
     "",
     "Rules of this run. A rule of this prompt is stronger than a rule of a skill.",
     "- Nobody can answer a question during this run. Do not ask a question, and do not wait.",
-    "- Use only the skills that this session has. Do not try to use another skill.",
+    "- Use only the skills that this session has. Do not use any other skill.",
     "- When you must decide, select the most conservative option and continue. Write each",
     "  decision as one line of your report, in this form:",
     "DECISION: <decision> | <reason> | <cost if it is wrong>",
@@ -231,6 +234,31 @@ def feed(stream: IO[str] | None, text: str) -> None:
             stream.close()
 
 
+def _quoted(argument: str) -> str:
+    """Return the argument for a Windows command line, in quotes if cmd.exe can change it.
+
+    In quotes, a backslash before a quote and the backslashes at the end are doubled, so the
+    program gets the argument as it is.
+    """
+    if argument and not any(sign in argument for sign in CMD_SIGNS):
+        return subprocess.list2cmdline([argument])
+    text = re.sub(r'(\\*)"', r'\1\1\\"', argument)
+    text = re.sub(r"(\\+)$", r"\1\1", text)
+    return f'"{text}"'
+
+
+def _command_line(command: Sequence[str]) -> str | list[str]:
+    """Return the command for Popen: on Windows, one text with each path of signs in quotes.
+
+    On Windows, `cmd.exe` starts a `.cmd` program, such as `claude.cmd`. It splits an argument
+    without quotes at `&` and removes its `^`, so a folder such as `R&D^1` must be in quotes.
+    """
+    if sys.platform == "win32":
+        return " ".join(_quoted(argument) for argument in command)
+    else:  # with this form, the type checker finds no unreachable line on each system
+        return list(command)
+
+
 def start_once(job: Job) -> Start:
     """Start `claude` one time with the prompt on its standard input, up to the time limit.
 
@@ -239,7 +267,7 @@ def start_once(job: Job) -> Start:
     """
     began = time.monotonic()
     process = subprocess.Popen(
-        list(job.command),
+        _command_line(job.command),
         cwd=job.folder,
         env={**os.environ, "SHERPA_ROLE": job.role},
         stdin=subprocess.PIPE,
