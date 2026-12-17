@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | approved |
+| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | blocked |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
@@ -98,6 +98,12 @@ python scripts/milestones-runner.py
     before it writes. A mismatch raises `ValueError`, and the server answers 409 for it.
   - Also remove `APPROVED_STATUS` and the `Status: Approved` fallback from `spec_coverage.py`, and
     update its docstring. Four reviews of M9 found it. An approval is the hash only (DEC-006).
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: medium | tests/test_approvals.py:544 | APPR-001 (DEC-043): no test goes through the server for a text that changes between the shown-hash check and the write. The plan asks for a 409 and no write. The tests call `documents.approve` directly, so a change of `dashboard.py:1433` to always answer 500, or to drop `documents.approve`'s `ValueError`, passes every test. | Add a test that monkeypatches `dashboard._stale_text` to return "" (or edits the file inside `documents.approve`), POSTs with a valid token and hash, and asserts 409, no change to `docs/approvals.json`, and no new commit. (requirement APPR-001 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/scripts/sherpa/documents.py:806 | APPR-001 / DEC-043: `approve` compares the hashes against text it read earlier, but `commit_paths` then commits whatever is on disk. An edit between the read and the commit puts text the human never read in the commit, while `approvals.json` holds the old hash and old text. The approval is then false at once. | Re-hash the documents just before the commit and just after it, and roll back with `RuntimeError` on a mismatch, or commit the bytes that were hashed. Add a test in `tests/test_approvals.py` that edits the document inside `commit_paths` (monkeypatch `git_run` for `commit`) and asserts no approval remains. (requirement APPR-001 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M10 — Sessions
 
