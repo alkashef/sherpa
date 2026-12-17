@@ -9,7 +9,7 @@ import re
 import sys
 from pathlib import Path
 
-from helpers import ASSETS, PLUGIN, SCRIPTS, Sandbox, build, is_not_yet, is_plugin, run, text_files
+from helpers import ASSETS, PLUGIN, SCRIPTS, Sandbox, build, is_not_yet, run, text_files
 
 SHARED_MODULES = ("commands.py", "documents.py", "records.py")
 OLD_SCRIPTS = ("milestones-runner.py", "live_checks.py")  # M17 and M19 make new ones
@@ -131,7 +131,7 @@ def test_nfr_001_new_project_names_no_language(tmp_path: Path) -> None:
     pattern = re.compile(rf"(?<![a-z0-9])({words})(?![a-z0-9])", re.IGNORECASE)
     found: dict[str, list[str]] = {}
     for name in files:
-        if is_not_yet(name) or is_plugin(name):  # Sherpa does not write the text of the plugin
+        if is_not_yet(name):
             continue
         # The path counts too: a file such as `ruff.toml` names its tool.
         text = name + "\n" + (project / name).read_bytes().decode("utf-8", errors="replace")

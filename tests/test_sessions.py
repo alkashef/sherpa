@@ -386,6 +386,40 @@ def test_ses_003_decision_line_becomes_a_record(
     assert project.records("broken") == []
 
 
+MARKS = " *`_"  # the marks of Markdown that a report may put around a line or its word
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "**DECISION:** " + " | ".join(DECISION),
+        "`DECISION: " + " | ".join(DECISION) + "`",
+    ],
+    ids=["bold-with-colon", "backticks"],
+)
+def test_ses_003_decision_line_with_marks_becomes_a_record(
+    project: Project, monkeypatch: pytest.MonkeyPatch, line: str
+) -> None:
+    """DEC-052: a DECISION line in bold or in backticks is a record, not lost with no trace.
+
+    DEC-052 names the marks before the word and its colon, so `**DECISION**:` (a mark between
+    the word and the colon) is not a form that it defines, and no case here tests it.
+    """
+    report = report_of(project, monkeypatch, [line])
+
+    found_lines = report.lines.get("DECISION", [])
+    assert len(found_lines) == 1, (line, report.lines)
+    found = found_lines[0]
+    assert tuple(part.strip(MARKS) for part in found) == DECISION, found
+    records = project.records("decision")
+    assert len(records) == 1, records
+    record = records[0]
+    parts = (record["decision"], record["reason"], record["cost"])
+    assert tuple(part.strip(MARKS) for part in parts) == DECISION, record
+    assert record["milestone"] == 10
+    assert project.records("broken") == []
+
+
 def test_ses_003_prompt_holds_the_rules_of_a_run(project: Project) -> None:
     """DEC-049: the text of the caller comes first, then the rules of a run and the decision line.
 
