@@ -6,6 +6,7 @@ DEC-046 and DEC-047). No test calls the real `claude`: the PATH of a test has no
 
 import json
 import os
+import re
 import shutil
 import threading
 from dataclasses import dataclass
@@ -32,7 +33,17 @@ from sherpa.sessions import SessionReport, run_session
 
 RUN = "run-m10"
 ROLES = ("test", "build", "review", "use", "questions")  # docs/design.md, section 3.6
+ROLE_SKILLS = {  # the project skills of each role, docs/design.md, section 3.6
+    "test": {"write-tests", "write-scenarios"},
+    "build": set(),
+    "review": {"code-review-sherpa"},
+    "use": {"use-software"},
+    "questions": set(),
+}
+PROJECT_SKILLS = ("write-spec", "write-plan", *sorted(set().union(*ROLE_SKILLS.values())))
+SKILLS = Path(".claude/skills")
 BUILD_SKILLS = {"systematic-debugging", "verification-before-completion"}
+SKILL_RULE = re.compile(r"Skill\(\s*/?([\w.-]+)")  # a rule `Skill(<name>)` or `Skill(<name>:*)`
 CLAUDE_NAMES = ("claude.exe", "claude.cmd", "claude.bat", "claude.ps1", "claude")
 SIX_HOURS = 6 * 60 * 60  # seconds
 LIMIT = 3.0  # seconds: the time limit of a session in the test of CMD-001
@@ -83,10 +94,24 @@ def path_without_claude() -> list[str]:
     return [f for f in folders if f and not any((Path(f) / n).exists() for n in CLAUDE_NAMES)]
 
 
+def write_skills(root: Path) -> None:
+    """Write the project skills, as the installer gives them, and each one of PROJECT_SKILLS."""
+    if (ASSETS / SKILLS).is_dir():
+        ignore = shutil.ignore_patterns("__pycache__")
+        shutil.copytree(ASSETS / SKILLS, root / SKILLS, ignore=ignore)
+    for name in PROJECT_SKILLS:
+        skill = root / SKILLS / name / "SKILL.md"
+        if not skill.is_file():
+            skill.parent.mkdir(parents=True, exist_ok=True)
+            text = f"---\nname: {name}\ndescription: The skill {name}.\n---\n\nDo {name}.\n"
+            skill.write_text(text, encoding="utf-8")
+
+
 def write_project(root: Path) -> None:
-    """Write a spec and the plugin of the role build, as the installer gives it, and commit them."""
+    """Write a spec, the project skills and the plugin of the role build, and commit them."""
     (root / "docs").mkdir(parents=True)
     (root / "docs" / "spec.md").write_text("# Spec\n", encoding="utf-8")
+    write_skills(root)
     if (ASSETS / PLUGIN).is_dir():
         ignore = shutil.ignore_patterns("__pycache__")
         shutil.copytree(ASSETS / PLUGIN, root / PLUGIN, ignore=ignore)
@@ -116,6 +141,25 @@ def option_values(args: list[str], option: str) -> list[str]:
     """Return each value of an option in the arguments, as `--option value` or `--option=value`."""
     values = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == option]
     return values + [arg.split("=", 1)[1] for arg in args if arg.startswith(f"{option}=")]
+
+
+def denied_skills(args: list[str]) -> set[str]:
+    """Return the skills that the deny rules of the command name, as `Skill(<name>)`.
+
+    The option takes one or more values: the rules in one value, split by commas or spaces, or
+    the values up to the next option.
+    """
+    options = ("--disallowedTools", "--disallowed-tools")
+    rules = [arg.split("=", 1)[1] for arg in args if arg.startswith(options) and "=" in arg]
+    taking = False
+    for arg in args:
+        if arg in options:
+            taking = True
+        elif arg.startswith("-"):
+            taking = False
+        elif taking:
+            rules.append(arg)
+    return {name for rule in rules for name in SKILL_RULE.findall(rule)}
 
 
 def report_of(project: Project, monkeypatch: pytest.MonkeyPatch, lines: list[str]) -> SessionReport:
@@ -181,6 +225,27 @@ def test_ses_001_usage_limit_waits_and_is_not_a_try(
     assert (session["state"], session["role"], session["milestone"]) == ("finished", "build", 10)
 
 
+def test_ses_001_outage_waits_and_is_not_a_try(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An outage (`API Error:`) ends the first start; the second start finishes, in one try."""
+    monkeypatch.setenv("FAKE_CLAUDE_STATE", "session-outage-once")
+    monkeypatch.setattr(sessions, "WAITS", (0.05, 0.05))
+
+    report = run_session(project.root, "build", "Build the sample.", MILESTONE)
+
+    assert report.state == "finished"
+    first, second = project.sessions()
+    assert (first["prompt"], first["role"]) == (second["prompt"], second["role"])
+    assert len(project.calls()) == 2
+    [wait] = project.records("wait")
+    assert wait["cause"] == "outage"
+    assert wait["seconds"] == pytest.approx(0.05)
+    assert "API Error" in wait["reason"]
+    [session] = project.records("session")
+    assert (session["state"], session["role"], session["milestone"]) == ("finished", "build", 10)
+
+
 def test_ses_001_six_hours_of_waits_end_the_session_as_failed(
     project: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -218,6 +283,29 @@ def test_ses_002_session_gets_only_the_skills_of_its_role(project: Project) -> N
             assert Path(folders[0]).samefile(plugin)
         else:
             assert folders == [], (role, args)
+
+
+def test_ses_002_session_cannot_use_the_project_skills_of_other_roles(project: Project) -> None:
+    """Each session is denied each project skill that is not in its row of section 3.6.
+
+    With `--setting-sources project`, a session loads every skill of `.claude/skills/`, so the
+    command must deny the others: a `build` or `questions` session cannot use `/write-tests`.
+    """
+    skills = {path.parent.name for path in (project.root / SKILLS).glob("*/SKILL.md")}
+    assert set(PROJECT_SKILLS) <= skills
+
+    for role in ROLES:
+        report = run_session(project.root, role, f"Work as the role {role}.", MILESTONE)
+        assert report.state == "finished", role
+
+    calls = project.calls()
+    assert len(calls) == len(ROLES)
+    for role, args in zip(ROLES, calls, strict=True):
+        denied = denied_skills(args)
+        assert skills - ROLE_SKILLS[role] <= denied, (role, args)
+        assert not denied & ROLE_SKILLS[role], (role, args)
+        if role == "build":
+            assert not denied & BUILD_SKILLS, args
 
 
 def test_ses_002_session_loads_only_the_settings_of_the_project(project: Project) -> None:

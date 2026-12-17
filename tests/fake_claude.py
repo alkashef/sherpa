@@ -72,6 +72,9 @@ the arguments, the prompt, the folder, and the values of SHERPA_ROLE and SHERPA_
                      `--output-format`, the JSON of docs/design.md, section 2.7
     "session-usage-limit-once" the first start ends at the usage limit; a later one is as
                      "session"
+    "session-outage-once" the first start ends with an outage: exit code 1, the text
+                     `API Error: ...` and, with `--output-format`, `"terminal_reason": "api_error"`
+                     in its JSON; a later one is as "session"
     "session-hang"   the session starts a child that never ends, writes the ID of the child to
                      `child.pid` in the folder of the log, and never ends either
 
@@ -128,8 +131,16 @@ FINDINGS = (
     "FINDING: low | src/m<n>.py:5 | Dead Code | Delete the name that nothing uses.",
 )
 REPAIR_STATES = ("findings", "repair-tamper", "blocking")  # the repair session commits a repair
-SESSION_STATES = ("session", "session-usage-limit", "session-usage-limit-once", "session-hang")
+SESSION_STATES = (
+    "session",
+    "session-usage-limit",
+    "session-usage-limit-once",
+    "session-outage-once",
+    "session-hang",
+)
 USAGE_LIMIT = "You've hit your limit - resets 3pm (Europe/Berlin)"
+OUTAGE = "API Error: Connection refused (ECONNREFUSED)"
+OUTAGE_FIELDS = {"is_error": True, "terminal_reason": "api_error"}  # no usage limit
 USAGE_LIMIT_FIELDS = {  # docs/design.md, section 2.7
     "is_error": True,
     "api_error_status": 429,
@@ -577,6 +588,8 @@ def act_session(args: list[str], state: str) -> int:
         return hang()
     if state == "session-usage-limit" or (state == "session-usage-limit-once" and earlier == 0):
         return answer(args, USAGE_LIMIT, 1, USAGE_LIMIT_FIELDS)
+    if state == "session-outage-once" and earlier == 0:
+        return answer(args, OUTAGE, 1, OUTAGE_FIELDS)
     return answer(args, os.environ.get("FAKE_CLAUDE_REPORT", "Done."), 0, {})
 
 

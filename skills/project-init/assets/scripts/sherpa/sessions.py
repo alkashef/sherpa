@@ -31,6 +31,14 @@ WAITS: tuple[float, ...] = (1 * MINUTE, 5 * MINUTE, *(15 * MINUTE,) * 23)
 TIME_LIMIT: float = 180 * MINUTE  # the time limit of one start of `claude`; a test makes it short
 ROLES: Final = ("test", "build", "review", "use", "questions")  # section 3.6 of the design
 PLUGIN: Final = Path(".claude") / "plugins" / "build"  # the skills of the role build
+SKILLS: Final = Path(".claude") / "skills"  # the project skills, which each session loads
+ROLE_SKILLS: Final = {  # the project skills of each role, section 3.6 of the design (DEC-050)
+    "test": frozenset({"write-tests", "write-scenarios"}),
+    "build": frozenset(),
+    "review": frozenset({"code-review-sherpa"}),
+    "use": frozenset({"use-software"}),
+    "questions": frozenset(),
+}
 MCP_CONFIG: Final = ".mcp.json"  # the servers of the project
 # The report lines of section 3.4 of the design, with the number of parts of each one.
 FORMS: Final = {"DECISION": 3, "TESTFAULT": 3, "CANNOT": 2, "FINDING": 4, "QUESTION": 4}
@@ -165,8 +173,25 @@ def model_of(data: Mapping[str, Any]) -> str:
     return str(max(models, key=lambda name: count(models[name], MODEL_KEYS)))
 
 
+def skill_denials(root: Path, role: str, folder: Path) -> list[str]:
+    """Return the options that deny the project skills that the role does not get (DEC-050).
+
+    A session loads each skill of `.claude/skills/` of its folder, so its command must deny the
+    others, of the folder and of the root. With no such skill, the list is empty.
+    """
+    found = {
+        path.parent.name
+        for base in dict.fromkeys((folder, root))
+        for path in (base / SKILLS).glob("*/SKILL.md")
+    }
+    denied = sorted(found - ROLE_SKILLS[role])
+    if not denied:
+        return []
+    return ["--disallowedTools", ",".join(f"Skill({name})" for name in denied)]
+
+
 def session_command(root: Path, role: str, milestone: Milestone | None, folder: Path) -> list[str]:
-    """Return the command of one session of the role, in the folder (DEC-046).
+    """Return the command of one session of the role, in the folder (DEC-046, DEC-050).
 
     Raises:
         FileNotFoundError: If no program `claude` is on the PATH.
@@ -184,7 +209,7 @@ def session_command(root: Path, role: str, milestone: Milestone | None, folder: 
         command += ["--effort", milestone.effort]
     if role == "build":
         command += ["--plugin-dir", str(root / PLUGIN)]
-    return command
+    return command + skill_denials(root, role, folder)
 
 
 def feed(stream: IO[str] | None, text: str) -> None:
