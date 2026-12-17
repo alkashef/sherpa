@@ -337,16 +337,38 @@ def test_appr_001_no_asset_says_that_a_status_approves_a_document() -> None:
     assert 'is_approved(root, "spec")' in flat_skill
     assert 'is_approved(root, "design")' in flat_skill
     assert "Approve" in flat_skill
+
+
+def routing_rows() -> dict[int, str]:
+    """Return the numbered routing rows of /sherpa, by number."""
+    flat_skill = flat(skill_text("sherpa"))
+    rows = re.findall(r"(?:^|\s)([1-9]\d?)\. (.*?)(?=\s[1-9]\d?\. \*\*|$)", flat_skill)
+    return {int(number): body for number, body in rows if body.startswith("**")}
+
+
+def test_appr_001_routing_rows_5_and_6_read_the_hash_and_do_not_overlap() -> None:
     # Rows 5 and 6 of the routing themselves read the hash of the design, and no row routes on a
     # `Proposed` status alone.
-    rows = re.findall(r"(?:^|\s)([1-9]\d?)\. (.*?)(?=\s[1-9]\d?\. \*\*|$)", flat_skill)
-    by_number = {int(number): body for number, body in rows if body.startswith("**")}
+    by_number = routing_rows()
     for number in (5, 6):
         assert number in by_number, f"routing row {number} not found"
         assert 'is_approved(root, "design")' in by_number[number], f"row {number}"
     for number, body in by_number.items():
         if "Proposed" in body:
             assert "is_approved(" in body, f"row {number} routes on a Proposed status"
+    # The conditions of rows 5 and 6 do not overlap: a design that is complete and not approved
+    # goes to row 6, and only an open question or a stale design goes to row 5. Row 5 names the
+    # open question and the stale text as its own conditions, and row 6 does not take them.
+    row5, row6 = by_number[5].lower(), by_number[6].lower()
+    assert "open question" in row5 or "proposed" in row5, "row 5 names no open question"
+    assert "stale" in row5 or "changed" in row5 or "change" in row5, "row 5 names no stale design"
+    assert 'is_approved(root, "design")' in row6
+    assert "complete" in row6 or "no open question" in row6 or "no `proposed`" in row6, (
+        "row 6 does not say that the design is complete"
+    )
+    assert "approve" in row6, "row 6 does not send the human to Approve"
+    # Row 6 must not take the conditions of row 5, or the two rows would overlap.
+    assert "stale" not in row6.split("approve")[0] or "not stale" in row6 or "no stale" in row6
 
 
 def stage_labels() -> list[str]:

@@ -74,10 +74,12 @@ the stage of the user, and its skill comes next:
    `docs/reference/ui/ui.md`: `/write-ui`.
 4. **Spec review:** `is_approved(root, "spec")` is false: `/write-spec`. It gives the link of the
    spec review. The human presses `Approve` there.
-5. **Design:** an open design question, or `is_approved(root, "spec")` is true and
-   `is_approved(root, "design")` is false: `/write-design`.
+5. **Design:** an open question in the design, or a stale design (its text changed after the
+   approval), that is `is_approved(root, "spec")` is true and `is_approved(root, "design")` is
+   false: `/write-design`.
 6. **Design review:** a `Proposed` decision, and no milestone row, while
-   `is_approved(root, "design")` is false: `/write-design`. It gives the link of the design
+   `is_approved(root, "design")` is false and the design is complete (no open question, no stale
+   text): `/write-design`. It gives the link of the design
    review. The human presses `Approve` there. A `Proposed` decision that a milestone adds does not
    stop the build: the Build page of the dashboard lists it, and this stage comes after the last
    milestone, before the release.
