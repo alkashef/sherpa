@@ -463,7 +463,9 @@ def test_ses_002_relative_root_gives_full_paths_to_claude(
 def test_ses_002_percent_in_a_path_is_refused(
     project: Project, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """DEC-053: cmd.exe changes `%NAME%` in a path, even in quotes, so the path is refused.
+    """DEC-053, DEC-054: cmd.exe changes `%NAME%` in a path, even in quotes, so it is refused.
+
+    DEC-054 adds the refusal of a folder with `%`.
 
     A root with `%` and a folder outside the root with `%` each give `ValueError` with the path
     in its message, and the fake `claude` logs no call. Each case has its own check, so a
@@ -480,10 +482,13 @@ def test_ses_002_percent_in_a_path_is_refused(
         ("absolute folder with %", project.root, (cent_folder,), "50%off"),
         ("relative folder with %", project.root, (Path("50%off"),), "50%off"),
     ]
-    for label, root, folder, text in cases:
+    for number, (label, root, folder, text) in enumerate(cases):
+        log = tmp_path / f"case-{number}.log"  # its own log, so no other case can fill it
+        monkeypatch.setenv("FAKE_CLAUDE_LOG", str(log))
         with pytest.raises(ValueError, match=re.escape(text)):
             run_session(root, "build", "Build the sample.", MILESTONE, *folder)
-        assert project.calls() == [], label
+        assert not log.exists() or logged_calls(log) == [], label
+    assert project.calls() == []
 
 
 def test_ses_003_prompt_holds_the_rules_of_a_run(project: Project) -> None:
