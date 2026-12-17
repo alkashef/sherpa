@@ -29,8 +29,8 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | blocked |
-| **M27** Stale text answer | The server answers 409 for a text that changed, by the type of the error | sonnet | medium | no | open |
+| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | approved |
+| **M27** Stale text answer | The server answers 409 for a text that changed, and no asset approves by a status | sonnet | medium | no | open |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
@@ -133,20 +133,32 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 1. Merge it as it is. The three findings are real, and they can wait: M27 repairs
+  them.
 
 ### M27 — Stale text answer
 
 - **Refs:** APPR-001
-- **Owner:** `S/sherpa/documents.py` and `S/dashboard.py`
-- **Tests first:** in `tests/test_approvals.py`
+- **Owner:** `S/sherpa/documents.py`, `S/dashboard.py`, `K/sherpa/SKILL.md` and `A/docs/design.md`
+- **Tests first:** in `tests/test_approvals.py` and `tests/test_assets.py`
   - `test_appr_001_text_changed_after_the_check_gets_409_from_the_server`: a POST with a valid
     token and the shown hash, and `documents.approve` raises `documents.StaleTextError` with any
     words. The server answers 409, `docs/approvals.json` does not change, and no commit is made.
+  - `test_appr_001_button_hashes_are_the_hashes_of_the_shown_text`: the spec and the design change
+    after the page reads them and before it makes the buttons. `data-hash` and `data-spec-hash` are
+    the hashes of the text that the view shows, not of the text on the disk.
+  - `test_appr_001_no_asset_says_that_a_status_approves_a_document`: `K/sherpa/SKILL.md` and
+    `A/docs/design.md` do not say that a spec is `Draft` or `Approved`, or that the design is
+    approved when no decision is `Proposed`.
 - **Old tests:** none.
-- **Build:** `documents.StaleTextError`, a subclass of `ValueError`.
+- **Build:** `documents.StaleTextError`, a subclass of `ValueError`, and the words of approval.
   - `approve` raises it when a shown hash is not the hash of the text that it reads.
   - The server answers 409 for it by its type, not by the words of its message. Another
     `ValueError` still gets 500.
+  - The routing rows of `K/sherpa/SKILL.md` read `is_approved(root, "spec")` and
+    `is_approved(root, "design")`, and say that the human presses `Approve`.
+  - `A/docs/design.md`, section 6: the design is approved by its button, with the hash of its
+    text.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M27` pass.
 
 ### M10 — Sessions

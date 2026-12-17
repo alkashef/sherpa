@@ -50,3 +50,6 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
   that the approval rejected. Then the last review found four faults, and the run stopped. The
   eighth stop by the last review, and the fifth of M9. Prevented by REV-001 and FIX-001. The rig
   now merges with no session for this answer.
+- 2026-12-17, M9: after the approved repair, the last review found three faults (a missing test
+  and stale words in two assets), and the run stopped. The ninth stop by the last review, and the
+  sixth of M9. M9 merges as it is, and M27 repairs the three. Prevented by REV-001 and FIX-001.
