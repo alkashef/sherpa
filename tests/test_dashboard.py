@@ -358,6 +358,9 @@ PLAN = DASHBOARD.Facts(
         ({"design_questions": 1}, "design"),
         ({"design_older": True, "proposed": 1}, "design"),
         ({"proposed": 1}, "design-review"),
+        # A design with no approval (APPR-001, APPR-002) is at its review; a build in progress wins.
+        ({"design_approved": False}, "design-review"),
+        ({"design_approved": False, "milestone_rows": 2, "new_commits": 1}, "build"),
         # A decision that a milestone adds waits for the end of the build, then for its review.
         ({"proposed": 1, "milestone_rows": 2, "new_commits": 1}, "build"),
         ({"proposed": 1, "new_commits": 1}, "design-review"),

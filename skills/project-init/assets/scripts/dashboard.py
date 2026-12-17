@@ -110,6 +110,7 @@ FENCE = "```"
 TOKEN = secrets.token_urlsafe(24)
 TOKEN_HEADER = "X-Sherpa-Token"  # noqa: S105 (the name of a header, not a secret)
 HASH_HEADER = "X-Sherpa-Hash"
+SPEC_HASH_HEADER = "X-Sherpa-Spec-Hash"
 APPROVE_PATH = re.compile(r"^/approve/(spec|design)$")
 APPROVAL_LOCK = threading.Lock()  # one approval at a time: each one commits
 ENTRY = re.compile(r"^- \*\*(Name|UI design|In scope|Out of scope):\*\*\s*(.*?)\s*$")
@@ -666,9 +667,12 @@ def approval_block(document: str, problems: list[str], approved: bool) -> str:
         return quiet(say) + f"<section class='copied part'>{items(problems, '')}</section>"
     if approved:
         return quiet(f"The {document} is approved. A change of its text ends the approval.")
+    # The approval of the design also approves the text of the spec (DEC-037), so its button holds
+    # the hash of the spec that the page shows (DEC-040).
+    spec_hash = f" data-spec-hash='{shown_hash('spec')}'" if document == "design" else ""
     return (
         f"<p class='approval'><button type='button' class='approve' data-approve='{document}' "
-        f"data-hash='{shown_hash(document)}'>Approve</button></p>"
+        f"data-hash='{shown_hash(document)}'{spec_hash}>Approve</button></p>"
         "<p class='note' data-approve-note hidden></p>"
     )
 
@@ -679,6 +683,20 @@ def shown_hash(document: str) -> str:
         return documents.digest(documents.normalized_text(ROOT, document))
     except (OSError, ValueError):
         return ""
+
+
+def _stale_text(document: str, shown: str, shown_spec: str) -> str:
+    """Return the refusal if the page showed an old text (DEC-039, DEC-040), or "" if it did not.
+
+    The design approval also approves the spec, so the page of the design shows both hashes.
+    """
+    if document == "design":
+        if shown and shown == shown_hash("design") and shown_spec == shown_hash("spec") != "":
+            return ""
+        return "The design or the spec changed after the page was made. Read again."
+    if shown and shown == shown_hash(document):
+        return ""
+    return f"The {document} changed after the page was made. Refresh and read it."
 
 
 def spec_review_view(spec: Spec, names: list[str], problems: list[str]) -> str:
@@ -1255,7 +1273,8 @@ async function approve(button) {
     if (!location.protocol.startsWith('http')) throw new Error(START);
     const answer = await fetch('/approve/' + button.dataset.approve, {
       method: 'POST', cache: 'no-store',
-      headers: { 'X-Sherpa-Token': token, 'X-Sherpa-Hash': button.dataset.hash } });
+      headers: { 'X-Sherpa-Token': token, 'X-Sherpa-Hash': button.dataset.hash,
+                 'X-Sherpa-Spec-Hash': button.dataset.specHash || '' } });
     if (!answer.ok) throw new Error((await answer.text()) || answer.statusText);
     await refresh();
   } catch (error) {
@@ -1375,21 +1394,27 @@ class PageHandler(BaseHTTPRequestHandler):
         if match is None:
             self.send("Not found.", "text/plain", status=404)
         else:
-            self.approve(match[1], self.headers.get(HASH_HEADER, ""))
+            self.approve(
+                match[1],
+                self.headers.get(HASH_HEADER, ""),
+                self.headers.get(SPEC_HASH_HEADER, ""),
+            )
 
-    def approve(self, document: str, shown: str) -> None:
+    def approve(self, document: str, shown: str, shown_spec: str = "") -> None:
         """Approve the document if it has no problem (APPR-004) and is the text the page showed.
 
         The button sends the hash of the text that its page showed. A text that changed since then
-        gets 409 and no approval: the human reads the page again (DEC-039).
+        gets 409 and no approval: the human reads the page again (DEC-039). The design approval
+        also approves the spec, so the button of the design sends the hash of the spec too
+        (DEC-040).
         """
         with APPROVAL_LOCK:
             problems = approval_problems(document)
             if problems:
                 self.send("\n".join(problems), "text/plain", status=409)
                 return
-            if not shown or shown != shown_hash(document):
-                say = f"The {document} changed after the page was made. Refresh and read it."
+            say = _stale_text(document, shown, shown_spec)
+            if say:
                 self.send(say, "text/plain", status=409)
                 return
             try:

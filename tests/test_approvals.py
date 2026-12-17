@@ -160,17 +160,27 @@ def free_port() -> int:
 
 
 def request(
-    port: int, method: str, path: str, token: str | None = None, *, sha256: str | None = None
+    port: int,
+    method: str,
+    path: str,
+    token: str | None = None,
+    *,
+    sha256: str | None = None,
+    spec_sha256: str | None = None,
 ) -> tuple[int, str]:
     """Send one request to the dashboard and return the status and the text. No retry.
 
     The token goes in the header `X-Sherpa-Token`, and the hash that the page showed goes in the
-    header `X-Sherpa-Hash` (DEC-037: the button sends the hash of the text that its page showed).
+    header `X-Sherpa-Hash` (DEC-037, DEC-039: the button sends the hash of the text that its page
+    showed). The button of the design also sends the hash of the spec that its page showed, in the
+    header `X-Sherpa-Spec-Hash`, because the approval of the design approves the text of the spec.
     """
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
     headers = {} if token is None else {"X-Sherpa-Token": token}
     if sha256 is not None:
         headers["X-Sherpa-Hash"] = sha256
+    if spec_sha256 is not None:
+        headers["X-Sherpa-Spec-Hash"] = spec_sha256
     try:
         connection.request(method, path, headers=headers)
         answer = connection.getresponse()
@@ -258,11 +268,24 @@ def shown_hash(view: str, document: str) -> str:
     return found[1]
 
 
+def shown_spec_hash(view: str) -> str:
+    """Return the hash of the spec that the button of the design carries as `data-spec-hash`."""
+    tag = re.search(r"""<[^>]*data-approve=['"]design['"][^>]*>""", view)
+    assert tag is not None, "the view has no button for the design"
+    found = re.search(r"""data-spec-hash=['"]([0-9a-f]{64})['"]""", tag[0])
+    assert found is not None, "the button of the design carries the hash of the spec that it shows"
+    return found[1]
+
+
 def press(port: int, page: str, document: str) -> int:
-    """Do what the button does: POST with the token of the page and the hash that it shows."""
+    """Do what the button does: POST with the token of the page and the hashes that it shows."""
     view = view_of(page, f"{document}-review")
     sha256 = shown_hash(view, document)
-    return request(port, "POST", f"/approve/{document}", token_of(page), sha256=sha256)[0]
+    spec_sha256 = shown_spec_hash(view) if document == "design" else None
+    token = token_of(page)
+    return request(
+        port, "POST", f"/approve/{document}", token, sha256=sha256, spec_sha256=spec_sha256
+    )[0]
 
 
 def head_of(project: Sandbox) -> str:
@@ -314,6 +337,43 @@ def test_appr_002_design_approval_also_approves_the_spec_change(
     head = head_of(project)
     assert press(port, page, "design") < 400
     check_approved_together(project, head)
+
+
+def check_stale_spec_refused(project: Sandbox, port: int, page: str) -> None:
+    """The button of an old page for the design gets 409, with the old hash or with none."""
+    view = view_of(page, "design-review")
+    design_hash, old_spec_hash = shown_hash(view, "design"), shown_spec_hash(view)
+    assert old_spec_hash == sha256_of(read_text(project.folder / "docs" / "spec.md"))
+    spec = project.folder / "docs" / "spec.md"
+    write_text(spec, read_text(spec).replace(SPEC_LINE, ANSWER, 1))
+    assert spec_problems(project.folder) == []
+    assert consistency_problems(project.folder) == []
+    token, path = token_of(page), "/approve/design"
+    stale = request(port, "POST", path, token, sha256=design_hash, spec_sha256=old_spec_hash)
+    assert stale[0] == 409
+    # The design text is as the page showed it, so only the spec hash is wrong or missing.
+    assert request(port, "POST", path, token, sha256=design_hash)[0] == 409
+
+
+def test_appr_002_spec_edited_after_the_page_cannot_be_approved_by_the_design_button(
+    served: tuple[Sandbox, int],
+) -> None:
+    """APPR-002: the design approval approves the spec text, so its button holds the spec hash."""
+    project, port = served
+    root = project.folder
+    head = head_of(project)
+    page = request(port, "GET", "/")[1]
+    check_stale_spec_refused(project, port, page)
+    check_nothing_approved(project, head)
+    assert is_approved(root, "design") is False
+    # A page made after the edit shows the new spec hash, and its button approves both texts.
+    fresh = request(port, "GET", "/")[1]
+    new_spec_hash = shown_spec_hash(view_of(fresh, "design-review"))
+    assert new_spec_hash == sha256_of(read_text(root / "docs" / "spec.md"))
+    assert press(port, fresh, "design") < 400
+    assert is_approved(root, "design") is True
+    assert is_approved(root, "spec") is True
+    assert new_spec_hash in approvals_text(root)
 
 
 # --- APPR-003: a POST needs the token of the page ------------------------------------------------
@@ -552,3 +612,66 @@ def test_dec_038_folder_with_no_repository_raises_and_leaves_no_approval(
         approve(root, "spec")
     assert is_approved(root, "spec") is False
     assert not (root / "docs" / "approvals.json").exists()
+
+
+# --- DEC-038: a file that is bad gives no approval -----------------------------------------------
+
+
+def approve_both(root: Path) -> str:
+    """Approve the two documents and return the text of the approvals file."""
+    approve(root, "spec")
+    approve(root, "design")
+    return approvals_text(root)
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["", "not json {", '{"spec": ', "[]", "[1, 2]", '"spec"', "42", "null", "true"],
+    ids=["empty", "no-json", "cut", "list", "list-of-numbers", "string", "number", "null", "bool"],
+)
+def test_dec_038_bad_or_non_dict_approvals_file_gives_no_approval(repo: Path, content: str) -> None:
+    """APPR-001: a file that is bad or is not one JSON object gives no approval and no change."""
+    approve_both(repo)
+    assert is_approved(repo, "spec") is True
+    write_text(repo / "docs" / "approvals.json", content)
+    assert is_approved(repo, "spec") is False
+    assert is_approved(repo, "design") is False
+    assert change_since_approval(repo, "spec") == ""
+    assert change_since_approval(repo, "design") == ""
+
+
+def test_dec_038_document_never_approved_has_no_change_since_approval(repo: Path) -> None:
+    """With no approvals file, and with a file that holds another document: the answer is ''."""
+    design = repo / "docs" / "design.md"
+    assert not (repo / "docs" / "approvals.json").exists()
+    assert change_since_approval(repo, "spec") == ""
+    assert change_since_approval(repo, "design") == ""
+    # Approving the spec leaves the design never approved, whatever its text is.
+    approve(repo, "spec")
+    write_text(design, read_text(design) + "\nNote.\n")
+    assert is_approved(repo, "design") is False
+    assert change_since_approval(repo, "design") == ""
+    # The approved spec has a change only when its text differs from the approved text.
+    assert change_since_approval(repo, "spec") == ""
+
+
+def test_dec_038_approved_document_shows_a_note_in_place_of_the_button(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A document with no problem and an approved hash has no button, and a note on its page."""
+    root = new_project(sandbox, monkeypatch)
+    before = page_of(sandbox)
+    spec_before = visible(view_of(before, "spec-review"))
+    design_before = visible(view_of(before, "design-review"))
+    assert button(view_of(before, "spec-review"), "spec")
+    assert button(view_of(before, "design-review"), "design")
+    approve(root, "design")
+    after = page_of(sandbox)
+    for key, document, text_before in (
+        ("spec-review", "spec", spec_before),
+        ("design-review", "design", design_before),
+    ):
+        view = view_of(after, key)
+        assert not button(view, document)
+        assert "approved" in visible(view).lower()
+        assert visible(view) != text_before
