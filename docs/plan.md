@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | approved |
+| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | blocked |
 | **M27** Stale text answer | The server answers 409 for a text that changed, by the type of the error | sonnet | medium | no | open |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
@@ -126,6 +126,13 @@ python scripts/milestones-runner.py
     `data-spec-hash` come from that same text. Add the test that the finding names.
   - The third finding and the fourth finding: repair them as they say, with their tests.
   - Do not repair other races: M27 has the 409 of the server for a text that changed.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: medium | tests/test_approvals.py:544 | APPR-001 / DEC-039 (the last Approval of the block: "a review page reads each document one time ... Add the test that the finding names"): the code reads once (`_read_with_hash`, `Spec.sha256`, `Design.sha256`), but no test edits the spec or design between the read of the view and `approval_block`. Going back to `shown_hash`, which re-reads the file, passes every test. | Add a test that edits `docs/spec.md` and `docs/design.md` between `read_spec` and `read_design` and the build of the page (monkeypatch `dashboard.read_design` or `approval_block`). It must check that `data-hash` and `data-spec-hash` are the hashes of the text the view shows, not of the disk. (requirement APPR-001 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/.claude/skills/sherpa/SKILL.md:71 | APPR-001 / DEC-006 (stale words): the routing rows still say the spec is `Draft` (lines 71-73) or `Approved` (line 92), though the spec has no Status line. Row 4 and row 6 say `/write-spec` and `/write-design` "ask for the approval", while the skills now say "Ask no question about approval in the chat". Row 6 also names only a `Proposed` decision, but the dashboard stage is also true for a design with no approval. | Write the rows with `is_approved(root, "spec")` and `is_approved(root, "design")`, and say that the human presses `Approve`. Widen `SPEC_STATUS` in `tests/test_assets.py` so that it catches a lone `` `Draft` `` or `` `Approved` `` used for the spec. (requirement APPR-001 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/docs/design.md:126 | APPR-001 / DEC-006: the template of every new project says "The design is approved when no decision is `Proposed` and this table is empty". Approval is now the hash in `docs/approvals.json`. | Rewrite the sentence to say that the design is approved by the button and the hash of its text. Extend the stale-text test in `tests/test_assets.py` to read `assets/docs/design.md` for this sentence. (requirement APPR-001 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M27 — Stale text answer
 
