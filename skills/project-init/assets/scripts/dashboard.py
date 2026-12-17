@@ -282,9 +282,18 @@ def _read_with_hash(document: str) -> tuple[list[str], str]:
 
 
 def _approved_as_read(document: str, sha256: str) -> bool:
-    """Say if the approved hash of the document is the hash of the text that the page read."""
+    """Say if the approved hash is the hash of the text that the page read and of the text now.
+
+    A text that changed after the page read it shows the button, not the note: its hash is the
+    shown one, so a press gets 409 (APPR-001, DEC-044).
+    """
     row = documents.read_approvals(ROOT).get(document)
-    return bool(sha256) and row is not None and row.get("sha256") == sha256
+    return (
+        bool(sha256)
+        and row is not None
+        and row.get("sha256") == sha256
+        and documents.is_approved(ROOT, document)
+    )
 
 
 def run(command: list[str]) -> subprocess.CompletedProcess[str]:
@@ -1477,8 +1486,8 @@ class PageHandler(BaseHTTPRequestHandler):
                     spec_sha256=shown_spec if document == "design" else None,
                 )
             except (OSError, ValueError, RuntimeError) as error:
-                changed = isinstance(error, ValueError) and "changed" in str(error)
-                self.send(str(error), "text/plain", status=409 if changed else 500)
+                stale = isinstance(error, documents.StaleTextError)
+                self.send(str(error), "text/plain", status=409 if stale else 500)
                 return
         self.send(json.dumps({"approved": document}), "application/json")
 

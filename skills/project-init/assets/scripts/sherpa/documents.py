@@ -677,6 +677,10 @@ def waits_for(milestone: Milestone, staying: Sequence[Milestone]) -> str:
 # --- approvals (APPR-001, APPR-002, DEC-006, DEC-037, DEC-038) -----------------------------------
 
 
+class StaleTextError(ValueError):
+    """A text changed after the page showed its hash, so it is not the text that the human read."""
+
+
 def approvable(document: str) -> str:
     """Return the name of a document that has an approval: `spec` or `design`.
 
@@ -769,7 +773,7 @@ def _check_shown_hashes(rows: dict[str, dict[str, Any]], shown: dict[str, str | 
     """
     for name, hash_shown in shown.items():
         if name in rows and hash_shown is not None and hash_shown != rows[name]["sha256"]:
-            raise ValueError(f"The {name} changed after the page was made.")
+            raise StaleTextError(f"The {name} changed after the page was made.")
 
 
 def _write_and_commit(
@@ -801,8 +805,8 @@ def approve(
     or nothing is written. A hash that is None is not compared.
 
     Raises:
-        ValueError: If the document is not `spec` or `design`, a document to approve is missing, or
-            a text changed after the page showed its hash (the message holds `changed`).
+        StaleTextError: If a text changed after the page showed its hash (a ValueError).
+        ValueError: If the document is not `spec` or `design`, or a document to approve is missing.
         RuntimeError: If git does not commit (the approvals stay as they were).
     """
     names = APPROVABLE if approvable(document) == "design" else (document,)

@@ -123,7 +123,8 @@ in a temporary folder, and a fake only for an external service. `scripts/spec_co
 
 ## 6. Open design questions
 
-The design is approved when no decision is `Proposed` and this table is empty.
+The human approves the design with its button on the dashboard. The button records the hash of the
+text that the page showed. This table can be empty or not; its rows do not approve the design.
 
 | ID | Question | Who decides | Blocks what |
 | --- | --- | --- | --- |

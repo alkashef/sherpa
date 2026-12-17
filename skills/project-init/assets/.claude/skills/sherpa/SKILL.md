@@ -68,14 +68,16 @@ the stage of the user, and its skill comes next:
 
 1. **Version:** section 1 has no Name, or a Name with a release: `/write-spec` writes the next
    version.
-2. **Spec draft:** `Draft`, and an open question or no functional requirement: `/write-spec`.
-3. **UI design:** `Draft`, UI design `yes`, and no `docs/reference/ui/ui.md`: `/write-ui`.
-4. **Spec review:** `Draft`: `/write-spec`. It gives the link of the spec review and asks for the
-   one approval.
+2. **Spec draft:** `is_approved(root, "spec")` is false, and an open question or no functional
+   requirement: `/write-spec`.
+3. **UI design:** `is_approved(root, "spec")` is false, UI design `yes`, and no
+   `docs/reference/ui/ui.md`: `/write-ui`.
+4. **Spec review:** `is_approved(root, "spec")` is false: `/write-spec`. It gives the link of the
+   spec review. The human presses `Approve` there.
 5. **Design:** an open design question, or a design older than the approved spec:
    `/write-design`.
-6. **Design review:** a `Proposed` decision, and no milestone row: `/write-design`. It gives the link
-   of the design review and asks for the approval. A `Proposed` decision that a milestone adds does
+6. **Design review:** a `Proposed` decision, and no milestone row: `/write-design`. It gives the
+   link of the design review. The human presses `Approve` there. A `Proposed` decision that a milestone adds does
    not stop the build: the Build page of the dashboard lists it, and this stage comes after the last
    milestone, before the release.
 7. **Plan:** no milestone row, and no milestone commit since the last release tag: `/write-plan`.
@@ -88,8 +90,8 @@ the stage of the user, and its skill comes next:
 If the request skips a stage (for example, "build X" when X is not in the spec), say which stage
 comes first and why, and route there.
 
-No going back: a stage that the user approved does not open again for a new wish. While the spec
-is `Approved` and its version has no release, a request for new or changed behavior is an idea
+No going back: a stage that the user approved does not open again for a new wish. While
+`is_approved(root, "spec")` is true and its version has no release, a request for new or changed behavior is an idea
 for the next version: note it (section 2), tell the user that the next version starts after the
 release, and stop. Only a real fault goes back to an approved stage, as one question.
 

@@ -12,6 +12,7 @@ stays, and one button approves the two documents (EX-026). A spec that was never
 never approved by the button of the design.
 """
 
+import contextlib
 import hashlib
 import html
 import http.client
@@ -30,6 +31,7 @@ from helpers import IDENTITY, Sandbox, git_path, run
 from spec_coverage import consistency_problems, spec_problems
 from test_spec_coverage import DESIGN, NO_QUESTION, ONE_QUESTION, PLAN, spec_text
 
+from sherpa import documents
 from sherpa.documents import approve, change_since_approval, is_approved
 
 TOKEN = re.compile(r"""name=['"]sherpa-token['"]\s+content=['"]([^'"]+)['"]""")
@@ -574,9 +576,6 @@ def check_fresh_page_approves(project: Sandbox, port: int, old_hash: str) -> Non
     assert new_hash in approvals_text(root)
 
 
-CHANGED = "changed"
-
-
 def approve_with_hashes(
     root: Path, document: str, *, sha256: str | None = None, spec_sha256: str | None = None
 ) -> None:
@@ -601,13 +600,14 @@ def test_appr_003_text_changed_after_the_hash_check_is_refused_by_approve(repo: 
 
     The server checks the shown hash, and the text can change before the write. `approve` takes the
     hashes that the page showed (`sha256`, and `spec_sha256` for the design), and a text that
-    differs gives ValueError, which the server answers with 409. Nothing is written or committed.
+    differs gives `documents.StaleTextError` (M27: any words, a ValueError), which the server
+    answers with 409. Nothing is written or committed.
     """
     spec = repo / "docs" / "spec.md"
     shown_spec = sha256_of(read_text(spec))
     head = head_in(repo)
     write_text(spec, read_text(spec).replace(SPEC_LINE, ANSWER, 1))
-    with pytest.raises(ValueError, match=CHANGED):
+    with pytest.raises(documents.StaleTextError):
         approve_with_hashes(repo, "spec", sha256=shown_spec)
     assert not (repo / "docs" / "approvals.json").exists()
     assert head_in(repo) == head
@@ -621,7 +621,7 @@ def test_appr_003_old_spec_hash_refuses_the_design_and_the_disk_hashes_approve(r
     write_text(spec, read_text(spec).replace(SPEC_LINE, ANSWER, 1))
     approve(repo, "spec")
     rows, head = approvals_bytes(repo), head_in(repo)
-    with pytest.raises(ValueError, match=CHANGED):
+    with pytest.raises(documents.StaleTextError):
         approve_with_hashes(repo, "design", sha256=shown_design, spec_sha256=shown_spec)
     assert approvals_bytes(repo) == rows
     assert is_approved(repo, "design") is False
@@ -646,11 +646,156 @@ def test_appr_003_text_changed_after_the_hash_check_leaves_the_design_unapproved
     shown_design = sha256_of(read_text(design))
     write_text(design, read_text(design) + "\nNote.\n")
     spec_hash = sha256_of(read_text(repo / "docs" / "spec.md"))
-    with pytest.raises(ValueError, match=CHANGED):
+    with pytest.raises(documents.StaleTextError):
         approve_with_hashes(repo, "design", sha256=shown_design, spec_sha256=spec_hash)
     assert approvals_bytes(repo) == rows
     assert is_approved(repo, "design") is False
     assert run([git_path(), "rev-parse", "HEAD"], repo).stdout == head
+
+
+# --- M27: a text that changed after the check (APPR-001) -----------------------------------------
+
+# The dashboard of a new project runs inside this wrapper, which changes one thing of it and then
+# runs `scripts/dashboard.py` as `__main__`, from the folder of the project. Mode `stale` and mode
+# `value` replace `documents.approve` with a call that raises StaleTextError or a plain ValueError
+# (the text of a document that changes after the check of its hash, which no test can time).
+# Mode `change` changes docs/spec.md and docs/design.md on disk right after the first read of each
+# one, when the file `WRAP_ARM` exists: the page reads the first text, and the disk holds the next.
+WRAPPER = """\
+import builtins, io, json, os, runpy, sys
+
+mode, port = os.environ["WRAP_MODE"], sys.argv[1]
+script = os.path.join(os.getcwd(), "scripts", "dashboard.py")
+sys.path.insert(0, os.path.dirname(script))
+sys.argv = [script, "--port", port, "--no-browser"]
+if mode in ("stale", "value"):
+    from sherpa import documents
+
+    error = documents.StaleTextError if mode == "stale" else ValueError
+
+    def approve(*args, **kwargs):
+        raise error("any words")
+
+    documents.approve = approve
+if mode == "change":
+    real_open, done = io.open, set()
+    edits = json.loads(os.environ["WRAP_EDITS"])
+
+    def patched(file, mode="r", *args, **kwargs):
+        name = os.fspath(file).replace("\\\\", "/") if isinstance(file, (str, os.PathLike)) else ""
+        key = next((k for k in edits if name.endswith(k)), None)
+        if key and key not in done and "r" in mode and "+" not in mode and os.path.exists(
+            os.environ["WRAP_ARM"]
+        ):
+            done.add(key)
+            with real_open(file, "rb") as handle:
+                raw = handle.read()
+            old, new = edits[key]
+            text = raw.decode("utf-8")
+            changed = text.replace(old, new, 1) if old else text + new
+            with real_open(file, "wb") as handle:
+                handle.write(changed.encode("utf-8"))
+            if "b" in mode:
+                return io.BytesIO(raw)
+            return io.StringIO(text.replace("\\r\\n", "\\n"))
+        return real_open(file, mode, *args, **kwargs)
+
+    io.open = builtins.open = patched
+runpy.run_path(script, run_name="__main__")
+"""
+SPEC_ADDED = "and show the reason"
+DESIGN_ADDED = "The refusal gives its reason."
+
+
+@contextlib.contextmanager
+def wrapped_server(sandbox: Sandbox, mode: str, **extra: str) -> Iterator[int]:
+    """Serve the dashboard of the project in the wrapper, in the given mode; give the port."""
+    wrapper = sandbox.folder.parent / "wrapped_dashboard.py"
+    wrapper.write_text(WRAPPER, encoding="utf-8")
+    port = free_port()
+    env = {**sandbox.env, "WRAP_MODE": mode, **extra}
+    server = subprocess.Popen(
+        [sys.executable, str(wrapper), str(port)], cwd=sandbox.folder, env=env
+    )
+    try:
+        wait_for_server(port)
+        yield port
+    finally:
+        server.terminate()
+        server.wait(timeout=20)
+
+
+def check_stale_post(project: Sandbox, mode: str, expected: int) -> None:
+    """A POST with the token and the shown hash, and an `approve` that raises: the status."""
+    root = project.folder
+    head, rows = head_of(project), approvals_bytes(root)
+    with wrapped_server(project, mode) as port:
+        page = request(port, "GET", "/")[1]
+        sha256 = shown_hash(view_of(page, "spec-review"), "spec")
+        assert sha256 == sha256_of(read_text(root / "docs" / "spec.md"))
+        status, _ = request(port, "POST", "/approve/spec", token_of(page), sha256=sha256)
+    assert status == expected
+    assert approvals_bytes(root) == rows
+    assert is_approved(root, "spec") is False
+    assert head_of(project) == head
+
+
+def test_appr_001_text_changed_after_the_check_gets_409_from_the_server(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server answers 409 for the type StaleTextError, and 500 for another ValueError."""
+    assert hasattr(documents, "StaleTextError"), "M27: documents.StaleTextError is missing"
+    assert issubclass(documents.StaleTextError, ValueError)
+    new_project(sandbox, monkeypatch)
+    # The words of the error say nothing of a change: the server reads the type, not the words.
+    check_stale_post(sandbox, "stale", 409)
+    check_stale_post(sandbox, "value", 500)
+
+
+def hash_matches_shown(view: str, kind: str, texts: tuple[str, str], marker: str) -> None:
+    """The hash on the button is the hash of the text that the view shows, never of the disk."""
+    first, next_ = texts
+    shown = visible(view)
+    found = shown_hash(view, kind)
+    assert found in {sha256_of(first), sha256_of(next_)}, f"{kind}: the hash is of no known text"
+    # The marker is in the view when the page shows the changed text, and then its hash is the
+    # one of the changed text. Else the page shows the first text, and the hash is of that.
+    changed = marker in shown
+    assert found == sha256_of(next_ if changed else first), f"{kind}: hash is not of the shown text"
+
+
+def page_with_changing_texts(sandbox: Sandbox) -> str:
+    """Serve the page while docs/spec.md and docs/design.md change after their first read."""
+    arm = sandbox.folder.parent / "armed"
+    edits = {
+        "docs/spec.md": [SPEC_LINE, ANSWER],
+        "docs/design.md": ["", "\n" + DESIGN_ADDED + "\n"],
+    }
+    extra = {"WRAP_ARM": str(arm), "WRAP_EDITS": json.dumps(edits)}
+    with wrapped_server(sandbox, "change", **extra) as port:
+        arm.write_text("go", encoding="utf-8")
+        return request(port, "GET", "/")[1]
+
+
+def test_appr_001_button_hashes_are_the_hashes_of_the_shown_text(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The spec and the design change after the page reads them and before it makes the buttons."""
+    root = new_project(sandbox, monkeypatch)
+    spec, design = root / "docs" / "spec.md", root / "docs" / "design.md"
+    approve(root, "spec")  # the design has its button only after an earlier approval (DEC-042)
+    first_spec, first_design = read_text(spec), read_text(design)
+    assert SPEC_ADDED not in first_spec
+    assert DESIGN_ADDED not in first_design
+    page = page_with_changing_texts(sandbox)
+    next_spec, next_design = read_text(spec), read_text(design)
+    assert next_spec != first_spec, "the page did not read docs/spec.md"
+    assert next_design != first_design, "the page did not read docs/design.md"
+    spec_view, design_view = view_of(page, "spec-review"), view_of(page, "design-review")
+    hash_matches_shown(spec_view, "spec", (first_spec, next_spec), SPEC_ADDED)
+    hash_matches_shown(design_view, "design", (first_design, next_design), DESIGN_ADDED)
+    # The button of the design carries the hash of the same spec text that the spec page shows.
+    assert shown_spec_hash(design_view) == shown_hash(spec_view, "spec")
 
 
 FOREIGN_HOST = "The request has a foreign Host."

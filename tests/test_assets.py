@@ -302,6 +302,43 @@ def test_appr_001_no_asset_says_that_the_ai_sets_a_status_of_the_spec() -> None:
     assert found == []
 
 
+def sentences(text: str) -> list[str]:
+    """Split a text into its lines and sentences, each on one line."""
+    return [" ".join(part.split()) for part in re.split(r"\n|(?<=[.!?])\s+", text) if part.strip()]
+
+
+def status_approvals(text: str) -> list[str]:
+    """Return the sentences that say a status approves a document (APPR-001, M27)."""
+    found = []
+    for sentence in sentences(text):
+        spec_status = re.search(r"\bspec\b", sentence) and re.search(
+            r"\b(?:Draft|Approved)\b", sentence
+        )
+        marked = re.search(r"`(?:Draft|Approved)`", sentence)
+        design_status = (
+            re.search(r"\bdesign\b", sentence, re.IGNORECASE)
+            and re.search(r"\bapproved\b", sentence, re.IGNORECASE)
+            and re.search(r"\b(?:no|none|without)\b[^.]{0,40}Proposed", sentence)
+        )
+        if spec_status or marked or design_status:
+            found.append(sentence[:120])
+    return found
+
+
+def test_appr_001_no_asset_says_that_a_status_approves_a_document() -> None:
+    # APPR-001, M27: the hash approves a document, and only the button of the dashboard records it.
+    # /sherpa reads `is_approved`, and the design is not approved when no decision is `Proposed`.
+    skill = skill_text("sherpa")
+    design = (ASSETS / "docs" / "design.md").read_text(encoding="utf-8")
+    assert status_approvals(skill) == []
+    assert status_approvals(design) == []
+    # The routing rows read the hash, and the human presses Approve.
+    flat_skill = flat(skill)
+    assert 'is_approved(root, "spec")' in flat_skill
+    assert 'is_approved(root, "design")' in flat_skill
+    assert "Approve" in flat_skill
+
+
 def stage_labels() -> list[str]:
     """Return the labels of the stages of a version, in the order of the dashboard."""
     dashboard = (ASSETS / "scripts" / "dashboard.py").read_text(encoding="utf-8")
