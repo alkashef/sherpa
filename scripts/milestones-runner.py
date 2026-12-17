@@ -328,6 +328,8 @@ MYPY_TEST_OPTIONS: Final = (
     "no-any-return",
 )
 VALID_FAILURE: Final = "AssertionError"  # a test that fails because a value is wrong
+# pytest.raises with no exception: the code does not do what the test expects, as a wrong value.
+DID_NOT_RAISE: Final = "DID NOT RAISE"
 IMPORT_FAILURES: Final = ("ModuleNotFoundError", "ImportError", "AttributeError")
 MISSING_MODULE: Final = re.compile(
     r"No module named '([\w.]+)'|cannot import name '\w+' from '([\w.]+)'"
@@ -1963,6 +1965,8 @@ def _failure(test: str, message: str, text: str) -> Failure:
     detail = errors[-1][2] if errors else message
     if not kind and message.startswith("assert"):
         kind = VALID_FAILURE
+    if kind in ("", "Failed") and DID_NOT_RAISE in message:
+        kind = VALID_FAILURE
     where = raised[-1][1].replace("\\", "/") if raised else ""
     missing = MISSING_MODULE.search(detail) if kind in IMPORT_FAILURES else None
     module = next((name for name in missing.groups() if name), "") if missing else ""
@@ -1972,7 +1976,8 @@ def _failure(test: str, message: str, text: str) -> Failure:
 def failure_problem(failure: Failure, owners: Sequence[str]) -> str | None:
     """Return why a failure of a new test is not valid, or None when it is valid.
 
-    Valid: a wrong value (an AssertionError), an error that the code in src/ raised, or a missing
+    Valid: a wrong value (an AssertionError, or `DID NOT RAISE` of pytest.raises), an error that
+    the code in src/ raised, or a missing
     module, name or attribute of a module that the Owner entry names. Anything else is a fault
     of the test: a syntax error, a missing fixture, a NameError or a TypeError in the test, an
     import of a missing test helper.
