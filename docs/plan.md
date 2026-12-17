@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | approved |
+| **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | blocked |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
@@ -88,6 +88,16 @@ python scripts/milestones-runner.py
   write it with no tool of a language. In `test_nfr_001_new_project_names_no_language`, remove the
   skip of the plugin, so that the test reads its files too. The other tests of the words still
   skip the plugin.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_build_instance.py:137 | NFR-001 / approval of M10 not done (the approval says to remove the plugin skip; `or is_plugin(name)` is still there, so the plugin can bring back `npm` and no test fails) | Remove `or is_plugin(name)` from `test_nfr_001_new_project_names_no_language`. The plugin text has none of the NFR-001 words now, so the test still passes. Also correct DEC-045 in `docs/design.md`: it says "with no change" and says the NFR-001 search skips the folder; the `plugin.json` description says "with no change" too. (requirement NFR-001 in docs/spec.md)
+  - FINDING: high | tests/test_sessions.py:408 | SES-003 (`LINE` needs the colon right after the word, so `**DECISION**: a | b | c` gives no `decision` record and no `broken` record. The decision is lost with no trace, and no test covers the DEC-052 bold and backtick forms) | In `sessions.py`, allow non-word marks between the word and the colon (for example `^\W*(WORD)\W*:`). Add test cases for `**DECISION:** …`, `` `DECISION: …` `` and `**DECISION**: …`. (requirement SES-003 in docs/spec.md)
+  - FINDING: high | skills/project-init/assets/scripts/sherpa/commands.py:96 | CMD-001 / comment disagrees with code (`_join_job` says `taskkill /T` reaches a child that started before the join "while its parent works". But `stop_tree` ends the job first, which kills `cmd.exe`. Then `taskkill /T` runs on a dead PID, and a `node`/`claude` child that `claude.cmd` started before the join keeps running after `timed out`) | In `stop_tree`, run `taskkill /T /F` before `TerminateJobObject`, or start the process suspended and resume it after it joins the job. (requirement CMD-001 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/.claude/plugins/build/skills/systematic-debugging/SKILL.md:177 | SES-002 / prompt conflict (the skill tells the build session to use `superpowers:test-driven-development` to write failing tests. The plugin does not have that skill, and the build role may not write tests, against the run rule "use only the skills that this session has") | Remove or rewrite this line, as the approved repair did for the `npm` and `.ts` lines. (requirement SES-002 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/scripts/sherpa/sessions.py:210 | SES-002 (`--mcp-config` and `--plugin-dir` are passed as given, but the process runs with `cwd=folder`. A relative folder such as `Path("wt")` gives `wt\.mcp.json`, which `claude` reads as `wt\wt\.mcp.json`) | Pass `.resolve()` paths: `str((folder / MCP_CONFIG).resolve())` and `str((root / PLUGIN).resolve())`, or resolve `root` and `where` at the start of `run_session`. (requirement SES-002 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/scripts/sherpa/sessions.py:45 | SES-002 (`CMD_SIGNS` leaves out `%`. When `cmd.exe` starts `claude.cmd`, it expands `%NAME%` even inside quotes, so a root path with `%…%` reaches `claude` changed, and the build session loses its plugin) | Handle `%` in `_quoted` (for example `^%` outside quotes), and add `%` to the `SIGNS` test of `test_sessions.py`. (requirement SES-002 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M11 — Guard
 
