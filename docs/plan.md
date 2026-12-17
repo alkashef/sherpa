@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | open |
+| **M9** Approvals | One button for each document, and a hash that ends an old approval | sonnet | high | no | blocked |
 | **M10** Sessions | One session with its role, its report lines and its waits | opus | high | no | open |
 | **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
@@ -71,6 +71,11 @@ python scripts/milestones-runner.py
   - The server takes a POST only with the random token of its page.
   - `K/write-spec/SKILL.md` and `K/write-design/SKILL.md` send the human to the page.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M9` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: medium | tests/test_approvals.py:358 | APPR-002 (and DEC-006): the design `Approve` button also approves a spec that was never approved, because `approve("design")` writes both rows and `change_since_approval("spec")` gives `""`. The page shows no spec text and the server checks no spec approval, so a human who opens `#design-review` early skips the spec gate. The test `test_appr_002_spec_edited_after_the_page_cannot_be_approved_by_the_design_button` locks this behavior in. Remedy: make `approval_block("design")` and `PageHandler.approve` (`dashboard.py:778`, `dashboard.py:1411`) need `is_approved(spec)`, or show the whole spec as a change when it has no approval. Add a test in `tests/test_approvals.py` that a never-approved spec gives no design button and a 409. (requirement APPR-002 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M10 — Sessions
 
