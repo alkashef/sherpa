@@ -287,10 +287,9 @@ def parts_of(text: str, size: int) -> tuple[str, ...] | None:
     A line with more parts than its form keeps the rest in its last part.
     """
     parts = [part.strip() for part in text.split("|")]
-    if len(parts) < size:
+    if len(parts) < size or not all(parts):
         return None
-    parts = [*parts[: size - 1], " | ".join(parts[size - 1 :])]
-    return tuple(parts) if all(parts) else None
+    return (*parts[: size - 1], " | ".join(parts[size - 1 :]))
 
 
 def report_lines(text: str) -> tuple[dict[str, list[tuple[str, ...]]], list[str]]:
@@ -327,11 +326,13 @@ def state_of(start: Start) -> str:
 
 
 def report_of(
-    starts: Sequence[Start], milestone: Milestone | None, seconds: float
+    starts: Sequence[Start],
+    milestone: Milestone | None,
+    seconds: float,
+    lines: dict[str, list[tuple[str, ...]]],
 ) -> SessionReport:
-    """Return the report of a session from its starts: the lines come from the last start."""
+    """Return the report of a session from its starts and the report lines of its last start."""
     last = starts[-1]
-    lines = report_lines(last.text)[0]
     tokens = sum(start.tokens for start in starts)
     model = next((s.model for s in reversed(starts) if s.model), "")
     if not model and milestone is not None:
@@ -379,9 +380,11 @@ def run_session(
     command = tuple(session_command(root, role, milestone, where))
     began = time.monotonic()
     starts = starts_with_waits(root, Job(command, where, full_prompt(prompt), role))
-    report = report_of(starts, milestone, time.monotonic() - began)
+    seconds = time.monotonic() - began
+    lines, broken = report_lines(starts[-1].text)
+    report = report_of(starts, milestone, seconds, lines)
     number = milestone.id if milestone is not None else 0
-    record_lines(root, number, report.lines, report_lines(starts[-1].text)[1])
+    record_lines(root, number, lines, broken)
     records.add(
         root,
         "session",

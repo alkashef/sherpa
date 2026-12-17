@@ -85,6 +85,7 @@ VERSIONS: Final = "versions"
 TEST_FILES: Final = "test-files"
 LOCKED_FILES: Final = "locked-files"  # its files, such as the configs, are in each row hash
 SUBMODULE: Final = "160000"  # the git mode of a submodule, which is not a file
+PLUGINS: Final = ".claude/plugins/"  # files that Sherpa copies with no change: no check reads them
 GLOB_PART: Final = re.compile(r"\*\*/|\*\*|\*|\?")
 GLOB_REGEX: Final = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
 RUNNER_LOCK: Final = LOGS / "runner.lock"  # the runner's process ID, while it runs
@@ -184,9 +185,14 @@ def names_of(output: bytes) -> list[str]:
 
 
 def listed_files(root: Path) -> set[str]:
-    """Return each file of the project that git does not ignore, also when git does not track it."""
+    """Return each file of the project that git does not ignore, also when git does not track it.
+
+    The files of the plugins are not in it (DEC-051).
+    """
     found = git(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    return {name for name in names_of(found) if (root / name).is_file()}
+    return {
+        name for name in names_of(found) if not name.startswith(PLUGINS) and (root / name).is_file()
+    }
 
 
 def working_files(root: Path, patterns: tuple[str, ...]) -> dict[str, str]:
@@ -203,13 +209,16 @@ def working_files(root: Path, patterns: tuple[str, ...]) -> dict[str, str]:
 
 
 def staged_files(root: Path, patterns: tuple[str, ...]) -> dict[str, str]:
-    """Return each staged file that matches the patterns, with the git object ID of its text."""
+    """Return each staged file that matches the patterns, with the git object ID of its text.
+
+    The files of the plugins are not in it (DEC-051).
+    """
     found: dict[str, str] = {}
     for entry in filter(None, git(root, "ls-files", "-z", "--stage").split(b"\0")):
         info, _, path = entry.partition(b"\t")
         mode, object_id, *_ = info.decode("ascii").split()
         name = path.decode("utf-8", errors="surrogateescape")
-        if mode != SUBMODULE and matches(name, patterns):
+        if mode != SUBMODULE and not name.startswith(PLUGINS) and matches(name, patterns):
             found[name] = object_id
     return found
 
