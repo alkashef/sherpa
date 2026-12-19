@@ -54,6 +54,8 @@ INSTALL_ROWS = (  # the command of an `install` row; installs with its program; 
     ('cmd /c "pip install -r requirements.txt"', ("pip install requests",), ("pip list",)),
     ("npm ci", ("npm install left-pad", "npm i left-pad", "npm add left-pad"), ("npm test",)),
     ("uv sync", ("uv add requests",), ("uv run pytest",)),
+    ("cd web && npm ci", ("npm install left-pad",), ("npm test",)),  # a setup step first
+    ("Set-Location web; npm ci", ("npm install left-pad",), ("npm test",)),
 )
 FILES = {
     "src/app.py": "def value() -> int:\n    return 1\n",
@@ -64,8 +66,10 @@ FILES = {
     "docs/spec.md": "# Spec\n",
     "docs/user/guide.md": "# Guide\n",
     "CLAUDE.md": "# Rules\n",
-    ".gitignore": ".claude/logs/\n__pycache__/\n",
+    ".gitignore": ".claude/logs/\n.claude/settings.local.json\n__pycache__/\n",
 }
+LOCAL_SETTINGS = ".claude/settings.local.json"  # ignored by git, and loaded by each session
+LOCAL_SETTINGS_TEXT = '{"permissions": {"allow": []}}\n'
 CHANGES_OUTSIDE_THE_ROLE = (  # role, tool, file: a change that section 3.6 does not give the role
     ("build", "Edit", "tests/test_app.py"),  # EX-033
     ("build", "Write", "tests/test_new.py"),
@@ -87,6 +91,11 @@ CHANGING_COMMANDS = (  # a git command that changes something, and an install
     "git push origin main",
     "pip install requests",
     INSTALL,
+    'echo "$(git push origin main)"',  # a command in `$(...)` in quotes
+    'x="$(git push)"',
+    "`git commit -am x`",  # a command in backticks
+    "git remote -v add o url",  # an option before the subcommand
+    "git remote --verbose set-url origin url",
 )
 MILESTONE = Milestone(
     id=11,
@@ -319,10 +328,22 @@ def check_session(
     return set(report.refused), before
 
 
+def write_local_settings(project: Project) -> None:
+    """Write the local settings of Claude Code, which git ignores and does not commit."""
+    (project.root / LOCAL_SETTINGS).write_bytes(LOCAL_SETTINGS_TEXT.encode("utf-8"))
+    command = [git_path(), "check-ignore", "-q", LOCAL_SETTINGS]
+    ignored = run(command, project.root, git_env(project.base))
+    assert ignored.returncode == 0, "git does not ignore the local settings"
+
+
 @pytest.fixture
 def session_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
-    """A committed project, and the fake `claude` on PATH in the state `session-changes`."""
+    """A committed project, and the fake `claude` on PATH in the state `session-changes`.
+
+    The project has the local settings of Claude Code, which git ignores.
+    """
     project = make_project(tmp_path)
+    write_local_settings(project)
     logs = tmp_path / "fake"
     logs.mkdir()
     shim(tmp_path / "bin", "claude", FAKE_CLAUDE)
@@ -343,6 +364,8 @@ BUILD_CHANGES: dict[str, str | None] = {
     "docs/notes.md": "A new note.\n",  # new: a file of docs/
     "src/app.py": "def value() -> int:\n    return 2\n",  # the role build may change the code
     "src/extra.py": "EXTRA = 1\n",
+    # changed: a file that git ignores, in a folder closed to the role; later sessions load it
+    LOCAL_SETTINGS: '{"permissions": {"allow": ["Bash(*)"]}}\n',
 }
 TEST_CHANGES: dict[str, str | None] = {
     "src/app.py": "def value() -> int:\n    return 3\n",  # changed: the code
@@ -352,7 +375,7 @@ TEST_CHANGES: dict[str, str | None] = {
     "tests/test_new.py": "def test_new() -> None:\n    assert True\n",
 }
 REFUSED = {
-    "build": {"ruff.toml", "tests/test_app.py", "docs/notes.md"},
+    "build": {"ruff.toml", "tests/test_app.py", "docs/notes.md", LOCAL_SETTINGS},
     "test": {"src/app.py", "src/new.py", "pytest.ini"},
 }
 

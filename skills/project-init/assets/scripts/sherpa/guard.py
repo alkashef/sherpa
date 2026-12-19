@@ -73,6 +73,13 @@ SEPARATORS: Final = "();<>|&{}\n"
 NESTING: Final = 2  # a word with a space, such as the text of `-c`, is read as a command too
 PROGRAM_ENDS: Final = (".exe", ".cmd", ".bat", ".com", ".ps1")
 SHELL_PROGRAMS: Final = frozenset({"cmd", "sh", "bash", "powershell", "pwsh"})
+# A program that only changes the folder: a set-up step of the `install` row, not its program.
+FOLDER_PROGRAMS: Final = frozenset(
+    {"cd", "chdir", "pushd", "popd", "set-location", "sl", "push-location", "pop-location"}
+)
+# A command substitution runs its text as a command, also in quotes: `$(...)` and backticks.
+SUBSTITUTION_START: Final = re.compile(r"\$\(")
+BACKTICKS: Final = re.compile(r"`([^`]+)`")
 TEXT_RUNNERS: Final = frozenset({"iex", "invoke-expression"})  # they run their text as a command
 # A word before the program of a simple command that starts the next word, or a keyword.
 PREFIXES: Final = frozenset(
@@ -108,14 +115,17 @@ GIT_LISTS: Final = {
 # A git command that only reads when its first argument is one of these ("": no argument).
 GIT_FIRST_READS: Final = {
     "stash": frozenset({"list", "show"}),
-    "remote": frozenset({"", "-v", "--verbose", "show", "get-url"}),
+    "remote": frozenset({"", "show", "get-url"}),
     "config": frozenset({"--get", "--get-all", "--get-regexp", "--list", "-l", "get", "list"}),
     "worktree": frozenset({"list"}),
     "reflog": frozenset({"", "show"}),
     "notes": frozenset({"list", "show"}),
     "submodule": frozenset({"status"}),
 }
+GIT_VERBOSE: Final = frozenset({"-v", "--verbose"})  # before a subcommand: `git remote -v add`
 GIT_WRITES_A_FILE: Final = "--output"  # such as `git diff --output=FILE`
+# The files that git ignores and that a later session loads: the repair reads them too.
+SESSION_SETTINGS: Final = (".claude/settings.local.json",)
 
 
 def fold(text: str) -> str:
@@ -224,7 +234,7 @@ def commands_of(command: str, depth: int = 0) -> list[list[str]]:
 
     In a command that starts a shell or runs its text (`cmd /c`, `sh -c`, `iex`), a word with a
     space is also read as a command, so that `cmd /c "git push"` is a git command and
-    `rg "git push" src` is not.
+    `rg "git push" src` is not. The text of each command substitution is a command too.
     """
     outer: list[list[str]] = [[]]
     for word in words_of(command):
@@ -241,7 +251,29 @@ def commands_of(command: str, depth: int = 0) -> list[list[str]]:
         if any(sign.isspace() for sign in word)
         for nested in commands_of(word, depth + 1)
     ]
-    return simple + inner
+    # The text of a substitution is shorter than the command, so this ends with no depth limit.
+    substituted = [
+        nested for text in _substitutions(command) for nested in commands_of(text, depth)
+    ]
+    return simple + inner + substituted
+
+
+def _substitutions(command: str) -> list[str]:
+    """Return the text of each command substitution: `$(...)` and `...` in backticks.
+
+    A substitution runs also in double quotes, so the quotes do not hide it. A `$(` with no end
+    takes the rest of the command.
+    """
+    found = BACKTICKS.findall(command)
+    for match in SUBSTITUTION_START.finditer(command):
+        depth, end = 0, len(command)
+        for index in range(match.end() - 1, len(command)):
+            depth += {"(": 1, ")": -1}.get(command[index], 0)
+            if depth == 0:
+                end = index
+                break
+        found.append(command[match.end() : end])
+    return found
 
 
 def program_name(word: str) -> str:
@@ -303,7 +335,10 @@ def git_changes(words: Sequence[str]) -> bool:
     if name in GIT_LISTS:
         return not set(arguments) <= GIT_LISTS[name]
     if name in GIT_FIRST_READS:
-        return (arguments[0] if arguments else "") not in GIT_FIRST_READS[name]
+        rest = list(arguments)
+        while rest and rest[0] in GIT_VERBOSE:  # `git remote -v add`: the subcommand is `add`
+            rest.pop(0)
+        return (rest[0] if rest else "") not in GIT_FIRST_READS[name]
     return True
 
 
@@ -321,6 +356,7 @@ def install_programs(root: Path) -> frozenset[str]:
 
     A shell that starts the program, such as `cmd /c` or `sh -c`, is not the program (DEC-015):
     when the row gives its command as quoted text to a shell, the program is the one of that text.
+    A set-up step that changes the folder (`cd web &&`, `Set-Location web;`) is not the program.
 
     Raises:
         ValueError: If the Tools table has a fault (DEC-019).
@@ -330,7 +366,11 @@ def install_programs(root: Path) -> frozenset[str]:
         return frozenset()
     for words in commands_of(tool.command):
         programs = _program_words(words)
-        if programs and not any(sign.isspace() for sign in programs[0]):
+        if (
+            programs
+            and not any(sign.isspace() for sign in programs[0])
+            and program_name(programs[0]) not in FOLDER_PROGRAMS
+        ):
             break
     else:
         return frozenset()
@@ -540,11 +580,13 @@ def walked_files(root: Path) -> Iterator[str]:
 def project_files(root: Path) -> list[str]:
     """Return the files of the project, with `/`, and none of the log of the run.
 
-    They are the files that git tracks and the other files that git does not ignore. In a folder
-    with no git, they are all the files.
+    They are the files that git tracks, the other files that git does not ignore, and the files of
+    `SESSION_SETTINGS`, which git ignores but a later session loads. In a folder with no git, they
+    are all the files.
     """
     done = documents.git_run(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     names = done.stdout.split("\0") if done.returncode == 0 else list(walked_files(root))
+    names += SESSION_SETTINGS
     kept = dict.fromkeys(name for name in names if name and not name.startswith(LOGS))
     return [name for name in kept if (root / name).is_file()]
 
