@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | blocked |
+| **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | approved |
 | **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
 | **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
@@ -88,6 +88,81 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: findings 1, 2, 4, 5 and 6 are real, and finding 3
+  (`id_pattern`) is wrong. The test session writes the tests below and changes only files in
+  `tests/`. The build session makes them pass. The repair session then does the part "Code and
+  documents". No session adds a library or changes `docs/spec.md`.
+  - Finding 3 is wrong: write `REJECTED` for it, add no test for it, and do not change the pattern.
+    An ID of Sherpa has one `-` (`documents.ANY_ID`, and `REQUIREMENT_SHAPE` of
+    `spec_coverage.py`). The Refs `API-AUTH-001` give the ID `AUTH-001`, and the pattern finds
+    `auth_001` in `test_api_auth_001_x`.
+  - `tests/sample_runner.py` gets two additions. (1) In its two forms, it also runs each method
+    whose name starts with `test_` of each class of a test file whose name starts with `Test`, on a
+    new object of the class. The class of the report is `<dotted path of the file>.<name of the
+    class>`, and the name is the name of the method. (2) The option `--titles`, for the form that
+    is not the form of pytest: each case gets the class `suite`, and its name is the name of the
+    test with a space in place of each `_` (`test calc 001 strong`). Thus no test file holds the
+    name of a case.
+  - The new tests of findings 1, 2, 4 and 5 are in `tests/test_new_tests.py`. Each one uses the
+    fixture `calc` and `check_change`. The IDs of the milestone are in a test file of the change,
+    or in the human test of the milestone.
+  - Finding 1: `test_test_003_tests_of_one_name_in_two_classes_are_two_tests`. One new test file
+    has the classes `TestStrong` and `TestWeak`, each with the method `test_calc_001_sum`. The
+    method of `TestStrong` asserts `add(1, 2) == 3`, and the method of `TestWeak` only calls
+    `add(1, 2)`. Expected: one or more problems, each problem names `TestWeak`, and no problem
+    names `TestStrong`.
+  - Finding 1: `test_test_003_changed_test_of_one_name_in_two_classes_is_a_new_test`. A committed
+    test file has the class `TestFirst` with `test_calc_001_sum` (`assert add(1, 2) == 3`) and
+    then `test_calc_001_more` (`assert add(2, 2) == 4`), and below it the class `TestSecond` with
+    `test_calc_001_sum` (`assert add(1, 2) == 3`). The change replaces only the assert of
+    `TestSecond` with the call `add(1, 2)`. Expected: one or more problems, each problem names
+    `TestSecond`, and no problem names `TestFirst`.
+  - Finding 2: `test_test_003_change_of_only_the_decorator_of_a_test_makes_it_a_new_test`. A
+    committed test file, `tests/test_decorated.py`, has the functions `keep` and `also`, which give
+    back their argument, then `test_older_strong` (`assert add(2, 2) == 4`), then two blank lines,
+    then the line `@keep` directly above `test_older_weak`, which only calls `add(2, 2)`. The
+    change replaces only `@keep` with `@also`. Expected: one or more problems, each problem names
+    `test_older_weak`, and no problem names `test_older_strong`.
+  - Finding 4: `test_test_003_test_files_of_two_commands_get_the_mutants_of_their_lines`. The test
+    sets `check.COMMAND_CHARACTERS` to 1 with `monkeypatch`, so each test file is one command. The
+    change has two new test files. The first one by its name asserts `add(1, 2) == 3`, and the
+    second one asserts `same(2, 2)`. Expected: no problem.
+  - Finding 5: `test_test_003_case_name_that_no_test_file_holds_is_not_a_missing_report`, with the
+    cases `strong` and `weak` of `PASSING`. The `unit` command has the option `--titles`
+    (`use_tools`). Expected for `strong`: no problem. Expected for `weak`: one or more problems,
+    and each problem holds the name of the case, `test calc 001 weak`.
+  - Finding 6: in `tests/test_assets.py`,
+    `test_test_003_design_template_says_when_the_row_wrong_result_is_necessary`. The text of
+    `skills/project-init/assets/docs/design.md`, with each sequence of white space as one space,
+    holds the sentence `Write this row when the test tool gives each exception of a test as a
+    failed test.`
+  - Code and documents, for the repair session. Change no test. Make the code agree with these
+    rules. If the build session chose a different way, change it to these rules:
+    1. A test is its file, the class of its report and its name. The name of a test in a problem
+       holds the class when the report gives a class that is not the path of the file. A test name
+       that the cases of two classes have in one file is not an older test.
+    2. In `_test_texts` of `new_tests.py`, the lines of a test start after the last blank line
+       above the first line that names it, but not above the line after the first line that names
+       the test before it. They end before the first line that names the next test. Thus the lines
+       between a blank line and the name of the next test, such as a decorator, are lines of the
+       two tests, and a change there makes the two tests new. No rule reads a sign of one
+       language, such as `@`.
+    3. In `mutants.run_tests`, the LCOV report of each command counts. When the test files need
+       two or more commands, keep the text of the LCOV report after each command, and write the
+       texts, joined, into the report after the last command. `reports.covered_lines` adds the
+       counts of a file that has two records.
+    4. When one or more cases of the report are in no test file (no file by the class or the name
+       of the case, and no test file whose text holds the name), a test file with no case in the
+       report gets no problem.
+    5. The docstring of `id_pattern` says that an ID has one `-`.
+    6. The new sentence of the template is directly after the sentences on `wrong-result`, and it
+       names no tool. The entry `wrong-result` of section 3.1 of `docs/design.md` gets the same
+       rule.
+    7. Record these changes as DEC-083 in `docs/design.md`: "DEC-082, with these changes", with
+       the Status `Proposed` and 'auto-decided in M15, review' in its Why. DEC-082 becomes
+       `Superseded`. Add one line to the ideas of `docs/unapproved-ideas.md`: with rule 4, a test
+       file with no case gets no problem when the test tool gives case names that no file holds,
+       and no case occurred.
 
 ### M16 — Build lane
 
