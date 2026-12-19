@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | blocked |
+| **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | approved |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
 | **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
 | **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | open |
@@ -81,6 +81,42 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: the four findings are real, and no later milestone repairs
+  them. Do only what this entry names. The skill file is
+  `skills/project-init/assets/.claude/skills/write-plan/SKILL.md`. A section of it is the text from
+  its `## ` heading to the next `## ` heading.
+  - Test session, only in `tests/test_questions.py`, three changes:
+  - Test 1: change `test_dec_047_question_line_with_too_few_parts_is_not_data_and_not_hidden`. Keep
+    its name and its report (two complete QUESTION lines, and between them one with three parts).
+    `ask_questions(project.root)` raises `RuntimeError`, and the message holds the broken line in
+    full. The record `broken` of the run holds the broken line, as before. `project.questions()`
+    ends with exit code 1, prints no line on the standard output, and writes the broken line in
+    full to the error output, with no `Traceback`.
+  - Test 2: add `test_way_001_plan_skill_keeps_an_earlier_approval_of_the_spec`. The section
+    `## Establish the baseline` of the skill file names `approvals.json` and has the word
+    `earlier` (`\bearlier\b`, with no case).
+  - Test 3: in `test_gate_001_plan_skill_runs_the_gate_and_shows_the_questions_at_one_time`, add
+    one check: the section `## Run the question gate` of the skill file has the word `background`
+    (`\bbackground\b`, with no case). Do not search the full file: its section `## Commit` names
+    `--background` for the dashboard.
+  - Build and repair sessions, four changes, and no change in `tests/`:
+  - Code: in `skills/project-init/assets/scripts/sherpa/sessions.py`, `ask_questions` raises
+    `RuntimeError` when the report has one or more QUESTION lines with too few parts or an empty
+    part, also when other QUESTION lines are complete. The message gives the number of these lines
+    and each one in full, as the session wrote it, and says that the gate must run again. Update
+    `Raises:` in its docstring. `milestones-runner.py` does not change: it already writes the
+    message to the error output and ends with exit code 1. The record `broken` stays.
+  - Skill, section `## Establish the baseline`: when `is_approved` prints `False`, read
+    `docs/approvals.json`. If it has an earlier row for the spec (the key `spec` with a `sha256`),
+    an answer of the question gate changed the spec, and the spec keeps its earlier approval
+    (DEC-042): go on. Stop and name `/write-spec` only when the file has no row for the spec.
+  - Skill, section `## Run the question gate`, step 1: start the command in the background (the
+    option `run_in_background` of the shell tool), because the session can run for hours and a
+    shell call has a time limit of minutes. Wait for its end, and only then read its output and
+    its exit code. Do not change what the skill does when the command fails.
+  - Design: in `docs/design.md`, add one DEC-NNN (the next free number, Status `Proposed`,
+    `auto-decided in M12, review` in its Why) that states these three behaviors. DEC-047 and
+    DEC-070 keep their text.
 
 ### M13 — Start checks
 
