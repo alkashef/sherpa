@@ -12,7 +12,7 @@ import io
 import sys
 from pathlib import Path
 
-from sherpa.documents import Milestone, milestones
+from sherpa.documents import Milestone, milestones, read_plan
 from sherpa.sessions import ask_questions
 
 EXIT_OK = 0
@@ -36,6 +36,7 @@ def run_questions(root: Path) -> int:
         read or the session fails (the text of the fault goes to the error output).
     """
     try:
+        read_plan(root)  # a missing or unreadable plan is a fault, not a plan with no milestone
         if not needs_gate(milestones(root)):
             return EXIT_OK
         lines = ask_questions(root)

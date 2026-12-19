@@ -19,6 +19,7 @@ import pytest
 from helpers import ASSETS, FAKE_CLAUDE, IDENTITY, SHIPPED, git_path, logged_calls, run, shim
 
 from sherpa.documents import Milestone, add_milestone
+from sherpa.records import read
 from sherpa.sessions import ask_questions
 
 CLAUDE_NAMES = ("claude.exe", "claude.cmd", "claude.bat", "claude.ps1", "claude")
@@ -266,6 +267,90 @@ def test_gate_001_ask_questions_gives_the_question_lines(
     assert session["role"] == "questions"
     status = run([git_path(), "status", "--porcelain"], project.root)
     assert status.stdout.strip() == "", "the session changed a file"
+
+
+def test_dec_069_ask_questions_raises_for_a_session_that_did_not_finish(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DEC-069: a session that fails is no gate with nothing to ask: `ask_questions` raises."""
+    monkeypatch.setenv("FAKE_CLAUDE_STATE", "session-fails")
+    monkeypatch.setenv("SHERPA_RUN", "run-m12")
+
+    with pytest.raises(RuntimeError):
+        ask_questions(project.root)
+
+    assert len(project.calls()) == 1  # a failure is not a wait: the session is not started again
+
+
+def test_dec_069_questions_with_a_failed_session_gives_exit_1_and_a_message(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DEC-069: the message goes to the error output, with exit code 1 and nothing on stdout.
+
+    A runner that hid the failure would end with exit code 0 and no output, as for a gate with
+    nothing to ask.
+    """
+    monkeypatch.setenv("FAKE_CLAUDE_STATE", "session-fails")
+
+    done = project.questions()
+
+    assert done.returncode == 1, (done.stdout, done.stderr)
+    assert shown(done.stdout) == []
+    assert shown(done.stderr) != []
+    assert "Traceback" not in done.stderr, done.stderr  # the message, not an unhandled exception
+    assert len(project.calls()) == 1
+
+
+@pytest.mark.parametrize("plan", [None, b"\xff\xfe\x00\xc3("], ids=["missing", "not text"])
+def test_dec_069_questions_with_an_unreadable_plan_gives_exit_1(
+    project: Project, plan: bytes | None
+) -> None:
+    """DEC-069: a plan that cannot be read gives exit code 1, a message and no session."""
+    path = project.root / "docs" / "plan.md"
+    if plan is None:
+        path.unlink()
+    else:
+        path.write_bytes(plan)
+
+    done = project.questions()
+
+    assert done.returncode == 1, (done.stdout, done.stderr)
+    assert shown(done.stdout) == []
+    assert shown(done.stderr) != []
+    assert project.calls() == []
+
+
+def test_dec_069_runner_with_no_option_gives_exit_2(project: Project) -> None:
+    """DEC-069: `milestones-runner.py` with no option says that the run is not built yet."""
+    done = run([sys.executable, str(project.root / RUNNER)], project.root)
+
+    assert done.returncode == 2, (done.stdout, done.stderr)
+    assert shown(done.stdout + done.stderr) != []
+    assert project.calls() == []
+
+
+def test_dec_047_question_line_with_too_few_parts_is_not_data_and_not_hidden(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A QUESTION line with three parts is no question. It is recorded as `broken`, not dropped.
+
+    The runner prints the complete QUESTION lines only, and ends with exit code 0.
+    """
+    broken = "QUESTION: Which time zone does the report use? | design DEC-004 | a stop"
+    report = "\n".join([QUESTIONS[0], broken, QUESTIONS[1]])
+    monkeypatch.setenv("FAKE_CLAUDE_REPORT", report)
+    monkeypatch.setenv("SHERPA_RUN", "run-m12")
+
+    lines = ask_questions(project.root)
+
+    assert [parts_of(line) for line in lines] == [parts_of(q) for q in QUESTIONS]
+    records = read(project.root, kind="broken", run="run-m12")
+    assert [record["text"].strip() for record in records] == [broken]
+
+    done = project.questions()
+
+    assert done.returncode == 0, done.stderr
+    assert [parts_of(line) for line in shown(done.stdout)] == [parts_of(q) for q in QUESTIONS]
 
 
 def test_gate_001_plan_skill_runs_the_gate_and_shows_the_questions_at_one_time() -> None:

@@ -78,7 +78,8 @@ the design approves the two texts.
    review. The human presses `Approve` there.
 4. **Design:** an open question in the design, or a stale design (its text is older than the
    approved spec), while `is_approved(root, "spec")` is true and `is_approved(root, "design")` is
-   false: `/write-design`.
+   false: `/write-design`. A spec that the gate changed has its earlier row in
+   `docs/approvals.json`: it counts as approved here, so this row does not send the human back to 3.
 5. **Plan:** no milestone row, and no milestone commit since the last release tag, while the
    design is complete (no open question, no stale text): `/write-plan`.
 6. **Question gate:** milestone rows, and `git status --short docs/` lists a change of
@@ -89,7 +90,8 @@ the design approves the two texts.
 7. **Design approval:** a `Proposed` decision, and no milestone row, or milestone rows that no run
    started (no milestone commit since the last release tag), while the spec has an approval,
    `is_approved(root, "design")` is false and nothing is open (no open question, no stale
-   text, and no gate that did not end): `/write-design`. It gives the link of the design
+   text, and no gate that did not end): `/write-design`. A spec with only an earlier row in
+   `docs/approvals.json` has an approval here. It gives the link of the design
    review. The human presses `Approve` there. A `Proposed` decision that a milestone adds does not
    stop the build: the Build page of the dashboard lists it, and this stage comes back after the
    last milestone, before the release.

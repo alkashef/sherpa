@@ -92,6 +92,14 @@ def test_the_dashboard_starts_with_no_permission_prompt() -> None:
     assert {"dashboard.html", ".claude/dashboard.json"} <= set(ignored)
 
 
+def test_the_question_gate_starts_with_no_permission_prompt() -> None:
+    # DEC-069: a person starts `--questions` from /write-plan, and a rule of `allow` in each shell
+    # avoids a prompt for each run, which is a stop.
+    allow = project_settings()["permissions"]["allow"]
+    for tool in SHELLS:
+        assert f"{tool}(python scripts/milestones-runner.py --questions)" in allow, tool
+
+
 def test_a_shell_may_not_write_a_file_in_another_encoding() -> None:
     # RUN-04: Windows PowerShell 5.1 writes these in the ANSI code page, not in UTF-8.
     settings = project_settings()
@@ -443,6 +451,21 @@ def test_way_001_order_of_the_steps() -> None:
     assert "--start" not in section[0]
     assert "--end" not in section[0]
     assert SAME_STAGE.search(flat(skill)) is None
+
+
+def test_way_001_rows_keep_an_earlier_approval_of_the_spec() -> None:
+    # EX-037, DEC-042, DEC-069: an answer of the question gate changes the spec, and its earlier
+    # approval stays as a row of docs/approvals.json. The routing reads that row, not only
+    # `is_approved(root, "spec")`: with only the hash, a spec that the gate changed would send the
+    # human back to the spec approval or the design, and one press of Approve on the design page
+    # approves the two documents. Row 3 (spec approval) also needs that no earlier row exists.
+    by_number = routing_rows()
+    for number in (3, 4, 7):
+        assert number in by_number, f"routing row {number} not found"
+        row = by_number[number]
+        assert "approvals.json" in row, f"row {number} does not read docs/approvals.json"
+        assert re.search(r"\bearlier\b", row, re.IGNORECASE), f"row {number} names no earlier row"
+    assert 'is_approved(root, "spec")' in by_number[4], "row 4 does not read the hash of the spec"
 
 
 def says(found: list[str], *patterns: str) -> bool:
