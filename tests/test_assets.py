@@ -52,14 +52,6 @@ def test_every_edit_is_checked_by_a_hook() -> None:
     assert entry["hooks"][0]["command"].endswith('/scripts/run-check.sh" --edited')
 
 
-def test_every_edit_waits_for_the_runner() -> None:
-    # RUN-25: in a real run, the user's chat edits went into the tree of a running session.
-    settings = project_settings()
-    [entry] = settings["hooks"]["PreToolUse"]
-    assert set(entry["matcher"].split("|")) >= {"Edit", "Write", "MultiEdit", "NotebookEdit"}
-    assert entry["hooks"][0]["command"].endswith('/scripts/run-check.sh" --before-edit')
-
-
 def test_check_configs_and_hooks_ask_before_an_edit() -> None:
     # The hooks enforce these files; loosening one is the easy way to make a check pass. The
     # configs of the tools of a language left with the modules (M6): the plan of a project names

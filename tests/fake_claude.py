@@ -77,6 +77,10 @@ the arguments, the prompt, the folder, and the values of SHERPA_ROLE and SHERPA_
                      in its JSON; a later one is as "session"
     "session-hang"   the session starts a child that never ends, writes the ID of the child to
                      `child.pid` in the folder of the log, and never ends either
+    "session-changes" as "session", but first the session changes the files of its folder as
+                     through the shell, with no hook: FAKE_CLAUDE_CHANGES is a JSON object of
+                     paths (relative to the folder, with `/`) and their new text, or null to
+                     delete the file (M11)
 
 With `--output-format json` (as the runner calls claude), the report goes into one JSON object of
 type `result`, with the token counts of FAKE_USAGE, as claude writes it.
@@ -137,6 +141,7 @@ SESSION_STATES = (
     "session-usage-limit-once",
     "session-outage-once",
     "session-hang",
+    "session-changes",
 )
 USAGE_LIMIT = "You've hit your limit - resets 3pm (Europe/Berlin)"
 OUTAGE = "API Error: Connection refused (ECONNREFUSED)"
@@ -578,6 +583,18 @@ def hang() -> int:
     return 0
 
 
+def change_files() -> None:
+    """Change the files of FAKE_CLAUDE_CHANGES in the folder: new text as bytes, or a deletion."""
+    changes: dict[str, str | None] = json.loads(os.environ.get("FAKE_CLAUDE_CHANGES", "{}"))
+    for name, text in changes.items():
+        path = Path.cwd() / name
+        if text is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text.encode("utf-8"))
+
+
 def act_session(args: list[str], state: str) -> int:
     """Act as one session of `run_session`, by the state; see the states that start with session."""
     log_call(args)
@@ -586,6 +603,8 @@ def act_session(args: list[str], state: str) -> int:
     log_run_session(args, prompt)
     if state == "session-hang":
         return hang()
+    if state == "session-changes":
+        change_files()
     if state == "session-usage-limit" or (state == "session-usage-limit-once" and earlier == 0):
         return answer(args, USAGE_LIMIT, 1, USAGE_LIMIT_FIELDS)
     if state == "session-outage-once" and earlier == 0:

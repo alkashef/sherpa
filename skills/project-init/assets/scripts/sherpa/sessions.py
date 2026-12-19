@@ -4,7 +4,9 @@ The session reads its prompt on its standard input, and it loads only the settin
 of the project. Only the role `build` gets the plugin with its two skills (DEC-046). The time limit
 stops the session with each process that it started (CMD-001). At the usage limit or an outage, the
 session waits and starts again, and the wait is not a try (DEC-008, DEC-047). The report lines of
-section 3.4 of the design become records of `run.jsonl` (DEC-007).
+section 3.4 of the design become records of `run.jsonl` (DEC-007). A shell command can go around
+the hook of the guard, so each file outside the role comes back after the session, and each path
+is a record `refused` (GUARD-003).
 """
 
 import contextlib
@@ -18,11 +20,11 @@ import sys
 import threading
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import IO, Any, Final
 
-from sherpa import commands, records
+from sherpa import commands, guard, records
 from sherpa.documents import Milestone
 
 MINUTE: Final = 60
@@ -312,6 +314,25 @@ def starts_with_waits(root: Path, job: Job) -> list[Start]:
     return starts
 
 
+def guarded_starts(root: Path, job: Job) -> tuple[list[Start], tuple[str, ...], float]:
+    """Run the starts of a session, and then repair the files outside its role (GUARD-003).
+
+    A shell command can go around the hook of the guard, so each file outside the role comes back
+    as it was, and each new one is deleted, also when the session ends with an error.
+
+    Returns:
+        The starts, the paths that the repair put back or deleted, and the seconds of the session.
+    """
+    before = guard.snapshot(root, job.role)
+    began = time.monotonic()
+    try:
+        starts = starts_with_waits(root, job)
+        seconds = time.monotonic() - began
+    finally:
+        refused = tuple(guard.restore(root, job.role, before))
+    return starts, refused, seconds
+
+
 def parts_of(text: str, size: int) -> tuple[str, ...] | None:
     """Return the parts of a report line, or None if it has fewer than its form or an empty one.
 
@@ -348,6 +369,22 @@ def record_lines(
         records.add(root, "decision", milestone=number, decision=decision, reason=reason, cost=cost)
     for text in broken:
         records.add(root, "broken", milestone=number, text=text)
+
+
+def record_end(root: Path, number: int, role: str, report: SessionReport) -> None:
+    """Add a record `refused` for each path that the repair put back or deleted, and the session."""
+    for path in report.refused:
+        records.add(root, "refused", milestone=number, role=role, path=path)
+    records.add(
+        root,
+        "session",
+        milestone=number,
+        role=role,
+        state=report.state,
+        seconds=report.seconds,
+        tokens=report.tokens,
+        model=report.model,
+    )
 
 
 def state_of(start: Start) -> str:
@@ -422,27 +459,18 @@ def run_session(
         The report of the session.
 
     Raises:
-        ValueError: If the role is not a role of the design, or the path of the root holds a `%`.
+        ValueError: If the role is not a role of the design, the path of the root holds a `%`, or
+            the Tools table has a fault (DEC-019): the guard reads the files of the role there.
     """
     if role not in ROLES:
         raise ValueError(f"{role!r} is not a role of a session.")
     root, where = _full_paths(root, folder)
     command = tuple(session_command(root, role, milestone, where))
-    began = time.monotonic()
-    starts = starts_with_waits(root, Job(command, where, full_prompt(prompt), role))
-    seconds = time.monotonic() - began
+    job = Job(command, where, full_prompt(prompt), role)
+    starts, refused, seconds = guarded_starts(root, job)
     lines, broken = report_lines(starts[-1].text)
-    report = report_of(starts, milestone, seconds, lines)
+    report = replace(report_of(starts, milestone, seconds, lines), refused=refused)
     number = milestone.id if milestone is not None else 0
     record_lines(root, number, lines, broken)
-    records.add(
-        root,
-        "session",
-        milestone=number,
-        role=role,
-        state=report.state,
-        seconds=report.seconds,
-        tokens=report.tokens,
-        model=report.model,
-    )
+    record_end(root, number, role, report)
     return report

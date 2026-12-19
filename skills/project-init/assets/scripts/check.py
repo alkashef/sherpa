@@ -8,8 +8,6 @@ of Sherpa). The modes:
     python scripts/check.py --edited [FILE]            # repair one edited file and print the rest
     python scripts/check.py --commit                   # the commit hook: it runs no check
     python scripts/check.py --clean                    # the clean machine: install, then random
-    python scripts/check.py --before-edit              # refuse an edit while the runner works
-    python scripts/check.py --runner                   # exit 2 while the milestone runner works
 
 - **Fast:** the static checks, all `unit` tests, and the `e2e` and `ui` test files that are new or
   changed since COMMIT (HEAD when not given) (CHK-005).
@@ -32,15 +30,9 @@ The Files cell of a row holds glob patterns below the root (`src/*.py`, `src/**/
 `{files}` in a command gets each selected file as one argument (DEC-020). When the command line is
 too long for Windows, the command runs more times, each time on a part of the files (DEC-023).
 `{folder}` gets the folder of the installed package (`SHERPA_PACKAGE`), or the root of the project.
-
-The runner's lock: while the milestone runner works, it writes its process ID to
-`.claude/logs/runner.lock`. Before each edit, a hook runs --before-edit, which refuses the edit with
-a JSON `deny` decision while that process lives. The sessions of the runner carry its process ID in
-SHERPA_RUNNER, and may edit. A lock whose process ended counts as no lock.
 """
 
 import argparse
-import ctypes
 import functools
 import hashlib
 import json
@@ -88,10 +80,6 @@ SUBMODULE: Final = "160000"  # the git mode of a submodule, which is not a file
 PLUGINS: Final = ".claude/plugins/"  # files that Sherpa copies with no change: no check reads them
 GLOB_PART: Final = re.compile(r"\*\*/|\*\*|\*|\?")
 GLOB_REGEX: Final = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
-RUNNER_LOCK: Final = LOGS / "runner.lock"  # the runner's process ID, while it runs
-RUNNER_VARIABLE: Final = "SHERPA_RUNNER"  # the runner's process ID, in its sessions
-PROCESS_QUERY_LIMITED_INFORMATION: Final = 0x1000
-STILL_ACTIVE: Final = 259  # the exit code of a Windows process that still runs
 
 
 class CheckError(Exception):
@@ -742,84 +730,6 @@ def check_edited_hook(root: Path, hook_input: str) -> int:
     return 0
 
 
-# The runner's lock.
-
-
-def process_lives(pid: int) -> bool:
-    """Tell whether a process with this ID runs. Signal 0 would stop it on Windows."""
-    if sys.platform != "win32":
-        return posix_process_lives(pid)
-    kernel = ctypes.windll.kernel32
-    handle = kernel.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
-    if not handle:
-        return False
-    try:
-        code = ctypes.c_ulong()
-        found = bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code)))
-        return found and code.value == STILL_ACTIVE
-    finally:
-        kernel.CloseHandle(handle)
-
-
-def posix_process_lives(pid: int) -> bool:
-    """Tell whether a process with this ID runs, by signal 0, outside Windows."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
-def working_runner() -> int | None:
-    """Return the process ID of the runner that works in this project, for this process.
-
-    None when there is no lock, when its process ended, or when this process is one of the
-    runner's own sessions.
-    """
-    try:
-        text = (ROOT / RUNNER_LOCK).read_text(encoding="utf-8").strip()
-    except OSError:
-        return None
-    if not text.isdigit() or os.environ.get(RUNNER_VARIABLE) == text:
-        return None
-    return int(text) if process_lives(int(text)) else None
-
-
-def runner_message(pid: int) -> str:
-    """Return what to tell the user while the runner works."""
-    return (
-        f"The milestone runner works in this project (process {pid}). Do not edit a file of "
-        "the project until the run ends: an edit now goes into the tree of its session. Wait "
-        "for the run to end, or stop it with Ctrl+C in its terminal. If no run works, delete "
-        f"{RUNNER_LOCK.as_posix()}."
-    )
-
-
-def check_before_edit() -> int:
-    """Print a JSON `deny` decision for the edit while the runner works. Always exit 0."""
-    pid = working_runner()
-    if pid is not None:
-        decision = {
-            "hookEventName": "PreToolUse",
-            "permissionDecision": "deny",
-            "permissionDecisionReason": runner_message(pid),
-        }
-        print(json.dumps({"hookSpecificOutput": decision}))
-    return 0
-
-
-def check_runner() -> int:
-    """Tell whether the runner works. Exit 2 while it works, so that a skill stops."""
-    pid = working_runner()
-    if pid is None:
-        print("No milestone runner works in this project.")
-        return 0
-    print(runner_message(pid))
-    return FAILED
-
-
 # The command line.
 
 
@@ -834,8 +744,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     group.add_argument("--commit", action="store_true", help="refuse staged files with no pass")
     group.add_argument("--clean", action="store_true", help="install, then the random tests")
-    group.add_argument("--before-edit", action="store_true", help="refuse an edit in a run")
-    group.add_argument("--runner", action="store_true", help="tell whether the runner works")
     parser.add_argument("--changed", metavar="COMMIT", default="HEAD", help="the base of --fast")
     return parser.parse_args(argv)
 
@@ -847,8 +755,6 @@ def mode_of(options: argparse.Namespace) -> Callable[[], int]:
             return lambda: check_edited(ROOT, options.edited)
         return lambda: check_edited_hook(ROOT, sys.stdin.buffer.read().decode("utf-8", "replace"))
     modes: dict[str, Callable[[], int]] = {
-        "before_edit": check_before_edit,
-        "runner": check_runner,
         "commit": lambda: check_commit(ROOT),
         "full": lambda: report(checks_of_mode(ROOT, FULL)),
         "clean": lambda: report(checks_of_mode(ROOT, CLEAN)),

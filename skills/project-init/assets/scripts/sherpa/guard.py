@@ -1,0 +1,502 @@
+"""The guard of a session: the hook before each tool, and the repair after a session.
+
+GUARD-002 to GUARD-004, by DEC-011 and DEC-055. Claude Code starts this script before each tool,
+with the JSON of the tool call on stdin (`.claude/settings.json`). In a session of a run, the
+variable SHERPA_ROLE gives the role (section 3.6 of the design). For a role, the hook refuses:
+
+- a change of a file outside the files of the role;
+- a path outside the project and the temporary folder, also for a read;
+- a git command that changes something;
+- an install with the program of the `install` row of the Tools table.
+
+With no role, a person works, and the hook refuses only an edit while a run works. A run is the
+file `.claude/logs/runner.lock` with the process ID of a runner that is alive.
+
+A refusal is a JSON `deny` decision with exit code 0, and a permit prints nothing. A shell command
+can go around the hook, so `run_session` calls `snapshot` before a session and `restore` after it.
+"""
+
+import ctypes
+import json
+import os
+import re
+import shlex
+import sys
+import tempfile
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Final
+
+# A hook starts this file as a script: the package `sherpa` and `check.py` are in the folder above.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import check
+
+from sherpa import documents
+
+ROOT: Final = Path(__file__).resolve().parents[2]  # the project of the hook
+ROLE_VARIABLE: Final = "SHERPA_ROLE"
+LOGS: Final = ".claude/logs/"  # the log of the run: the runner writes it during a session
+RUNNER_LOCK: Final = Path(".claude") / "logs" / "runner.lock"  # the runner's process ID
+PROCESS_QUERY_LIMITED_INFORMATION: Final = 0x1000
+STILL_ACTIVE: Final = 259  # the exit code of a Windows process that still runs
+CASELESS: Final = sys.platform == "win32"  # Windows does not compare the case of a file name
+CHANGE_TOOLS: Final = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
+SHELL_TOOLS: Final = frozenset({"Bash", "PowerShell"})
+PATH_KEYS: Final = ("file_path", "notebook_path", "path")
+TEST_FILES: Final = "test-files"
+LOCKED_FILES: Final = "locked-files"
+# The files that the role build may not change, after the test files and the locked files.
+BUILD_CLOSED: Final = ("docs/", ".claude/", ".githooks/", ".github/", "scripts/")
+BUILD_OPEN: Final = "docs/user/"
+BUILD_CLOSED_FILES: Final = ("CLAUDE.md",)
+GIT_FOLDER: Final = ".git"
+# The words of a shell command: a separator is a word of these signs only.
+SEPARATORS: Final = "();<>|&\n"
+NESTING: Final = 2  # a word with a space, such as the text of `-c`, is read as a command too
+PROGRAM_ENDS: Final = (".exe", ".cmd", ".bat", ".com", ".ps1")
+SHELL_PROGRAMS: Final = frozenset({"cmd", "sh", "bash", "powershell", "pwsh"})
+OPTION: Final = re.compile(r"^(?:-|/[A-Za-z?]{1,2}$)")
+INSTALL: Final = "install"
+# The options of git before its command that take a value as the next word.
+GIT_VALUE_OPTIONS: Final = frozenset(
+    {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
+)
+GIT_READS: Final = frozenset(
+    {
+        "status", "diff", "log", "show", "blame", "annotate", "grep", "ls-files", "ls-tree",
+        "ls-remote", "rev-parse", "rev-list", "cat-file", "describe", "shortlog", "show-ref",
+        "for-each-ref", "merge-base", "name-rev", "whatchanged", "version", "help", "cherry",
+        "count-objects", "check-ignore", "check-attr", "diff-tree", "diff-files", "diff-index",
+        "range-diff", "show-branch", "var", "verify-commit", "verify-tag",
+    }
+)  # fmt: skip
+# A git command that only reads when each of its arguments is one of these.
+GIT_LISTS: Final = {
+    "branch": frozenset(
+        {"-a", "-r", "-v", "-vv", "-l", "--list", "--all", "--remotes", "--verbose",
+         "--show-current"}
+    ),
+    "tag": frozenset({"-l", "--list"}),
+}  # fmt: skip
+# A git command that only reads when its first argument is one of these ("": no argument).
+GIT_FIRST_READS: Final = {
+    "stash": frozenset({"list", "show"}),
+    "remote": frozenset({"", "-v", "--verbose", "show", "get-url"}),
+    "config": frozenset({"--get", "--get-all", "--get-regexp", "--list", "-l", "get", "list"}),
+    "worktree": frozenset({"list"}),
+    "reflog": frozenset({"", "show"}),
+    "notes": frozenset({"list", "show"}),
+    "submodule": frozenset({"status"}),
+}
+GIT_WRITES_A_FILE: Final = "--output"  # such as `git diff --output=FILE`
+
+
+def fold(text: str) -> str:
+    """Return the text as the file system compares it: with no case on Windows."""
+    return text.casefold() if CASELESS else text
+
+
+@dataclass(frozen=True)
+class Rules:
+    """The files that one role may change, from the Tools table of the project (DEC-011)."""
+
+    role: str
+    tests: re.Pattern[str] | None
+    locked: re.Pattern[str] | None
+
+    def allows(self, name: str) -> bool:
+        """Tell if the role may change the file, as a path below the root with `/`."""
+        if not name or fold(name.split("/")[0]) == fold(GIT_FOLDER):
+            return False
+        if self.role == "test":
+            return found_in(self.tests, name)
+        if self.role == "build":
+            protected = found_in(self.tests, name) or found_in(self.locked, name)
+            return not (protected or closed_to_build(name))
+        return False
+
+
+def found_in(pattern: re.Pattern[str] | None, name: str) -> bool:
+    """Tell if the patterns of a Files cell select the file."""
+    return pattern is not None and pattern.fullmatch(name) is not None
+
+
+def closed_to_build(name: str) -> bool:
+    """Tell if section 3.6 closes the file to the role build: docs, settings, hooks and scripts."""
+    key = fold(name)
+    if key.startswith(fold(BUILD_OPEN)):
+        return False
+    closed = tuple(fold(folder) for folder in BUILD_CLOSED)
+    return key.startswith(closed) or key in {fold(file) for file in BUILD_CLOSED_FILES}
+
+
+def files_pattern(tool: documents.Tool | None) -> re.Pattern[str] | None:
+    """Return one regular expression for the Files cell of a row, or None for no file."""
+    if tool is None or not tool.files:
+        return None
+    flags = re.IGNORECASE if CASELESS else 0
+    return re.compile("|".join(f"(?:{check.pattern_regex(p)})" for p in tool.files), flags)
+
+
+def rules_of(root: Path, role: str) -> Rules:
+    """Return the rules of the role from the rows `test-files` and `locked-files`.
+
+    Raises:
+        ValueError: If the Tools table has a fault (DEC-019).
+    """
+    table = documents.tools(root)
+    return Rules(role, files_pattern(table.get(TEST_FILES)), files_pattern(table.get(LOCKED_FILES)))
+
+
+def below(base: Path, path: Path) -> str | None:
+    """Return the full path as a path below the base with `/`, or None if it is not below it."""
+    try:
+        return path.relative_to(base).as_posix()
+    except ValueError:  # the path is not below the base
+        return None
+
+
+def full_path(root: Path, path: str) -> Path:
+    """Return the full path of a path of a tool: a relative path is below the root."""
+    given = Path(path)
+    return (given if given.is_absolute() else root / given).resolve()
+
+
+def may_change(root: Path, role: str, path: str) -> bool:
+    """Tell if the role may change the file: a path below the root, or a full path (DEC-011).
+
+    Raises:
+        ValueError: If the Tools table has a fault (DEC-019).
+    """
+    name = below(root.resolve(), full_path(root.resolve(), path))
+    return name is not None and rules_of(root, role).allows(name)
+
+
+# The words of a shell command.
+
+
+def words_of(command: str) -> list[str]:
+    """Return the words of a shell command, and its separators as words of their own.
+
+    No sign escapes another, so a Windows path keeps its backslashes. A quote with no end splits
+    the command at its spaces.
+    """
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=SEPARATORS)
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    lexer.escape = ""
+    try:
+        return list(lexer)
+    except ValueError:  # a quote with no end
+        return re.findall(r"[^\s();<>|&\"']+|[();<>|&\n]+", command)
+
+
+def commands_of(command: str, depth: int = 0) -> list[list[str]]:
+    """Return the simple commands of a shell command, each one as its words.
+
+    A word with a space, such as the text after `-c` or `/c`, is also read as a command, so that
+    `cmd /c "git push"` is a git command.
+    """
+    outer: list[list[str]] = [[]]
+    inner: list[list[str]] = []
+    for word in words_of(command):
+        if word and not word.strip(SEPARATORS):
+            outer.append([])
+            continue
+        outer[-1].append(word)
+        if depth < NESTING and any(sign.isspace() for sign in word):
+            inner += commands_of(word, depth + 1)
+    return [words for words in outer + inner if words]
+
+
+def program_name(word: str) -> str:
+    """Return the name of the program of a word: no folder, no case and no end such as `.exe`."""
+    name = re.split(r"[\\/]", word)[-1].casefold()
+    stem, dot, end = name.rpartition(".")
+    return stem if dot and f".{end}" in PROGRAM_ENDS else name
+
+
+def git_command(words: Sequence[str]) -> tuple[str, list[str]]:
+    """Return the command of git and its arguments, from the words after `git`.
+
+    The options before the command, such as `-C <folder>`, are not the command. A git with no
+    command, such as `git --version`, gives "".
+    """
+    index = 0
+    while index < len(words) and words[index].startswith("-"):
+        index += 2 if words[index] in GIT_VALUE_OPTIONS else 1
+    if index >= len(words):
+        return "", []
+    return words[index], list(words[index + 1 :])
+
+
+def git_changes(words: Sequence[str]) -> bool:
+    """Tell if the words after `git` are a git command that can change something.
+
+    Only a known reading command reads. Each other command, also an alias, changes.
+    """
+    name, arguments = git_command(words)
+    if not name:
+        return False
+    if any(word.startswith(GIT_WRITES_A_FILE) for word in arguments):
+        return True
+    if name in GIT_READS:
+        return False
+    if name in GIT_LISTS:
+        return not set(arguments) <= GIT_LISTS[name]
+    if name in GIT_FIRST_READS:
+        return (arguments[0] if arguments else "") not in GIT_FIRST_READS[name]
+    return True
+
+
+def install_programs(root: Path) -> frozenset[str]:
+    """Return the programs of the `install` row: its first program, and the word before `install`.
+
+    A shell that starts the program, such as `cmd /c`, is not the program (DEC-015).
+
+    Raises:
+        ValueError: If the Tools table has a fault (DEC-019).
+    """
+    tool = documents.tools(root).get(INSTALL)
+    if tool is None or not tool.command:
+        return frozenset()
+    words = (commands_of(tool.command) or [[]])[0]
+    programs = [
+        program_name(word)
+        for word in words
+        if not OPTION.match(word) and program_name(word) not in SHELL_PROGRAMS
+    ]
+    names = set(programs[:1])
+    found = [index for index, word in enumerate(words) if word.casefold() == INSTALL]
+    if found and found[0] > 0 and not OPTION.match(words[found[0] - 1]):
+        names.add(program_name(words[found[0] - 1]))
+    return frozenset(names)
+
+
+def shell_refusal(root: Path, command: str) -> str:
+    """Return the reason to refuse a shell command, or "".
+
+    The command is refused when it holds a git command that changes something, or an install:
+    a program of the `install` row with the word `install` after it (DEC-055).
+    """
+    programs = install_programs(root)
+    for words in commands_of(command):
+        for index, word in enumerate(words):
+            name, rest = program_name(word), words[index + 1 :]
+            if name == "git" and git_changes(rest):
+                return f"A session does not run a git command that changes something: {command}"
+            if name in programs and INSTALL in (part.casefold() for part in rest):
+                return f"A session does not install a part. The design names each part: {command}"
+    return ""
+
+
+# The runner's lock.
+
+
+def process_lives(pid: int) -> bool:
+    """Tell whether a process with this ID runs. Signal 0 would stop it on Windows."""
+    if sys.platform != "win32":
+        return posix_process_lives(pid)
+    kernel = ctypes.windll.kernel32
+    handle = kernel.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        found = bool(kernel.GetExitCodeProcess(handle, ctypes.byref(code)))
+        return found and code.value == STILL_ACTIVE
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def posix_process_lives(pid: int) -> bool:
+    """Tell whether a process with this ID runs, by signal 0, outside Windows."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def working_runner(root: Path) -> int | None:
+    """Return the process ID of the runner that works in the project, or None.
+
+    A lock that is missing, or whose process ended, is no run.
+    """
+    try:
+        text = (root / RUNNER_LOCK).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not text.isdigit():
+        return None
+    return int(text) if process_lives(int(text)) else None
+
+
+def run_refusal(root: Path) -> str:
+    """Return the reason to refuse an edit in a chat while a run works (GUARD-004), or ""."""
+    pid = working_runner(root)
+    if pid is None:
+        return ""
+    return (
+        f"The milestone runner works in this project (process {pid}). Do not edit a file of the "
+        "project until the run ends: an edit now goes into the tree of its session. Wait for the "
+        "run to end, or stop it with Ctrl+C in its terminal. If no run works, delete "
+        f"{RUNNER_LOCK.as_posix()}."
+    )
+
+
+# The hook.
+
+
+def tool_path(data: Mapping[str, Any]) -> str:
+    """Return the path of a tool call: its `file_path`, `notebook_path` or `path`, or ""."""
+    return next((str(data[key]) for key in PATH_KEYS if data.get(key)), "")
+
+
+def path_refusal(root: Path, role: str, tool: str, path: str) -> str:
+    """Return the reason to refuse the path of a tool call for the role, or ""."""
+    root = root.resolve()
+    full = full_path(root, path)
+    name = below(root, full)
+    if name is None and below(Path(tempfile.gettempdir()).resolve(), full) is None:
+        return f"The path {path} is outside the project and the temporary folder."
+    if tool in CHANGE_TOOLS and name is not None and not rules_of(root, role).allows(name):
+        return f"The role {role} may not change {name} (section 3.6 of the design)."
+    return ""
+
+
+def refusal(root: Path, role: str, tool: str, data: Mapping[str, Any]) -> str:
+    """Return the reason to refuse one tool call, or "" to permit it (GUARD-002, GUARD-004).
+
+    With no role, a person works: only an edit while a run works is refused.
+
+    Raises:
+        ValueError: If the Tools table has a fault (DEC-019).
+    """
+    if not role:
+        return run_refusal(root) if tool in CHANGE_TOOLS else ""
+    path = tool_path(data)
+    reason = path_refusal(root, role, tool, path) if path else ""
+    if not reason and tool in SHELL_TOOLS:
+        reason = shell_refusal(root, str(data.get("command") or ""))
+    return reason
+
+
+def hook_reason(root: Path, role: str, hook_input: str) -> str:
+    """Return the reason to refuse the tool call of the JSON of Claude Code, or "".
+
+    For a role, a fault of the JSON or of the Tools table refuses the call: the guard cannot
+    check it. With no role, such a fault refuses nothing.
+    """
+    try:
+        tool, data = tool_call(hook_input)
+        return refusal(root, role, tool, data)
+    except (ValueError, TypeError, OSError) as error:
+        return f"The guard cannot check this tool call: {error}" if role else ""
+
+
+def tool_call(hook_input: str) -> tuple[str, dict[str, Any]]:
+    """Return the name and the input of the tool from the JSON of Claude Code.
+
+    Raises:
+        ValueError: If the text is not JSON.
+        TypeError: If the JSON is not an object.
+    """
+    call = json.loads(hook_input or "{}")
+    if not isinstance(call, dict):
+        raise TypeError("The input of the hook is not a JSON object.")
+    data = call.get("tool_input")
+    return str(call.get("tool_name") or ""), data if isinstance(data, dict) else {}
+
+
+def main() -> int:
+    """Read the tool call on stdin, and print a `deny` decision when it is refused. Exit 0.
+
+    PowerShell turns each failing exit code into 1, so only the JSON reaches Claude (DEC-055).
+    """
+    role = os.environ.get(ROLE_VARIABLE, "")
+    reason = hook_reason(ROOT, role, sys.stdin.buffer.read().decode("utf-8", "replace"))
+    if reason:
+        decision = {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "deny",
+            "permissionDecisionReason": reason,
+        }
+        print(json.dumps({"hookSpecificOutput": decision}))
+    return 0
+
+
+# The repair after a session.
+
+
+def walked_files(root: Path) -> Iterator[str]:
+    """Give each file below the root, with `/`, and none of the folder `.git`."""
+    for folder, folders, files in os.walk(root):
+        folders[:] = [name for name in folders if name != GIT_FOLDER]
+        base = Path(folder).relative_to(root)
+        yield from ((base / name).as_posix() for name in files)
+
+
+def project_files(root: Path) -> list[str]:
+    """Return the files of the project, with `/`, and none of the log of the run.
+
+    They are the files that git tracks and the other files that git does not ignore. In a folder
+    with no git, they are all the files.
+    """
+    done = documents.git_run(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    names = done.stdout.split("\0") if done.returncode == 0 else list(walked_files(root))
+    kept = dict.fromkeys(name for name in names if name and not name.startswith(LOGS))
+    return [name for name in kept if (root / name).is_file()]
+
+
+def snapshot(root: Path, role: str) -> dict[str, bytes]:
+    """Return the bytes of each file of the project that the role may not change (GUARD-003).
+
+    Raises:
+        ValueError: If the Tools table has a fault (DEC-019).
+    """
+    rules = rules_of(root, role)
+    outside = (name for name in project_files(root) if not rules.allows(name))
+    return {name: (root / name).read_bytes() for name in outside}
+
+
+def put_back(root: Path, before: Mapping[str, bytes]) -> list[str]:
+    """Write back each file of the snapshot that is different or missing; give their paths."""
+    changed: list[str] = []
+    for name, data in before.items():
+        path = root / name
+        if path.is_file() and path.read_bytes() == data:
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        changed.append(name)
+    return changed
+
+
+def restore(root: Path, role: str, before: Mapping[str, bytes]) -> list[str]:
+    """Put back each file outside the role that is different, and delete each new one (GUARD-003).
+
+    The files of the snapshot come back first, so the rules come from the design as it was.
+
+    Returns:
+        The paths below the root, with `/`, in their order.
+
+    Raises:
+        ValueError: If the Tools table has a fault (DEC-019).
+    """
+    changed = put_back(root, before)
+    rules = rules_of(root, role)
+    for name in project_files(root):
+        if name not in before and not rules.allows(name):
+            (root / name).unlink(missing_ok=True)
+            changed.append(name)
+    return sorted(changed)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M11** Guard | A session cannot keep a change outside its role | opus | high | no | approved |
 | **M29** Git files in the repair | A session cannot keep a change of `.git/config` or `.git/info/exclude` | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
@@ -48,53 +47,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M11 — Guard
-
-- **Refs:** GUARD-002, GUARD-003, GUARD-004; DEC-011
-- **Owner:** `S/sherpa/guard.py` and `S/sherpa/sessions.py`
-- **Tests first:** in `tests/test_guard.py`
-  - `test_guard_002_guard_refuses`: one case for each rule of Build, with the two shell names.
-  - `test_guard_002_guard_permits_a_read_in_the_project`
-  - `test_guard_003_changed_locked_file_is_restored_and_recorded`: a changed, a deleted and a new
-    file.
-  - `test_guard_004_edit_in_a_chat_is_refused_during_a_run`
-  - `test_guard_002_settings_start_the_guard_before_each_tool`
-- **Old tests:** the tests of `--before-edit` leave.
-- **Build:** the hook, the rules of a role and the repair after a session.
-  - For a role, the hook refuses a change outside its files, a path outside the project and the
-    temporary folder, a git command that changes something, and an install with the program of the
-    `install` row. With no role, it refuses an edit during a run.
-  - A test writer that is not Claude has no hook. Its folder (M14) and the repair protect the
-    project.
-  - A shell command can go around the hook. So `run_session` calls `snapshot` before a session and
-    `restore` after it, and it records each path as `refused`.
-  - `A/.claude/settings.json` starts `guard.py` before each tool. `--before-edit` and `--runner`
-    leave `check.py` and `run-check.sh`, and `K/sherpa/SKILL.md` loses its line on
-    `check.py --runner`.
-  - A run is the file `.claude/logs/runner.lock` with the process ID of a runner that is alive. The
-    guard reads it, and the runner of M17 writes it.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M11` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | tests/test_guard.py:48 | GUARD-002 (DEC-059: "the word before `install`" is taken from the first simple command of the `install` row, not from the whole row) | `install_programs` stops at the first simple command that is not a change of folder. A row such as `python -m venv .venv && .venv/Scripts/pip install -r requirements.txt` gives only `{"python"}`, so `pip install requests` and `.venv/Scripts/pip install requests` are permitted. A row such as `corepack enable && pnpm install` gives `{"corepack"}`, so `pnpm add left-pad` is permitted. Add these rows to `INSTALL_ROWS`. Then repair `skills/project-init/assets/scripts/sherpa/guard.py:378` so that it looks for `install` in every simple command of the row, and adds the program of that command. (requirement GUARD-002 in docs/spec.md)
-  - FINDING: medium | tests/test_guard.py:424 | GUARD-003 (DEC-059: repair the session's folder, and write the records in the root) | No test calls `run_session` with a separate folder (the fifth argument). Code that repairs `root` in place of `job.folder`, or writes the records `refused` in the folder, passes the suite. Add a case where the fake session changes files in a separate folder. Assert that the files of that folder come back, that the root stays the same, and that the records `refused` are in the root. (requirement GUARD-003 in docs/spec.md)
-  - FINDING: medium | tests/test_guard.py:262 | GUARD-002 (plan M11: "a path outside the project and the temporary folder"; DEC-058) | No test checks that the guard permits a path in the temporary folder, or a read of `<CLAUDE_CONFIG_DIR>/projects/...`. No test checks that the guard refuses an `Edit` there. A guard that refuses all temporary files, or that permits writes to the config folder, passes the suite. Add these cases to the permit test, and add the refused `Edit` to `refusal_cases`. (requirement GUARD-002 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way: the three findings are real, and no later milestone repairs them. The test session changes only `tests/test_guard.py`, as the items below say. The build session after it sees only the tests, so each new test states its rule in its docstring. Change nothing else.
-  - Finding 1 (GUARD-002), the rule: each simple command of the `install` row gives programs of the row, not only the first one. A simple command that only changes the folder (`cd web`) gives none. Each other simple command gives its first program that is not a shell, and the word before `install` when it has that word. What an install is stays the same: the word `install`, or `i` or `add` as the first argument that is no option.
-  - Finding 1, the tests: add these three rows to `INSTALL_ROWS` (the row, the installs that are refused, the other commands that are permitted). Row 1: `python -m venv .venv && .venv/Scripts/pip install -r requirements.txt`; refused `pip install requests`, `.venv/Scripts/pip install requests` and `python -m pip install requests`; permitted `pip list` and `python -m venv .venv`. Row 2: `corepack enable && pnpm install`; refused `pnpm add left-pad`, `pnpm install` and `pnpm i left-pad`; permitted `pnpm test` and `corepack enable`. Row 3: `nvm use && npm ci`; refused `npm install left-pad` and `npm i left-pad`; permitted `npm test` and `nvm use`. Write the rule above into the docstring of `test_guard_002_guard_refuses_each_install_with_the_program_of_the_row`, and write there that the rule changes the words "the first program of the `install` row" of DEC-059, so that the build session records a new decision.
-  - Finding 1, the code: `install_programs` in `skills/project-init/assets/scripts/sherpa/guard.py` reads each list of `commands_of(tool.command)` and adds the programs of each one by the rule. It does not stop at the first. The build session adds the rule to `docs/design.md` as the next free DEC-NNN, with the Status Proposed.
-  - Finding 2 (GUARD-003): add the test `test_guard_003_separate_folder_is_repaired_and_the_records_are_in_the_root`. It uses the fixture `session_project` and a second copy of the project in a folder outside the root (a git worktree of the project, or a copy of its folder). It calls `run_session(root, "build", "Do the work of the milestone.", MILESTONE, folder)` with `BUILD_CHANGES`, which the fake `claude` makes in the folder. It asserts four things: in the folder, each file of `REFUSED["build"]` is as before the session and each other change stays; in the root, each file of `BUILD_CHANGES` is as before the session; `report.refused` is `REFUSED["build"]`; the records `refused` of the root name `REFUSED["build"]`, and the folder has no record `refused`.
-  - Finding 3 (GUARD-002, DEC-058): `Project.env` sets `CLAUDE_CONFIG_DIR` to `<base>/config`. In `test_guard_002_guard_permits_a_read_in_the_project`, add three calls for each role: a `Read` of `<base>/temp/notes.txt`, a `Write` of `<base>/temp/notes.txt`, and a `Read` of `<base>/config/projects/project/session/tool-results/output.txt`. In `refusal_cases`, add three cases for the role `build`: an `Edit` and a `Write` of `<base>/config/projects/project/session/tool-results/output.txt`, and a `Read` of `<base>/config/settings.json`.
-  - The tests of findings 2 and 3 pass with the code of the branch. If one fails, the code has a fault: the build session repairs the code, not the test.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | tests/test_guard.py:408 | GUARD-003 (a file outside the role that changed is put back) | The repair does not read `.git/`. A session can run `echo '[core] hooksPath = x' >> .git/config` or edit `.git/info/exclude` through the shell. The deny rules catch only `git *core.hooksPath*`, so `restore` reports nothing and the later commits skip the hooks. Add a `.git/config` change to `BUILD_CHANGES` and expect it in `REFUSED["build"]`. Then add `.git/config` and `.git/info/exclude` to the list of files that `snapshot` reads (`skills/project-init/assets/scripts/sherpa/guard.py:128`), and record the change as a new DEC. (requirement GUARD-003 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 1. Merge it as it is. M11 had its round of repair. The finding is a real fault: no role may change a file in `.git/`, but the repair does not read `.git/config` and `.git/info/exclude`, so a change of them through the shell stays (GUARD-003). The fix milestone M29, directly below, repairs it. Change no file of M11 for this finding: `BUILD_CHANGES` stays as it is, because the session of the worktree test has no folder `.git/`.
 
 ### M29 — Git files in the repair
 

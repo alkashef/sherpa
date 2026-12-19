@@ -6,12 +6,10 @@ XML report, and scans. Each call of the tool adds a line to a log, so a test kno
 """
 
 import json
-import os
 import re
-import shutil
 import subprocess
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -596,8 +594,9 @@ def test_nfr_001_shipped_scripts_name_no_language() -> None:
     assert found == {}
 
 
-# The tests below stay from the older checks: an edit during a run (M11 replaces them), the line
-# ends of the shell scripts, and the commit hook that the installer turns on.
+# The tests below stay from the older checks: the line ends of the shell scripts, and the commit
+# hook that the installer turns on. The guard of M11 (tests/test_guard.py) took the place of the
+# tests of `--before-edit` and `--runner`.
 
 
 @pytest.fixture
@@ -608,92 +607,9 @@ def project(sandbox: Sandbox) -> Sandbox:
     return sandbox
 
 
-def run_check(folder: Path, *args: str, stdin: str | None = None) -> tuple[int, str]:
-    """Run the scripts/check.py of a folder with the Python of this environment."""
-    result = run([sys.executable, str(folder / "scripts" / "check.py"), *args], folder, stdin=stdin)
-    return result.returncode, result.stdout + result.stderr
-
-
 def edited_input(path: Path) -> str:
     """Return the JSON a Claude Code PostToolUse hook gets after an edit to this file."""
     return json.dumps({"tool_name": "Edit", "tool_input": {"file_path": str(path)}})
-
-
-@pytest.fixture
-def runner_pid() -> Iterator[int]:
-    """Give the process ID of a process that stands in for a runner that works."""
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
-    yield child.pid
-    child.kill()
-    child.wait()
-
-
-def write_lock(folder: Path, pid: int) -> None:
-    """Write the runner's lock of a project, as the runner does while it runs."""
-    lock = folder / ".claude" / "logs" / "runner.lock"
-    lock.parent.mkdir(parents=True, exist_ok=True)
-    lock.write_text(f"{pid}\n", encoding="utf-8")
-
-
-@pytest.fixture
-def ended_pid() -> Iterator[int]:
-    """Give the process ID of a process that ended.
-
-    The fixture keeps the process object until the test ends. With no open handle, Windows can give
-    the ID to a new process, and the suite starts many.
-    """
-    child = subprocess.Popen([sys.executable, "-c", ""])
-    child.wait()
-    yield child.pid
-    del child
-
-
-def check_only(folder: Path) -> Path:
-    """Give a folder only the project's scripts/check.py, as for the checks of the runner's lock.
-
-    The script can import the shared modules, so the folder `sherpa` goes with it, if it is there.
-    """
-    (folder / "scripts").mkdir()
-    shutil.copy(ASSETS / "scripts" / "check.py", folder / "scripts" / "check.py")
-    shared = ASSETS / "scripts" / "sherpa"
-    if shared.is_dir():
-        ignore = shutil.ignore_patterns("__pycache__")
-        shutil.copytree(shared, folder / "scripts" / "sherpa", ignore=ignore)
-    return folder
-
-
-def test_an_edit_is_refused_while_the_runner_works(tmp_path: Path, runner_pid: int) -> None:
-    # RUN-25: in a real run, the user's chat edits went into the tree of a running session, and
-    # the milestone counted as failed although it was pushed.
-    folder = check_only(tmp_path)
-    write_lock(folder, runner_pid)
-    code, text = run_check(folder, "--before-edit", stdin=edited_input(folder / "notes.md"))
-    assert code == 0  # PowerShell would turn a refusal by exit code into 1, so it is JSON
-    decision = json.loads(text)["hookSpecificOutput"]
-    assert decision["permissionDecision"] == "deny"
-    reason = decision["permissionDecisionReason"]
-    assert f"The milestone runner works in this project (process {runner_pid})" in reason
-    code, text = run_check(folder, "--runner")
-    assert code == 2
-    assert "Wait for the run to end, or stop it with Ctrl+C" in text
-
-
-def test_an_edit_is_let_through_with_no_working_runner_or_by_its_session(
-    tmp_path: Path, runner_pid: int, ended_pid: int
-) -> None:
-    folder = check_only(tmp_path)
-    hook_input = edited_input(folder / "notes.md")
-    assert run_check(folder, "--before-edit", stdin=hook_input) == (0, "")
-    # A session of the runner carries its process ID, and may edit.
-    write_lock(folder, runner_pid)
-    session = {**os.environ, "SHERPA_RUNNER": str(runner_pid)}
-    command = [sys.executable, str(folder / "scripts" / "check.py"), "--before-edit"]
-    done = run(command, folder, session, stdin=hook_input)
-    assert (done.returncode, done.stdout) == (0, "")
-    # A lock whose process ended counts as no lock.
-    write_lock(folder, ended_pid)
-    assert run_check(folder, "--before-edit", stdin=hook_input) == (0, "")
-    assert run_check(folder, "--runner") == (0, "No milestone runner works in this project.\n")
 
 
 def test_init_turns_on_the_pre_commit_hook(project: Sandbox) -> None:

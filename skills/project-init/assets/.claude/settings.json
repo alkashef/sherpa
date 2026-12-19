@@ -126,11 +126,11 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",
-            "command": "sh \"${CLAUDE_PROJECT_DIR}/scripts/run-check.sh\" --before-edit",
+            "command": "sh \"${CLAUDE_PROJECT_DIR}/scripts/run-check.sh\" \"${CLAUDE_PROJECT_DIR}/scripts/sherpa/guard.py\"",
             "timeout": 30
           }
         ]
