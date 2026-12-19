@@ -64,10 +64,23 @@ FILES = {
     "tests/test_old.py": OLD_TEST,
     "tests/fake_service.py": FAKE,  # a fake is a test file too (point 22)
     "pytest.ini": LOCKED,
+    ".claude/settings.json": '{"hooks": {}}\n',
     ".claude/skills/write-tests/SKILL.md": "# Write tests\n",
+    ".claude/skills/write-tests/reference.md": "# More on tests\n",
+    ".claude/skills/write-scenarios/SKILL.md": "# Write scenarios\n",
+    ".claude/skills/code-review-sherpa/SKILL.md": "# Review\n",  # the role `review`
+    ".claude/skills/use-software/SKILL.md": "# Use\n",  # the role `use`
     "CLAUDE.md": "# Rules\n",
     ".gitignore": ".claude/logs/\n__pycache__/\n",
 }
+TEST_SKILLS = {"write-tests", "write-scenarios"}  # the skills of the role `test`, DEC-074
+# The files of Sherpa that a test session needs (DEC-074), besides each file of `scripts/`.
+SHERPA_FILES = tuple(
+    name
+    for name in FILES
+    if name == ".claude/settings.json"
+    or (name.startswith(".claude/skills/") and Path(name).parts[2] in TEST_SKILLS)
+)
 # The files of the commit that a test session gets: the documents, the tests and the locked file.
 SESSION_FILES = (
     "docs/spec.md",
@@ -227,6 +240,23 @@ def test_test_001_folder_has_no_code_and_no_plan(project: Project) -> None:
     assert git_parts == [], git_parts
     check_no_link(project, folder)
     assert project.state() == before, "making the folder changed the project"
+    check_sherpa_files(project, files)
+
+
+def check_sherpa_files(project: Project, files: dict[str, bytes]) -> None:
+    """Fail if the folder lacks the files of Sherpa that a test session needs (DEC-074).
+
+    These are the settings, each file of `scripts/` and each file of the skills of the role
+    `test`, from the commit. A skill of another role is not in the folder.
+    """
+    for name in SHERPA_FILES:
+        assert files.get(name) == FILES[name].encode("utf-8"), name
+    scripts = project.git("ls-files", "scripts").splitlines()
+    assert "scripts/check.py" in scripts, scripts
+    for name in scripts:
+        assert files.get(name) == (project.root / name).read_bytes(), name
+    skills = {Path(name).parts[2] for name in files if name.startswith(".claude/skills/")}
+    assert skills == TEST_SKILLS, skills
 
 
 def newer_work(project: Project) -> None:
@@ -410,3 +440,101 @@ def test_test_002_changes_that_do_not_join_are_named(project: Project) -> None:
     assert {name: files.get(name) for name in m1_texts} == encoded(m1_texts)
     marked = [name for name, data in files.items() if any(m in data for m in CONFLICT_MARKS)]
     assert marked == [], marked
+
+
+def test_test_002_read_change_refuses_a_folder_that_make_folder_did_not_make(
+    project: Project, tmp_path: Path
+) -> None:
+    # DEC-074: the runner keeps the folders that it made in its memory. A copy of a made folder,
+    # with a changed test, is not one of them.
+    commit = project.git("rev-parse", "HEAD")
+    made = project.folder(commit, [])
+    copy = tmp_path / "copy"
+    shutil.copytree(made, copy)
+    write(copy, "tests/test_new.py", OLD_TEST)
+
+    with pytest.raises(ValueError, match=r".+"):
+        read_change(copy, 14, commit)
+
+
+@pytest.mark.parametrize("form", ["absolute", "parent", "inner-parent"])
+@pytest.mark.parametrize("new", [b"def test_out() -> None:\n    assert True\n", None])
+def test_test_002_apply_change_refuses_a_path_out_of_the_root(
+    form: str, new: bytes | None, project: Project, tmp_path: Path
+) -> None:
+    # DEC-074: a path that is absolute or leads out of the root is refused before any file changes:
+    # the good file before it in the change is not written, and the file outside keeps its bytes.
+    commit = project.git("rev-parse", "HEAD")
+    outside = tmp_path / "outside.py"
+    outside.write_bytes(OLD_TEST.encode("utf-8"))
+    bad = {
+        "absolute": outside.as_posix(),
+        "parent": "../outside.py",
+        "inner-parent": "tests/../../outside.py",
+    }[form]
+    files: dict[str, bytes | None] = {"tests/test_new.py": OLD_TEST.encode("utf-8"), bad: new}
+    change = ChangedTests(milestone=14, base=commit, files=files)
+    before = project.state()
+
+    with pytest.raises(ValueError, match=r".+"):
+        apply_change(project.root, change)
+
+    assert project.state() == before, "a refused change changed the project"
+    assert outside.read_bytes() == OLD_TEST.encode("utf-8")
+
+
+@pytest.mark.parametrize("files", ["no row", "no files"])
+def test_test_002_make_folder_refuses_a_design_with_no_test_files(
+    files: str, project: Project
+) -> None:
+    # DEC-074: with no row `test-files` that has files, a session would have no file to write.
+    rows = [row for row in TOOL_ROWS if row[0] != "test-files"]
+    if files == "no files":
+        rows.append(("test-files", "not applicable: a list of files", "", ""))
+    lines = "".join(f"| {' | '.join(row)} |\n" for row in rows)
+    project.write(
+        "docs/design.md", f"# Design\n\n### 2.5 Tools\n\n{TOOLS_HEADER}{lines}\n## 3. Data\n"
+    )
+    commit = project.commit("A design with no test files")
+
+    with pytest.raises(ValueError, match=r".+"):
+        make_folder(project.root, commit, [])
+
+
+def test_test_001_folder_has_no_link_and_no_submodule(project: Project) -> None:
+    # DEC-074: a link in `tests/` (to the code) and a submodule in `scripts/` are in the commit.
+    # `make_folder` copies neither of them: no file, no link and no folder by their names.
+    start = project.git("rev-parse", "HEAD")
+    target = project.root / "link-target.txt"
+    target.write_bytes(b"../src/calc.py")
+    blob = project.git("hash-object", "-w", str(target))
+    target.unlink()
+    project.git("update-index", "--add", "--cacheinfo", f"120000,{blob},tests/link.py")
+    project.git("update-index", "--add", "--cacheinfo", f"160000,{start},scripts/vendor")
+    project.git("commit", "-m", "A link and a submodule")
+    commit = project.git("rev-parse", "HEAD")
+    assert "120000" in project.git("ls-tree", commit, "tests/link.py")
+    assert "160000" in project.git("ls-tree", commit, "scripts/vendor")
+
+    folder = project.folder(commit, [])
+
+    for name in ("tests/link.py", "scripts/vendor"):
+        assert not os.path.lexists(folder / name), name
+    assert files_below(folder).get("tests/test_calc.py") == CALC_TEST.encode("utf-8")
+    check_no_link(project, folder)
+
+
+def test_test_002_a_folder_in_the_root_does_not_join(project: Project) -> None:
+    # DEC-074: the root has a folder where the change has a new test file. The path does not join:
+    # apply_change names it, and the folder of the root stays as it was.
+    commit = project.git("rev-parse", "HEAD")
+    write(project.root, "tests/test_new.py/keep.txt", "a folder of the root\n")
+    files: dict[str, bytes | None] = {"tests/test_new.py": OLD_TEST.encode("utf-8")}
+    change = ChangedTests(milestone=14, base=commit, files=files)
+
+    named = apply_change(project.root, change)
+
+    assert named == ["tests/test_new.py"]
+    assert (project.root / "tests" / "test_new.py").is_dir()
+    keep = project.root / "tests" / "test_new.py" / "keep.txt"
+    assert keep.read_bytes() == b"a folder of the root\n"
