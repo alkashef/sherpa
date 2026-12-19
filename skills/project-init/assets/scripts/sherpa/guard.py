@@ -593,6 +593,16 @@ def walked_files(root: Path) -> Iterator[str]:
         yield from ((base / name).as_posix() for name in files)
 
 
+def git_listing(root: Path) -> list[str] | None:
+    """Return the files that git tracks and the other files that git does not ignore, with `/`.
+
+    Returns:
+        The paths below the root, or None when git cannot list the files.
+    """
+    done = documents.git_run(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    return done.stdout.split("\0") if done.returncode == 0 else None
+
+
 def project_files(root: Path) -> list[str]:
     """Return the files of the project, with `/`, and none of the log of the run.
 
@@ -602,8 +612,8 @@ def project_files(root: Path) -> list[str]:
     worktree), the git folder can be in use by another session, so no file of git is read: the
     paths of `GIT_FILES` are then not files.
     """
-    done = documents.git_run(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-    names = done.stdout.split("\0") if done.returncode == 0 else list(walked_files(root))
+    listed = git_listing(root)
+    names = list(walked_files(root)) if listed is None else listed
     names += [*SESSION_SETTINGS, *GIT_FILES]
     kept = dict.fromkeys(name for name in names if name and not name.startswith(LOGS))
     return [name for name in kept if (root / name).is_file()]
@@ -662,23 +672,25 @@ def restore(root: Path, role: str, before: Mapping[str, bytes]) -> list[str]:
     them (DEC-064). After the list, each file of ignore rules in the role gets the bytes of the
     session again, and so does a new one that the old rules hide.
 
+    When `.git` is there and git cannot list the files after the files of the snapshot come back,
+    a new file and a file that git ignores look the same. The repair then deletes no file and
+    makes no file of ignore rules empty, and the path `.git` is in the result (DEC-065).
+
     Returns:
         The paths below the root, with `/`, in their order.
 
     Raises:
         ValueError: If the Tools table has a fault (DEC-019).
     """
-    ignores = [
-        name
-        for name in before
-        if fold(name) == fold(GIT_EXCLUDE) or fold(Path(name).name) == ".gitignore"
-    ]
-    session = {name: _bytes_or_none(root / name) for name in ignores}
+    session = _session_ignores(root, before)
     changed = put_back(root, before)
-    for name in _ignore_files(root):  # a new one: `put_back` did not change its bytes
-        session.setdefault(name, _bytes_or_none(root / name))
     rules = rules_of(root, role)
     changed = [name for name in changed if not rules.allows(name)]
+    if (root / GIT_FOLDER).exists() and git_listing(root) is None:  # DEC-065: delete no file
+        _give_back(root, rules, session, before)
+        return sorted([*changed, GIT_FOLDER])
+    for name in _ignore_files(root):  # a new one: `put_back` did not change its bytes
+        session.setdefault(name, _bytes_or_none(root / name))
     for name in session:
         if name not in before:
             (root / name).write_bytes(b"")
@@ -687,10 +699,31 @@ def restore(root: Path, role: str, before: Mapping[str, bytes]) -> list[str]:
             (root / name).unlink(missing_ok=True)
             changed.append(name)
             session.pop(name, None)
+    _give_back(root, rules, session, before)
+    return sorted(changed)
+
+
+def _session_ignores(root: Path, before: Mapping[str, bytes]) -> dict[str, bytes | None]:
+    """Return the bytes after the session of each file of ignore rules of the snapshot."""
+    ignores = [
+        name
+        for name in before
+        if fold(name) == fold(GIT_EXCLUDE) or fold(Path(name).name) == ".gitignore"
+    ]
+    return {name: _bytes_or_none(root / name) for name in ignores}
+
+
+def _give_back(
+    root: Path, rules: Rules, session: Mapping[str, bytes | None], before: Mapping[str, bytes]
+) -> None:
+    """Give the bytes of the session back to each file of ignore rules that the role may change.
+
+    A new file of ignore rules that is still there, and so is not outside the role or is hidden
+    by the old rules, gets its bytes back too.
+    """
     for name, data in session.items():
         if rules.allows(name) or name not in before:
             _write_or_delete(root / name, data)
-    return sorted(changed)
 
 
 def _bytes_or_none(path: Path) -> bytes | None:

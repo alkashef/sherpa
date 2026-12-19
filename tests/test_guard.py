@@ -1,6 +1,7 @@
 """Tests of sherpa/guard.py: the hook before each tool, and the repair after a session.
 
-GUARD-002, GUARD-003 and GUARD-004 (M11, and the two files of git in M29), by DEC-011 and
+GUARD-002, GUARD-003 and GUARD-004 (M11, the two files of git in M29, and in M30 a git that
+cannot list the files), by DEC-011 and
 DEC-055. The hook runs as Claude Code runs it: `scripts/sherpa/guard.py` of a project gets the
 JSON of the tool call on stdin. A refusal is the JSON answer `deny` with a reason, and a permit
 prints nothing. The repair runs in `run_session`, with the fake `claude`, which changes files as
@@ -749,6 +750,78 @@ def test_guard_003_broken_git_config_cannot_hide_a_new_gitignore(
     assert {(r["path"], r["role"], r["milestone"]) for r in rows} == {
         (path, "build", MILESTONE.id) for path in BROKEN_GIT_REFUSED
     }
+
+
+GIT_INDEX = ".git/index"
+IGNORED_CACHE = "src/__pycache__/app.pyc"  # a file that git ignores, outside the role of test
+IGNORED_BYTES = b"cache"
+NO_LIST_REFUSED = [".git", "src/app.py"]  # sorted: `.git` and `src/app.py` one time each
+
+
+def write_ignored_cache(project: Project) -> None:
+    """Write the new file `src/__pycache__/app.pyc`, and see that git ignores it."""
+    root = project.root
+    cache = root / IGNORED_CACHE
+    assert not cache.exists(), "the cache file exists before the test writes it"
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    cache.write_bytes(IGNORED_BYTES)
+    assert "__pycache__/" in (root / ".gitignore").read_text("utf-8").splitlines()
+    command = [git_path(), "check-ignore", "-q", IGNORED_CACHE]
+    ignored = run(command, root, git_env(project.base))
+    assert ignored.returncode == 0, "git does not ignore the cache file"
+
+
+def test_guard_003_ignored_file_stays_when_git_cannot_list_the_files(
+    session_project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GUARD-003 (M30): when git cannot list the files, the repair deletes no file that git ignores.
+
+    `snapshot` lists the files with git, so it holds no file that git ignores. A session can then
+    break `.git/index` through the shell, so `git ls-files` fails in `restore`. The rule: in
+    `restore`, after the files of the snapshot are put back, when `.git` is there (a folder or a
+    file) and `git ls-files` fails, the repair cannot tell a new file from a file that git
+    ignores. It then deletes no file and makes no file of ignore rules empty. The files of the
+    snapshot come back as before, and their paths outside the role are in the result. The result
+    also has the path `.git` one time, so `SessionReport.refused` and one record `refused` name
+    it. When `.git` is not there, `restore` reads all the files, as before. `snapshot` does not
+    change. The repair does not put back `.git/index` or `.git/HEAD`, and it reads no other file
+    of `.git/`. The hook and its rules do not change.
+
+    The session of the role `test` writes the text `broken` into `.git/index`, a new text into
+    `src/app.py` (outside its role) and a new text into `tests/test_app.py` (in its role). After
+    the session `src/__pycache__/app.pyc` has its bytes, `src/app.py` has its bytes from before,
+    and the change of `tests/test_app.py` stays. The report and the records `refused` name
+    `src/app.py` and `.git`, and no other path. The test does not read `.git/index` after the
+    session.
+
+    The build session records this rule in `docs/design.md` as the next free DEC-NNN, with the
+    Status Proposed. The decision states one limit: when git cannot list the files, a new file
+    outside the role stays. The path `.git` in the record shows this case, and the next git
+    command of the runner fails, so the new file gets into no commit.
+    """
+    root = session_project.root
+    write_ignored_cache(session_project)
+    code = (root / "src" / "app.py").read_bytes()
+    new_test = "def test_value() -> None:\n    assert True\n"
+    changes = {
+        GIT_INDEX: "broken",  # `git ls-files` fails
+        "src/app.py": "def value() -> int:\n    return 5\n",  # outside the role of test
+        "tests/test_app.py": new_test,  # the role test may change it
+    }
+    monkeypatch.setenv("FAKE_CLAUDE_CHANGES", json.dumps(changes))
+
+    report = run_session(root, "test", "Do the work of the milestone.", MILESTONE)
+
+    assert report.state == "finished"
+    assert files_now(root, {IGNORED_CACHE, "src/app.py", "tests/test_app.py"}) == {
+        IGNORED_CACHE: IGNORED_BYTES,  # None: the repair deleted a file that git ignores
+        "src/app.py": code,
+        "tests/test_app.py": new_test.encode("utf-8"),
+    }
+    assert sorted(report.refused) == NO_LIST_REFUSED
+    rows = read(root, kind="refused", run=RUN)
+    assert sorted(r["path"] for r in rows) == NO_LIST_REFUSED
+    assert {(r["role"], r["milestone"]) for r in rows} == {("test", MILESTONE.id)}
 
 
 def write_lock(root: Path, pid: int) -> None:
