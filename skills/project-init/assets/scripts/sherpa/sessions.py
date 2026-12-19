@@ -318,19 +318,20 @@ def guarded_starts(root: Path, job: Job, number: int) -> tuple[list[Start], tupl
     """Run the starts of a session, and then repair the files outside its role (GUARD-003).
 
     A shell command can go around the hook of the guard, so each file outside the role comes back
-    as it was, and each new one is deleted. Each such path gets a record `refused` of the
+    as it was, and each new one is deleted. The repair reads the folder of the session, and the
+    root only when it is that folder (DEC-059). Each such path gets a record `refused` of the
     milestone `number`. The repair and its records come also when the session ends with an error.
 
     Returns:
         The starts, the paths that the repair put back or deleted, and the seconds of the session.
     """
-    before = guard.snapshot(root, job.role)
+    before = guard.snapshot(job.folder, job.role)
     began = time.monotonic()
     try:
         starts = starts_with_waits(root, job)
         seconds = time.monotonic() - began
     finally:
-        refused = tuple(guard.restore(root, job.role, before))
+        refused = tuple(guard.restore(job.folder, job.role, before))
         for path in refused:
             records.add(root, "refused", milestone=number, role=job.role, path=path)
     return starts, refused, seconds

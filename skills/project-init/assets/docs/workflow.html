@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="e9f0984bde2e1361837e48fffe3b8d09ed995bc32322b4178974cea10dc1164f">
+<meta name="workflow-md-sha256" content="fee2bdfacc8450c404c5f9ace6f9c40ed2cb8c37ba6699473598f9b49d7a3128">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -871,7 +871,8 @@
             'Base branch: `python scripts/check.py` passes on the base branch. The tests run only when they did not pass before on the same files.'
           ]),
           p('Sessions run with `bypassPermissions`. Their guard rails are the deny and ask rules of `settings.json`, and the runner denies each session the edit of `spec.md`. Deny rules also block the usual commands that read `config/.env`, which holds the real secrets. A session loads only the settings of the project (`--setting-sources project,local`): the plugins and hooks of the user stay out. It loads no MCP server of the account of the user (`--strict-mcp-config`), only those of the `.mcp.json` of the project.'),
-          p('While the runner works, it writes its process ID to `.claude/logs/runner.lock`. A hook before each edit refuses an edit from a chat while that process runs, because the edit goes into the tree of a running session. The sessions of the runner can edit.'),
+          p('While the runner works, it writes its process ID to `.claude/logs/runner.lock`. A hook before each tool (`scripts/sherpa/guard.py`) refuses an edit from a chat while that process runs, because the edit goes into the tree of a running session.'),
+          p('Each session gets its role, and the same hook limits it to the files of its role. It refuses a change of another file, a path outside the project and the temporary folder (a read of a tool output that Claude Code saved is permitted), a git command that changes something, and an install. A shell command can go around the hook, so after each session the runner puts back each file outside the role that changed, deletes each new one, and records each of them.'),
           p('The runner keeps the machine awake until the run ends. A closed lid still makes the machine sleep, so the start message says to keep it open. On battery, the runner warns, and the run starts.')],
         ['In chat',
           p('When `/sherpa` builds one milestone in chat, `python scripts/milestones-runner.py --tests-only M&lt;n&gt;` is the test session, with the same folder, checks and round of repair.')]
@@ -880,7 +881,7 @@
     code: {
       eyebrow: 'Per milestone · build session',
       title: 'Code',
-      actors: [['script', 'runner starts the build session'], ['ai', 'writes the change'], ['script', 'edit hook checks each file']],
+      actors: [['script', 'runner starts the build session'], ['ai', 'writes the change'], ['script', 'hooks check each tool and each file']],
       sections: [
         ['What happens',
           ol([
@@ -905,6 +906,7 @@
         ['Enforced by',
           ul([
             'Edit and Write are disallowed for `tests/` in this session.',
+            'Before each tool, the hook `guard.py` refuses a change outside the files of the role `build`, a git command that changes something, and an install. After the session, the runner puts back each such file that changed.',
             'After every edit, a hook runs `check.py --edited`.'
           ]),
           p('`check.py --edited` does these steps:'),

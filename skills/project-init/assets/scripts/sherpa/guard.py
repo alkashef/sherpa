@@ -5,15 +5,17 @@ with the JSON of the tool call on stdin (`.claude/settings.json`). In a session 
 variable SHERPA_ROLE gives the role (section 3.6 of the design). For a role, the hook refuses:
 
 - a change of a file outside the files of the role;
-- a path outside the project and the temporary folder, also for a read;
+- a path outside the project and the temporary folder, also for a read, but not a read of the
+  tool outputs that Claude Code saves (DEC-058);
 - a git command that changes something;
 - an install with the program of the `install` row of the Tools table.
 
 With no role, a person works, and the hook refuses only an edit while a run works. A run is the
 file `.claude/logs/runner.lock` with the process ID of a runner that is alive.
 
-A refusal is a JSON `deny` decision with exit code 0, and a permit prints nothing. A shell command
-can go around the hook, so `run_session` calls `snapshot` before a session and `restore` after it.
+A refusal is a JSON `deny` decision with exit code 0, and a permit prints nothing. For a role, a
+fault of the guard refuses the call (DEC-059). A shell command can go around the hook, so
+`run_session` calls `snapshot` before a session and `restore` after it.
 """
 
 import ctypes
@@ -31,9 +33,21 @@ from typing import Any, Final
 # A hook starts this file as a script: the package `sherpa` and `check.py` are in the folder above.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import check
+try:
+    import check
 
-from sherpa import documents
+    from sherpa import documents
+except Exception as fault:
+    # A session can break check.py through the shell. The guard must then refuse, not permit.
+    if __name__ != "__main__" or not os.environ.get("SHERPA_ROLE"):
+        raise
+    answer = {
+        "hookEventName": "PreToolUse",
+        "permissionDecision": "deny",
+        "permissionDecisionReason": f"The guard cannot start: {fault!r}",
+    }
+    print(json.dumps({"hookSpecificOutput": answer}))
+    raise SystemExit(0) from fault
 
 ROOT: Final = Path(__file__).resolve().parents[2]  # the project of the hook
 ROLE_VARIABLE: Final = "SHERPA_ROLE"
@@ -45,6 +59,8 @@ CASELESS: Final = sys.platform == "win32"  # Windows does not compare the case o
 CHANGE_TOOLS: Final = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 SHELL_TOOLS: Final = frozenset({"Bash", "PowerShell"})
 PATH_KEYS: Final = ("file_path", "notebook_path", "path")
+CONFIG_VARIABLE: Final = "CLAUDE_CONFIG_DIR"  # the config folder of Claude Code, else ~/.claude
+SAVED_OUTPUTS: Final = "projects"  # Claude Code saves a long tool output below it, to be read
 TEST_FILES: Final = "test-files"
 LOCKED_FILES: Final = "locked-files"
 # The files that the role build may not change, after the test files and the locked files.
@@ -53,10 +69,18 @@ BUILD_OPEN: Final = "docs/user/"
 BUILD_CLOSED_FILES: Final = ("CLAUDE.md",)
 GIT_FOLDER: Final = ".git"
 # The words of a shell command: a separator is a word of these signs only.
-SEPARATORS: Final = "();<>|&\n"
+SEPARATORS: Final = "();<>|&{}\n"
 NESTING: Final = 2  # a word with a space, such as the text of `-c`, is read as a command too
 PROGRAM_ENDS: Final = (".exe", ".cmd", ".bat", ".com", ".ps1")
 SHELL_PROGRAMS: Final = frozenset({"cmd", "sh", "bash", "powershell", "pwsh"})
+TEXT_RUNNERS: Final = frozenset({"iex", "invoke-expression"})  # they run their text as a command
+# A word before the program of a simple command that starts the next word, or a keyword.
+PREFIXES: Final = frozenset(
+    {"call", "start", "start-process", "saps", "exec", "env", "command", "builtin", "nohup",
+     "time", "xargs", "if", "then", "else", "elif", "do", "while", "until", "!", ".",
+     *TEXT_RUNNERS}
+)  # fmt: skip
+ASSIGNMENT: Final = re.compile(r"^[A-Za-z_]\w*=")  # `NAME=value` before a program of sh
 OPTION: Final = re.compile(r"^(?:-|/[A-Za-z?]{1,2}$)")
 INSTALL: Final = "install"
 INSTALL_VERBS: Final = frozenset({INSTALL, "i", "add"})  # the first argument of an install
@@ -192,25 +216,32 @@ def words_of(command: str) -> list[str]:
     try:
         return list(lexer)
     except ValueError:  # a quote with no end
-        return re.findall(r"[^\s();<>|&\"']+|[();<>|&\n]+", command)
+        return re.findall(r"[^\s();<>|&{}\"']+|[();<>|&{}\n]+", command)
 
 
 def commands_of(command: str, depth: int = 0) -> list[list[str]]:
     """Return the simple commands of a shell command, each one as its words.
 
-    A word with a space, such as the text after `-c` or `/c`, is also read as a command, so that
-    `cmd /c "git push"` is a git command.
+    In a command that starts a shell or runs its text (`cmd /c`, `sh -c`, `iex`), a word with a
+    space is also read as a command, so that `cmd /c "git push"` is a git command and
+    `rg "git push" src` is not.
     """
     outer: list[list[str]] = [[]]
-    inner: list[list[str]] = []
     for word in words_of(command):
         if word and not word.strip(SEPARATORS):
             outer.append([])
-            continue
-        outer[-1].append(word)
-        if depth < NESTING and any(sign.isspace() for sign in word):
-            inner += commands_of(word, depth + 1)
-    return [words for words in outer + inner if words]
+        else:
+            outer[-1].append(word)
+    simple = [words for words in outer if words]
+    inner = [
+        nested
+        for words in simple
+        if depth < NESTING and _runs_text(words)
+        for word in words
+        if any(sign.isspace() for sign in word)
+        for nested in commands_of(word, depth + 1)
+    ]
+    return simple + inner
 
 
 def program_name(word: str) -> str:
@@ -218,6 +249,29 @@ def program_name(word: str) -> str:
     name = re.split(r"[\\/]", word)[-1].casefold()
     stem, dot, end = name.rpartition(".")
     return stem if dot and f".{end}" in PROGRAM_ENDS else name
+
+
+def _program_at(words: Sequence[str]) -> int:
+    """Return the index of the program of a simple command, or the number of its words for none.
+
+    The program is the first word after the prefixes (`call`, `Start-Process`, `then`), the
+    variables of sh (`NAME=value`), and a shell with its options (`cmd /c`, `powershell -Command`).
+    """
+    starter = False
+    for index, word in enumerate(words):
+        name = program_name(word)
+        starts = name in PREFIXES or name in SHELL_PROGRAMS
+        skipped = not word or ASSIGNMENT.match(word) or (starter and OPTION.match(word))
+        if not (starts or skipped):
+            return index
+        starter = starter or starts
+    return len(words)
+
+
+def _runs_text(words: Sequence[str]) -> bool:
+    """Tell if a simple command starts a shell or runs its text, before or as its program."""
+    first = words[: _program_at(words) + 1]
+    return any(program_name(word) in SHELL_PROGRAMS | TEXT_RUNNERS for word in first)
 
 
 def git_command(words: Sequence[str]) -> tuple[str, list[str]]:
@@ -302,15 +356,17 @@ def shell_refusal(root: Path, command: str) -> str:
     """Return the reason to refuse a shell command, or "".
 
     The command is refused when it holds a git command that changes something, or an install:
-    a program of the `install` row that asks for an install (`_installs`, DEC-057).
+    a program of the `install` row that asks for an install (`_installs`, DEC-057). Only the
+    program of a simple command (`_program_at`) is git, so `grep -rn git docs/` is no git command.
+    Each word can be the program of an install, as in `python -m pip install` (DEC-059).
     """
     programs = install_programs(root)
     for words in commands_of(command):
+        at = _program_at(words)
+        if at < len(words) and program_name(words[at]) == "git" and git_changes(words[at + 1 :]):
+            return f"A session does not run a git command that changes something: {command}"
         for index, word in enumerate(words):
-            name, rest = program_name(word), words[index + 1 :]
-            if name == "git" and git_changes(rest):
-                return f"A session does not run a git command that changes something: {command}"
-            if name in programs and _installs(rest):
+            if program_name(word) in programs and _installs(words[index + 1 :]):
                 return f"A session does not install a part. The design names each part: {command}"
     return ""
 
@@ -380,12 +436,25 @@ def tool_path(data: Mapping[str, Any]) -> str:
     return next((str(data[key]) for key in PATH_KEYS if data.get(key)), "")
 
 
+def _open_folders(tool: str) -> list[Path]:
+    """Return the folders outside the project that the tool may use (DEC-058).
+
+    Each tool may use the temporary folder. A read may also use the folder `projects` of the
+    config folder of Claude Code, where Claude Code saves a long tool output for the model to read.
+    """
+    folders = [Path(tempfile.gettempdir())]
+    if tool not in CHANGE_TOOLS:
+        config = os.environ.get(CONFIG_VARIABLE) or Path.home() / ".claude"
+        folders.append(Path(config) / SAVED_OUTPUTS)
+    return [folder.resolve() for folder in folders]
+
+
 def path_refusal(root: Path, role: str, tool: str, path: str) -> str:
     """Return the reason to refuse the path of a tool call for the role, or ""."""
     root = root.resolve()
     full = full_path(root, path)
     name = below(root, full)
-    if name is None and below(Path(tempfile.gettempdir()).resolve(), full) is None:
+    if name is None and all(below(folder, full) is None for folder in _open_folders(tool)):
         return f"The path {path} is outside the project and the temporary folder."
     if tool in CHANGE_TOOLS and name is not None and not rules_of(root, role).allows(name):
         return f"The role {role} may not change {name} (section 3.6 of the design)."
@@ -412,14 +481,18 @@ def refusal(root: Path, role: str, tool: str, data: Mapping[str, Any]) -> str:
 def hook_reason(root: Path, role: str, hook_input: str) -> str:
     """Return the reason to refuse the tool call of the JSON of Claude Code, or "".
 
-    For a role, a fault of the JSON or of the Tools table refuses the call: the guard cannot
-    check it. With no role, such a fault refuses nothing.
+    For a role, each fault refuses the call: the guard cannot check it (DEC-059). With no role, a
+    fault of the JSON or of the Tools table refuses nothing, and another fault ends the hook.
     """
     try:
         tool, data = tool_call(hook_input)
         return refusal(root, role, tool, data)
     except (ValueError, TypeError, OSError) as error:
         return f"The guard cannot check this tool call: {error}" if role else ""
+    except Exception as error:
+        if not role:
+            raise
+        return f"The guard cannot check this tool call: {error!r}"
 
 
 def tool_call(hook_input: str) -> tuple[str, dict[str, Any]]:
