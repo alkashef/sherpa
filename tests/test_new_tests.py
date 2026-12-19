@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
-from helpers import IDENTITY, SHIPPED, TOOLS_HEADER, git_path, run
+from helpers import ASSETS, IDENTITY, SHIPPED, TOOLS_HEADER, git_path, run
 
 from sherpa.new_tests import ChangedTests, apply_change, make_folder, read_change
 
@@ -50,6 +50,7 @@ PLAN = (
 CALC_TEST = "from calc import add\n\n\ndef test_add() -> None:\n    assert add(1, 2) == 3\n"
 OLD_TEST = "def test_old() -> None:\n    assert True\n"
 FAKE = "class FakeService:\n    def answer(self) -> int:\n        return 1\n"
+M2_ONLY = "def test_two() -> None:\n    assert 2 == 2\n"  # `tests/test_two.py`, only in M2
 LOCKED = "[pytest]\npythonpath = src\n"
 SUM = "def add(a: int, b: int) -> int:\n    return a + b\n"
 CODE = f'"""The calculator: {CODE_MARK}."""\n\n\n{SUM}'
@@ -416,7 +417,7 @@ def session_of_m2_against_m1(folder: Path) -> None:
     write(folder, "tests/test_calc.py", CALC_TEST.replace("add(1, 2) == 3", "add(1, 2) == 3.0"))
     (folder / "tests" / "test_old.py").unlink()
     write(folder, "tests/test_new.py", "def test_new() -> None:\n    assert 2 == 2\n")
-    write(folder, "tests/test_two.py", "def test_two() -> None:\n    assert 2 == 2\n")
+    write(folder, "tests/test_two.py", M2_ONLY)
 
 
 def test_test_002_changes_that_do_not_join_are_named(project: Project) -> None:
@@ -438,6 +439,7 @@ def test_test_002_changes_that_do_not_join_are_named(project: Project) -> None:
     assert sorted(named) == ["tests/test_calc.py", "tests/test_new.py", "tests/test_old.py"]
     files = files_below(project.root)
     assert {name: files.get(name) for name in m1_texts} == encoded(m1_texts)
+    assert files.get("tests/test_two.py") == M2_ONLY.encode("utf-8"), "the file that joins"
     marked = [name for name, data in files.items() if any(m in data for m in CONFLICT_MARKS)]
     assert marked == [], marked
 
@@ -538,3 +540,45 @@ def test_test_002_a_folder_in_the_root_does_not_join(project: Project) -> None:
     assert (project.root / "tests" / "test_new.py").is_dir()
     keep = project.root / "tests" / "test_new.py" / "keep.txt"
     assert keep.read_bytes() == b"a folder of the root\n"
+
+
+def commit_a_cmd_test(project: Project) -> tuple[str, bytes]:
+    """Commit the shipped `.gitattributes` and a test file `tests/run.cmd`, which `tests/*` selects.
+
+    Give the commit and the file in the project, as a checkout writes it. Fail if the shipped
+    `.gitattributes` does not give the file other line ends in the project than in the commit.
+    """
+    attributes = ASSETS / ".gitattributes"
+    assert attributes.is_file(), attributes
+    shutil.copyfile(attributes, project.root / ".gitattributes")
+    rows = [("test-files", "not applicable: a list of files", "tests/*", ""), TOOL_ROWS[1]]
+    lines = "".join(f"| {' | '.join(row)} |\n" for row in rows)
+    project.write(
+        "docs/design.md", f"# Design\n\n### 2.5 Tools\n\n{TOOLS_HEADER}{lines}\n## 3. Data\n"
+    )
+    project.write("tests/run.cmd", "@echo off\r\necho one\r\n")
+    commit = project.commit("A test file of cmd")
+    (project.root / "tests" / "run.cmd").unlink()
+    project.git("checkout", "--", "tests/run.cmd")  # the checkout form of the file
+    checkout = (project.root / "tests" / "run.cmd").read_bytes()
+    committed = int(project.git("cat-file", "-s", f"{commit}:tests/run.cmd"))
+    assert b"\r\n" in checkout, checkout
+    assert committed < len(checkout), "the shipped .gitattributes keeps the line ends of a .cmd"
+    return commit, checkout
+
+
+def test_test_002_a_test_file_with_other_line_ends_in_the_project_joins(project: Project) -> None:
+    # Under the shipped `.gitattributes`, a `.cmd` file has LF in the commit and CRLF in the
+    # project. The folder holds the file as the project has it, so one milestone that changes the
+    # file joins: the project gets the new bytes, and apply_change names no file.
+    commit, checkout = commit_a_cmd_test(project)
+
+    folder = project.folder(commit, [])
+
+    assert (folder / "tests" / "run.cmd").read_bytes() == checkout
+    new = checkout + b"echo two\r\n"
+    (folder / "tests" / "run.cmd").write_bytes(new)
+    change = read_change(folder, 14, commit)
+    assert change.files == {"tests/run.cmd": new}
+    assert apply_change(project.root, change) == []
+    assert (project.root / "tests" / "run.cmd").read_bytes() == new

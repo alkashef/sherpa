@@ -12,7 +12,7 @@ import os
 import shutil
 import tempfile
 import threading
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Final
@@ -27,7 +27,6 @@ SHERPA_FILES: Final = (".claude/settings.json", "scripts/")  # the guard of the 
 SKILLS: Final = ".claude/skills"
 FOLDER_PREFIX: Final = "sherpa-tests-"
 FILE_MODES: Final = ("100644", "100755")  # a file of git: no link and no submodule
-HEADER_PARTS: Final = 3  # the object ID, the type and the size of an object of `cat-file --batch`
 
 
 @dataclass(frozen=True)
@@ -79,33 +78,21 @@ def put(folder: Path, name: str, data: bytes | None) -> None:
     target.write_bytes(data)
 
 
-def blobs(root: Path, names: Iterable[str]) -> list[bytes | None]:
-    """Return the bytes of each git object, such as `<commit>:<path>`, or None when it is missing.
+def checkout_files(root: Path, commit: str, files: Mapping[str, str]) -> dict[str, bytes]:
+    """Return the bytes of each file, by its path and object ID, as a checkout of the commit gives.
 
-    One `git cat-file --batch` reads all of them, so the call changes nothing in the project.
+    The filters and the line ends of the attributes of the commit apply (DEC-077), so a `.cmd` file
+    that `eol=crlf` selects has CRLF. The call changes nothing in the project. Each file has its own
+    `git cat-file --filters`: in `--batch` mode, git gives the size before the filters.
+
+    Raises:
+        check.CheckError: If git cannot read an object.
     """
-    names = list(names)
-    if not names:
-        return []
-    request = "".join(f"{name}\n" for name in names).encode("utf-8", errors="surrogateescape")
-    return batch_objects(check.git(root, "cat-file", "--batch", stdin=request), len(names))
-
-
-def batch_objects(output: bytes, count: int) -> list[bytes | None]:
-    """Return the bytes of each blob of a `git cat-file --batch` output, or None for another one."""
-    found: list[bytes | None] = []
-    start = 0
-    for _ in range(count):
-        end = output.index(b"\n", start)
-        header = output[start:end].split()
-        start = end + 1
-        if len(header) != HEADER_PARTS or not header[2].isdigit():  # `<name> missing`
-            found.append(None)
-            continue
-        size = int(header[2])
-        found.append(output[start : start + size] if header[1] == b"blob" else None)
-        start += size + 1
-    return found
+    source = f"--attr-source={commit}"
+    return {
+        name: check.git(root, source, "cat-file", "--filters", f"--path={name}", files[name])
+        for name in sorted(files)
+    }
 
 
 def committed_files(root: Path, commit: str) -> dict[str, str]:
@@ -120,10 +107,9 @@ def committed_files(root: Path, commit: str) -> dict[str, str]:
     return files
 
 
-def copy_files(root: Path, folder: Path, files: Mapping[str, str]) -> None:
-    """Write the files of the commit into the folder, by their object IDs."""
-    names = sorted(files)
-    for name, data in zip(names, blobs(root, (files[name] for name in names)), strict=True):
+def copy_files(root: Path, folder: Path, commit: str, files: Mapping[str, str]) -> None:
+    """Write the files of the commit into the folder, by their object IDs, as a checkout does."""
+    for name, data in checkout_files(root, commit, files).items():
         put(folder, name, data)
 
 
@@ -168,11 +154,11 @@ def fill_folder(root: Path, folder: Path, commit: str, earlier: Sequence[Changed
     if folder.is_relative_to(root.resolve()):
         raise ValueError(f"The temporary folder {folder} is in the project.")
     files = committed_files(root, commit)
-    copy_files(root, folder, {name: files[name] for name in DOCUMENTS if name in files})
+    copy_files(root, folder, commit, {name: files[name] for name in DOCUMENTS if name in files})
     tests, locked = test_patterns(folder)
     patterns = session_patterns(tests, locked)
     chosen = {name: object_id for name, object_id in files.items() if check.matches(name, patterns)}
-    copy_files(root, folder, chosen)
+    copy_files(root, folder, commit, chosen)
     for change in earlier:
         for name, data in change.files.items():
             put(folder, name, data)
@@ -284,6 +270,8 @@ def joined(
 def bases_of(root: Path, change: ChangedTests) -> dict[str, bytes | None]:
     """Return the base of each file of the change: the folder as made, else the commit.
 
+    A file of the commit has the form that a checkout writes, as in the folder (DEC-077).
+
     Raises:
         ValueError: If a path of the change is not a relative path below the root, or a link in the
             root leads it out of the root.
@@ -293,10 +281,13 @@ def bases_of(root: Path, change: ChangedTests) -> dict[str, bytes | None]:
     for name in names:
         if not Path(root).joinpath(*relative_path(name).parts).resolve().is_relative_to(inside):
             raise ValueError(f"A link in the root leads the path {name!r} out of the root.")
+    bases: dict[str, bytes | None] = {}
     missing = [name for name in names if name not in change.before]
-    committed = blobs(root, (f"{change.base}:{name}" for name in missing))
-    bases = dict(zip(missing, committed, strict=True))
-    return {name: change.before[name] if name in change.before else bases[name] for name in names}
+    if missing:
+        files = committed_files(root, change.base)
+        chosen = {name: files[name] for name in missing if name in files}
+        bases.update(checkout_files(root, change.base, chosen))
+    return {name: change.before.get(name, bases.get(name)) for name in names}
 
 
 def apply_change(root: Path, change: ChangedTests) -> list[str]:
