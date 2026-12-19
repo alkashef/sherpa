@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | open |
+| **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | blocked |
 | **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
 | **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
@@ -78,6 +78,16 @@ python scripts/milestones-runner.py
   - `K/write-tests/SKILL.md` names no tool of a language, and it tells how to write each ID in the
     name of a test. Its entry stays in `NOT_YET` until M26.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M15` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_new_tests.py:737 | TEST-003 (two tests with one name in two classes of one file become one test: `_key` in new_tests.py:484 is (file, name), so a strong `TestAdd.test_x` hides a weak `TestSub.test_x`) | Put the report's class in the key and in `_older_tests`, and add a test with two classes in one file, each with a test of the same name. (requirement TEST-003 in docs/spec.md)
+  - FINDING: high | tests/test_new_tests.py:704 | TEST-003 (in `_test_texts` the lines of a test start at its own name, so its decorators belong to the test above it. A change only to the parametrize line of `test_b` marks `test_b` as older and skips its new cases, and the test above it must then kill a mutant) | Start the lines of a test after the end of the test above it, so they include its decorators. Add a test that changes only the decorator of an older test. (requirement TEST-003 in docs/spec.md)
+  - FINDING: high | tests/test_new_tests.py:942 | TEST-004 (`id_pattern` in new_tests.py:343 lets `_` stand for the first `-` only, so for the ID `API-AUTH-001` the test `test_api_auth_001_x` that the skill asks for does not match, and the tests are refused) | Let `[-_]` stand for each `-` of the ID, and add a case with an ID that has two hyphens. (requirement TEST-004 in docs/spec.md)
+  - FINDING: high | tests/test_new_tests.py:681 | TEST-003 (`mutants.run_tests` reads the JUnit report after each batch, but each batch writes over the LCOV report. When the test files need more than one batch, the lines of the earlier batches get no mutant, and their passing tests are refused) | Combine the LCOV of each batch, or read it after each batch. Add a test with test files that need two batches, for example with a short COMMAND_CHARACTERS. (requirement TEST-003 in docs/spec.md)
+  - FINDING: high | tests/test_new_tests.py:849 | TEST-003 (a case name that is not in the text of its file, such as a describe name before the title, or a name built from a template, matches no file. `_files_of_cases` then gives an empty set, so each test file gets the problem "wrote no report with a test of it" although its tests ran) | Do not give the "no case" problem for a file when some cases of the report match no file. Add a test with case names that are not in the text of their file. (requirement TEST-003 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/docs/design.md:94 | TEST-003 (the row `wrong-result` is optional, and no skill tells `/write-design` when to write it. Without it, each `failed` case counts as valid, so a `NameError` of the test itself is accepted with a test tool that reports each exception as `failed`) | Say in the template, or in `/write-design`, that a test tool that reports each exception as `failed` needs the row `wrong-result`. (requirement TEST-003 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M16 — Build lane
 
