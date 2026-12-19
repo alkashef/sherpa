@@ -32,6 +32,7 @@ NOT_YET = {
 # words skip this folder.
 PLUGIN = ".claude/plugins/build/"
 SAMPLE_TOOL = Path(__file__).resolve().with_name("sample_tool.py")
+SAMPLE_RUNNER = Path(__file__).resolve().with_name("sample_runner.py")
 TOOLS_HEADER = "| Check | Command | Files | Report |\n| --- | --- | --- | --- |\n"
 FAKE_GH = Path(__file__).resolve().with_name("fake_gh.py")
 FAKE_CLAUDE = Path(__file__).resolve().with_name("fake_claude.py")
@@ -346,3 +347,94 @@ def make_check_project(root: Path) -> CheckProject:
     project = CheckProject(folder, root / "tool.log.d", versions, env)
     project.git("init", "-b", "main")
     return project
+
+
+# A sample project of the mutants and of the check of new tests (M15, DEC-078). Its test tool is
+# tests/sample_runner.py. No docstring and no comment of the code holds a sign of a mutant.
+CALC = '''"""The calculator of the sample project."""
+
+
+def add(a: int, b: int) -> int:
+    """Give the sum of the two numbers."""
+    return a + b
+
+
+def same(a: int, b: int) -> bool:
+    """Tell if the two numbers are equal."""
+    if a == b:
+        return True
+    return False
+'''
+SLOW = '''"""A slow part of the sample project."""
+
+import time
+
+DELAY = 0
+
+
+def wait() -> int:
+    """Wait, then give one."""
+    time.sleep(DELAY * 30)
+    return 1
+'''
+TEST_CALC = """from calc import add, same
+
+
+def test_add() -> None:
+    assert add(1, 2) == 3
+
+
+def test_same() -> None:
+    assert same(2, 2)
+    assert not same(2, 3)
+"""
+TEST_SLOW = """from slow import wait
+
+
+def test_wait() -> None:
+    assert wait() == 1
+"""
+# The row `missing-part`: the messages of a part that does not exist yet, as a cell of a table.
+MISSING_PART = r"ModuleNotFoundError\|cannot import name"
+
+
+def runner_rows(project: CheckProject, log: Path) -> list[tuple[str, str, str, str]]:
+    """Give the rows of a Tools table whose `unit` command runs tests/sample_runner.py.
+
+    The command writes the JUnit XML report of `unit` and the LCOV report that the row `coverage`
+    names (DEC-078). Each call writes what it sees into the folder `log`, with the text of
+    `src/calc.py` of the project.
+    """
+    programs = (Path(sys.executable), SAMPLE_RUNNER, log, project.root / "src" / "calc.py")
+    command = " ".join(f'"{path.as_posix()}"' for path in programs)
+    versions = project.tool("versions", "versions", project.versions.as_posix())
+    unit = f"{command} .reports/unit.xml .reports/unit.lcov {{files}}"
+    return [
+        ("versions", versions, "", ""),
+        ("unit", unit, "src/*.py, tests/test_*.py", ".reports/unit.xml"),
+        ("coverage", "not applicable: the unit command writes it", "", ".reports/unit.lcov"),
+        ("test-files", "not applicable: a list of files", "tests/test_*.py", ""),
+        ("missing-part", MISSING_PART, "", ""),
+    ]
+
+
+def make_runner_project(root: Path) -> tuple[CheckProject, Path]:
+    """Make a committed sample project below root for the mutants and the check of new tests.
+
+    It has `src/calc.py`, `src/slow.py` and a test file for each one. Give the project and the log
+    folder of tests/sample_runner.py, which is outside the project.
+    """
+    project = make_check_project(root)
+    log = root / "runner.log.d"
+    project.write_tools(runner_rows(project, log))
+    project.write(".gitignore", ".claude/logs/\n.reports/\n__pycache__/\n")
+    texts = {
+        "src/calc.py": CALC,
+        "src/slow.py": SLOW,
+        "tests/test_calc.py": TEST_CALC,
+        "tests/test_slow.py": TEST_SLOW,
+    }
+    for name, text in texts.items():
+        project.write(name, text)
+    project.commit("Start")
+    return project, log

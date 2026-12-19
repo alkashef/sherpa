@@ -593,7 +593,6 @@ def test_a_milestone_has_a_test_a_build_and_a_review_session() -> None:
     assert "**Review session** (`/code-review-sherpa`)" in workflow
     assert "Do not change, create or delete a file" in skill_text("code-review-sherpa")
     assert "Do not change a file in `tests/`" in workflow
-    assert "Do not read the code in `src/`" in skill_text("write-tests")
     assert "/write-tests" in skill_text("write-plan")
     assert "/write-tests" in skill_text("write-spec")
     assert "/write-tests" in skill_text("write-design")
@@ -662,18 +661,45 @@ def test_the_test_session_tests_the_limits_and_the_defaults() -> None:
 
 def test_a_ui_test_waits_for_the_state_that_each_action_needs() -> None:
     # RUN-71 and RUN-62: in unison M16 a test opened another employee before the Save ended,
-    # and in M14 10 tests clicked a control that did not exist yet and waited 30 s each.
+    # and in M14 10 tests clicked a control that did not exist yet and waited 30 s each. M15: the
+    # rule stays, with no name of a tool (NFR-001).
     text = " ".join(skill_text("write-tests").split())
     assert (
-        "Before each action, wait with `expect` for the state that the action needs: the control "
-        "is visible, and the answer to an earlier request arrived (for example, with "
-        "`expect_response`)." in text
+        "Before each action, wait for the state that the action needs: the control is visible, "
+        "and the answer to an earlier request arrived." in text
     )
 
 
 def test_a_rule_for_all_inputs_gets_a_property_test() -> None:
-    # The workflow of the mutants left with the two workflows (M6). M15 makes the mutants.
-    assert "@settings(max_examples=50)" in skill_text("write-tests")
+    # The workflow of the mutants left with the two workflows (M6). M15 makes the mutants. The rule
+    # stays, with no name of a tool (NFR-001): a property test with 50 examples or more.
+    text = " ".join(skill_text("write-tests").split())
+    assert "property test" in text
+    assert "50 examples" in text
+
+
+# The words of NFR-001: the tools of a language, which no file of a new project names.
+LANGUAGE_WORDS = ("pytest", "ruff", "mypy", "npm", "eslint", "tsc", "playwright", "conda")
+
+
+def test_nfr_001_test_skill_names_no_tool_of_a_language() -> None:
+    # M15: each file of the skill `write-tests` names no tool of a language. Its entry stays in
+    # NOT_YET until M26, so this test reads the files itself. A path counts too.
+    folder = ASSETS / ".claude" / "skills" / "write-tests"
+    files = [path for path in folder.rglob("*") if path.is_file()]
+    assert folder / "SKILL.md" in files
+    words = "|".join(LANGUAGE_WORDS)
+    pattern = re.compile(rf"(?<![a-z0-9])({words})(?![a-z0-9])", re.IGNORECASE)
+    found: dict[str, list[str]] = {}
+    for path in files:
+        name = path.relative_to(ASSETS).as_posix()
+        text = name + "\n" + path.read_bytes().decode("utf-8", errors="replace")
+        named = sorted({match.group(1).lower() for match in pattern.finditer(text)})
+        if named:
+            found[name] = named
+    assert found == {}
+    # DEC-004: the skill tells how to write each ID in the name of a test, as `sync_001`.
+    assert re.search(r"[a-z]+_\d{3}(?!\d)", skill_text("write-tests")), "no ID form"
 
 
 def test_the_test_levels_are_the_same_everywhere() -> None:

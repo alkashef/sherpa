@@ -1,4 +1,4 @@
-"""The folder of a test session, and the change of the tests that it gives.
+"""The folder of a test session, the change of the tests that it gives, and the check of the change.
 
 TEST-001 and TEST-002, by points 20 and 22, DEC-011 and DEC-073. `make_folder` makes a new folder
 below the temporary folder of the system. It holds the spec, the design, the test files and the
@@ -6,9 +6,15 @@ locked files of a commit, the files of Sherpa that a test session needs, and the
 earlier changes. It holds no code, no plan and no git history. `read_change` gives the test files
 that the session changed, added or deleted. The change stays outside the project until the build
 lane gives it to `apply_change`, which joins it with the test files of the project.
+
+TEST-003 and TEST-004, by point 23 and DEC-078. `change_problems` checks the change before the
+build: each ID of the milestone is in a test file or in its human test, and each new or changed
+test fails for a valid reason, or fails on a mutant of the lines that it runs. The tests and the
+mutants run in a worktree, never in the project.
 """
 
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -19,7 +25,8 @@ from typing import Final
 
 import check
 
-from sherpa import documents
+from sherpa import documents, mutants, reports, repository
+from sherpa.documents import Milestone, Tool
 from sherpa.sessions import ROLE_SKILLS
 
 DOCUMENTS: Final = ("docs/spec.md", "docs/design.md")
@@ -27,6 +34,9 @@ SHERPA_FILES: Final = (".claude/settings.json", "scripts/")  # the guard of the 
 SKILLS: Final = ".claude/skills"
 FOLDER_PREFIX: Final = "sherpa-tests-"
 FILE_MODES: Final = ("100644", "100755")  # a file of git: no link and no submodule
+MISSING_PART: Final = "missing-part"
+COVERAGE: Final = "coverage"
+OUTPUT_CHARACTERS: Final = 1000  # the end of the output of a command that a problem holds
 
 
 @dataclass(frozen=True)
@@ -318,3 +328,182 @@ def apply_change(root: Path, change: ChangedTests) -> list[str]:
         elif data != current:
             put(root, name, data)
     return refused
+
+
+# The check of a change (TEST-003, TEST-004).
+
+
+def id_pattern(identifier: str) -> re.Pattern[str]:
+    """Return the pattern of an ID in a text: `SYNC-001` or `sync_001`, in any case (DEC-004)."""
+    prefix, _, number = identifier.partition("-")
+    form = rf"{re.escape(prefix)}[-_]{re.escape(number)}" if number else re.escape(identifier)
+    return re.compile(rf"(?<![A-Za-z0-9]){form}(?![0-9])", re.IGNORECASE)
+
+
+def texts_of_tests(root: Path, table: Mapping[str, Tool], change: ChangedTests) -> list[str]:
+    """Return the text of each test file of the root: the row `test-files`, and the change."""
+    row = table.get(check.TEST_FILES)
+    patterns = row.files if row is not None else ()
+    names = {name for name in check.listed_files(root) if check.matches(name, patterns)}
+    names.update(name for name, data in change.files.items() if data is not None)
+    paths = [root.joinpath(*relative_path(name).parts) for name in sorted(names)]
+    return [path.read_bytes().decode("utf-8", errors="replace") for path in paths if path.is_file()]
+
+
+def missing_ids(
+    root: Path, milestone: Milestone, table: Mapping[str, Tool], change: ChangedTests
+) -> list[str]:
+    """Return a problem for each ID of the milestone that no test file and no human test holds."""
+    texts = [*texts_of_tests(root, table, change), "\n".join(milestone.human_test)]
+    problems = []
+    for identifier in (*milestone.requirements, *milestone.examples):
+        pattern = id_pattern(identifier)
+        if not any(pattern.search(text) for text in texts):
+            problems.append(f"{identifier} has no test and no human test: no test file holds it.")
+    return problems
+
+
+def missing_part(table: Mapping[str, Tool]) -> re.Pattern[str] | None:
+    """Return the pattern of the row `missing-part`, or None when the table has none.
+
+    A text that is not a regular expression is a plain text to find.
+    """
+    row = table.get(MISSING_PART)
+    if row is None or not row.command:
+        return None
+    try:
+        return re.compile(row.command)
+    except re.error:
+        return re.compile(re.escape(row.command))
+
+
+def is_missing_part(pattern: re.Pattern[str] | None, *texts: str) -> bool:
+    """Tell if the pattern of `missing-part` finds one of the texts."""
+    return pattern is not None and any(pattern.search(text) for text in texts)
+
+
+def output_end(output: str) -> str:
+    """Return the end of the output of a command, on one line."""
+    return " ".join(output.split())[-OUTPUT_CHARACTERS:]
+
+
+def code_lines(folder: Path, report: Path, tests: tuple[str, ...]) -> dict[str, list[int]]:
+    """Return the lines that the tests ran by the LCOV report, by file below the folder.
+
+    A file of the tests, or a file outside the folder, is not in the result.
+    """
+    lines: dict[str, list[int]] = {}
+    inside = folder.resolve()
+    for name, counts in reports.covered_lines(report).items():
+        path = Path(name).resolve() if Path(name).is_absolute() else None
+        if path is not None and not path.is_relative_to(inside):
+            continue
+        relative = name.replace("\\", "/") if path is None else path.relative_to(inside).as_posix()
+        if not check.matches(relative, tests):
+            lines[relative] = sorted(counts)
+    return lines
+
+
+def unkilled(
+    folder: Path, table: Mapping[str, Tool], tests: Sequence[str], passing: set[str]
+) -> set[str]:
+    """Return the passing tests that fail on no mutant of the lines that the tests ran.
+
+    The lines come from the LCOV report of the row `coverage`, which the first run wrote. The
+    mutants stop when each passing test failed on one.
+    """
+    row, test_row = table.get(COVERAGE), table.get(check.TEST_FILES)
+    if row is None or not row.report:
+        return passing
+    patterns = (*(test_row.files if test_row is not None else ()), *tests)
+    left = set(passing)
+    for mutant in mutants.make_mutants(folder, code_lines(folder, folder / row.report, patterns)):
+        if not left:
+            break
+        results = mutants.mutant_results(folder, mutant, tests)
+        left -= {case.name for case in results if case.state == "failed"}
+    return left
+
+
+def case_problems(
+    cases: Sequence[reports.CaseResult], pattern: re.Pattern[str] | None, output: str
+) -> tuple[list[str], set[str]]:
+    """Return the problems of the cases of a first run, and the names of the passing tests.
+
+    A failed test has a wrong result: it is valid. An error is valid only when the pattern of
+    `missing-part` finds its message or the output. A skipped test is a problem.
+    """
+    problems: list[str] = []
+    passing: set[str] = set()
+    for case in cases:
+        if case.state == "passed":
+            passing.add(case.name)
+        elif case.state == "skipped":
+            problems.append(f"{case.name}: the test is skipped, so it proves nothing.")
+        elif case.state == "error" and not is_missing_part(pattern, case.message, output):
+            error = case.message or output_end(output)
+            problems.append(f"{case.name}: the test fails with an error of its own: {error}")
+    return problems, passing
+
+
+def copy_change(root: Path, folder: Path, change: ChangedTests) -> None:
+    """Write each file of the change, as the root has it now, into the folder (None: delete it)."""
+    for name in change.files:
+        source = root.joinpath(*relative_path(name).parts)
+        put(folder, name, source.read_bytes() if source.is_file() else None)
+
+
+def checked_tests(folder: Path, table: Mapping[str, Tool], tests: Sequence[str]) -> list[str]:
+    """Run the test files in the folder, then the mutants of their lines, and return the problems.
+
+    With no test in the report, the tests are valid only when the pattern of `missing-part` finds
+    the output, such as a module that does not exist yet. Else each file gets a problem.
+
+    Raises:
+        ValueError: If the Tools table has no `unit` command with a report.
+    """
+    pattern = missing_part(table)
+    cases, done = mutants.run_tests(folder, tests, check.CHECK_SECONDS)
+    if not cases:
+        if is_missing_part(pattern, done.output):
+            return []
+        error = f"the test command wrote no report with a test of it: {output_end(done.output)}"
+        return [f"{name}: {error}" for name in tests]
+    problems, passing = case_problems(cases, pattern, done.output)
+    left = unkilled(folder, table, tests, passing) if passing else set()
+    reason = "the test passes, and it fails on no mutant of the lines that it runs."
+    return [*problems, *(f"{name}: {reason}" for name in sorted(left))]
+
+
+def run_problems(root: Path, table: Mapping[str, Tool], change: ChangedTests) -> list[str]:
+    """Run the test files of the change in a worktree of HEAD, and return their problems (TEST-003).
+
+    Raises:
+        ValueError: If the Tools table has no `unit` command with a report.
+        check.CheckError: If git fails.
+    """
+    tests = sorted(name for name, data in change.files.items() if data is not None)
+    if not tests:
+        return []
+    head = check.git(root, "rev-parse", "HEAD").decode("ascii").strip()
+    with repository.worktree(root, head) as folder:
+        copy_change(root, folder, change)
+        return checked_tests(folder, table, tests)
+
+
+def change_problems(root: Path, milestone: Milestone, change: ChangedTests) -> list[str]:
+    """Return the problems of the change of a test session, or [] (TEST-003, TEST-004).
+
+    The root has the change applied and not committed, as the build lane gives it. Each ID of the
+    milestone must be in a test file, or in its human test. Each test of the change must fail with
+    a wrong result or a message that the row `missing-part` finds, or pass and fail on a mutant of
+    the lines that it runs. The tests run in a worktree, so the call changes no file, branch or
+    worktree of the root (DEC-078).
+
+    Raises:
+        ValueError: If the Tools table is wrong, or has no `unit` command with a report.
+        check.CheckError: If git fails.
+    """
+    root = Path(root)
+    table = documents.tools(root)
+    return [*missing_ids(root, milestone, table, change), *run_problems(root, table, change)]

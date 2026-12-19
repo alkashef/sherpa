@@ -1,4 +1,7 @@
-"""The folder of a test session, and the change that it gives: sherpa/new_tests.py (M14).
+"""The folder of a test session, the change that it gives, and its check: sherpa/new_tests.py.
+
+TEST-003 (EX-044) and TEST-004 (EX-045), by point 23 and DEC-078 (M15), are at the end of the file,
+with a sample project of tests/helpers.py whose test tool is tests/sample_runner.py.
 
 TEST-001 (EX-042) and TEST-002 (EX-043), by points 20 and 22, DEC-011 and DEC-073. A sample project
 is a real git repository with a spec, a design with the rows `test-files` (`tests/*.py`) and
@@ -19,8 +22,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
-from helpers import ASSETS, IDENTITY, SHIPPED, TOOLS_HEADER, git_path, run
+from helpers import (
+    ASSETS,
+    IDENTITY,
+    SHIPPED,
+    TOOLS_HEADER,
+    CheckProject,
+    git_path,
+    make_runner_project,
+    run,
+)
 
+from sherpa import new_tests
+from sherpa.documents import Milestone
 from sherpa.new_tests import ChangedTests, apply_change, make_folder, read_change
 
 CODE_MARK = "code-of-the-project-5d1c"  # in each file of the code, and in no other file
@@ -582,3 +596,174 @@ def test_test_002_a_test_file_with_other_line_ends_in_the_project_joins(project:
     assert change.files == {"tests/run.cmd": new}
     assert apply_change(project.root, change) == []
     assert (project.root / "tests" / "run.cmd").read_bytes() == new
+
+
+# TEST-003 and TEST-004 (M15, DEC-078). The sample project has `src/calc.py` (`add` and `same`),
+# its committed tests, and a `unit` command that runs tests/sample_runner.py. The milestone asks for
+# CALC-001 and its examples. A new test file names CALC-001 in the name of its test (`calc_001`,
+# DEC-004) and the example in a comment. As the build lane does, the test applies the change to the
+# project (not committed), and then it checks the change.
+
+
+@pytest.fixture
+def calc(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> CheckProject:
+    """A committed sample project with a calculator, its tests and the test tool of M15."""
+    use_temp_and_git(tmp_path, monkeypatch)
+    project, _ = make_runner_project(tmp_path)
+    for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "PATH"):
+        monkeypatch.setenv(name, project.env[name])
+    return project
+
+
+def calc_milestone(
+    requirements: tuple[str, ...] = ("CALC-001",),
+    examples: tuple[str, ...] = ("EX-001",),
+    human_test: tuple[str, ...] = (),
+) -> Milestone:
+    """Give the milestone of the sum, with these IDs and this human test."""
+    return Milestone(
+        id=15,
+        title="Sum",
+        model="opus",
+        effort="high",
+        requirements=requirements,
+        examples=examples,
+        module="src/calc.py",
+        depends_on=(),
+        build=("Give the sum of two numbers.",),
+        human_test=human_test,
+        fixes=(),
+        stays="",
+    )
+
+
+def calc_state(project: CheckProject) -> tuple[dict[str, bytes], str, str, str]:
+    """Give the files that git does not ignore, the status, the refs and the worktrees."""
+    names = project.git("ls-files", "--cached", "--others", "--exclude-standard").splitlines()
+    return (
+        {name: (project.root / name).read_bytes() for name in names},
+        project.git("status", "--porcelain", "--untracked-files=all"),
+        project.git("for-each-ref"),
+        project.git("worktree", "list", "--porcelain"),
+    )
+
+
+def check_change(project: CheckProject, milestone: Milestone, texts: dict[str, str]) -> list[str]:
+    """Apply a change with these test files to the project, as the build lane does, and check it.
+
+    Give the problems. Fail if the check changed a file, a branch or a worktree of the project: a
+    mutant is never in the project.
+    """
+    commit = project.git("rev-parse", "HEAD")
+    files: dict[str, bytes | None] = {name: text.encode("utf-8") for name, text in texts.items()}
+    change = ChangedTests(milestone=milestone.id, base=commit, files=files)
+    assert apply_change(project.root, change) == []
+    before = calc_state(project)
+    problems = new_tests.change_problems(project.root, milestone, change)
+    assert calc_state(project) == before, "the check changed the project"
+    assert isinstance(problems, list), problems
+    return problems
+
+
+# New tests of `add`, which exists: they pass at once.
+PASSING = {
+    "weak": "from calc import add\n\n\ndef test_calc_001_weak() -> None:\n"
+    "    # EX-001: the sum of 1 and 2.\n    add(1, 2)\n",
+    "strong": "from calc import add\n\n\ndef test_calc_001_strong() -> None:\n"
+    "    # EX-001: the sum of 1 and 2 is 3.\n    assert add(1, 2) == 3\n",
+}
+
+
+@pytest.mark.parametrize("strength", list(PASSING))
+def test_test_003_passing_test_with_no_killed_mutant_is_a_problem(
+    strength: str, calc: CheckProject
+) -> None:
+    # Point 23: a test of a behavior that exists passes at once, so it counts only if it fails on a
+    # mutant of the lines that it runs. `weak` asserts nothing, so it passes on `return a - b`: a
+    # problem names it. The older `test_add` of the project kills that mutant, but it is not a new
+    # test. `strong` kills the mutant: no problem.
+    name = f"test_calc_001_{strength}"
+
+    problems = check_change(calc, calc_milestone(), {f"tests/{name}.py": PASSING[strength]})
+
+    if strength == "strong":
+        assert problems == []
+    else:
+        assert problems != [], "a test that kills no mutant counts"
+        assert [problem for problem in problems if name not in problem] == [], problems
+
+
+BROKEN = (
+    "from calc import add\n\n\ndef test_calc_001_broken() -> None:\n"
+    "    # EX-001: the sum of 1 and 2 is 3.\n    assert add(1, 2) == = 3\n"
+)
+
+
+def test_test_003_error_in_the_test_itself_is_a_problem(calc: CheckProject) -> None:
+    # EX-044: a new test has a syntax error. The test command writes no report, and its output has
+    # a `SyntaxError`, which the pattern of the row `missing-part` does not find. The problem names
+    # the test and the error.
+    problems = check_change(calc, calc_milestone(), {"tests/test_calc_001_broken.py": BROKEN})
+
+    named = [p for p in problems if "test_calc_001_broken" in p and "SyntaxError" in p]
+    assert named != [], problems
+
+
+# New tests that fail for a valid reason: a module or a name that does not exist yet (the pattern of
+# the row `missing-part` finds the message), or a wrong result.
+VALID_FAILURES = {
+    "module": "from shapes import area\n\n\ndef test_calc_001_area() -> None:\n"
+    "    # EX-001: the area of 2 by 3.\n    assert area(2, 3) == 6\n",
+    "name": "from calc import multiply\n\n\ndef test_calc_001_product() -> None:\n"
+    "    # EX-001: the product of 2 and 3.\n    assert multiply(2, 3) == 6\n",
+    "wrong result": "from calc import same\n\n\ndef test_calc_001_same() -> None:\n"
+    "    # EX-001: 2 and 3 are not equal.\n    assert same(2, 3)\n",
+}
+
+
+@pytest.mark.parametrize("reason", list(VALID_FAILURES))
+def test_test_003_message_of_a_missing_part_is_a_valid_failure(
+    reason: str, calc: CheckProject
+) -> None:
+    # Point 23: a new test fails for a valid reason, so it needs no mutant, and no problem names it.
+    texts = {"tests/test_calc_001_new.py": VALID_FAILURES[reason]}
+
+    assert check_change(calc, calc_milestone(), texts) == []
+
+
+# A good test of CALC-001 and EX-003, which kills the mutant of `return a + b`.
+COVERED = (
+    "from calc import add\n\n\ndef test_calc_001_sum() -> None:\n"
+    "    # EX-003: the sum of 1 and 2 is 3.\n    assert add(1, 2) == 3\n"
+)
+
+
+def ids_with(missing: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Give the requirements and the examples of a milestone that also asks for the missing ID."""
+    if missing.startswith("EX-"):
+        return ("CALC-001",), ("EX-003", missing)
+    return ("CALC-001", missing), ("EX-003",)
+
+
+@pytest.mark.parametrize("missing", ["EX-004", "CALC-002"])
+def test_test_004_missing_example_is_a_problem(missing: str, calc: CheckProject) -> None:
+    # EX-045: `EX-004` is in no test file, and the milestone has no human test: the problem names
+    # `EX-004`. A requirement with no test (`CALC-002`) is the same. The good test of CALC-001 and
+    # EX-003 gives no problem.
+    requirements, examples = ids_with(missing)
+    texts = {"tests/test_calc_001_sum.py": COVERED}
+
+    problems = check_change(calc, calc_milestone(requirements, examples), texts)
+
+    assert problems != [], f"{missing} has no test, and no problem names it"
+    assert [problem for problem in problems if missing not in problem] == [], problems
+
+
+@pytest.mark.parametrize("missing", ["EX-004", "CALC-002"])
+def test_test_004_human_test_covers_its_id(missing: str, calc: CheckProject) -> None:
+    # Point 23: an ID that is in no test file, but in the human test of the milestone, has its test.
+    requirements, examples = ids_with(missing)
+    steps = ("Start the calculator, and add 1 and 2 by hand.", f"Expected ({missing}): 3.")
+    milestone = calc_milestone(requirements, examples, steps)
+
+    assert check_change(calc, milestone, {"tests/test_calc_001_sum.py": COVERED}) == []

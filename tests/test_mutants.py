@@ -1,0 +1,227 @@
+"""The mutants: sherpa/mutants.py and the worktree of sherpa/repository.py (M15).
+
+MUT-001 (EX-046), by points 23 and 31, DEC-005 and DEC-078. A mutant changes one line, and it is
+always in a worktree, never in the project. A sample project of tests/helpers.py has a calculator in
+`src/`, its tests, and a `unit` command that runs tests/sample_runner.py: a small test tool that
+compiles the code first, writes a JUnit XML report and an LCOV report, and logs what each call saw.
+"""
+
+import json
+import os
+import tempfile
+import time
+from collections import Counter
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+from helpers import CALC, CheckProject, make_runner_project
+
+from sherpa import mutants
+from sherpa.mutants import Mutant, is_killed, make_mutants
+from sherpa.repository import worktree
+
+
+@dataclass
+class Sample:
+    """A committed sample project, and the log folder of its test tool."""
+
+    project: CheckProject
+    log: Path
+
+    def calls(self) -> list[dict[str, Any]]:
+        """Give what each call of the test tool saw, in order."""
+        if not self.log.is_dir():
+            return []
+        entries = sorted(self.log.glob("*.json"), key=lambda path: path.name)
+        return [json.loads(path.read_text("utf-8")) for path in entries]
+
+    def state(self) -> tuple[dict[str, bytes], str, str, str]:
+        """Give the tracked files, the status, the refs and the worktrees of the project."""
+        project = self.project
+        names = project.git("ls-files").splitlines()
+        return (
+            {name: (project.root / name).read_bytes() for name in names},
+            project.git("status", "--porcelain", "--untracked-files=all"),
+            project.git("for-each-ref"),
+            project.git("worktree", "list", "--porcelain"),
+        )
+
+
+@pytest.fixture
+def sample(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Sample:
+    """A committed sample project. The temporary folder of the system is below tmp_path."""
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temp))
+    for name in ("TMP", "TEMP", "TMPDIR"):
+        monkeypatch.setenv(name, str(temp))
+    project, log = make_runner_project(tmp_path)
+    for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "PATH"):
+        monkeypatch.setenv(name, project.env[name])
+    return Sample(project, log)
+
+
+def line_of(path: Path, text: str) -> int:
+    """Give the number of the one line of the file that is equal to the text, from 1."""
+    lines = path.read_bytes().decode("utf-8").splitlines()
+    assert lines.count(text) == 1, (path, text)
+    return lines.index(text) + 1
+
+
+def check_worktree(root: Path, folder: Path, name: str) -> None:
+    """Fail if the worktree is in the project, or its file is not the file of the project."""
+    inside, project = folder.resolve(), root.resolve()
+    assert folder.is_dir(), folder
+    assert not inside.is_relative_to(project), folder
+    assert not project.is_relative_to(inside), folder
+    assert (folder / name).read_bytes() == (root / name).read_bytes(), name
+
+
+def check_calls(sample: Sample, folder: Path, name: str, mutant: Mutant) -> None:
+    """Fail if a call of the test tool ran outside the worktree, or the project had the mutant.
+
+    The last call ran on the mutant: the file of the worktree had the new line.
+    """
+    calls = sample.calls()
+    assert calls != [], "the test command did not run"
+    original = CALC.splitlines()
+    for call in calls:
+        assert Path(call["cwd"]) == folder.resolve(), "a mutant ran outside the worktree"
+        assert call["watched"].splitlines() == original, "the project had the mutant"
+    assert mutant.new in calls[-1]["code"][name].splitlines(), "the last call had no mutant"
+
+
+def check_restored(sample: Sample, folder: Path, name: str) -> None:
+    """Fail if the file of the worktree is not the file of the commit, or the worktree changed."""
+    root = sample.project.root
+    assert (folder / name).read_bytes() == (root / name).read_bytes(), "the mutant stayed"
+    assert sample.project.git("-C", str(folder), "status", "--porcelain") == ""
+
+
+# A case of the first test: the file, the line of the mutant, and the test file that runs it.
+CASES = {
+    "killed": ("src/calc.py", "    if a == b:", "tests/test_calc.py"),
+    "time limit": ("src/slow.py", "DELAY = 0", "tests/test_slow.py"),
+}
+
+
+@pytest.mark.parametrize("case", list(CASES))
+def test_mut_001_file_is_the_same_after_a_mutant(
+    case: str, sample: Sample, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-046: the line `if a == b:` gives one mutant, a test kills it, and the project and the file
+    # of the worktree do not change. `time limit`: the mutant of `DELAY = 0` makes the test command
+    # wait 30 seconds, and the time limit of a mutant stops it. The file comes back all the same.
+    root = sample.project.root
+    name, text, test = CASES[case]
+    if case == "time limit":
+        monkeypatch.setattr(mutants, "TIME_LIMIT", 0.5)
+    [mutant] = make_mutants(root, {name: [line_of(root / name, text)]})
+    before, began = sample.state(), time.monotonic()
+
+    with worktree(root, sample.project.git("rev-parse", "HEAD")) as folder:
+        check_worktree(root, folder, name)
+        killed = is_killed(folder, mutant, [test])
+        check_restored(sample, folder, name)
+        check_calls(sample, folder, name, mutant)
+
+    assert time.monotonic() - began < 10, "the time limit did not stop the test command"
+    assert killed is True or case == "time limit"
+    assert not os.path.lexists(folder), "the worktree stayed"
+    assert sample.state() == before, "the project changed"
+
+
+def test_mut_001_mutant_that_does_not_compile_does_not_count(sample: Sample) -> None:
+    # A mutant that does not compile gives a test command with no report: it is not killed, and it
+    # does not count (None). The report of the mutant before it is still in the worktree, and it is
+    # not a report of this command.
+    root = sample.project.root
+    name, tests = "src/calc.py", ["tests/test_calc.py"]
+    [mutant] = make_mutants(root, {name: [line_of(root / name, "    if a == b:")]})
+    broken = replace(mutant, new=mutant.new.replace("!=", "!= ="))
+    assert broken.new != mutant.new, mutant
+    before = sample.state()
+
+    with worktree(root, sample.project.git("rev-parse", "HEAD")) as folder:
+        assert is_killed(folder, mutant, tests) is True
+        assert is_killed(folder, broken, tests) is None
+        check_restored(sample, folder, name)
+        check_calls(sample, folder, name, broken)
+
+    assert sample.state() == before, "the project changed"
+
+
+# Each line with one sign of a mutant, and the line of its one mutant. The swaps go both ways.
+ONE_SIGN = (
+    ("if a == b:", "if a != b:"),
+    ("if a != b:", "if a == b:"),
+    ("if a < b:", "if a >= b:"),
+    ("if a >= b:", "if a < b:"),
+    ("if a > b:", "if a <= b:"),
+    ("if a <= b:", "if a > b:"),
+    ("if (a && b) {", "if (a || b) {"),
+    ("if (a || b) {", "if (a && b) {"),
+    ("ok = a and b", "ok = a or b"),
+    ("ok = a or b", "ok = a and b"),
+    ("return a + b", "return a - b"),
+    ("return a - b", "return a + b"),
+    ("let ok = true;", "let ok = false;"),
+    ("let ok = false;", "let ok = true;"),
+    ("size = 41", "size = 42"),
+    ("    count = 0", "    count = 1"),
+)
+# Lines with no mutant: a comment (also with an indent), a blank line, a line with no sign, and
+# names that only hold the text of a word or a number of a mutant (DEC-078).
+NO_SIGN = (
+    "# a == b",
+    "// a == b",
+    " * a == b",
+    "-- a == b",
+    "    // if a < b:",
+    "    # return a + 1",
+    "",
+    "print(name)",
+    "order = brand",
+    "untrue = falsehood",
+    "value_2 = item3",
+)
+MANY_SIGNS = "return a + b > 10"  # one mutant of the three
+MANY_MUTANTS = ("return a - b > 10", "return a + b <= 10", "return a + b > 11")
+NOT_ASKED = "limit = 7"  # a line that is not in the lines of the call
+
+
+def write_sample(root: Path) -> dict[str, int]:
+    """Write `src/sample.js` and `src/calc.py` below root, and give the line of each text."""
+    texts = [*(old for old, _ in ONE_SIGN), *NO_SIGN, MANY_SIGNS, NOT_ASKED]
+    (root / "src").mkdir(parents=True)
+    (root / "src" / "sample.js").write_bytes(("\n".join(texts) + "\n").encode("utf-8"))
+    (root / "src" / "calc.py").write_bytes(CALC.encode("utf-8"))
+    return {text: number for number, text in enumerate(texts, start=1) if text}
+
+
+def test_mut_001_each_line_gets_one_mutant_or_none(tmp_path: Path) -> None:
+    # EX-046 and the plan of M15: a mutant changes one line, with one swap. Each line of the call
+    # gets one mutant or none, also when the call names it two times or it has three signs. A
+    # comment line gets none. `make_mutants` changes no file.
+    numbers = write_sample(tmp_path)
+    asked = [number for text, number in numbers.items() if text != NOT_ASKED]
+    calc = line_of(tmp_path / "src" / "calc.py", "    if a == b:")
+    files = {path: path.read_bytes() for path in (tmp_path / "src").iterdir()}
+
+    found = make_mutants(tmp_path, {"src/sample.js": [*asked, asked[0]], "src/calc.py": [calc]})
+
+    assert {path: path.read_bytes() for path in (tmp_path / "src").iterdir()} == files
+    counts = Counter((mutant.file, mutant.line) for mutant in found)
+    assert [place for place, count in counts.items() if count > 1] == []
+    by_place = {(mutant.file, mutant.line): mutant for mutant in found}
+    expected = {
+        ("src/sample.js", numbers[old]): Mutant("src/sample.js", numbers[old], old, new)
+        for old, new in ONE_SIGN
+    }
+    expected["src/calc.py", calc] = Mutant("src/calc.py", calc, "    if a == b:", "    if a != b:")
+    many = by_place.pop(("src/sample.js", numbers[MANY_SIGNS]), None)
+    assert many is not None, "the line with three signs has no mutant"
+    assert (many.old, many.new in MANY_MUTANTS) == (MANY_SIGNS, True), many
+    assert by_place == expected

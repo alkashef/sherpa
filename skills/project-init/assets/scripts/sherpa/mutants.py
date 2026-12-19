@@ -1,0 +1,207 @@
+"""Make a mutant, run it, and say if a test kills it (MUT-001, DEC-005, DEC-078).
+
+A mutant changes one line with one swap of text: `==`/`!=`, `<`/`>=`, `>`/`<=`, `&&`/`||`,
+`and`/`or`, `+`/`-`, `true`/`false`, or a whole number plus one. The swaps are the same for each
+language, so no tool of a language makes them. A line that starts with `#`, `//`, `*` or `--` is a
+comment and gets no mutant.
+
+A mutant runs only in a worktree (`repository.worktree`), never in the project, so no other check
+sees it. `is_killed` writes the line, runs the `unit` command of the Tools table on some test files,
+and writes the old line back. A mutant that does not compile gives no report with a test: it does
+not count.
+"""
+
+import math
+import os
+import re
+import time
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Final
+
+import check
+
+from sherpa import commands, documents, reports
+
+TIME_LIMIT: float = 600.0  # seconds for the tests of one mutant; read at each call (DEC-078)
+UNIT: Final = "unit"
+COMMENTS: Final = ("#", "//", "*", "--")
+# The signs, the longest first at one place. A sign of the first line has no swap: it is a part of
+# another sign, such as `->` or `++`, so that a mutant does not break it.
+SIGNS: Final = re.compile(
+    r"<=>|<<=|>>=|->|=>|<<|>>|\+\+|--"
+    r"|==|!=|<=|>=|&&|\|\||<|>|\+|-"
+    r"|\b(?:and|or|true|false)\b|\b[0-9]+\b"
+)
+SWAPS: Final = {
+    "==": "!=",
+    "!=": "==",
+    "<": ">=",
+    ">=": "<",
+    ">": "<=",
+    "<=": ">",
+    "&&": "||",
+    "||": "&&",
+    "and": "or",
+    "or": "and",
+    "+": "-",
+    "-": "+",
+    "true": "false",
+    "false": "true",
+}
+LINE_END: Final = re.compile(r"(\r\n|\r|\n)")  # the line ends of a text file
+
+
+@dataclass(frozen=True)
+class Mutant:
+    """One changed line: the file below the root with `/`, the line from 1, its old and new text."""
+
+    file: str
+    line: int
+    old: str
+    new: str
+
+
+def split_lines(data: bytes) -> list[tuple[str, str]]:
+    """Return each line of a file as its text and its line end ("" for the last line with none)."""
+    pieces = LINE_END.split(data.decode("utf-8", errors="surrogateescape"))
+    lines = list(zip(pieces[::2], [*pieces[1::2], ""], strict=True))
+    if lines and lines[-1] == ("", ""):
+        lines.pop()  # the file ends with a line end, or it is empty
+    return lines
+
+
+def join_lines(lines: Sequence[tuple[str, str]]) -> bytes:
+    """Return the bytes of a file from its lines, as `split_lines` gives them."""
+    return "".join(text + end for text, end in lines).encode("utf-8", errors="surrogateescape")
+
+
+def mutated(text: str) -> str | None:
+    """Return the line with its first sign swapped, or None for a comment or a line with no sign."""
+    if text.lstrip().startswith(COMMENTS):
+        return None
+    for found in SIGNS.finditer(text):
+        sign = found.group()
+        new = str(int(sign) + 1) if sign.isdigit() else SWAPS.get(sign)
+        if new is not None:
+            return text[: found.start()] + new + text[found.end() :]
+    return None
+
+
+def file_of(root: Path, name: str) -> Path | None:
+    """Return the path of a file below the root from its relative name, or None for another path."""
+    relative = PurePosixPath(name.replace("\\", "/"))
+    if not relative.parts or relative.is_absolute() or ".." in relative.parts:
+        return None
+    path = Path(root).joinpath(*relative.parts)
+    return path if path.is_file() else None
+
+
+def make_mutants(root: Path, lines: Mapping[str, Sequence[int]]) -> list[Mutant]:
+    """Return one mutant or none for each line of the files, in the order of the files and lines.
+
+    A line that the mapping names two times still gets one mutant. A file that is not below the
+    root, or a line that the file does not have, gets none. No file changes.
+    """
+    found: list[Mutant] = []
+    for name, numbers in lines.items():
+        path = file_of(root, name)
+        if path is None:
+            continue
+        texts = [text for text, _ in split_lines(path.read_bytes())]
+        label = PurePosixPath(name.replace("\\", "/")).as_posix()
+        for number in sorted(set(numbers)):
+            new = mutated(texts[number - 1]) if 1 <= number <= len(texts) else None
+            if new is not None:
+                found.append(Mutant(label, number, texts[number - 1], new))
+    return found
+
+
+def write_new(path: Path, data: bytes) -> None:
+    """Write the bytes, and give the file a new whole second as its time of change.
+
+    A test tool that keeps a compiled copy of a file by its time of change and its size then sees
+    each mutant and each restore, also within one second and with the same size.
+    """
+    before = path.stat().st_mtime
+    path.write_bytes(data)
+    stamp = math.floor(max(before, time.time())) + 2
+    os.utime(path, (stamp, stamp))
+
+
+def unit_tool(worktree: Path) -> documents.Tool:
+    """Return the row `unit` of the Tools table of the worktree.
+
+    Raises:
+        ValueError: If the table has no `unit` command, or the row names no report.
+    """
+    tool = documents.tools(worktree).get(UNIT)
+    if tool is None or not tool.command or not tool.report:
+        raise ValueError("The Tools table of docs/design.md has no unit command with a report.")
+    return tool
+
+
+def run_tests(
+    worktree: Path, tests: Sequence[str], seconds: float
+) -> tuple[list[reports.CaseResult], commands.Done]:
+    """Run the `unit` command on the test files in the worktree, and give its cases and its end.
+
+    The test files are paths below the worktree with `/`, and they go to `{files}`. A report from
+    before the command does not count: the call deletes it first.
+
+    Raises:
+        ValueError: If the Tools table has no `unit` command with a report.
+    """
+    tool = unit_tool(worktree)
+    report = worktree / tool.report
+    report.unlink(missing_ok=True)
+    done = check.run_command(worktree, check.expand(tool.command, worktree, tests), seconds)
+    return reports.case_results(report), done
+
+
+def mutant_results(
+    worktree: Path, mutant: Mutant, tests: Sequence[str]
+) -> list[reports.CaseResult]:
+    """Run the tests on the mutant in the worktree, and give the cases of the report.
+
+    The file gets its old bytes back at the end, also after the time limit or an error.
+
+    Raises:
+        ValueError: If the line of the file is not the old text of the mutant, or the Tools table
+            has no `unit` command with a report.
+    """
+    path = file_of(worktree, mutant.file)
+    original = path.read_bytes() if path is not None else b""
+    lines = split_lines(original)
+    index = mutant.line - 1
+    if path is None or not 0 <= index < len(lines) or lines[index][0] != mutant.old:
+        raise ValueError(f"Line {mutant.line} of {mutant.file} is not {mutant.old!r}.")
+    changed = list(lines)
+    changed[index] = (mutant.new, lines[index][1])
+    write_new(path, join_lines(changed))
+    try:
+        cases, _ = run_tests(worktree, tests, TIME_LIMIT)
+    finally:
+        write_new(path, original)
+    return cases
+
+
+def is_killed(worktree: Path, mutant: Mutant, tests: Sequence[str]) -> bool | None:
+    """Tell if a test fails on the mutant in the worktree.
+
+    Returns:
+        True when a test of the report failed, False when each test that ran passed, and None when
+        the mutant does not count: the report has no test that ran (a mutant that does not compile,
+        or the time limit), or a test has an error and none failed.
+
+    Raises:
+        ValueError: If the line of the file is not the old text of the mutant, or the Tools table
+            has no `unit` command with a report.
+    """
+    states = {case.state for case in mutant_results(worktree, mutant, tests)}
+    if "failed" in states:
+        return True
+    if "error" in states or "passed" not in states:
+        return None
+    return False
