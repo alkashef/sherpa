@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M29** Git files in the repair | A session cannot keep a change of `.git/config` or `.git/info/exclude` | opus | high | no | blocked |
+| **M29** Git files in the repair | A session cannot keep a change of `.git/config` or `.git/info/exclude` | opus | high | no | approved |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
 | **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
@@ -84,6 +84,42 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: repair only the first finding. It is a real fault of
+  GUARD-003, and no later milestone repairs it. The second finding gets no test and no change of
+  the code. The test session changes only `tests/test_guard.py`, as the items below say. The build
+  session after it sees only the tests, so the new test states its rule in its docstring. Change
+  nothing else.
+  - Finding 1, the test: add `test_guard_003_broken_git_config_cannot_hide_a_new_gitignore`, with
+    the fixture `session_project`, the role `build` and the fake `claude` (`FAKE_CLAUDE_CHANGES`).
+    Before the session, the test reads the bytes of `.git/config`. The session makes four changes.
+    `.git/config` gets its text, then the line `[core` with no `]`, so git cannot read the file
+    and each git command fails. `docs/.gitignore` is a new file with the line `*`.
+    `docs/hidden.md` is a new file. `src/app.py` gets a new text. After the session,
+    `.git/config` has the bytes from before the session, `docs/.gitignore` and `docs/hidden.md`
+    are not there, and the change of `src/app.py` stays. `report.refused` and the records
+    `refused` of the root name `.git/config`, `docs/.gitignore` and `docs/hidden.md`, and no other
+    path.
+  - Finding 1, the docstring of the test. It states this rule: `restore` puts back the files of
+    the snapshot first, and only then lists the files of ignore rules, so a `.git/config` that git
+    cannot read hides no new `.gitignore` from the repair. It also says that the build session
+    records the rule in `docs/design.md` as the next free DEC-NNN, with the Status Proposed, and
+    that this decision states one limit: the repair reads the ignore rules of the folder of the
+    session, and not the global excludes file of the user (`core.excludesFile`).
+  - Finding 1, the code: in `restore` of `skills/project-init/assets/scripts/sherpa/guard.py`,
+    read the bytes of the ignore files of the snapshot before `put_back`, as now. Call
+    `_ignore_files(root)` after `put_back`, and add each name that is not in `before` to `session`
+    with its bytes. `put_back` does not write these files, so their bytes are those of the
+    session. The rest of `restore` stays. If the new test fails for another reason, the code has
+    a fault: the build session repairs the code, not the test.
+  - Finding 2 is not a fault of GUARD-003, and it waits: the test session writes `REJECTED` for
+    it. The global excludes file is in the home folder of the user, outside the folder of the
+    session. DEC-063 names the files of ignore rules that the repair reads, and each one is in
+    that folder. A session that writes in the home folder through the shell can also change
+    `~/.gitconfig`, and the new listing does not prevent that: it is a gap of the hook, older
+    than M29. With the new listing, the repair also deletes and puts back the files that the
+    global rules of the user hide, and `check.py` lists the files in another way. Git puts an
+    ignored file into no commit, and the clean machine of M19 (CLEAN-001) runs the tests with no
+    such file. `docs/unapproved-ideas.md` has the idea.
 
 ### M12 — Question gate
 

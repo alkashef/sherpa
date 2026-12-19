@@ -9,7 +9,10 @@ plan, test or build from this file.
 
 ## Ideas
 
-None yet.
+- 2026-12-19: the repair after a session lists the files with `--exclude-standard`, so it also
+  uses the global excludes file of the user (`core.excludesFile`). A session that writes this file
+  through the shell can hide a new file outside its role. The last review of M29 found it, and no
+  case occurred. A repair must not delete the files that the global rules of the user hide.
 
 ## Causes from the rig
 
@@ -71,3 +74,8 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
 - 2026-12-19, M11: the last review found three faults, and it blocked the merge. The thirteenth block by the last review, and the first of M11. The guard read only
   the first command of the `install` row, and two rules of the guard had no test. The decider
   answered, and the run did not stop. Prevented by REV-001 and FIX-001.
+- 2026-12-19, M29: the last review found two faults, and it blocked the merge. The first block of
+  M29. `restore` listed the ignore files before it put back a broken `.git/config`, so a new
+  `.gitignore` stayed. The second finding (the global excludes file of the user) is not in
+  GUARD-003, and it is an idea above. The decider answered, and the run did not stop. Prevented by
+  REV-001 and FIX-001.
