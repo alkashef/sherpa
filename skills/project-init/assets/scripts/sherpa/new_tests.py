@@ -39,7 +39,6 @@ SKILLS: Final = ".claude/skills"
 FOLDER_PREFIX: Final = "sherpa-tests-"
 FILE_MODES: Final = ("100644", "100755")  # a file of git: no link and no submodule
 MISSING_PART: Final = "missing-part"
-WRONG_RESULT: Final = "wrong-result"  # a pattern of a failed assertion, such as `AssertionError`
 COVERAGE: Final = "coverage"
 OUTPUT_CHARACTERS: Final = 1000  # the end of the output of a command that a problem holds
 
@@ -371,26 +370,12 @@ def missing_ids(
     return problems
 
 
-def _row_pattern(table: Mapping[str, Tool], check_name: str) -> re.Pattern[str] | None:
-    """Return the pattern of a row that holds a pattern, or None when the table has no such row.
-
-    A text that is not a regular expression is a plain text to find.
-    """
-    row = table.get(check_name)
-    if row is None or not row.command:
-        return None
-    try:
-        return re.compile(row.command)
-    except re.error:
-        return re.compile(re.escape(row.command))
-
-
 def missing_part(table: Mapping[str, Tool]) -> re.Pattern[str] | None:
     """Return the pattern of the row `missing-part`, or None when the table has none.
 
     A text that is not a regular expression is a plain text to find.
     """
-    return _row_pattern(table, MISSING_PART)
+    return mutants.row_pattern(table, MISSING_PART)
 
 
 def is_missing_part(pattern: re.Pattern[str] | None, *texts: str) -> bool:
@@ -560,18 +545,20 @@ def code_lines(folder: Path, report: Path, tests: tuple[str, ...]) -> dict[str, 
 def unkilled(
     folder: Path, table: Mapping[str, Tool], texts: Mapping[str, str], passing: set[TestKey]
 ) -> set[TestKey]:
-    """Return the passing tests that fail on no mutant of the lines that the tests ran.
+    """Return the passing tests that kill no mutant of the lines that the tests ran.
 
     `texts` holds the text of each test file of the run, by its path. The lines come from the LCOV
-    report of the row `coverage`, which the first run wrote. A mutant runs only the files of the
-    tests that did not fail on a mutant yet, and the mutants stop when each passing test failed on
-    one (DEC-081).
+    report of the row `coverage`, which the first run wrote. A test kills a mutant when one of its
+    cases kills it (`mutants.kills`, DEC-084): a failure with no wrong result, such as a mutant that
+    does not compile, kills nothing. A mutant runs only the files of the tests that did not kill a
+    mutant yet, and the mutants stop when each passing test killed one (DEC-081).
     """
     row, test_row = table.get(COVERAGE), table.get(check.TEST_FILES)
     if row is None or not row.report:
         return passing
     tests = sorted(texts)
     patterns = (*(test_row.files if test_row is not None else ()), *tests)
+    wrong = mutants.row_pattern(table, mutants.WRONG_RESULT)
     left = set(passing)
     for mutant in mutants.make_mutants(folder, code_lines(folder, folder / row.report, patterns)):
         if not left:
@@ -579,7 +566,7 @@ def unkilled(
         files = sorted({key[0] for key in left})  # only the files of the tests that are left
         run = files if set(files) <= texts.keys() else tests
         results = mutants.mutant_results(folder, mutant, run)
-        left -= {_key(case, texts) for case in results if case.state == "failed"}
+        left -= {_key(case, texts) for case in results if mutants.kills(case, wrong)}
     return left
 
 
@@ -727,7 +714,7 @@ def checked_tests(
     }
     older = _older_tests(cases, texts, bases)  # their errors count, but they need no mutant
     counted = [case for case in cases if case.state == "error" or _key(case, texts) not in older]
-    patterns = (pattern, _row_pattern(table, WRONG_RESULT))
+    patterns = (pattern, mutants.row_pattern(table, mutants.WRONG_RESULT))
     problems, passing = case_problems(counted, patterns, done.output, texts)
     problems += _no_report_problems(pattern, done, tests, _files_of_cases(cases, texts))
     left = unkilled(folder, table, texts, passing) if passing else set()

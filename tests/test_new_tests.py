@@ -37,7 +37,7 @@ from helpers import (
     runner_rows,
 )
 
-from sherpa import new_tests
+from sherpa import mutants, new_tests
 from sherpa.documents import Milestone
 from sherpa.new_tests import ChangedTests, apply_change, make_folder, read_change
 
@@ -1027,6 +1027,49 @@ def test_test_003_failure_that_is_not_an_assertion_is_a_problem(calc: CheckProje
     named = [p for p in problems if "test_calc_001_typo" in p and "NameError" in p]
     assert named != [], problems
     assert [p for p in problems if "test_calc_001_same" in p] == [], problems
+
+
+# A file of the code with one line that gets a mutant: `case -1:` gives `case +1:`, which does not
+# compile. No docstring holds a sign of a mutant.
+SIGN = (
+    '"""The sign of a number."""\n\n\n'
+    "def sign(a: int) -> str:\n"
+    '    """Give the name of the sign of the number."""\n'
+    "    match a:\n"
+    "        case -1:\n"
+    '            return "minus"\n'
+    '    return "other"\n'
+)
+# Two new tests that load the code in their body. The weak one only calls `sign(-1)`, so the only
+# mutant of its lines makes its import raise a `SyntaxError`. The strong one kills `return a - b`.
+LAZY_TESTS = {
+    "tests/test_calc_001_lazy_weak.py": "def test_calc_001_lazy_weak() -> None:\n"
+    "    # EX-001: the sign of minus one.\n    from sign import sign\n\n    sign(-1)\n",
+    "tests/test_calc_001_lazy_strong.py": "def test_calc_001_lazy_strong() -> None:\n"
+    "    # EX-001: the sum of 1 and 2 is 3.\n    from calc import add\n\n"
+    "    assert add(1, 2) == 3\n",
+}
+
+
+def test_test_003_mutant_that_does_not_compile_kills_no_test(calc: CheckProject) -> None:
+    # M31, TEST-003 and MUT-001: the test tool gives each exception of a test as a failed test.
+    # The only mutant of the lines of the weak test does not compile, so its test fails with a
+    # `SyntaxError` and no wrong result. Such a mutant does not count, and it kills no test: the
+    # weak test kills no mutant, and a problem names its file. The strong test kills one.
+    sign = calc.write("src/sign.py", "")
+    sign.write_bytes(SIGN.encode("utf-8"))  # LF bytes: `write` gives CRLF on Windows
+    calc.commit("The sign of a number")
+    use_tools(calc, None, ("--pytest",))
+    lines = range(1, len(SIGN.splitlines()) + 1)
+    found = mutants.make_mutants(calc.root, {"src/sign.py": list(lines)})
+    assert [mutant.new for mutant in found] == ["        case +1:"], found
+
+    problems = check_change(calc, calc_milestone(), LAZY_TESTS)
+
+    assert problems != [], "a mutant that does not compile killed the weak test"
+    weak, strong = "tests/test_calc_001_lazy_weak.py", "tests/test_calc_001_lazy_strong.py"
+    assert [p for p in problems if weak not in p] == [], problems
+    assert [p for p in problems if strong in p] == [], problems
 
 
 # A dependency of the project in a top folder that the ignore rules exclude (DEC-081, (4)).

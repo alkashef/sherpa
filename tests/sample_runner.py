@@ -34,9 +34,10 @@ no test file holds the name of a case.
   the class `""`, the dotted path of the file as its name (`tests.test_calc`), and
   `<error message="collection failure">` with the traceback only in the text of the element. With a
   collection error, it runs no test, and it ends with exit code 2.
-- Each exception of a test is a `failure`, also a `NameError`. The text of the element has the
-  traceback and ends with `<file>:<line>: <type of the exception>`. The message of an
-  `AssertionError` is the line of the assert (`assert same(2, 3)`), with no `AssertionError`; the
+- Each exception of a test is a `failure`, also a `NameError`, and a `SyntaxError` that a test
+  raises, such as the import of a file that does not compile in its body (M31). The text of the
+  element has the traceback and ends with `<file>:<line>: <type of the exception>`. The message of
+  an `AssertionError` is the line of the assert (`assert same(2, 3)`), with no `AssertionError`; the
   message of another exception is `<type>: <message>`.
 """
 
@@ -225,10 +226,13 @@ def pytest_failure(classname: str, name: str, error: BaseException) -> Case:
 
 
 def run_pytest_test(classname: str, name: str, test: Callable[[], object]) -> Case:
-    """Run one test function and give its result, as pytest does: each exception is a failure."""
+    """Run one test function and give its result, as pytest does: each exception is a failure.
+
+    A `SyntaxError` that the test raises is a failure too (M31).
+    """
     try:
         test()
-    except (AssertionError, *ERRORS) as error:
+    except (AssertionError, SyntaxError, *ERRORS) as error:
         return pytest_failure(classname, name, error)
     return Case(classname, name, "passed")
 

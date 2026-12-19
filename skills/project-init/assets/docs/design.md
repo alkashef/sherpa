@@ -94,8 +94,10 @@ the file in Report, and `unit` also writes an LCOV report and runs only the test
 The row `wrong-result` can be left out. It holds a pattern of a failed assertion, such as
 `AssertionError`. With it, a new test that fails is valid only when this pattern or that of
 `missing-part` finds its message. Write this row when the test tool gives each exception of a test
-as a failed test. With no row, an error of the test itself, such as a misspelled name, is a valid
-failure.
+as a failed test. The pattern finds each message of the test tool for a wrong result: a failed
+assertion, and an expected error that did not occur. A test that passes at once counts only when it
+fails on a mutant with a message that this pattern finds. With no row, an error of the test itself,
+such as a misspelled name, is a valid failure.
 
 | Check | Command | Files | Report |
 | --- | --- | --- | --- |

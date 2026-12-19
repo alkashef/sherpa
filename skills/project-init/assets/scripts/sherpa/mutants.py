@@ -7,8 +7,12 @@ comment and gets no mutant.
 
 A mutant runs only in a worktree (`repository.worktree`), never in the project, so no other check
 sees it. `is_killed` writes the line, runs the `unit` command of the Tools table on some test files,
-and writes the old line back. A mutant that does not compile gives no report with a test: it does
-not count.
+and writes the old line back. A mutant that does not compile gives no report with a test, or a test
+that fails with no wrong result: it does not count.
+
+`kills` is the one rule of a kill (DEC-084): a case kills a mutant when it failed with a wrong
+result, which the pattern of the row `wrong-result` finds. `is_killed` and the check of new tests
+use it.
 """
 
 import math
@@ -26,6 +30,7 @@ from sherpa import commands, documents, reports
 
 TIME_LIMIT: float = 600.0  # seconds for the tests of one mutant; read at each call (DEC-078)
 UNIT: Final = "unit"
+WRONG_RESULT: Final = "wrong-result"  # the row with the pattern of a wrong result (DEC-082)
 COMMENTS: Final = ("#", "//", "*", "--")
 # The signs, the longest first at one place. A sign of the first line has no swap: it is a part of
 # another sign, such as `->` or `++`, so that a mutant does not break it.
@@ -152,6 +157,32 @@ def unit_tool(worktree: Path) -> documents.Tool:
     return tool
 
 
+def row_pattern(table: Mapping[str, documents.Tool], name: str) -> re.Pattern[str] | None:
+    """Return the pattern of a row that holds a pattern, or None when the table has no such row.
+
+    A text that is not a regular expression is a plain text to find.
+    """
+    row = table.get(name)
+    if row is None or not row.command:
+        return None
+    try:
+        return re.compile(row.command)
+    except re.error:
+        return re.compile(re.escape(row.command))
+
+
+def kills(case: reports.CaseResult, wrong: re.Pattern[str] | None) -> bool:
+    """Tell if a case of the report of a mutant kills the mutant (DEC-084).
+
+    `wrong` is the pattern of the row `wrong-result`, or None when the table has no such row. A
+    case kills when its state is `failed` and the pattern finds its message or its text. With no
+    pattern, each `failed` case kills. An `error` never kills.
+    """
+    if case.state != "failed":
+        return False
+    return wrong is None or any(wrong.search(text) for text in (case.message, case.text))
+
+
 def _delete(*paths: Path | None) -> None:
     """Delete each file of the paths that exists. None is no file."""
     for path in paths:
@@ -234,18 +265,25 @@ def mutant_results(
 def is_killed(worktree: Path, mutant: Mutant, tests: Sequence[str]) -> bool | None:
     """Tell if a test fails on the mutant in the worktree.
 
+    The row `wrong-result` of the Tools table of the worktree tells which failed case kills
+    (`kills`, DEC-084).
+
     Returns:
-        True when a test of the report failed, False when each test that ran passed, and None when
-        the mutant does not count: the report has no test that ran (a mutant that does not compile,
-        or the time limit), or a test has an error and none failed.
+        True when a case of the report kills the mutant, False when each test that ran passed, and
+        None when the mutant does not count: no case kills, and a case has an error, or a case
+        failed with no wrong result (such as a mutant that does not compile, which a test loads in
+        its body), or the report has no test that passed (a mutant that does not compile, or the
+        time limit).
 
     Raises:
         ValueError: If the line of the file is not the old text of the mutant, or the Tools table
-            has no `unit` command with a report.
+            is wrong or has no `unit` command with a report.
     """
-    states = {case.state for case in mutant_results(worktree, mutant, tests)}
-    if "failed" in states:
+    wrong = row_pattern(documents.tools(worktree), WRONG_RESULT)
+    cases = mutant_results(worktree, mutant, tests)
+    if any(kills(case, wrong) for case in cases):
         return True
-    if "error" in states or "passed" not in states:
+    states = {case.state for case in cases}
+    if states & {"error", "failed"} or "passed" not in states:
         return None
     return False

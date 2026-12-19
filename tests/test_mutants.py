@@ -8,6 +8,7 @@ compiles the code first, writes a JUnit XML report and an LCOV report, and logs 
 
 import json
 import os
+import sys
 import tempfile
 import time
 from collections import Counter
@@ -16,7 +17,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import CALC, CheckProject, folder_link, make_runner_project
+from helpers import (
+    CALC,
+    SAMPLE_RUNNER,
+    CheckProject,
+    folder_link,
+    make_runner_project,
+    run,
+    runner_rows,
+)
 
 from sherpa import mutants
 from sherpa.mutants import Mutant, is_killed, make_mutants
@@ -176,6 +185,65 @@ def test_mut_001_mutant_that_does_not_compile_does_not_count(sample: Sample) -> 
     before = sample.state()
 
     with worktree(root, sample.project.git("rev-parse", "HEAD")) as folder:
+        assert is_killed(folder, mutant, tests) is True
+        assert is_killed(folder, broken, tests) is None
+        check_restored(sample, folder, name)
+        check_calls(sample, folder, name, broken)
+
+    assert sample.state() == before, "the project changed"
+
+
+# A test that loads the code in its body: a file of the code that does not compile makes the test
+# itself raise a `SyntaxError`, and the form of pytest gives it as a failed test.
+LAZY = "def test_lazy() -> None:\n    from calc import same\n\n    assert same(2, 2)\n"
+
+
+def lazy_report(folder: Path, code: str) -> str:
+    """Run the test tool in the form of pytest on `LAZY` and this text of `src/calc.py`.
+
+    The folder is a new folder outside the project. Give the text of the JUnit XML report.
+    """
+    for name, text in (("src/calc.py", code), ("tests/test_lazy.py", LAZY)):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(text.encode("utf-8"))
+    places = [str(folder.parent / "lazy.log.d"), "src/calc.py", ".reports/unit.xml", "x.lcov"]
+    run([sys.executable, str(SAMPLE_RUNNER), "--pytest", *places, "tests/test_lazy.py"], folder)
+    report = folder / ".reports" / "unit.xml"
+    assert report.is_file(), "the test tool wrote no report"
+    return report.read_text(encoding="utf-8")
+
+
+def lazy_mutants(sample: Sample) -> tuple[Mutant, Mutant]:
+    """Commit a `unit` command with `--pytest` and the test file `LAZY`, and give two mutants.
+
+    The mutants are those of `if a == b:`: the one of `make_mutants` (`!=`), and a broken one
+    (`!= =`). Fail if the test tool does not give the broken one as a failed test.
+    """
+    project, name = sample.project, "src/calc.py"
+    project.write_tools(runner_rows(project, sample.log, None, ("--pytest",)))
+    project.write("tests/test_lazy.py", LAZY)
+    project.commit("A test that loads the code in its body")
+    [mutant] = make_mutants(project.root, {name: [line_of(project.root / name, "    if a == b:")]})
+    broken = replace(mutant, new=mutant.new.replace("!=", "!= ="))
+    assert broken.new != mutant.new, mutant
+    code = CALC.replace(mutant.old, broken.new)
+    assert '<failure message="SyntaxError' in lazy_report(project.root.parent / "lazy", code)
+    return mutant, broken
+
+
+def test_mut_001_failure_that_is_not_a_wrong_result_kills_no_mutant(sample: Sample) -> None:
+    # M31, MUT-001 (EX-046): the test tool gives each exception of a test as a failed test (the row
+    # `unit` has `--pytest`), and the row `wrong-result` finds `AssertionError`. The mutant `!=` of
+    # `if a == b:` fails the test with an `AssertionError`: killed. The broken mutant of the same
+    # line (`!= =`) does not compile: the import in the body of the test raises a `SyntaxError`,
+    # and the test tool gives a failed test with no wrong result. It does not count (None). The
+    # project does not change.
+    project, name, tests = sample.project, "src/calc.py", ["tests/test_lazy.py"]
+    mutant, broken = lazy_mutants(sample)
+    before = sample.state()
+
+    with worktree(project.root, project.git("rev-parse", "HEAD")) as folder:
+        assert (folder / "tests" / "test_lazy.py").is_file()
         assert is_killed(folder, mutant, tests) is True
         assert is_killed(folder, broken, tests) is None
         check_restored(sample, folder, name)

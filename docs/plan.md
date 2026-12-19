@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M31** Kill by a wrong result | A failed test with an error of another kind kills no mutant | opus | high | no | approved |
 | **M33** Kill with no pattern | With no row `wrong-result`, a mutant that ran no line of its file kills no test | opus | high | no | open |
 | **M32** File of a case | A case of the report goes to the test file with the longest path that fits | opus | high | no | open |
 | **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
@@ -45,113 +44,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M31 — Kill by a wrong result
-
-- **Refs:** MUT-001, TEST-003; DEC-005
-- **Fixes:** M15
-- **Owner:** `S/sherpa/mutants.py`, `S/sherpa/new_tests.py` and `A/docs/design.md`
-- **Tests first:** in `tests/test_mutants.py`, `tests/test_new_tests.py` and
-  `tests/test_assets.py`
-  - `tests/sample_runner.py` gets one addition. In the form of pytest (`--pytest`), a
-    `SyntaxError` that a test raises is a `failure`, as each other exception of a test.
-  - `test_mut_001_failure_that_is_not_a_wrong_result_kills_no_mutant`: with the fixture `sample`.
-    The test commits a Tools table whose `unit` command has the option `--pytest`
-    (`runner_rows`), and the test file `tests/test_lazy.py`. The one test of this file imports
-    `same` from `calc` in its body, and then it asserts `same(2, 2)`. The calls of `is_killed`
-    are in a worktree of HEAD, with this test file. For the mutant of the line `if a == b:` of
-    `src/calc.py` (`!=`), the test fails with an `AssertionError`, and `is_killed` gives True.
-    For the broken mutant of the same line (`!= =`, as in the test of the mutant that does not
-    compile), the import raises a `SyntaxError` in the test, and the test tool gives a failed
-    test: `is_killed` gives None. After the calls, the project did not change.
-  - `test_test_003_mutant_that_does_not_compile_kills_no_test`: with the fixture `calc`,
-    `use_tools` with the option `--pytest`, and `check_change`. The test first commits
-    `src/sign.py` with the function `sign(a: int) -> str`. The body of the function is
-    `match a:`, then `case -1:` with `return "minus"`, then `return "other"`. No other line of
-    the file gets a mutant. The change has two new test files. The name of each test holds
-    `calc_001`, and each file holds `EX-001` in a comment. The one test of
-    `tests/test_calc_001_lazy_weak.py` imports `sign` from `sign` in its body, and then it only
-    calls `sign(-1)`. The one test of `tests/test_calc_001_lazy_strong.py` imports `add` from
-    `calc` in its body, and then it asserts `add(1, 2) == 3`. The only mutant of the lines that
-    the weak test runs is `case +1:`, which does not compile: the import raises a `SyntaxError`
-    in the test. Expected: one or more problems, each problem holds
-    `tests/test_calc_001_lazy_weak.py`, and no problem holds
-    `tests/test_calc_001_lazy_strong.py`.
-  - `test_test_003_design_template_says_what_the_pattern_of_wrong_result_finds`: the text of
-    `skills/project-init/assets/docs/design.md`, with each sequence of white space as one space,
-    holds these two sentences, the second one directly after the first one: `The pattern finds
-    each message of the test tool for a wrong result: a failed assertion, and an expected error
-    that did not occur.` `A test that passes at once counts only when it fails on a mutant with a
-    message that this pattern finds.`
-- **Old tests:** none. Each test of M15 stays as it is.
-- **Build:** one rule of a kill, in one place.
-  - The fault: in `unkilled` of `new_tests.py` and in `is_killed`, each `failed` case kills a
-    mutant. A test tool that gives each exception of a test as a failed test also gives a failed
-    test for a mutant that does not compile, when the test loads the code in its body. That
-    mutant then kills a weak test, against MUT-001. The rule of a kill is also in two places.
-  - The rule: one function of `mutants.py` tells if a case kills a mutant, and `is_killed` and
-    `unkilled` call it. A case kills when its state is `failed` and the pattern of the row
-    `wrong-result` finds its message or its text. With no row `wrong-result`, each `failed` case
-    kills, as before. An `error` never kills.
-  - `is_killed` reads the row from the Tools table of the worktree. It gives True when a case
-    kills. It gives None when no case kills and a case has an `error`, or a case failed and does
-    not kill, or no case passed. Else it gives False.
-  - `unkilled` removes a test only when one of its cases kills the mutant.
-  - One function reads the pattern of a row (now `_row_pattern` of `new_tests.py`). It is in one
-    module, and `mutants.py` and `new_tests.py` use it. `mutants.py` and its comments name no
-    tool of a language (NFR-001).
-  - `A/docs/design.md` gets the two sentences of the test, directly after the sentence `Write
-    this row when the test tool gives each exception of a test as a failed test.` They name no
-    tool. In `docs/design.md`, the entry `wrong-result` of section 3.1 gets the same two rules,
-    and the comment of `is_killed` in section 4 gets the new case of None.
-  - Record the rule in `docs/design.md` as the next free DEC-NNN, with the Status Proposed and
-    'auto-decided for M15' in its Why.
-  - If a new test fails for another reason, the code has a fault: the build session repairs the
-    code, not the test.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M31` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: medium | tests/test_mutants.py:305 | MUT-001: a test passes when the code is wrong. No test calls `is_killed` with the row `wrong-result` and a mutant that compiles but fails the test with no `AssertionError`. If `is_killed` ignored `run.loaded`, each test of `test_mutants.py` would still pass. | Add a test: use `lazy_mutants(sample)` (row present) and `unknown_name` (`if a == c:` gives a `NameError`), and assert that `is_killed` gives True. (requirement MUT-001 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way: the finding is real. The code of the branch is right, and
-  one test is missing. The test session adds one test to `tests/test_mutants.py`. It changes no
-  other test, no helper and no other file. No session changes `docs/spec.md` or adds a library.
-  - The test: `test_mut_001_mutant_that_compiles_and_makes_the_code_raise_is_killed`, with the
-    fixture `sample`, directly below `test_mut_001_with_no_row_wrong_result_each_failure_kills`.
-    It uses only the helpers that the file has.
-  - Its start: `mutant, _ = lazy_mutants(sample)`. The `unit` command has `--pytest`, and the Tools
-    table has the rows `coverage` and `wrong-result`. Then `unknown = unknown_name(sample,
-    mutant)`: the mutant `if a == c:` of `src/calc.py` compiles, and the test `LAZY` fails on it
-    with a `NameError` and no `AssertionError`. Then the test reads `sample.state()`.
-  - In a worktree of HEAD (`worktree(project.root, project.git("rev-parse", "HEAD"))`), with the
-    tests `["tests/test_lazy.py"]`: the text of `docs/design.md` of the worktree holds
-    `wrong-result`. `is_killed(folder, unknown, tests)` is True, because a line of `src/calc.py`
-    ran, so the mutant compiles (DEC-085). Then `check_restored(sample, folder, "src/calc.py")`
-    and `check_calls(sample, folder, "src/calc.py", unknown)`. After the worktree,
-    `sample.state()` is equal to its value from before.
-  - The comment of the test says: review of M31, MUT-001 and DEC-085. The pattern of the row
-    `wrong-result` does not find the failure, so only the line that ran makes the kill.
-  - Expected: the test passes with the code of the branch, and the build session changes no code.
-    The test fails when `is_killed` does not give `run.loaded` to `kills`: the result is then
-    None. If the test fails with the code of the branch, the code has a fault: the build session
-    repairs `is_killed` in `skills/project-init/assets/scripts/sherpa/mutants.py`, not the test.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | skills/project-init/assets/scripts/sherpa/mutants.py:202 | MUT-001: `kills` returns True when `wrong is None` before it reads `loaded`. In `unkilled` a `coverage` row always exists, so `loaded=False` proves the mutant did not compile. Yet with no `wrong-result` row, that broken mutant still kills a weak test that loads the code in its body. This goes against MUT-001 ("not count a mutant that does not compile") and TEST-003. The spec overrides the plan entry "as before". | Make `loaded` three-valued (None when there is no `coverage` row). When `loaded is False`, a failed case kills only when the `wrong-result` pattern finds it, and never when there is no pattern. Change `tests/test_mut_001_with_no_row_wrong_result_each_failure_kills` so it expects None for `broken`. (requirement MUT-001 in docs/spec.md)
-  - FINDING: medium | tests/test_mutants.py:305 | MUT-001 (DEC-085 (2)): no test covers the whole-output path of `is_killed`. With `--bare`, a `wrong-result` row and no `coverage` row, a mutant that fails with `AssertionError` only in the output must give True. If `is_killed` passed `""` as the output, it would give None for every real kill and no test would fail. | Add `test_mut_001_empty_failure_element_kills_by_the_output`: `runner_rows` with `--bare` and no `coverage` row. Assert `is_killed` is True for the `!=` mutant, and that the project does not change. (requirement MUT-001 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 1. Merge it as it is: the milestone had its round of repair. The two findings are
-  real, and the fix milestone M33 repairs them. No session changes M31.
-  - The first finding: with a row `coverage` and no row `wrong-result`, a mutant that does not
-    compile kills a test that loads the code in its body, against MUT-001. The words "as before" of
-    the Build entry of this block do not agree with the spec, and the spec is right. M33 changes
-    the rule. It keeps "each failed case kills" only for a run with no LCOV report, where nothing
-    tells if the mutant compiles.
-  - The second finding: no test reads the whole output in `is_killed`. The code is right, and M33
-    adds the test.
-  - One fix milestone holds the two faults, because they are in one module (FIX-001).
 
 ### M33 — Kill with no pattern
 

@@ -798,6 +798,23 @@ def test_test_003_design_template_says_when_the_row_wrong_result_is_necessary() 
     assert sentence in " ".join(design.split())
 
 
+def test_test_003_design_template_says_what_the_pattern_of_wrong_result_finds() -> None:
+    # M31: the pattern of the row `wrong-result` finds each message of a wrong result, and a test
+    # that passes at once counts only by a mutant that fails it with such a message. A mutant that
+    # does not compile kills no test.
+    path = ASSETS / "docs" / "design.md"
+    assert path.is_file(), path
+    first = (
+        "The pattern finds each message of the test tool for a wrong result: a failed assertion, "
+        "and an expected error that did not occur."
+    )
+    second = (
+        "A test that passes at once counts only when it fails on a mutant with a message that this "
+        "pattern finds."
+    )
+    assert f"{first} {second}" in " ".join(path.read_text(encoding="utf-8").split())
+
+
 def test_unapproved_ideas_are_never_built_from() -> None:
     ideas = (ASSETS / "docs" / "unapproved-ideas.md").read_text(encoding="utf-8")
     assert "never\ndesign, plan, test or build from this file" in ideas
