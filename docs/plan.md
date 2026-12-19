@@ -23,13 +23,14 @@ python scripts/milestones-runner.py
 - A `blocked` milestone has a question in its block. `workflow.md` says how to answer it.
 - You can change a model or an effort in the table before a run.
 
-**Next milestone number: M29**
+**Next milestone number: M30**
 
 ## Milestones at a glance
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M11** Guard | A session cannot keep a change outside its role | opus | high | no | blocked |
+| **M11** Guard | A session cannot keep a change outside its role | opus | high | no | approved |
+| **M29** Git files in the repair | A session cannot keep a change of `.git/config` or `.git/info/exclude` | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
 | **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
@@ -93,6 +94,38 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 1. Merge it as it is. M11 had its round of repair. The finding is a real fault: no role may change a file in `.git/`, but the repair does not read `.git/config` and `.git/info/exclude`, so a change of them through the shell stays (GUARD-003). The fix milestone M29, directly below, repairs it. Change no file of M11 for this finding: `BUILD_CHANGES` stays as it is, because the session of the worktree test has no folder `.git/`.
+
+### M29 — Git files in the repair
+
+- **Refs:** GUARD-003; DEC-011
+- **Fixes:** M11
+- **Owner:** `S/sherpa/guard.py`
+- **Tests first:** in `tests/test_guard.py`
+  - `test_guard_003_git_config_and_exclude_are_restored_and_recorded`: with the fixture
+    `session_project`, the role `build` and the fake `claude` (`FAKE_CLAUDE_CHANGES`). Before the
+    session, the test writes `.git/info/exclude` with the text `# none`, and reads the bytes of
+    the two files of git. The session makes four changes. `.git/config` gets its text, then the
+    lines `[core]` and `hooksPath = none`. `.git/info/exclude` gets the line `docs/hidden.md`.
+    `docs/hidden.md` is a new file. `src/app.py` gets a new text. After the session, the two
+    files of git have the bytes from before the session, `docs/hidden.md` is not there, and the
+    change of `src/app.py` stays. `report.refused` and the records `refused` of the root name
+    `.git/config`, `.git/info/exclude` and `docs/hidden.md`, and no other path. The docstring
+    states the rule of Build.
+- **Old tests:** none. Each test of `tests/test_guard.py` stays as it is.
+- **Build:** the repair after a session also reads two files of git.
+  - `snapshot` and `restore` also read `.git/config` and `.git/info/exclude` of the folder of the
+    session, for each role, as they read `.claude/settings.local.json`. A changed or a deleted
+    one comes back, and a new one is deleted. Its path in the result, in `SessionReport.refused`
+    and in a record `refused` is `.git/config` or `.git/info/exclude`.
+  - `restore` puts the two files back before it lists the files of the project. Thus a new file
+    outside the role that a changed `exclude` hides is deleted and recorded too.
+  - The repair reads no other file of `.git/`, because git and the runner change them. When
+    `.git` is a file (a git worktree) or is not there, the repair reads no file of git. Do not
+    look for the git folder of a worktree: another session can use it at the same time.
+  - The hook and its rules do not change.
+  - Record the rule in `docs/design.md` as the next free DEC-NNN, with the Status Proposed.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M29` pass.
 
 ### M12 — Question gate
 
