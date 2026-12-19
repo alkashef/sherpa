@@ -15,12 +15,15 @@ of checks that run at the same time. An argument with a `*` is a pattern below t
   test; `skipped` writes a report in which each test is skipped. Exit 1 if a test fails.
 - `scan LABEL`: do nothing, as a scan that finds no problem.
 - `exit LABEL CODE [FILES...]`: write nothing, and exit with CODE, as a tool that fails silently.
+- `make LABEL FILE`: write the file FILE, as an install that adds a library.
+- `exists LABEL FILE`: exit 0 if the file FILE is there, else 1, as the check of a library.
 """
 
 import json
 import os
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 FAULTS = ("AUTOFIX", "MANUAL")
@@ -89,18 +92,17 @@ def main(arguments: list[str]) -> int:
     folder.mkdir(parents=True, exist_ok=True)
     entry = folder / f"{time.time_ns():020d}-{os.getpid()}.json"
     entry.write_text(json.dumps({"label": label, "action": action, "args": rest}), "utf-8")
-    if action == "versions":
-        sys.stdout.write(Path(rest[0]).read_text(encoding="utf-8"))
-        return 0
-    if action == "lint":
-        return lint(expand(rest))
-    if action == "fix":
-        return fix(expand(rest))
     if action == "test":
         return test(label, Path(rest[0]), rest[1], expand(rest[2:]))
-    if action == "exit":
-        return int(rest[0])
-    return 0
+    simple: dict[str, Callable[[], int]] = {
+        "versions": lambda: sys.stdout.write(Path(rest[0]).read_text(encoding="utf-8")) and 0,
+        "lint": lambda: lint(expand(rest)),
+        "fix": lambda: fix(expand(rest)),
+        "exit": lambda: int(rest[0]),
+        "make": lambda: Path(rest[0]).write_text("installed\n", encoding="utf-8") and 0,
+        "exists": lambda: 0 if Path(rest[0]).is_file() else 1,
+    }
+    return simple[action]() if action in simple else 0
 
 
 if __name__ == "__main__":

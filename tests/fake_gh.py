@@ -3,6 +3,7 @@
 `gh.cmd` (written by the tests) runs this file. It answers the three calls init_project.py makes:
 
     gh api user --jq .login      prints "tester", or fails when FAKE_GH_STATE is "logged-out"
+    gh auth status               ends with 0, or with 1 when FAKE_GH_STATE is "logged-out" (M13)
     gh repo view OWNER/NAME      fails ("not found"), or succeeds when FAKE_GH_STATE is "taken"
     gh repo create NAME ...      adds `origin` pointing at FAKE_GH_REMOTE (a local bare repository)
 
@@ -60,6 +61,8 @@ def main() -> int:
     state = os.environ.get("FAKE_GH_STATE", "ok")
     if args[:2] == ["api", "user"]:
         return api_user(state)
+    if args[:2] == ["auth", "status"]:  # the sign-in check of the start checks (DEC-072)
+        return 1 if state == "logged-out" else 0
     if args[:2] == ["repo", "view"]:
         return repo_view(state)
     if args[:2] == ["repo", "create"]:

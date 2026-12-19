@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
 | **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
 | **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | open |
 | **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
@@ -45,27 +44,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M13 — Start checks
-
-- **Refs:** START-001, START-002, START-003; DEC-001
-- **Owner:** `S/sherpa/start_checks.py`
-- **Tests first:** in `tests/test_start_checks.py`
-  - `test_start_001_three_problems_show_in_one_list`
-  - `test_start_001_spec_with_no_approval_stops_the_start`
-  - `test_start_002_install_runs_before_the_checks`
-  - `test_start_003_failed_fast_check_becomes_the_first_milestone`
-  - `test_start_003_passed_fast_checks_do_not_run_again`
-  - `test_start_001_ready_project_has_no_problem`
-- **Old tests:** none.
-- **Build:** `start_problems` and `first_fix`.
-  - First run the command `install`. Then look for each problem: no approval, an open question,
-    documents that disagree, an approved part whose Check fails, a tool that does not start, a
-    device or a browser that does not start, no Python 3.12, no sign-in of `claude` or `gh`, no
-    Tools table, and files with no commit.
-  - Then run the fast checks. A failure becomes one fix milestone: `first_fix` adds it with
-    `add_milestone` and gives it back. The runner of M17 builds it before each other milestone.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M13` pass.
 
 ### M14 — Folder of a test session
 

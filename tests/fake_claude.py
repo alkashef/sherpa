@@ -86,6 +86,10 @@ the arguments, the prompt, the folder, and the values of SHERPA_ROLE and SHERPA_
     "session-changes-usage-limit" as "session-changes", but then each start ends at the usage
                      limit, as "session-usage-limit" (M11)
 
+The sign-in check of the start checks (M13, DEC-072) is `claude auth status`: it ends with 0, or
+with 1 in the state `logged-out`. `claude --version` ends with 0. The start check of a test writer
+also fails in the state `logged-out`.
+
 With `--output-format json` (as the runner calls claude), the report goes into one JSON object of
 type `result`, with the token counts of FAKE_USAGE, as claude writes it.
 
@@ -623,9 +627,31 @@ def act_session(args: list[str], state: str) -> int:
     return answer(args, os.environ.get("FAKE_CLAUDE_REPORT", "Done."), 0, {})
 
 
+def sign_in(args: list[str], state: str) -> int | None:
+    """Answer the sign-in check of the start checks (M13, DEC-072), or give None for a session.
+
+    `claude auth status` and `claude --version` end with 0, but the state `logged-out` makes
+    `auth status` fail, as `claude` does with no sign-in.
+    """
+    if args[:2] != ["auth", "status"] and args != ["--version"]:
+        return None
+    log_call(args)
+    if args == ["--version"]:
+        sys.stdout.write("2.1.318 (Claude Code)\n")
+        return 0
+    if state == "logged-out":
+        sys.stderr.write("Not logged in. Run `claude auth login`.\n")
+        return 1
+    sys.stdout.write('{"loggedIn": true}\n')
+    return 0
+
+
 def main() -> int:
     """Act as claude; with --output-format json, put the report and the tokens in a JSON result."""
     state = os.environ.get("FAKE_CLAUDE_STATE", "")
+    signed = sign_in(sys.argv[1:], state)
+    if signed is not None:
+        return signed
     if state in SESSION_STATES:
         return act_session(sys.argv[1:], state)
     if "--output-format" not in sys.argv[1:]:
@@ -646,6 +672,9 @@ def act() -> int:
     log_call(sys.argv[1:])
     prompt = read_prompt(sys.argv[1:])
     if START_CHECK in prompt:
+        if os.environ.get("FAKE_CLAUDE_STATE", "") == "logged-out":
+            sys.stderr.write("Not logged in. Run `claude auth login`.\n")
+            return 1
         sys.stdout.write("ok\n")
         return 0
     call = read_call(prompt)
