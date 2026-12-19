@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M11** Guard | A session cannot keep a change outside its role | opus | high | no | open |
+| **M11** Guard | A session cannot keep a change outside its role | opus | high | no | blocked |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
 | **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
@@ -74,6 +74,13 @@ python scripts/milestones-runner.py
   - A run is the file `.claude/logs/runner.lock` with the process ID of a runner that is alive. The
     guard reads it, and the runner of M17 writes it.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M11` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_guard.py:48 | GUARD-002 (DEC-059: "the word before `install`" is taken from the first simple command of the `install` row, not from the whole row) | `install_programs` stops at the first simple command that is not a change of folder. A row such as `python -m venv .venv && .venv/Scripts/pip install -r requirements.txt` gives only `{"python"}`, so `pip install requests` and `.venv/Scripts/pip install requests` are permitted. A row such as `corepack enable && pnpm install` gives `{"corepack"}`, so `pnpm add left-pad` is permitted. Add these rows to `INSTALL_ROWS`. Then repair `skills/project-init/assets/scripts/sherpa/guard.py:378` so that it looks for `install` in every simple command of the row, and adds the program of that command. (requirement GUARD-002 in docs/spec.md)
+  - FINDING: medium | tests/test_guard.py:424 | GUARD-003 (DEC-059: repair the session's folder, and write the records in the root) | No test calls `run_session` with a separate folder (the fifth argument). Code that repairs `root` in place of `job.folder`, or writes the records `refused` in the folder, passes the suite. Add a case where the fake session changes files in a separate folder. Assert that the files of that folder come back, that the root stays the same, and that the records `refused` are in the root. (requirement GUARD-003 in docs/spec.md)
+  - FINDING: medium | tests/test_guard.py:262 | GUARD-002 (plan M11: "a path outside the project and the temporary folder"; DEC-058) | No test checks that the guard permits a path in the temporary folder, or a read of `<CLAUDE_CONFIG_DIR>/projects/...`. No test checks that the guard refuses an `Edit` there. A guard that refuses all temporary files, or that permits writes to the config folder, passes the suite. Add these cases to the permit test, and add the refused `Edit` to `refusal_cases`. (requirement GUARD-002 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M12 — Question gate
 
