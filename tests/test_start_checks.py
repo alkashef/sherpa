@@ -22,6 +22,7 @@ from helpers import (
     FAKE_CLAUDE,
     FAKE_GH,
     CheckProject,
+    git_path,
     logged_calls,
     make_check_project,
     path_without_real_tools,
@@ -42,6 +43,19 @@ from sherpa.documents import approve, milestones
 from sherpa.start_checks import first_fix, start_problems
 
 CLAUDE_NAMES = ("claude.exe", "claude.cmd", "claude.bat", "claude.ps1", "claude")
+PYTHON_NAMES = (
+    "python.exe",
+    "python3.exe",
+    "py.exe",
+    "python.cmd",
+    "python3.cmd",
+    "py.cmd",
+    "python.bat",
+    "python3.bat",
+    "python",
+    "python3",
+    "py",
+)
 PARTS_HEADER = "| Part | Kind | Why | Ceiling | Check |\n| --- | --- | --- | --- | --- |\n"
 NOT_APPLICABLE = ("not applicable: the sample has no such tool", "", "")
 UNIT_REPORT = ".reports/unit.xml"
@@ -63,13 +77,17 @@ class Setup:
     approved: bool = True  # the spec and the design have an approval
     installed: bool = True  # the library of the design is there, so the install has nothing to add
     parts: tuple[Part, ...] = (LIBRARY, GATEWAY, READER)
-    tools: str = "full"  # `full`, `none` (a table with no row) or `no-program` (a lint that fails)
+    # `full`, `none` (a table with no row), `no-program` (a lint whose program is not there),
+    # `shared-row` (a row `lint, complexity` whose program is not there) or `failing-install` (an
+    # install that ends with 1)
+    tools: str = "full"
     plan: str = PLAN
     questions: str = NO_QUESTION
     failing_unit: bool = False
     uncommitted: tuple[str, ...] = ()  # files that change after the commit and the approvals
     claude: str = ""  # the state of the fake `claude`: `logged-out` or nothing
     gh: str = ""  # the state of the fake `gh`: `logged-out` or nothing
+    python: str = "real"  # the Python on the PATH: `real`, `old` (only a 3.11) or `none`
 
 
 @dataclass
@@ -111,23 +129,37 @@ def mentions(problems: list[str], word: str) -> list[str]:
     return [line for line in problems if pattern.search(line)]
 
 
-def tool_rows(project: CheckProject, marker: Path, setup: Setup) -> str:
-    """Return the rows of the Tools table: all the names, and a command for four of them."""
-    if setup.tools == "none":
-        return ""
+def tool_commands(project: CheckProject, marker: Path, setup: Setup) -> dict[str, tuple[str, ...]]:
+    """Return the cells of the four tools that have a command: install, versions, lint, unit."""
     lint = "no-such-program-for-sherpa src/*.txt"
-    if setup.tools != "no-program":
+    if setup.tools not in ("no-program", "shared-row"):
         lint = project.tool("lint", "lint", "src/*.txt")
+    install = project.tool("make", "install", marker.as_posix())
+    if setup.tools == "failing-install":
+        install = project.tool("exit", "install", "1")
     versions = project.tool("versions", "versions", project.versions.as_posix())
     unit = project.tool("test", "unit", UNIT_REPORT, "write", "tests/unit/*.txt")
-    special = {
-        "install": (project.tool("make", "install", marker.as_posix()), "", ""),
+    return {
+        "install": (install, "", ""),
         "versions": (versions, "", ""),
         "lint": (lint, "src/*.txt", ""),
         "unit": (unit, "src/*.txt, tests/unit/*.txt", UNIT_REPORT),
     }
+
+
+def tool_rows(project: CheckProject, marker: Path, setup: Setup) -> str:
+    """Return the rows of the Tools table: all the names, and a command for four of them."""
+    if setup.tools == "none":
+        return ""
+    special = tool_commands(project, marker, setup)
+    names = list(TOOL_NAMES)
+    if setup.tools == "shared-row":
+        # Two checks with one command share a row (design, section 3.1).
+        names.remove("complexity")
+        names[names.index("lint")] = "lint, complexity"
+        special["lint, complexity"] = special.pop("lint")
     return "".join(
-        f"| {name} | {' | '.join(special.get(name, NOT_APPLICABLE))} |\n" for name in TOOL_NAMES
+        f"| {name} | {' | '.join(special.get(name, NOT_APPLICABLE))} |\n" for name in names
     )
 
 
@@ -141,22 +173,36 @@ def part_rows(project: CheckProject, marker: Path, setup: Setup) -> str:
     return rows
 
 
-def use_fakes(tmp_path: Path, logs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def path_folders(fake_bin: Path, python: str) -> list[str]:
+    """Return the folders of the PATH: the fakes, one Python folder, and the real folders."""
+    hidden = CLAUDE_NAMES + (PYTHON_NAMES if python != "real" else ())
+    real = [
+        folder
+        for folder in path_without_real_tools()
+        if not any((Path(folder) / name).exists() for name in hidden)
+    ]
+    python_folder = Path(sys.executable).parent if python == "real" else Path(git_path()).parent
+    return [str(fake_bin), str(python_folder), *real]
+
+
+def use_fakes(
+    tmp_path: Path, logs: Path, monkeypatch: pytest.MonkeyPatch, python: str = "real"
+) -> None:
     """Put the fakes of `claude` and `gh` first on the PATH, and set the variables of the fakes.
 
     The start checks run in this process, so the variables are those of the process. No real `gh`,
-    `conda` or `claude` stays on the PATH.
+    `conda` or `claude` stays on the PATH. With `python` set to `old` or `none`, no real Python
+    stays on the PATH: `old` adds a Python 3.11 that only says its version, `none` adds nothing.
     """
     fake_bin = tmp_path / "bin"
     shim(fake_bin, "gh", FAKE_GH)
     shim(fake_bin, "claude", FAKE_CLAUDE)
-    real = [
-        folder
-        for folder in path_without_real_tools()
-        if not any((Path(folder) / name).exists() for name in CLAUDE_NAMES)
-    ]
-    folders = [str(fake_bin), str(Path(sys.executable).parent), *real]
-    monkeypatch.setenv("PATH", os.pathsep.join(folders))
+    if python == "old":
+        old = tmp_path / "old_python.py"
+        old.write_text('print("Python 3.11.9")\n', encoding="utf-8")
+        for name in ("python", "python3", "py"):
+            shim(fake_bin, name, old)
+    monkeypatch.setenv("PATH", os.pathsep.join(path_folders(fake_bin, python)))
     monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
     monkeypatch.setenv("FAKE_CLAUDE_LOG", str(logs / "claude.log"))
     monkeypatch.setenv("FAKE_GH_LOG", str(logs / "gh.log"))
@@ -207,7 +253,7 @@ def make_start(
         marker.write_text("installed\n", encoding="utf-8")
     for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"):
         monkeypatch.setenv(name, project.env[name])
-    use_fakes(tmp_path, logs, monkeypatch)
+    use_fakes(tmp_path, logs, monkeypatch, setup.python)
     monkeypatch.chdir(project.root)
     write_project(project, marker, setup)
     start = Start(project, marker, logs)
@@ -405,3 +451,65 @@ def test_start_001_no_sign_in_has_a_line(
 
     assert len(mentions(problems, tool)) == 1, problems
     assert len(problems) == 1, problems
+
+
+@pytest.mark.parametrize("python", ["old", "none"])
+def test_start_001_no_python_3_12_has_a_line(
+    python: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-001 and DEC-072 (9): the PATH has only a Python 3.11, or no Python. The line holds
+    # `Python 3.12`, and nothing else is wrong (the ready project has no problem).
+    start = make_start(tmp_path, monkeypatch, Setup(python=python))
+
+    problems = start_problems(start.root)
+
+    assert len(naming(problems, "Python 3.12")) == 1, problems
+    assert len(problems) == 1, problems
+
+
+def test_start_002_failed_install_has_a_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-072 (1): the command `install` ends with 1. The library is there, so the install is the
+    # only fault, and it has one line that holds the name of the check.
+    start = make_start(tmp_path, monkeypatch, Setup(tools="failing-install"))
+    assert start.labels() == []
+
+    problems = start_problems(start.root)
+
+    assert start.labels()[0] == "install", start.labels()
+    assert len(naming(problems, "install")) == 1, problems
+    assert len(problems) == 1, problems
+
+
+def test_start_001_row_of_two_checks_gives_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-072 (5): the row `lint, complexity` has one command, and its program is not there. One
+    # line holds the names of both checks.
+    start = make_start(tmp_path, monkeypatch, Setup(tools="shared-row"))
+
+    problems = start_problems(start.root)
+
+    assert len(naming(problems, "lint", "complexity")) == 1, problems
+    assert len(problems) == 1, problems
+
+
+def test_start_001_staged_and_renamed_files_have_one_line_each(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-072 (7): a new file in the index, and a renamed file (`git mv`). Each has one line with
+    # its path. The old path of the rename has no line of its own.
+    start = make_start(tmp_path, monkeypatch)
+    write_lf(start.project, "src/staged.txt", "staged\n")
+    start.project.git("add", "src/staged.txt")
+    start.project.git("mv", "src/a.txt", "src/renamed.txt")
+
+    problems = start_problems(start.root)
+
+    staged = naming(problems, "src/staged.txt")
+    renamed = naming(problems, "src/renamed.txt")
+    assert len(staged) == 1, problems
+    assert len(renamed) == 1, problems
+    assert staged != renamed, problems
+    assert len(problems) == 2, problems

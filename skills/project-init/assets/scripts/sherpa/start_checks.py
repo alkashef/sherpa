@@ -132,10 +132,13 @@ def part_problems(root: Path) -> list[str]:
 
 def python_problems(root: Path) -> list[str]:
     """Return a line when no Python 3.12 or later is on the PATH (DEC-001)."""
-    for program in PYTHONS:
-        if shutil.which(program.split()[0]) is None:
+    for entry in PYTHONS:
+        name, *options = entry.split()
+        program = shutil.which(name)  # the file that the PATH gives, not a name for the system
+        if program is None:
             continue
-        done = check.run_command(root, f"{program} --version", PROBE_SECONDS)
+        command = subprocess.list2cmdline([program, *options, "--version"])
+        done = check.run_command(root, command, PROBE_SECONDS)
         found = PYTHON_VERSION.search(done.output)
         if done.code == 0 and found and (int(found[1]), int(found[2])) >= MINIMUM_PYTHON:
             return []
