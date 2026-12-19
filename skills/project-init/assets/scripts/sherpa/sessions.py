@@ -463,6 +463,16 @@ def run_session(
 ) -> SessionReport:
     """Run one session of the role with the prompt, and record its end, its decisions and its waits.
 
+    See `_run_session` for the arguments, the result and the faults.
+    """
+    return _run_session(root, role, prompt, milestone, *folder)[0]
+
+
+def _run_session(
+    root: Path, role: str, prompt: str, milestone: Milestone | None, *folder: Path
+) -> tuple[SessionReport, list[str]]:
+    """Run one session as `run_session` does, and also return its lines with too few parts.
+
     Args:
         root: The root of the project, which holds the log of the run and the plugin.
         role: A role of section 3.6 of the design. The session gets it in SHERPA_ROLE.
@@ -471,7 +481,7 @@ def run_session(
         folder: The folder of the session, at most one (DEC-048). With none, the root.
 
     Returns:
-        The report of the session.
+        The report of the session, and the report lines that have too few parts.
 
     Raises:
         ValueError: If the role is not a role of the design, the path of the root holds a `%`, or
@@ -488,7 +498,13 @@ def run_session(
     report = replace(report_of(starts, milestone, seconds, lines), refused=refused)
     record_lines(root, number, lines, broken)
     record_end(root, number, role, report)
-    return report
+    return report, broken
+
+
+def _is_question(text: str) -> bool:
+    """Return True if the report line is a QUESTION line."""
+    match = LINE.match(text)
+    return match is not None and match[1] == "QUESTION"
 
 
 def ask_questions(root: Path) -> list[str]:
@@ -506,9 +522,16 @@ def ask_questions(root: Path) -> list[str]:
 
     Raises:
         RuntimeError: If the session does not end as `finished`: its silence is no proof that
-            nothing can stop the run.
+            nothing can stop the run. Also if each QUESTION line has too few parts: the session
+            did ask, so an empty result would look like "nothing to ask".
     """
-    report = run_session(root, "questions", QUESTIONS_PROMPT, None)
+    report, broken = _run_session(root, "questions", QUESTIONS_PROMPT, None)
     if report.state != "finished":
         raise RuntimeError(f"The session of the question gate ended as {report.state}.")
+    bad = [text for text in broken if _is_question(text)]
+    if bad and not report.lines["QUESTION"]:
+        raise RuntimeError(
+            f"The session of the question gate gave {len(bad)} QUESTION line(s), "
+            "and each has too few parts, so no question can be shown."
+        )
     return [f"QUESTION: {' | '.join(parts)}" for parts in report.lines["QUESTION"]]

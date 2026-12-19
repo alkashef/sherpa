@@ -353,6 +353,33 @@ def test_dec_047_question_line_with_too_few_parts_is_not_data_and_not_hidden(
     assert [parts_of(line) for line in shown(done.stdout)] == [parts_of(q) for q in QUESTIONS]
 
 
+def test_dec_047_report_with_only_broken_question_lines_is_not_a_silent_empty_gate(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GATE-001: a report whose QUESTION lines are all broken must not look like "nothing to ask".
+
+    A gate with nothing to ask ends with exit code 0 and no output. Here the session did ask, but
+    each line has too few parts, so the failure must be visible: a message on the error output, or
+    exit code 1. The broken lines are not printed as questions, and they are recorded as `broken`.
+    """
+    broken = (
+        "QUESTION: Which time zone does the report use? | design DEC-004 | a stop",
+        "QUESTION: What occurs when the file to import is empty?",
+    )
+    monkeypatch.setenv("FAKE_CLAUDE_REPORT", "\n".join(["I read the documents.", *broken, "Done."]))
+    monkeypatch.setenv("SHERPA_RUN", "run-m12")
+
+    done = project.questions()
+
+    assert shown(done.stdout) == [], done.stdout  # a broken line is not data: it is not printed
+    visible = done.returncode == 1 or shown(done.stderr) != []
+    assert visible, "all QUESTION lines are broken, but the run ended as a silent empty gate"
+    assert "Traceback" not in done.stderr, done.stderr
+    assert len(project.calls()) == 1
+    records = read(project.root, kind="broken", run="run-m12")
+    assert sorted(record["text"].strip() for record in records) == sorted(broken)
+
+
 def test_gate_001_plan_skill_runs_the_gate_and_shows_the_questions_at_one_time() -> None:
     """The skill `/write-plan` runs the gate, shows the questions together and writes answers."""
     path = ASSETS / ".claude" / "skills" / "write-plan" / "SKILL.md"
