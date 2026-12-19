@@ -9,6 +9,7 @@ checks is no line of the list: the run starts, and the first milestone repairs i
 import re
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
@@ -21,7 +22,6 @@ from sherpa.documents import Milestone, Tool
 DOCUMENTS: Final = ("spec", "design")
 PARTS_TITLE: Final = "Approved parts"
 NO_COMMAND: Final = ("missing-part", "real-services")  # their cell holds a pattern or a setting
-NO_CHECK: Final = ("", "none", "n/a", "not applicable")  # a part with no Check cell value
 PART_SECONDS: Final = 300.0  # the time limit of the Check of one approved part
 PROBE_SECONDS: Final = 60.0  # the time limit of a version or a sign-in check
 PYTHONS: Final = ("python3", "python", "py -3")  # the programs that the scripts look for
@@ -120,12 +120,13 @@ def part_problems(root: Path) -> list[str]:
     problems = []
     for row in documents.table(root, "design", PARTS_TITLE):
         command = row.get("Check", "").strip().strip("`").strip()
-        if command.lower() in NO_CHECK:
+        kind = row.get("Kind", "").strip()
+        part = row.get("Part", "").strip()
+        if not command:
+            problems.append(f"The {kind} {part} has no check command: its Check cell is empty.")
             continue
         done = check.run_command(root, command, PART_SECONDS)
         if done.code != 0 or done.timed_out:
-            kind = row.get("Kind", "").strip()
-            part = row.get("Part", "").strip()
             problems.append(failure(f"The {kind} {part}", done, "is missing"))
     return problems
 
@@ -187,6 +188,14 @@ def commit_problems(root: Path) -> list[str]:
     return problems
 
 
+def _readable(find: Callable[[Path], list[str]], root: Path, files: str) -> list[str]:
+    """Return the lines of a document check, or one line when a file cannot be read."""
+    try:
+        return find(root)
+    except (UnicodeDecodeError, OSError) as error:
+        return [f"{files} cannot be read: {error}"]
+
+
 def start_problems(root: Path) -> list[str]:
     """Run the command `install`, then return one line for each problem of the start (START-001).
 
@@ -195,7 +204,10 @@ def start_problems(root: Path) -> list[str]:
     """
     table, table_lines = tools_table(root)
     problems = install_problems(root, table)  # first: the checks below need what it installs
-    problems += spec_coverage.spec_problems(root) + spec_coverage.consistency_problems(root)
+    problems += _readable(spec_coverage.spec_problems, root, "docs/spec.md")
+    problems += _readable(
+        spec_coverage.consistency_problems, root, "docs/spec.md, docs/design.md or docs/plan.md"
+    )
     problems += approval_problems(root) + table_lines + program_problems(root, table)
     problems += part_problems(root) + python_problems(root) + sign_in_problems(root)
     problems += commit_problems(root)  # last: the command `install` can change a file
@@ -230,17 +242,22 @@ def first_fix(root: Path) -> Milestone | None:
 
     A check that passed on the same files and the same installed packages does not run again
     (CHK-001). A fault that stops the checks (a wrong Tools table, git) is a line of
-    `start_problems`, so it gives `None` here.
+    `start_problems`, so it gives `None` here. A fault of a file (an `OSError`) is not caught. A
+    second call with the same failure gives the open fix milestone that the first call added.
 
     Returns:
         The milestone that is now in the plan, with its number, or None when no check failed.
     """
     try:
         results = check.checks_of_mode(root, check.FAST)
-    except (check.CheckError, ValueError, OSError):
+    except (check.CheckError, ValueError):
         return None
     failed = [item.name for item in results if item.state == "failed"]
     if not failed:
         return None
-    number = documents.add_milestone(root, fix_milestone(failed))
+    wanted = fix_milestone(failed)
+    for item in documents.milestones(root):
+        if item.title == wanted.title and not item.stays:
+            return item
+    number = documents.add_milestone(root, wanted)
     return next(item for item in documents.milestones(root) if item.id == number)
