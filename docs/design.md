@@ -276,7 +276,7 @@ value of the variable `SHERPA_RUN`, which the runner sets.
 | `broken` | `milestone`, `text`: a report line with too few parts |
 | `fault` | `fault` (its kind), `text`, `source`, `requirement`, `module`, `stays` |
 | `mutant` | `file`, `line`, `state` (killed, survived or not run) |
-| `human` | `requirement`, `state` (passed or failed), `sha256` |
+| `human` | `requirement`, `state` (open, passed or failed), `steps`, `sha256` |
 
 ### 3.6 Roles, branches and commits
 
@@ -475,7 +475,9 @@ def values(root: Path) -> dict[str, list[float | None]]          # one value for
 - Before M26, a test that compares a skill, a template or a script with `A/docs/workflow.md` or its
   page leaves the suite in the milestone that changes that file.
 - The set `NOT_YET` in `tests/helpers.py` holds the shipped files that still name a tool of a
-  language. A milestone that changes such a file removes it from the set.
+  language. A milestone that cleans such a file does not change the set: its own test
+  `test_nfr_001_...` reads the file. M26 removes the set and `is_not_yet`. In the same change, the
+  two tests that call `is_not_yet` lose the call, so they fail with a wrong result until the build.
 
 ### 5.2 Level of each requirement
 
