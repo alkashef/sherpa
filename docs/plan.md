@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M29** Git files in the repair | A session cannot keep a change of `.git/config` or `.git/info/exclude` | opus | high | no | approved |
+| **M29** Git files in the repair | A session cannot keep a change of `.git/config` or `.git/info/exclude` | opus | high | no | blocked |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
 | **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
@@ -120,6 +120,11 @@ python scripts/milestones-runner.py
     global rules of the user hide, and `check.py` lists the files in another way. Git puts an
     ignored file into no commit, and the clean machine of M19 (CLEAN-001) runs the tests with no
     such file. `docs/unapproved-ideas.md` has the idea.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_guard.py:713 | GUARD-003 | This fault is older than M29 and the diff does not touch it. If a session breaks `.git/index` or `.git/HEAD` through the shell, `git ls-files` fails in `restore`. `project_files` (guard.py:606) then falls back to `walked_files`, which also lists the files git ignores (`data/*`, `models/`, `.venv/`). These files are not in the snapshot, so `restore` deletes every one that is outside the role (all of them for the test and review roles) and records each one as `refused`. Add a test where a test-role session corrupts `.git/index` and an ignored `data/x.csv` must survive. In `restore`, when `.git` is a folder and the listing fails, delete no file that is missing from the snapshot, and report the fault. (requirement GUARD-003 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M12 — Question gate
 
