@@ -23,13 +23,15 @@ python scripts/milestones-runner.py
 - A `blocked` milestone has a question in its block. `workflow.md` says how to answer it.
 - You can change a model or an effort in the table before a run.
 
-**Next milestone number: M31**
+**Next milestone number: M33**
 
 ## Milestones at a glance
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | blocked |
+| **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | approved |
+| **M31** Kill by a wrong result | A failed test with an error of another kind kills no mutant | opus | high | no | open |
+| **M32** File of a case | A case of the report goes to the test file with the longest path that fits | opus | high | no | open |
 | **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
 | **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
@@ -170,6 +172,127 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 1. Merge it as it is. The milestone had its round of repair, so no session runs
+  for M15. Two findings are real faults, and each one gets a fix milestone. One finding gets none.
+  - Finding 1 (the kill rule of `unkilled` and `is_killed`) is a real fault of MUT-001. M31
+    repairs it.
+  - Finding 3 (`_case_place` takes the first file, not the longest path) is a real fault of
+    TEST-003. M32 repairs it.
+  - Finding 2 (a new `e2e` or `ui` test file does not run before the build) gets no fix
+    milestone. The gate of M16 runs `check.py --fast` after the build. It runs the new and
+    changed `e2e` and `ui` tests (CHK-005). A test with a syntax error cannot pass there, so the
+    gate refuses the milestone (LANE-004), and the test does not get into the version. The
+    repair that the finding gives can refuse a valid test: before the build, the fixture of an
+    `e2e` test cannot start a part that does not exist yet, and that error is not a wrong result.
+    A passing `e2e` test can get no mutant, because only the `unit` command writes an LCOV
+    report. M32 records this limit as an idea.
+
+### M31 — Kill by a wrong result
+
+- **Refs:** MUT-001, TEST-003; DEC-005
+- **Fixes:** M15
+- **Owner:** `S/sherpa/mutants.py`, `S/sherpa/new_tests.py` and `A/docs/design.md`
+- **Tests first:** in `tests/test_mutants.py`, `tests/test_new_tests.py` and
+  `tests/test_assets.py`
+  - `tests/sample_runner.py` gets one addition. In the form of pytest (`--pytest`), a
+    `SyntaxError` that a test raises is a `failure`, as each other exception of a test.
+  - `test_mut_001_failure_that_is_not_a_wrong_result_kills_no_mutant`: with the fixture `sample`.
+    The test commits a Tools table whose `unit` command has the option `--pytest`
+    (`runner_rows`), and the test file `tests/test_lazy.py`. The one test of this file imports
+    `same` from `calc` in its body, and then it asserts `same(2, 2)`. The calls of `is_killed`
+    are in a worktree of HEAD, with this test file. For the mutant of the line `if a == b:` of
+    `src/calc.py` (`!=`), the test fails with an `AssertionError`, and `is_killed` gives True.
+    For the broken mutant of the same line (`!= =`, as in the test of the mutant that does not
+    compile), the import raises a `SyntaxError` in the test, and the test tool gives a failed
+    test: `is_killed` gives None. After the calls, the project did not change.
+  - `test_test_003_mutant_that_does_not_compile_kills_no_test`: with the fixture `calc`,
+    `use_tools` with the option `--pytest`, and `check_change`. The test first commits
+    `src/sign.py` with the function `sign(a: int) -> str`. The body of the function is
+    `match a:`, then `case -1:` with `return "minus"`, then `return "other"`. No other line of
+    the file gets a mutant. The change has two new test files. The name of each test holds
+    `calc_001`, and each file holds `EX-001` in a comment. The one test of
+    `tests/test_calc_001_lazy_weak.py` imports `sign` from `sign` in its body, and then it only
+    calls `sign(-1)`. The one test of `tests/test_calc_001_lazy_strong.py` imports `add` from
+    `calc` in its body, and then it asserts `add(1, 2) == 3`. The only mutant of the lines that
+    the weak test runs is `case +1:`, which does not compile: the import raises a `SyntaxError`
+    in the test. Expected: one or more problems, each problem holds
+    `tests/test_calc_001_lazy_weak.py`, and no problem holds
+    `tests/test_calc_001_lazy_strong.py`.
+  - `test_test_003_design_template_says_what_the_pattern_of_wrong_result_finds`: the text of
+    `skills/project-init/assets/docs/design.md`, with each sequence of white space as one space,
+    holds these two sentences, the second one directly after the first one: `The pattern finds
+    each message of the test tool for a wrong result: a failed assertion, and an expected error
+    that did not occur.` `A test that passes at once counts only when it fails on a mutant with a
+    message that this pattern finds.`
+- **Old tests:** none. Each test of M15 stays as it is.
+- **Build:** one rule of a kill, in one place.
+  - The fault: in `unkilled` of `new_tests.py` and in `is_killed`, each `failed` case kills a
+    mutant. A test tool that gives each exception of a test as a failed test also gives a failed
+    test for a mutant that does not compile, when the test loads the code in its body. That
+    mutant then kills a weak test, against MUT-001. The rule of a kill is also in two places.
+  - The rule: one function of `mutants.py` tells if a case kills a mutant, and `is_killed` and
+    `unkilled` call it. A case kills when its state is `failed` and the pattern of the row
+    `wrong-result` finds its message or its text. With no row `wrong-result`, each `failed` case
+    kills, as before. An `error` never kills.
+  - `is_killed` reads the row from the Tools table of the worktree. It gives True when a case
+    kills. It gives None when no case kills and a case has an `error`, or a case failed and does
+    not kill, or no case passed. Else it gives False.
+  - `unkilled` removes a test only when one of its cases kills the mutant.
+  - One function reads the pattern of a row (now `_row_pattern` of `new_tests.py`). It is in one
+    module, and `mutants.py` and `new_tests.py` use it. `mutants.py` and its comments name no
+    tool of a language (NFR-001).
+  - `A/docs/design.md` gets the two sentences of the test, directly after the sentence `Write
+    this row when the test tool gives each exception of a test as a failed test.` They name no
+    tool. In `docs/design.md`, the entry `wrong-result` of section 3.1 gets the same two rules,
+    and the comment of `is_killed` in section 4 gets the new case of None.
+  - Record the rule in `docs/design.md` as the next free DEC-NNN, with the Status Proposed and
+    'auto-decided for M15' in its Why.
+  - If a new test fails for another reason, the code has a fault: the build session repairs the
+    code, not the test.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M31` pass.
+
+### M32 — File of a case
+
+- **Refs:** TEST-003
+- **Fixes:** M15
+- **Owner:** `S/sherpa/new_tests.py`
+- **Tests first:** in `tests/test_new_tests.py`
+  - `test_test_003_case_goes_to_the_test_file_with_the_longest_path`: with the fixture `calc`
+    and `check_change`, and the cases `strong` and `weak`. The test first commits a Tools table:
+    the rows of `runner_rows`, but the Files of the row `unit` are
+    `src/*.py, tests/**/test_*.py`, and the Files of the row `test-files` are
+    `tests/**/test_*.py`. The change has two new test files: a module, and a file in a folder
+    with the name of the module. The name of each test holds `calc_001`, the two names are
+    different, and each file holds `EX-001` in a comment. The one test of
+    `tests/test_calc_001_sum.py` asserts `add(1, 2) == 3`. The one test of
+    `tests/test_calc_001_sum/test_inner.py` asserts `same(2, 2)` (`strong`), or it only calls
+    `same(2, 2)` (`weak`). The class of the report of the second test is
+    `tests.test_calc_001_sum.test_inner`, and the dotted path of the first file starts it.
+    Expected for `strong`: no problem. Expected for `weak`: one or more problems, and each
+    problem holds `tests/test_calc_001_sum/test_inner.py`.
+- **Old tests:** none. Each test of M15 stays as it is.
+- **Build:** `_case_place` of `new_tests.py` takes the file with the longest path that fits.
+  - The fault: `_case_place` gives the first test file whose dotted path starts the class of the
+    report. With a module and a folder of the same name, a case of the file in the folder goes
+    to the module. Then the file in the folder gets the problem that it has no case, and its test
+    gets the problem that it fails on no mutant.
+  - The rule: `_case_place` looks at each test file of the run, and at each form of its path
+    (with `.` and no suffix, with `/` and no suffix, and the path itself). A form fits when it
+    is the class of the report, or the class starts with the form and a `.`, or the case has no
+    class and its name is the form. The file of the case is the file with the longest form that
+    fits. The class in the file is the part of the class of the report after this form. With no
+    form that fits, the file is the one test file whose text names the test, as before.
+  - Record the rule in `docs/design.md` as the next free DEC-NNN, with the Status Proposed and
+    'auto-decided for M15' in its Why.
+  - Add this line at the end of the list Ideas of `docs/unapproved-ideas.md`: `- 2026-12-20: the
+    check of new tests runs only the test files of the row unit (DEC-081). A new e2e or ui test
+    with an error of its own fails only at the gate, after the build. One that passes at once
+    counts with no mutant, because only the unit command writes an LCOV report. The last review
+    of M15 found it, and no case occurred. A check before the build must not refuse a test whose
+    fixture cannot start a part that does not exist yet.`
+  - If the new test fails for another reason, the code has a fault: the build session repairs
+    the code, not the test.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M32` pass.
 
 ### M16 — Build lane
 
