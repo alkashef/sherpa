@@ -19,6 +19,8 @@ plan, test or build from this file.
 - 2026-12-19: the worktree of the check of new tests links each ignored top folder of the root
   (DEC-081). A cache folder there, such as `.pytest_cache`, then gets the writes of the tests of
   the worktree. The repair of the review of M15 made it, and no case occurred.
+- 2026-12-20: with rule 4 of DEC-083, a test file with no case gets no problem when the test tool
+  gives case names that no file holds. The review of M15 made the rule, and no case occurred.
 
 ## Causes from the rig
 

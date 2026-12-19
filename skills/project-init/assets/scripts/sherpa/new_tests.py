@@ -339,7 +339,10 @@ def apply_change(root: Path, change: ChangedTests) -> list[str]:
 
 
 def id_pattern(identifier: str) -> re.Pattern[str]:
-    """Return the pattern of an ID in a text: `SYNC-001` or `sync_001`, in any case (DEC-004)."""
+    """Return the pattern of an ID in a text: `SYNC-001` or `sync_001`, in any case (DEC-004).
+
+    An ID has one `-` (`documents.ANY_ID`): the part before it and the number after it.
+    """
     prefix, _, number = identifier.partition("-")
     form = rf"{re.escape(prefix)}[-_]{re.escape(number)}" if number else re.escape(identifier)
     return re.compile(rf"(?<![A-Za-z0-9]){form}(?![0-9])", re.IGNORECASE)
@@ -461,47 +464,29 @@ def _case_place(case: reports.CaseResult, texts: Mapping[str, str]) -> tuple[str
     return (holders[0], "") if len(holders) == 1 else ("", "")
 
 
-def _name_line(lines: Sequence[str], parts: Sequence[str]) -> int | None:
-    """Return the first line that names the last part, after the lines that name the parts before.
+def _test_texts(text: str, names: Sequence[str]) -> dict[str, list[str]]:
+    """Return the lines of each test in the text of its file, with no blank line (DEC-083).
 
-    The parts are the classes of a test, from the outer one, and then its name.
-    """
-    at = 0
-    for part in parts:
-        word = _word(part)
-        found = next((index for index in range(at, len(lines)) if word.search(lines[index])), None)
-        if found is None:
-            return None
-        at = found
-    return at
-
-
-def _test_texts(text: str, tests: Sequence[tuple[str, str]]) -> dict[tuple[str, str], list[str]]:
-    """Return the lines of each test (its class and its name) in the text of its file.
-
-    No blank line is in the result.
-
-    The line that names a test is the first line that names it after the lines that name its
-    classes. The lines of a test start after the last blank line above that line, so a decorator
-    or a class line directly above it is a line of the test, but not a line that names another of
-    the tests. They end where the lines of the next test start (DEC-083). A test that no line names
-    is not in the result.
+    The lines of a test start after the last blank line above the first line that names it, but
+    not above the line after the first line that names the test before it. They end before the
+    first line that names the next test. Thus the lines between a blank line and the name of the
+    next test, such as a decorator, are lines of the two tests. A test that no line names is not in
+    the result.
     """
     lines = text.splitlines()
-    named: dict[tuple[str, str], int] = {}
-    for cls, name in tests:
-        at = _name_line(lines, [*filter(None, cls.split(".")), name])
+    named: dict[str, int] = {}
+    for name in names:
+        word = _word(name)
+        at = next((index for index, line in enumerate(lines) if word.search(line)), None)
         if at is not None:
-            named[(cls, name)] = at
-    starts: dict[tuple[str, str], int] = {}
-    for test, at in named.items():
+            named[name] = at
+    result: dict[str, list[str]] = {}
+    for name, at in named.items():
         floor = max((other + 1 for other in named.values() if other < at), default=0)
         blanks = [index for index in range(floor, at) if not lines[index].strip()]
-        starts[test] = blanks[-1] + 1 if blanks else floor
-    result: dict[tuple[str, str], list[str]] = {}
-    for test, start in starts.items():
-        end = min((other for other in starts.values() if other > start), default=len(lines))
-        result[test] = [line.rstrip() for line in lines[start:end] if line.strip()]
+        start = blanks[-1] + 1 if blanks else floor
+        end = min((other for other in named.values() if other > at), default=len(lines))
+        result[name] = [line.rstrip() for line in lines[start:end] if line.strip()]
     return result
 
 
@@ -530,25 +515,28 @@ def _older_tests(
 ) -> set[TestKey]:
     """Return the tests that the change did not add or change (DEC-080, DEC-083).
 
-    Such a test is in a file of the change, and its lines are the same in the base of the file.
+    Such a test is in a file of the change, and its lines are the same in the base of the file. A
+    test name that the cases of two classes have in one file is not an older test.
     """
-    tests: dict[str, set[tuple[str, str]]] = {}
+    classes: dict[str, dict[str, set[str]]] = {}  # the classes of each test name, by file
     for case in cases:
         file, cls = _case_place(case, texts)
         if file:
-            tests.setdefault(file, set()).add((cls, _function_name(case)))
-    same: set[tuple[str, str, str]] = set()
-    for file, found in tests.items():
+            classes.setdefault(file, {}).setdefault(_function_name(case), set()).add(cls)
+    same: set[tuple[str, str]] = set()
+    for file, found in classes.items():
         base = bases.get(file)
         if base is None:
             continue
         old = _test_texts(base.decode("utf-8", errors="replace"), sorted(found))
         new = _test_texts(texts[file], sorted(found))
-        same.update((file, *test) for test in old if old[test] == new.get(test))
+        same.update(
+            (file, name) for name in old if len(found[name]) == 1 and old[name] == new.get(name)
+        )
     return {
         _key(case, texts)
         for case in cases
-        if (*_case_place(case, texts), _function_name(case)) in same
+        if (_case_place(case, texts)[0], _function_name(case)) in same
     }
 
 
@@ -675,9 +663,10 @@ def copy_change(root: Path, folder: Path, change: ChangedTests) -> None:
 def _files_of_cases(cases: Sequence[reports.CaseResult], texts: Mapping[str, str]) -> set[str]:
     """Return the test files that have a case in the report.
 
-    A case whose file is not clear counts for each test file whose text names its test. A case that
-    no test file names, such as a title of a test tool, can be a case of each file, so it counts
-    for each of them (DEC-083).
+    A case whose file is not clear counts for each test file whose text names its test. When a case
+    is in no test file (no file by its class or its name, and no file whose text holds the name),
+    such as a title of a test tool, each test file counts: none gets a problem for no case
+    (DEC-083).
     """
     found: set[str] = set()
     for case in cases:
