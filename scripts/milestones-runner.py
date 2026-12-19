@@ -12,8 +12,16 @@ that one, and never this one. The copy differs only in these parts:
 - The sessions get the rules of scripts/run-settings.json, so a chat in this repository keeps its
   own settings. There is no hook for an edit: do not edit the repository during a run.
 - The prompts name no skill of a project, because this repository has none.
-- The usage limit of the account is an outage: the runner waits until the limit ends, up to six
-  hours, and the wait is not a retry.
+- The usage limit of the account is an outage: the runner waits until the limit ends, up to 24
+  hours, and the wait is not a retry. A push that fails is tried again after a wait.
+- Zero stops (December 19, 2026). The user approved in advance the decisions of a session of
+  DECIDER_MODEL, a stronger model. A question of a blocked milestone goes to it: it writes the
+  Approval entry, and the runner checks it, commits it, pushes and goes on. A human test goes to
+  it too, and a failed human test becomes a fix milestone that runs next. A milestone that fails
+  runs again from its work, two times, the last time with DECIDER_MODEL. --no-auto-decide
+  turns this off. The run stops only at a limit: MAX_AUTO_DECISIONS Approval entries in one
+  block, MAX_HUMAN_FIXES fix milestones for human tests, or a decider that fails two times.
+- With no --end, a fix milestone that the run adds is in the range, also with a higher number.
 - A test that a rebuild or repair session calls wrong goes one time to a test session, as for a
   build session, and only then blocks the milestone.
 - One session may run 180 minutes, not 90: the suite of sherpa takes about five minutes.
@@ -212,8 +220,8 @@ from xml.etree import ElementTree
 # The rules of a run (docs/workflow.md).
 ENV_NAME: Final = "sherpa"
 SPEC_FILE: Final = "spec.md"  # the name of the spec in docs/
-VALID_MODELS: Final = ("haiku", "sonnet", "opus")  # aliases: the latest model of the family
-MODEL_ID: Final = re.compile(r"claude-(haiku|sonnet|opus)-\d[a-z0-9-]*")  # a pinned version
+VALID_MODELS: Final = ("haiku", "sonnet", "opus", "fable")  # aliases: the latest of the family
+MODEL_ID: Final = re.compile(r"claude-(haiku|sonnet|opus|fable)-\d[a-z0-9-]*")  # a pinned version
 VALID_EFFORTS: Final = ("low", "medium", "high", "xhigh", "max")
 RESUME_NOTE: Final = (
     "A previous session worked on this milestone and did not finish. Its changes may still be in "
@@ -243,6 +251,9 @@ SESSION_REVIEW_TESTS: Final = "review-tests"  # a test session for the review fi
 SESSION_REBUILD: Final = "rebuild"  # a build session after the review-tests session changed tests
 SESSION_RETEST: Final = "retest"  # a test session with the user's decision on a block by a session
 SESSION_TEST_FAULT: Final = "test-fault"  # a test session for the test faults of a build (RUN-21)
+SESSION_DECIDE: Final = "decide"  # a session of DECIDER_MODEL that answers the question of a block
+SESSION_HUMAN_TEST: Final = "human-test"  # a session of DECIDER_MODEL that does a human test
+SESSION_FIX_PLAN: Final = "fix-plan"  # a session of DECIDER_MODEL that plans a fix milestone
 # A test session may not read the code: its tests come from the spec and the design. A Read rule
 # with a path also covers Grep and Glob, and an Edit rule with a path also covers Write: claude
 # warns about a Grep, Glob or Write rule with a path, because it matches nothing.
@@ -256,6 +267,15 @@ SPEC_EDIT: Final = (
 TEST_SESSION_DENIED: Final = ("Read(./skills/**)", *SPEC_EDIT)
 BUILD_SESSION_DENIED: Final = ("Edit(./tests/**)", *SPEC_EDIT)
 REVIEW_SESSION_DENIED: Final = ("Edit", "Write", "NotebookEdit")  # it changes no file
+# The decider changes only the documents of DECIDER_FILES; the runner checks that after it.
+DECIDER_DENIED: Final = (
+    "Edit(./tests/**)",
+    "Edit(./skills/**)",
+    "Edit(./scripts/**)",
+    "Edit(./docs/workflow.md)",
+    "Edit(./docs/references/**)",
+)
+HUMAN_TEST_DENIED: Final = (*DECIDER_DENIED, "Edit(./docs/**)")
 DENIED_TOOLS: Final = {
     SESSION_TEST: TEST_SESSION_DENIED,
     SESSION_BUILD: BUILD_SESSION_DENIED,
@@ -267,6 +287,9 @@ DENIED_TOOLS: Final = {
     SESSION_REBUILD: BUILD_SESSION_DENIED,
     SESSION_RETEST: TEST_SESSION_DENIED,
     SESSION_TEST_FAULT: TEST_SESSION_DENIED,
+    SESSION_DECIDE: DECIDER_DENIED,
+    SESSION_HUMAN_TEST: HUMAN_TEST_DENIED,
+    SESSION_FIX_PLAN: DECIDER_DENIED,
 }
 # The sessions that the test writer runs, in a folder without the code (docs/workflow.md).
 WRITER_SESSIONS: Final = (
@@ -445,7 +468,9 @@ CHECK_TIMEOUT_SECONDS: Final = 30 * 60  # the longest run of one command of the 
 KILL_WAIT_SECONDS: Final = 30  # how long the runner waits for the output after it stops a tree
 # RUN-27: a session that ends with an API error (a network outage) is tried again without counting
 # the try, after each of these waits; then it counts as usual.
-OUTAGE_WAITS_SECONDS: Final = (60, 5 * 60, 15 * 60)
+OUTAGE_WAITS_SECONDS: Final = (60, 5 * 60, 15 * 60, 30 * 60, 60 * 60)
+# A push that fails (the network) is tried again after each of these waits; then the run stops.
+PUSH_WAITS_SECONDS: Final = (60, 5 * 60, 15 * 60, 30 * 60, 60 * 60)
 RUNNER_VARIABLE: Final = "SHERPA_RUNNER"  # the runner's process ID, for its sessions (RUN-25)
 CALLER_VARIABLE: Final = "SHERPA_CALLER"  # the caller in .claude/logs/checks.csv (RUN-53)
 CALLER_RUNNER: Final = "runner"
@@ -453,7 +478,24 @@ OUTAGE_WAITS_VARIABLE: Final = "SHERPA_OUTAGE_WAITS"  # seconds such as "0,0,0",
 API_ERROR: Final = "API Error:"  # how claude starts its last line when the API did not answer
 # How it starts when the account reached its limit: "You've hit your 5-hour limit - resets 2:40pm".
 USAGE_LIMIT: Final = "You've hit your"
-USAGE_WAITS_SECONDS: Final = (15 * 60,) * 24  # six hours: longer than one window of the limit
+USAGE_WAITS_SECONDS: Final = (15 * 60,) * 96  # 24 hours: longer than one window of the limit
+# Zero stops (December 19, 2026): a question that stopped the run goes to a session of a stronger
+# model, which writes the Approval entry. The user approved its decisions in advance.
+DECIDER_MODEL: Final = "claude-fable-5-2"
+DECIDER_EFFORT: Final = "high"
+MAX_AUTO_DECISIONS: Final = 4  # Approval entries in one block; one more block stops the run
+MAX_HUMAN_FIXES: Final = 2  # fix milestones for failed human tests in one run; then it stops
+MILESTONE_RESUMES: Final = 2  # a failed milestone runs again from its work; the last time, with
+# the model of the decider
+DECISIONS_LOG: Final = "decisions.log"  # in .claude/logs/: one line for each automatic decision
+DECIDER_FILES: Final = (
+    "docs/plan.md",
+    "docs/spec.md",
+    "docs/design.md",
+    "docs/unapproved-ideas.md",
+)
+HUMAN_TEST_YES: Final = "HUMAN TEST: PASS"
+HUMAN_TEST_NO: Final = "HUMAN TEST: FAIL"
 OUTCOME_DONE: Final = "done"
 OUTCOME_FAILED: Final = "failed"
 OUTCOME_BLOCKED: Final = "blocked"
@@ -574,6 +616,7 @@ class Options:
     review_only: int | None = None
     review_findings: bool = False
     test_writer: str = ""
+    auto_decide: bool = True
 
 
 @dataclass(frozen=True)
@@ -776,6 +819,10 @@ class RunStoppedError(Exception):
         self.color = color
 
 
+class MilestoneFailedError(RunStoppedError):
+    """A milestone did not finish after its retries. Its work stays in its branch (stop_for)."""
+
+
 class Stopwatch:
     """Counts the seconds since it was made."""
 
@@ -895,6 +942,7 @@ class RunState:
     results: list[Result] = field(default_factory=list)
     running: Running | None = None
     planned: list[Row] = field(default_factory=list)
+    human_fixes: int = 0  # the fix milestones that failed human tests added in this run
 
     def done_count(self) -> int:
         """Return how many milestones of this run finished with the outcome done."""
@@ -2351,6 +2399,11 @@ def parse_args(argv: Sequence[str] | None = None) -> Options:
         default=DEFAULT_TIMEOUT_MINUTES,
         help=f"longest time of one claude session (default: {DEFAULT_TIMEOUT_MINUTES})",
     )
+    parser.add_argument(
+        "--no-auto-decide",
+        action="store_true",
+        help="stop at a question or a human test, as before: no session of the decider answers",
+    )
     add_chat_options(parser)
     args = parser.parse_args(argv)
     check_options(parser, args)
@@ -2364,6 +2417,7 @@ def parse_args(argv: Sequence[str] | None = None) -> Options:
         review_only=milestone_number(parser, args.review_only),
         review_findings=args.review_findings,
         test_writer=args.test_writer,
+        auto_decide=not args.no_auto_decide,
     )
 
 
@@ -4096,7 +4150,7 @@ def merge_milestone(session: Session, running: Running) -> None:
     merged = _git(root, "merge", "--ff-only", branch)
     if merged.returncode != 0:
         raise merge_refused(base, row, merged)
-    pushed = _git(root, "push")
+    pushed = push_with_waits(session)
     if pushed.returncode != 0:
         raise push_refused(base, running, pushed)
     _git_must(root, "branch", "-d", branch)
@@ -4141,8 +4195,8 @@ def blocked_plan_refused(
     )
 
 
-def block_milestone(session: Session, row: Row) -> NoReturn:
-    """Do the git work of a milestone that a session blocked, then stop the run with its question.
+def block_milestone(session: Session, row: Row) -> None:
+    """Do the git work of a milestone that a session blocked, then give its question to the decider.
 
     The session changed the plan and committed nothing. The plan goes back to its committed state
     in the milestone branch, and the other changes are committed there as `M<n>: partial work`,
@@ -4150,8 +4204,9 @@ def block_milestone(session: Session, row: Row) -> NoReturn:
     committed alone on the base branch as `M<n>: blocked`, through the hook, and pushed.
 
     Raises:
-        RunStoppedError: Always. It carries the question of the milestone, or a git failure. When
-            the commit or the push of the plan fails, it says how to finish that step by hand.
+        RunStoppedError: If the decider does not answer (decide_block). It carries the question
+            of the milestone, or a git failure. When the commit or the push of the plan fails, it
+            says how to finish that step by hand.
     """
     paths, root = session.paths, session.paths.root
     blocked_plan = paths.plan.read_bytes()
@@ -4161,12 +4216,24 @@ def block_milestone(session: Session, row: Row) -> NoReturn:
         _git_must(root, "commit", "--no-verify", "-m", f"M{row.id}: {PARTIAL_WORK}")
     _git_must(root, "checkout", session.base)
     paths.plan.write_bytes(blocked_plan)
+    commit_blocked_plan(session, row)
+
+
+def commit_blocked_plan(session: Session, row: Row) -> None:
+    """Commit and push the blocked plan on the base branch, then give the question to the decider.
+
+    Raises:
+        RunStoppedError: If the commit or the push fails, or the decider does not answer.
+    """
+    root = session.paths.root
     _git_must(root, "add", PLAN_PATH)
-    for step in (("commit", "-m", f"M{row.id}: blocked"), ("push",)):
-        done = _git(root, *step)
-        if done.returncode != 0:
-            raise blocked_plan_refused(session.base, row, step[0], done)
-    raise waiting_for_approval(_read_lines(paths.plan), row)
+    done = _git(root, "commit", "-m", f"M{row.id}: blocked")
+    if done.returncode != 0:
+        raise blocked_plan_refused(session.base, row, "commit", done)
+    done = push_with_waits(session)
+    if done.returncode != 0:
+        raise blocked_plan_refused(session.base, row, "push", done)
+    decide_block(session, row)
 
 
 def finding_cells(finding: str) -> list[str]:
@@ -4245,8 +4312,8 @@ def plan_with_block(lines: Sequence[str], milestone_id: int, entry: Sequence[str
     return [*out[:end], *entry, *out[end:]]
 
 
-def block_after_review(session: Session, running: Running) -> NoReturn:
-    """Block a milestone that the last review stopped, then stop the run with its question.
+def block_after_review(session: Session, running: Running) -> None:
+    """Block a milestone that the last review stopped, then give its question to the decider.
 
     The milestone branch keeps the build and its repairs, committed. Work that a session left
     uncommitted goes into a commit `M<n>: partial work` (with --no-verify), and docs/plan.md goes
@@ -4255,7 +4322,8 @@ def block_after_review(session: Session, running: Running) -> NoReturn:
     through the hook, and pushes.
 
     Raises:
-        RunStoppedError: Always. It carries the question, or how to finish a failed commit or push.
+        RunStoppedError: If the decider does not answer. It carries the question, or how to
+            finish a failed commit or push.
     """
     paths, root, row = session.paths, session.paths.root, running.row
     _git_must(root, "checkout", "HEAD", "--", PLAN_PATH)
@@ -4266,12 +4334,365 @@ def block_after_review(session: Session, running: Running) -> NoReturn:
     entry = review_block_entry(running.blocking)
     plan = plan_with_block(_read_lines(paths.plan), row.id, entry)
     paths.plan.write_text("\n".join(plan), encoding="utf-8", newline="\n")
-    _git_must(root, "add", PLAN_PATH)
-    for step in (("commit", "-m", f"M{row.id}: blocked"), ("push",)):
-        done = _git(root, *step)
-        if done.returncode != 0:
-            raise blocked_plan_refused(session.base, row, step[0], done)
-    raise waiting_for_approval(_read_lines(paths.plan), row)
+    commit_blocked_plan(session, row)
+
+
+# --- the decider: zero stops ---------------------------------------------------------------------
+# December 19, 2026: the user approved in advance the decisions of a session of a stronger model.
+# A question that stopped the run, a human test, and a fault of a human test go to it.
+
+DECIDE_INTRO: Final = (
+    "You decide for the user. The run of the milestones of docs/plan.md stopped at milestone M<n>",
+    "(<title>): its block in docs/plan.md has a Blocked entry with a question, and no Approval",
+    "entry answers it yet. The user is not here and approved your decision in advance. The aim is",
+    "zero stops with no loss of quality (CLAUDE.md, Objectives, and",
+    "docs/references/sherpa-design/principles.md). Read CLAUDE.md, docs/workflow.md, the block of",
+    "M<n>, the requirements of docs/spec.md that its Refs name, and docs/design.md. When the",
+    "question is about code or tests, read them in the branch milestone/M<n>: `git diff",
+    "<base>...milestone/M<n>` and `git show milestone/M<n>:<path>`. Do not check out a branch.",
+    "This is an unattended run: nobody can answer questions.",
+)
+DECIDE_BLOCK_RULES: Final = (
+    "Rules:",
+    "(a) write one entry `- **Approval:** <the decision>` directly below the last Blocked entry",
+    "of the block, and set the Status of the row of M<n> in the table to `approved`. A decision",
+    "is an instruction that a session can do with no new question: name the files, the tests and",
+    "the behavior;",
+    "(b) for a block by the last review (FINDING lines): a finding that is wrong, or that a later",
+    "milestone of the plan repairs, gets option 1: the Approval text starts with `1.`, and the",
+    "milestone merges as it is, with no session. A real fault gets `2. Repair it in this way:",
+    "<the exact repair>`;",
+    "(c) when the block already has an Approval entry, the milestone had its round of repair:",
+    "choose option 1. For each real fault that is left, add one fix milestone. Its number is the",
+    "'Next milestone number' of the plan, which you then raise by one. Its row goes directly",
+    "below the row of M<n>, and its block directly below the block of M<n>, in the template of",
+    "docs/workflow.md, with the entry `- **Fixes:** M<n>`, the model and effort of M<n>, and",
+    "Human test `no`. Each name in Tests first starts with an ID of its Refs (lower case, `-`",
+    "as `_`), and no other milestone has that name;",
+    "(d) for a test that a session calls wrong (TESTFAULT or BLOCKED lines), decide from",
+    "docs/spec.md: the spec is right. When the test agrees with the spec, choose `1. Keep the",
+    "test as it is`. When it does not, say exactly how the test must change;",
+)
+DECIDE_COMMON: Final = (
+    "(e) for another question: when the spec and the plan disagree, the spec is right, so change",
+    "the plan. Change docs/spec.md only to add what a requirement leaves open: keep each ID and",
+    "each example, and give a new requirement the next free ID of its area. Record a design",
+    "change in docs/design.md as a DEC-NNN (the next free number) with the Status Proposed and",
+    "'auto-decided for M<n>' in its Why;",
+    "(f) never approve a new library, a paid or live service, real user data, a secret, a push or",
+    "an install: choose another way, such as the standard library or a fake;",
+    "(g) change only docs/plan.md, docs/spec.md, docs/design.md and docs/unapproved-ideas.md,",
+    "with the Edit tool. Commit nothing: the runner checks your change and commits it;",
+    "(h) end with one line: `DECIDED: <the decision in one sentence> | <why>`.",
+)
+DECIDE_RULES: Final = (*DECIDE_BLOCK_RULES, *DECIDE_COMMON)
+FIX_PLAN_INTRO: Final = (
+    "You plan for the user. The human test of milestone M<n> (<title>) failed after its merge.",
+    "The report of the tester is below. The user is not here and approved your plan in advance.",
+    "Read CLAUDE.md, docs/workflow.md, docs/plan.md, docs/spec.md and docs/design.md, and the",
+    "code with `git show` when you need it. Add one fix milestone to docs/plan.md for this fault.",
+    "Its number is the 'Next milestone number' of the plan, which you then raise by one. Its row",
+    "goes first in the table 'Milestones at a glance', and its block first under '## Milestones',",
+    "so that it runs next. Use the template of docs/workflow.md, the entry `- **Fixes:** M<n>`,",
+    "the model opus, the effort high, and Human test `yes` with the same steps as M<n>. Its Tests",
+    "first names tests that fail while the fault is there. Each name starts with an ID of its",
+    "Refs (lower case, `-` as `_`), and no other milestone has that name.",
+    "This is an unattended run: nobody can answer questions. The report of the tester:",
+)
+HUMAN_TEST_INTRO: Final = (
+    "Do the human test of milestone M<n> (<title>) for the user, as a careful tester. The",
+    "milestone is merged. Do each step below with the commands that it names, and compare what",
+    "you see with the expected result. When a step names a folder that exists, use a new folder",
+    "with another name: a deny rule refuses to delete a folder. Run a long command in the",
+    "background (run_in_background) and wait for the notification that it ended. Change no file",
+    "of this repository and commit nothing. Do not repair a fault: report it.",
+    "This is an unattended run: nobody can answer questions. The steps:",
+)
+HUMAN_TEST_END: Final = (
+    "End with one line: `HUMAN TEST: PASS` when each expected result is there, or",
+    "`HUMAN TEST: FAIL | <the step> | <what you expected> | <what you saw>`.",
+)
+NEXT_NUMBER: Final = re.compile(r"\*\*Next milestone number: M(\d+)\*\*")
+
+
+def approval_count(block: Sequence[str]) -> int:
+    """Return how many Approval entries a milestone block has."""
+    return sum(1 for line in block if line.startswith("- **Approval:**"))
+
+
+def next_number(lines: Sequence[str]) -> int | None:
+    """Return the 'Next milestone number' of the plan, or None when the plan has none."""
+    match = NEXT_NUMBER.search("\n".join(lines))
+    return int(match[1]) if match else None
+
+
+def decide_prompt(row: Row, base: str, problem: str = "") -> str:
+    """Return the text of the decider for the question of a blocked milestone."""
+    again = [f"Your earlier try did not count: {problem} Correct it."] if problem else []
+    intro = _fill(DECIDE_INTRO, row).replace("<base>", base)
+    return " ".join((intro, *again, _fill(DECIDE_RULES, row)))
+
+
+def fix_plan_prompt(row: Row, report: Sequence[str], problem: str = "") -> str:
+    """Return the text of the decider that plans a fix milestone for a failed human test."""
+    again = [f"Your earlier try did not count: {problem} Correct it."] if problem else []
+    rules = _fill(("Rules:", *DECIDE_COMMON), row)
+    return "\n".join((_fill(FIX_PLAN_INTRO, row), *report, *again, rules))
+
+
+def human_test_prompt(row: Row, steps: Sequence[str]) -> str:
+    """Return the text of the session that does the human test of a merged milestone."""
+    return "\n".join((_fill(HUMAN_TEST_INTRO, row), *steps, " ".join(HUMAN_TEST_END)))
+
+
+def human_test_failure(lines: Sequence[str]) -> list[str]:
+    """Return the lines of a failed human test; no lines when the report says only PASS."""
+    verdicts = [line.strip() for line in lines if "HUMAN TEST:" in line]
+    failed = [line for line in verdicts if HUMAN_TEST_NO in line]
+    if failed or not any(HUMAN_TEST_YES in line for line in verdicts):
+        return failed or ["HUMAN TEST: FAIL | the report | a PASS or FAIL line | no such line"]
+    return []
+
+
+def changed_paths(root: Path) -> list[str]:
+    """Return the paths that git status shows as changed or new, with forward slashes."""
+    done = _git(root, "status", "--porcelain", "--untracked-files=all")
+    return [line[3:].split(" -> ")[-1].strip('"') for line in _output_lines(done.stdout)]
+
+
+def other_changes(root: Path) -> list[str]:
+    """Return the changed paths that the decider may not change."""
+    return [path for path in changed_paths(root) if path not in DECIDER_FILES]
+
+
+def decision_problem(root: Path, row: Row, approvals_before: int) -> str | None:
+    """Return why the change of the decider does not count, or None.
+
+    It may change only DECIDER_FILES. The row of the milestone must be `approved`, and its block
+    must have one more Approval entry than before.
+    """
+    other = other_changes(root)
+    if other:
+        return f"it changed files that it may not change: {', '.join(other)}."
+    lines = _read_lines(root / PLAN_PATH)
+    after = plan_row(lines, row.id)
+    if after is None or after.status != STATUS_APPROVED:
+        return f"the Status of the row of M{row.id} is not `approved`."
+    if approval_count(milestone_block(lines, row.id)) <= approvals_before:
+        return f"the block of M{row.id} has no new Approval entry."
+    return None
+
+
+def fix_plan_problem(root: Path, number: int) -> str | None:
+    """Return why a fix milestone that the decider planned does not count, or None."""
+    other = other_changes(root)
+    if other:
+        return f"it changed files that it may not change: {', '.join(other)}."
+    lines = _read_lines(root / PLAN_PATH)
+    if plan_row(lines, number) is None or not fixed_milestones(milestone_block(lines, number)):
+        return f"the plan has no row M{number} with a block that has a Fixes entry."
+    if next_number(lines) != number + 1:
+        return f"the 'Next milestone number' of the plan is not M{number + 1}."
+    return None
+
+
+def consistency_problem(root: Path) -> str | None:
+    """Return the output of `spec_coverage.py --consistency` when it fails, or None."""
+    script = root / "scripts" / "spec_coverage.py"
+    done = _run([sys.executable, str(script), "--consistency"], root)
+    return None if done.returncode == 0 else " ".join(_all_output(done))
+
+
+def put_aside(session: Session, row: Row, kind: str) -> None:
+    """Stash what a session of the decider or of a human test left in the tree, if anything."""
+    root = session.paths.root
+    if not git_is_clean(root):
+        message = f"M{row.id}: what the {kind} session left"
+        _git_must(root, "stash", "push", "--include-untracked", "-m", message)
+        session.console.say(f"[runner] {message} is in git stash.", "yellow")
+
+
+def push_with_waits(session: Session) -> subprocess.CompletedProcess[str]:
+    """Run git push. After a failure, wait and push again (PUSH_WAITS_SECONDS)."""
+    waits = list(outage_waits() if os.environ.get(OUTAGE_WAITS_VARIABLE) else PUSH_WAITS_SECONDS)
+    done = _git(session.paths.root, "push")
+    while done.returncode != 0 and waits:
+        wait = waits.pop(0)
+        session.console.say(
+            f"WARNING: git push failed. It runs again in {wait / 60:.0f} minutes.", "yellow"
+        )
+        time.sleep(wait)
+        done = _git(session.paths.root, "push")
+    return done
+
+
+def decider_job(kind: str, prompt: str) -> Job:
+    """Return a session of the decider: its kind and its text, judged by its exit code only."""
+    return Job(kind, lambda _resume, _reason: prompt, judge_review)
+
+
+def run_decider(session: Session, row: Row, job: Job, number: int) -> ClaudeRun:
+    """Run one session of DECIDER_MODEL in the project; an outage waits, as for a milestone."""
+    chosen = replace(row, model=DECIDER_MODEL, effort=DECIDER_EFFORT)
+    kind = job.kind
+    attempt = Attempt(number, False, session.options.timeout_minutes * 60)
+    waits = Waits()
+    while True:
+        run = run_claude(session, chosen, attempt, job)
+        outage = outage_line(run.lines)
+        left = waits.after(outage) if outage is not None else []
+        if outage is None or not left:
+            return run
+        wait = left.pop(0)
+        session.console.say(
+            f"M{row.id} {kind}: {outage} It runs again in {wait / 60:.0f} minutes.", "yellow"
+        )
+        time.sleep(wait)
+
+
+def decided_lines(lines: Sequence[str]) -> list[str]:
+    """Return the DECIDED lines of a report of the decider."""
+    return [line.strip() for line in lines if re.match(r"^\W*DECIDED:", line.strip())]
+
+
+def commit_decision(session: Session, row: Row, message: str, report: Sequence[str]) -> None:
+    """Commit the documents that the decider changed on the base branch, push, and log it.
+
+    Raises:
+        RunStoppedError: If the commit or the push fails.
+    """
+    root = session.paths.root
+    _git_must(root, "add", "--", *[path for path in DECIDER_FILES if (root / path).exists()])
+    done = _git(root, "commit", "-m", message)
+    if done.returncode != 0:
+        raise RunStoppedError(f"ERROR: `git commit` of '{message}' failed.", _all_output(done))
+    pushed = push_with_waits(session)
+    if pushed.returncode != 0:
+        raise RunStoppedError(f"ERROR: `git push` of '{message}' failed.", _all_output(pushed))
+    lines = [f"{_now()} M{row.id} {message}: {line}" for line in report or ["(no DECIDED line)"]]
+    append_log(session.paths, DECISIONS_LOG, lines)
+    for line in lines:
+        session.console.say(line, "yellow")
+
+
+def decider_rounds(
+    session: Session,
+    row: Row,
+    task: tuple[str, Callable[[str], str]],
+    problem: Callable[[], str | None],
+) -> tuple[list[str], str]:
+    """Run the decider up to two times, until the runner's check of its change passes.
+
+    Args:
+        session: The run.
+        row: The milestone of the question.
+        task: The kind of the session, and its text for the problem of the try before ("").
+        problem: The runner's check of the change; None when it counts.
+
+    Returns:
+        The DECIDED lines of the try that counts and "", or no lines and the last problem.
+    """
+    kind, prompt = task
+    found = ""
+    for number in (1, 2):
+        run = run_decider(session, row, decider_job(kind, prompt(found)), number)
+        result = problem()
+        if result is None:
+            return decided_lines(run.lines), ""
+        found = result
+        put_aside(session, row, kind)
+    return [], found
+
+
+def decide_block(session: Session, row: Row) -> None:
+    """Answer the question of a blocked milestone with a session of DECIDER_MODEL.
+
+    HEAD is on the base branch, and the blocked plan is committed there. The decider writes the
+    Approval entry and sets the Status to approved; the runner checks that, commits it and
+    pushes. Then the run goes on with the approved milestone, as after an approval of the user.
+    A decider that does not finish gets one more try.
+
+    Raises:
+        RunStoppedError: When the run has --no-auto-decide, when the block has
+            MAX_AUTO_DECISIONS Approval entries, or when the decider did not finish two times.
+    """
+    paths = session.paths
+    lines = _read_lines(paths.plan)
+    before = approval_count(milestone_block(lines, row.id))
+    if not session.options.auto_decide or before >= MAX_AUTO_DECISIONS:
+        raise waiting_for_approval(lines, row)
+    task = (SESSION_DECIDE, partial(decide_prompt, row, session.base))
+    report, problem = decider_rounds(
+        session,
+        row,
+        task,
+        lambda: decision_problem(paths.root, row, before) or consistency_problem(paths.root),
+    )
+    if not problem:
+        commit_decision(session, row, f"M{row.id}: approval by {DECIDER_MODEL}", report)
+        return
+    stop = waiting_for_approval(_read_lines(paths.plan), row)
+    raise RunStoppedError(stop.message, [*stop.details, f"The decider did not finish: {problem}"])
+
+
+def plan_human_fix(session: Session, row: Row, report: Sequence[str]) -> None:
+    """Add a fix milestone for a failed human test with a session of DECIDER_MODEL, and commit it.
+
+    Raises:
+        RunStoppedError: When the plan has no 'Next milestone number', or the decider did not
+            finish two times.
+    """
+    paths = session.paths
+    number = next_number(_read_lines(paths.plan))
+    if number is None:
+        raise _error(f"{PLAN_PATH} has no 'Next milestone number', so no fix milestone is added.")
+    task = (SESSION_FIX_PLAN, partial(fix_plan_prompt, row, report))
+    decided, problem = decider_rounds(
+        session,
+        row,
+        task,
+        lambda: fix_plan_problem(paths.root, number) or consistency_problem(paths.root),
+    )
+    if not problem:
+        message = f"M{row.id}: fix milestone M{number} for the human test"
+        commit_decision(session, row, message, [*report, *decided])
+        return
+    raise RunStoppedError(
+        f"The human test of {milestone(row.id)} failed, and no fix milestone was planned.",
+        [*report, f"The decider did not finish: {problem}"],
+    )
+
+
+def run_human_test(session: Session, running: Running, steps: Sequence[str]) -> None:
+    """Give the human test of a merged milestone to a session of DECIDER_MODEL.
+
+    A pass lets the run go on. A failure becomes a fix milestone that runs next.
+    """
+    row = running.row
+    job = decider_job(SESSION_HUMAN_TEST, human_test_prompt(row, steps))
+    run = run_decider(session, row, job, 1)
+    put_aside(session, row, SESSION_HUMAN_TEST)
+    failure = human_test_failure(run.lines)
+    if not failure:
+        session.console.say(f"The human test of M{row.id} passed ({DECIDER_MODEL}).", "green")
+        append_log(session.paths, DECISIONS_LOG, [f"{_now()} M{row.id} {HUMAN_TEST_YES}"])
+        return
+    session.console.say(f"The human test of M{row.id} failed: {failure[0]}", "yellow")
+    if session.state.human_fixes >= MAX_HUMAN_FIXES:
+        raise RunStoppedError(
+            f"The human test of {milestone(row.id)} failed, after {MAX_HUMAN_FIXES} fix "
+            "milestones for human tests in this run.",
+            failure,
+        )
+    session.state.human_fixes += 1
+    plan_human_fix(session, row, failure)
+
+
+def escalated(row: Row, failures: int) -> Row:
+    """Return the row for the next run of a failed milestone: the last one uses the decider."""
+    if failures < MILESTONE_RESUMES:
+        return row
+    return replace(row, model=DECIDER_MODEL, effort=DECIDER_EFFORT)
 
 
 # --- running a milestone -------------------------------------------------------------------------
@@ -4290,7 +4711,9 @@ def stop_for(row: Row, verdict: Verdict, run: ClaudeRun) -> NoReturn:
         f"Its work stays in the branch {branch_name(row.id)}. To continue from it, run again "
         "with --resume."
     )
-    raise RunStoppedError(f"{milestone_at_start(row.id)} stopped: {verdict.reason}", [*tail, hint])
+    raise MilestoneFailedError(
+        f"{milestone_at_start(row.id)} stopped: {verdict.reason}", [*tail, hint]
+    )
 
 
 def add_reason_column(path: Path) -> None:
@@ -4964,6 +5387,9 @@ def ask_human_test(session: Session, running: Running) -> None:
     steps = human_test_steps(running)
     if not steps:
         return
+    if session.options.auto_decide:
+        run_human_test(session, running, steps)
+        return
     console.say(
         f"{milestone_at_start(row.id)} is merged and pushed. Do its human test now:", "yellow"
     )
@@ -5015,8 +5441,10 @@ def finish_milestone(session: Session, running: Running, run: ClaudeRun, verdict
     """
     if verdict.outcome == OUTCOME_BLOCKED and running.blocking:
         block_after_review(session, running)
+        return
     if verdict.outcome == OUTCOME_BLOCKED:
         block_milestone(session, running.row)
+        return
     if verdict.outcome != OUTCOME_DONE:
         stop_for(running.row, verdict, run)
     ask_human_test(session, running)
@@ -5068,9 +5496,16 @@ def check_rows(lines: Sequence[str]) -> None:
 
 
 def _range_rows(session: Session) -> list[Row]:
-    """Return the rows of the range as the plan of the base branch has them now."""
+    """Return the rows of the range as the plan of the base branch has them now.
+
+    With no --end, a fix milestone that the run adds (a number above the last one) is in the
+    range too.
+    """
     rows = parse_plan_rows(base_plan_lines(session.paths.root, session.base))
-    return rows_in_range(rows, session.first, session.last)
+    last = session.last
+    if session.options.end is None:
+        last = max([last, *(row.id for row in rows)])
+    return rows_in_range(rows, session.first, last)
 
 
 def open_session(options: Options, console: Console, paths: Paths, state: RunState) -> Session:
@@ -5121,6 +5556,7 @@ def run_all(options: Options, console: Console, paths: Paths, state: RunState) -
     """
     session = open_session(options, console, paths, state)
     hold_machine(paths, console)
+    failures: dict[int, int] = {}
     try:
         while True:
             row = next_open_row(_range_rows(session))
@@ -5129,10 +5565,58 @@ def run_all(options: Options, console: Console, paths: Paths, state: RunState) -
                 console.say(done, "green")
                 run_live_checks(session)
                 return
-            prepare_milestone(session, row)
-            run_milestone(session, row)
+            next_step(session, row, failures)
     finally:
         release_machine(paths)
+
+
+def next_step(session: Session, row: Row, failures: dict[int, int]) -> None:
+    """Run the next open milestone, or give its question to the decider when it is blocked."""
+    if row.status == STATUS_BLOCKED and session.options.auto_decide:
+        decide_at_start(session, row)
+        return
+    prepare_milestone(session, row)
+    run_again(session, row, failures)
+
+
+def run_again(session: Session, row: Row, failures: dict[int, int]) -> None:
+    """Run a milestone. When it fails, the next turn of the loop runs it again from its work.
+
+    A milestone runs again MILESTONE_RESUMES times, the last time with the model of the decider
+    (escalated). The work stays in its branch, as with --resume.
+
+    Raises:
+        RunStoppedError: If the milestone failed one time more, or the run has --no-auto-decide.
+    """
+    count = failures.get(row.id, 0)
+    try:
+        run_milestone(session, escalated(row, count))
+    except MilestoneFailedError as stop:
+        failures[row.id] = count + 1
+        if not session.options.auto_decide or count >= MILESTONE_RESUMES:
+            raise
+        session.console.say(stop.message, "yellow")
+        again = escalated(row, count + 1)
+        session.console.say(
+            f"M{row.id} runs again from its work ({count + 1} of {MILESTONE_RESUMES}), with "
+            f"{again.model} at {again.effort}.",
+            "yellow",
+        )
+
+
+def decide_at_start(session: Session, row: Row) -> None:
+    """Give the question of a milestone that is blocked in the base plan to the decider.
+
+    Raises:
+        RunStoppedError: If HEAD is not on the base branch with a clean tree, or the decider
+            does not answer.
+    """
+    root = session.paths.root
+    if git_branch(root) != session.base:
+        if not git_is_clean(root):
+            raise waiting_for_approval(base_plan_lines(root, session.base), row)
+        _git_must(root, "checkout", session.base)
+    decide_block(session, row)
 
 
 def hold_machine(paths: Paths, console: Console) -> None:

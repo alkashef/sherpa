@@ -37,7 +37,8 @@ The runner does these steps for each row of the plan, in order. Each session is 
 6. **Review session:** it reads the diff and changes nothing. A repair session repairs the findings,
    and a last review reads the result.
 7. **Merge:** the runner merges with `--ff-only`, pushes and deletes the branch.
-8. **Human test:** only when the row says `yes`. The runner prints the steps and waits for `yes`.
+8. **Human test:** only when the row says `yes`. A session of the decider (below) does the steps.
+   A failure becomes a fix milestone that runs next.
 
 ## When a milestone is blocked
 
@@ -49,7 +50,23 @@ A session stops its milestone only for one of these reasons:
 - It finds real user data, or a secret in a committed file.
 
 A test fault that a test session does not repair also stops it, and so does a serious finding of the
-last review. The runner keeps the work in the branch, writes the question into the block, and stops.
+last review. The runner keeps the work in the branch and writes the question into the block.
+
+**The decider (December 19, 2026).** The user approved its decisions in advance, so that a run has
+zero stops. The decider is a session of a stronger model (`DECIDER_MODEL` in the runner). It reads
+the question, the spec, the design and the work of the branch. Then it writes the Approval entry
+and sets the Status to `approved`. It changes only `docs/plan.md`, `docs/spec.md`,
+`docs/design.md` and `docs/unapproved-ideas.md`. The runner checks the change, commits it, pushes
+it and continues. `.claude/logs/decisions.log` lists each decision.
+
+- After one round of repair, the decider merges the milestone as it is. Each real fault that is
+  left becomes a fix milestone below it.
+- When a milestone fails after its retries, it runs again from its work, two times. The last time,
+  it uses the model of the decider.
+- The run stops only at a limit: four Approval entries in one block, two fix milestones for human
+  tests, or a decider that fails two times. `--no-auto-decide` turns the decider off.
+
+When the run stops at a blocked milestone:
 
 1. Read the entry **Blocked** in `docs/plan.md`.
 2. Write the entry `- **Approval:** <the decision>` below it, and set the Status to `approved`.
@@ -64,14 +81,15 @@ status `Proposed`, and reports a `DECISION:` line. The user reads these lines af
 
 ```bash
 conda activate sherpa
-python scripts/milestones-runner.py [--start N] [--end N] [--resume] [--retries N]
+python scripts/milestones-runner.py [--start N] [--end N] [--resume] [--retries N] [--no-auto-decide]
 ```
 
 - The run works on the branch where it starts, and it pushes that branch. Use the branch `rebuild`.
 - Before the first session, the runner looks for problems: the environment, a clean tree, the commit
   hook (`git config core.hooksPath .githooks`), documents that disagree, and the checks on the
   branch.
-- At the usage limit, the run waits up to six hours and continues. The wait is not a try.
+- At the usage limit, the run waits up to 24 hours and continues. The wait is not a try.
+- A push that fails runs again after a wait, five times.
 - Do not edit the repository during a run. Connect the charger and keep the lid open.
 - The logs and the times are in `.claude/logs/`.
 - No session calls a paid service, uses real user data, pushes or installs a package.

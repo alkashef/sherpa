@@ -107,7 +107,7 @@ def test_the_usage_limit_is_an_outage_with_its_own_waits(monkeypatch: pytest.Mon
     assert runner.outage_line(["Some text", LIMIT, ""]) == LIMIT
     assert runner.outage_line(["A report that is complete."]) is None
     left = runner.Waits()
-    assert sum(left.after(LIMIT)) == 6 * 60 * 60
+    assert sum(left.after(LIMIT)) == 24 * 60 * 60
     assert left.after("API Error: 529 Overloaded") is left.outage
 
 
@@ -235,3 +235,125 @@ def test_check_prints_a_failure_that_the_console_cannot_encode(
     assert passed is False
     assert "failed   ruff check" in printed
     assert "tests/a.py: `\\u0661`" in printed
+
+
+BLOCKED_PLAN = """**Next milestone number: M3**
+
+## Milestones at a glance
+
+| **M1** A title | One line | opus | high | no | blocked |
+
+## Milestones
+
+### M1 — A title
+
+- **Refs:** LOG-001
+- **Blocked:** A question.
+"""
+
+
+def git_project(root: Path, plan: str) -> Path:
+    """Make a git repository with docs/plan.md and one commit."""
+    (root / "docs").mkdir()
+    (root / "docs" / "plan.md").write_text(plan, encoding="utf-8", newline="\n")
+    git = shutil.which("git")
+    assert git is not None
+    for command in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "start"]):
+        subprocess.run(
+            [git, "-c", "user.name=t", "-c", "user.email=t@t", *command],
+            cwd=root,
+            check=True,
+        )
+    return root
+
+
+def test_a_row_may_name_the_model_of_the_decider() -> None:
+    decider = runner.Row(1, "A title", runner.DECIDER_MODEL, "high", "open")
+    assert runner.row_problem(decider) is None
+    assert runner.row_problem(runner.Row(1, "A title", "fable", "high", "open")) is None
+
+
+def test_the_decider_approves_the_row_and_changes_only_the_documents(tmp_path: Path) -> None:
+    root = git_project(tmp_path, BLOCKED_PLAN)
+    row = runner.Row(1, "A title", "opus", "high", "blocked")
+    plan = root / "docs" / "plan.md"
+    assert "not `approved`" in str(runner.decision_problem(root, row, 0))
+    approved = BLOCKED_PLAN.replace("| blocked |", "| approved |")
+    plan.write_text(approved, encoding="utf-8")
+    assert "no new Approval entry" in str(runner.decision_problem(root, row, 0))
+    plan.write_text(approved + "- **Approval:** 1. Merge it as it is.\n", encoding="utf-8")
+    assert runner.decision_problem(root, row, 0) is None
+    (root / "skills").mkdir()
+    (root / "skills" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    assert "skills/a.py" in str(runner.decision_problem(root, row, 0))
+
+
+def test_a_fix_milestone_of_the_decider_raises_the_next_number(tmp_path: Path) -> None:
+    root = git_project(tmp_path, BLOCKED_PLAN)
+    assert runner.next_number(BLOCKED_PLAN.splitlines()) == 3
+    assert "no row M3" in str(runner.fix_plan_problem(root, 3))
+    fixed = (
+        BLOCKED_PLAN.replace("M3**", "M4**")
+        .replace("## Milestones\n", "## Milestones\n\n### M3 — Fix\n\n- **Fixes:** M1\n", 1)
+        .replace(
+            "| blocked |\n", "| blocked |\n| **M3** Fix | One line | opus | high | no | open |\n"
+        )
+    )
+    (root / "docs" / "plan.md").write_text(fixed, encoding="utf-8")
+    assert runner.fix_plan_problem(root, 3) is None
+
+
+def test_a_human_test_with_no_pass_line_fails() -> None:
+    assert runner.human_test_failure(["All good.", "HUMAN TEST: PASS"]) == []
+    fail = "HUMAN TEST: FAIL | step 2 | 0 stops | 1 stop"
+    assert runner.human_test_failure(["HUMAN TEST: PASS", fail]) == [fail]
+    assert runner.human_test_failure(["It ran."])[0].startswith(runner.HUMAN_TEST_NO)
+
+
+def test_a_failed_milestone_runs_again_the_last_time_with_the_decider(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    models: list[str] = []
+
+    def fail(_session: object, row: Any) -> None:
+        models.append(row.model)
+        raise runner.MilestoneFailedError("M1 stopped")
+
+    monkeypatch.setattr(runner, "run_milestone", fail)
+    options = SimpleNamespace(auto_decide=True)
+    session = SimpleNamespace(options=options, console=runner.Console(use_color=False))
+    row = runner.Row(1, "A title", "sonnet", "high", "open")
+    failures: dict[int, int] = {}
+    runner.run_again(session, row, failures)
+    runner.run_again(session, row, failures)
+    with pytest.raises(runner.MilestoneFailedError):
+        runner.run_again(session, row, failures)
+    assert models == ["sonnet", "sonnet", runner.DECIDER_MODEL]
+
+
+def test_a_blocked_milestone_goes_to_the_decider_and_the_run_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(runner, "block_after_review", lambda *_: calls.append("review"))
+    monkeypatch.setattr(runner, "block_milestone", lambda *_: calls.append("session"))
+    monkeypatch.setattr(runner, "ask_human_test", lambda *_: calls.append("human test"))
+    running = SimpleNamespace(row=runner.Row(1, "A title", "opus", "high", "open"), blocking=[])
+    blocked = runner.Verdict(runner.OUTCOME_BLOCKED, "")
+    runner.finish_milestone(SimpleNamespace(), running, runner.ClaudeRun([], 0), blocked)
+    running.blocking = ["FINDING: high | a.py:1 | LOG-001 | repair it"]
+    runner.finish_milestone(SimpleNamespace(), running, runner.ClaudeRun([], 0), blocked)
+    assert calls == ["session", "review"]
+
+
+def test_a_fix_milestone_above_the_last_number_is_in_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = plan_of(11, 29).splitlines()
+    monkeypatch.setattr(runner, "base_plan_lines", lambda *_: plan)
+    paths = SimpleNamespace(root=REPO)
+    session = SimpleNamespace(paths=paths, base="rebuild", first=11, last=26)
+    session.options = SimpleNamespace(end=None)
+    assert [row.id for row in runner._range_rows(session)] == [11, 29]
+    session.options = SimpleNamespace(end=26)
+    assert [row.id for row in runner._range_rows(session)] == [11]

@@ -10,14 +10,14 @@ Run it on the branch `rebuild`, in a terminal:
 
 ```bash
 conda activate sherpa
-python scripts/milestones-runner.py --end 17
 python scripts/milestones-runner.py
 ```
 
-- M1 is small on purpose. It is the first proof that the runner can take a milestone to its merge
-  and its push. If a fault of the runner stops M1, repair the runner before the next run.
-- The first call ends with a human test: a real run of the new workflow. The second call builds the
-  rest.
+- One call builds all the milestones, with no `--end`, so that a fix milestone that the run adds
+  is in the range.
+- The decider of `workflow.md` answers each question and does the human test of M17. The user
+  approved its decisions in advance (December 19, 2026). Read `.claude/logs/decisions.log` after
+  the run.
 - Do not edit the repository during a run.
 - If the run stops, it says why. If it left changes in the tree, add `--resume` to continue them.
 - A `blocked` milestone has a question in its block. `workflow.md` says how to answer it.
