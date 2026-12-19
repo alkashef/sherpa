@@ -522,16 +522,17 @@ def ask_questions(root: Path) -> list[str]:
 
     Raises:
         RuntimeError: If the session does not end as `finished`: its silence is no proof that
-            nothing can stop the run. Also if each QUESTION line has too few parts: the session
-            did ask, so an empty result would look like "nothing to ask".
+            nothing can stop the run. Also if a QUESTION line has too few parts: the session
+            did ask, so the gate is not whole, and the gate must run again. The message holds
+            each such line in full.
     """
     report, broken = _run_session(root, "questions", QUESTIONS_PROMPT, None)
     if report.state != "finished":
         raise RuntimeError(f"The session of the question gate ended as {report.state}.")
-    bad = [text for text in broken if _is_question(text)]
-    if bad and not report.lines["QUESTION"]:
+    bad = [text.strip() for text in broken if _is_question(text)]
+    if bad:
         raise RuntimeError(
-            f"The session of the question gate gave {len(bad)} QUESTION line(s), "
-            "and each has too few parts, so no question can be shown."
+            f"The session of the question gate gave {len(bad)} QUESTION line(s) with too few "
+            "parts, so a question is lost and the gate must run again:\n" + "\n".join(bad)
         )
     return [f"QUESTION: {' | '.join(parts)}" for parts in report.lines["QUESTION"]]

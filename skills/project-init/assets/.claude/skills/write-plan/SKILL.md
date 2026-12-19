@@ -18,7 +18,9 @@ not write code, install dependencies, or start a milestone.
 - Check that the spec is approved: the button `Approve` of the spec review writes the hash of
   `docs/spec.md` in `docs/approvals.json`, and a changed character ends it. Run
   `python -c "import sys; sys.path.insert(0, 'scripts'); from pathlib import Path; from sherpa.documents import is_approved; print(is_approved(Path('.'), 'spec'))"`.
-  If it prints `False`, stop and name the missing step: `/write-spec`. The design does not need its approval: the plan step runs before the user
+  If it prints `False`, read `docs/approvals.json`: a row for the spec there is an earlier approval
+  (an answer of the question gate changed the spec), so go on. With no row, stop and name the
+  missing step: `/write-spec`. The design does not need its approval: the plan step runs before the user
   approves the design, so a `Proposed` decision or an open design question does not stop it.
 - Read [the milestone guide](references/milestone-guide.md) before cutting milestones.
 - Number new milestones from the counter at the top of `plan.md`. Never renumber or reuse a number.
@@ -120,7 +122,8 @@ with `/write-design`.
 After the consistency check and before the commit, run the question gate (point 16). A fresh
 session that wrote none of the three documents lists each probable cause of a stop of the build:
 
-1. Run `python scripts/milestones-runner.py --questions`. It prints one `QUESTION` line for each
+1. Run `python scripts/milestones-runner.py --questions` in the background (the session can run
+   for hours, and a shell call has a time limit of minutes), and wait for its end. It prints one `QUESTION` line for each
    cause, in the form `QUESTION: <question> | <document and ID> | <what can stop> | <best answer>`,
    and nothing else. A plan of fix milestones only needs no gate: the command prints nothing.
    When the command fails, give its message to the user and stop: a silent gate proves nothing.

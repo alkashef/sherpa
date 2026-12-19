@@ -332,25 +332,32 @@ def test_dec_069_runner_with_no_option_gives_exit_2(project: Project) -> None:
 def test_dec_047_question_line_with_too_few_parts_is_not_data_and_not_hidden(
     project: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A QUESTION line with three parts is no question. It is recorded as `broken`, not dropped.
+    """A QUESTION line with three parts is no question. It is recorded as `broken`, not hidden.
 
-    The runner prints the complete QUESTION lines only, and ends with exit code 0.
+    Two complete QUESTION lines come with it, and they do not make the gate whole: a question that
+    the session meant to ask is lost, so the gate must run again. `ask_questions` raises
+    `RuntimeError`, and the message holds the broken line in full. The runner ends with exit code
+    1, prints no line on the standard output, and writes the broken line in full to the error
+    output, with no `Traceback`.
     """
     broken = "QUESTION: Which time zone does the report use? | design DEC-004 | a stop"
     report = "\n".join([QUESTIONS[0], broken, QUESTIONS[1]])
     monkeypatch.setenv("FAKE_CLAUDE_REPORT", report)
     monkeypatch.setenv("SHERPA_RUN", "run-m12")
 
-    lines = ask_questions(project.root)
+    with pytest.raises(RuntimeError) as raised:
+        ask_questions(project.root)
 
-    assert [parts_of(line) for line in lines] == [parts_of(q) for q in QUESTIONS]
+    assert broken in str(raised.value), str(raised.value)
     records = read(project.root, kind="broken", run="run-m12")
     assert [record["text"].strip() for record in records] == [broken]
 
     done = project.questions()
 
-    assert done.returncode == 0, done.stderr
-    assert [parts_of(line) for line in shown(done.stdout)] == [parts_of(q) for q in QUESTIONS]
+    assert done.returncode == 1, (done.stdout, done.stderr)
+    assert shown(done.stdout) == [], done.stdout  # no question is printed, valid or not
+    assert broken in done.stderr, done.stderr
+    assert "Traceback" not in done.stderr, done.stderr
 
 
 def test_dec_047_report_with_only_broken_question_lines_is_not_a_silent_empty_gate(
@@ -389,3 +396,35 @@ def test_gate_001_plan_skill_runs_the_gate_and_shows_the_questions_at_one_time()
     assert "scripts/milestones-runner.py --questions" in text
     assert re.search(r"\b(?:one time|at one time|at once|in one list|together)\b", text, re.I)
     assert re.search(r"\banswers?\b[^.]*\b(?:spec|design)\b", text, re.I)
+    # The session can run for hours and a shell call has a time limit of minutes. Read the section
+    # alone: the section `## Commit` names `--background` for the dashboard.
+    gate = skill_section(path, "## Run the question gate")
+    assert re.search(r"\bbackground\b", gate, re.I), gate
+
+
+def skill_section(path: Path, heading: str) -> str:
+    """Return a section of a skill file: from its `## ` heading to the next `## ` heading."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    starts = [i for i, line in enumerate(lines) if line.strip() == heading]
+    assert starts, f"{path.name} has no section {heading!r}"
+    body: list[str] = []
+    for line in lines[starts[0] + 1 :]:
+        if line.startswith("## "):
+            break
+        body.append(line)
+    return "\n".join(body)
+
+
+def test_way_001_plan_skill_keeps_an_earlier_approval_of_the_spec() -> None:
+    """DEC-042: an answer of the gate changes the spec, and the spec keeps its earlier approval.
+
+    When `is_approved` prints `False`, the skill reads `docs/approvals.json`. A row for the spec
+    there is an earlier approval: the skill goes on.
+    """
+    path = ASSETS / ".claude" / "skills" / "write-plan" / "SKILL.md"
+    assert path.is_file(), path
+
+    baseline = skill_section(path, "## Establish the baseline")
+
+    assert "approvals.json" in baseline, baseline
+    assert re.search(r"\bearlier\b", baseline, re.I), baseline
