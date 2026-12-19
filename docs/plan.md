@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M11** Guard | A session cannot keep a change outside its role | opus | high | no | approved |
+| **M11** Guard | A session cannot keep a change outside its role | opus | high | no | blocked |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
 | **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
@@ -88,6 +88,11 @@ python scripts/milestones-runner.py
   - Finding 2 (GUARD-003): add the test `test_guard_003_separate_folder_is_repaired_and_the_records_are_in_the_root`. It uses the fixture `session_project` and a second copy of the project in a folder outside the root (a git worktree of the project, or a copy of its folder). It calls `run_session(root, "build", "Do the work of the milestone.", MILESTONE, folder)` with `BUILD_CHANGES`, which the fake `claude` makes in the folder. It asserts four things: in the folder, each file of `REFUSED["build"]` is as before the session and each other change stays; in the root, each file of `BUILD_CHANGES` is as before the session; `report.refused` is `REFUSED["build"]`; the records `refused` of the root name `REFUSED["build"]`, and the folder has no record `refused`.
   - Finding 3 (GUARD-002, DEC-058): `Project.env` sets `CLAUDE_CONFIG_DIR` to `<base>/config`. In `test_guard_002_guard_permits_a_read_in_the_project`, add three calls for each role: a `Read` of `<base>/temp/notes.txt`, a `Write` of `<base>/temp/notes.txt`, and a `Read` of `<base>/config/projects/project/session/tool-results/output.txt`. In `refusal_cases`, add three cases for the role `build`: an `Edit` and a `Write` of `<base>/config/projects/project/session/tool-results/output.txt`, and a `Read` of `<base>/config/settings.json`.
   - The tests of findings 2 and 3 pass with the code of the branch. If one fails, the code has a fault: the build session repairs the code, not the test.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_guard.py:408 | GUARD-003 (a file outside the role that changed is put back) | The repair does not read `.git/`. A session can run `echo '[core] hooksPath = x' >> .git/config` or edit `.git/info/exclude` through the shell. The deny rules catch only `git *core.hooksPath*`, so `restore` reports nothing and the later commits skip the hooks. Add a `.git/config` change to `BUILD_CHANGES` and expect it in `REFUSED["build"]`. Then add `.git/config` and `.git/info/exclude` to the list of files that `snapshot` reads (`skills/project-init/assets/scripts/sherpa/guard.py:128`), and record the change as a new DEC. (requirement GUARD-003 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M12 — Question gate
 
