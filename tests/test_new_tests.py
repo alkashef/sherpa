@@ -693,6 +693,54 @@ def test_test_003_passing_test_with_no_killed_mutant_is_a_problem(
         assert [problem for problem in problems if name not in problem] == [], problems
 
 
+# A test file of the project with an older test that asserts nothing: it kills no mutant.
+OLDER_WEAK = "from calc import add\n\n\ndef test_older_weak() -> None:\n    add(2, 2)\n"
+
+
+@pytest.mark.parametrize("strength", list(PASSING))
+def test_test_003_older_test_of_a_changed_file_is_not_a_new_test(
+    strength: str, calc: CheckProject
+) -> None:
+    # Point 23: only a new test must kill a mutant. The change adds a test to a file of the project
+    # whose older `test_older_weak` kills no mutant and does not change. The session may not change
+    # that test, so no problem names it. `weak`: the new test kills no mutant, and a problem names
+    # it. `strong`: no problem.
+    calc.write("tests/test_older.py", OLDER_WEAK)
+    calc.commit("An older weak test")
+    name = f"test_calc_001_{strength}"
+    new_test = PASSING[strength].split("\n\n\n", 1)[1]
+    texts = {"tests/test_older.py": f"{OLDER_WEAK}\n\n{new_test}"}
+
+    problems = check_change(calc, calc_milestone(), texts)
+
+    assert [problem for problem in problems if "test_older_weak" in problem] == [], problems
+    if strength == "strong":
+        assert problems == []
+    else:
+        assert problems != [], "a new test that kills no mutant counts"
+        assert [problem for problem in problems if name not in problem] == [], problems
+
+
+# Two new files with a test of the same name: the one of `a` kills the mutant of `return a + b`,
+# the one of `b` asserts nothing.
+SAME_NAME = {
+    "tests/test_calc_001_a.py": "from calc import add\n\n\ndef test_calc_001_sum() -> None:\n"
+    "    # EX-001: the sum of 1 and 2 is 3.\n    assert add(1, 2) == 3\n",
+    "tests/test_calc_001_b.py": "from calc import add\n\n\ndef test_calc_001_sum() -> None:\n"
+    "    # EX-001: the sum of 1 and 2.\n    add(1, 2)\n",
+}
+
+
+def test_test_003_tests_of_one_name_in_two_files_are_two_tests(calc: CheckProject) -> None:
+    # Point 23: a test is its file and its name. The test of `b` kills no mutant, and the test of
+    # the same name in `a` does not hide it: a problem names the test of `b`, and none names `a`.
+    problems = check_change(calc, calc_milestone(), SAME_NAME)
+
+    assert problems != [], "the test of `b` kills no mutant, and no problem names it"
+    assert [p for p in problems if "test_calc_001_b" not in p] == [], problems
+    assert [p for p in problems if "test_calc_001_a" in p] == [], problems
+
+
 BROKEN = (
     "from calc import add\n\n\ndef test_calc_001_broken() -> None:\n"
     "    # EX-001: the sum of 1 and 2 is 3.\n    assert add(1, 2) == = 3\n"
@@ -709,13 +757,69 @@ def test_test_003_error_in_the_test_itself_is_a_problem(calc: CheckProject) -> N
     assert named != [], problems
 
 
+# A new test file whose import raises its own error: the sample tool gives an `error` case with the
+# message `KeyError: 'two'`, which the pattern of the row `missing-part` does not find.
+OWN_ERROR = (
+    "from calc import add\n\nTABLE = {'one': 1}\nTWO = TABLE['two']\n\n\n"
+    "def test_calc_001_own() -> None:\n"
+    "    # EX-001: the sum of 1 and 2 is 3.\n    assert add(1, 2) == 3\n"
+)
+# A new test file of a name that does not exist yet: an `error` case, and the pattern finds its
+# message.
+MISSING_NAME = (
+    "from calc import multiply\n\n\ndef test_calc_001_product() -> None:\n"
+    "    # EX-001: the product of 2 and 3.\n    assert multiply(2, 3) == 6\n"
+)
+# A new test file of a module that does not exist yet: the sample tool stops, as a compiler does,
+# and its output has `ModuleNotFoundError`, which the pattern finds.
+MISSING_MODULE = (
+    "from shapes import area\n\n\ndef test_calc_001_area() -> None:\n"
+    "    # EX-001: the area of 2 by 3.\n    assert area(2, 3) == 6\n"
+)
+
+
+def test_test_003_error_is_valid_only_by_its_own_message(calc: CheckProject) -> None:
+    # Point 23, DEC-078: an `error` is valid when the pattern finds its message. The output of the
+    # run has the message of the missing name of the other file, but the error of
+    # `test_calc_001_own` is its own: a problem names the file and its error, and none names the
+    # file of the missing name.
+    texts = {
+        "tests/test_calc_001_own.py": OWN_ERROR,
+        "tests/test_calc_001_product.py": MISSING_NAME,
+    }
+
+    problems = check_change(calc, calc_milestone(), texts)
+
+    named = [p for p in problems if "test_calc_001_own" in p and "KeyError" in p]
+    assert named != [], problems
+    assert [p for p in problems if "test_calc_001_product" in p] == [], problems
+
+
+def test_test_003_run_with_no_report_is_valid_only_for_the_file_of_the_missing_part(
+    calc: CheckProject,
+) -> None:
+    # Point 23, DEC-078: one file has a syntax error, and another imports a module that does not
+    # exist yet. The run writes no report, and its output has the two errors. The missing module
+    # does not make the syntax error valid: a problem names the broken test and `SyntaxError`, and
+    # none names the file of the missing module.
+    texts = {
+        "tests/test_calc_001_broken.py": BROKEN,
+        "tests/test_calc_001_area.py": MISSING_MODULE,
+    }
+
+    problems = check_change(calc, calc_milestone(), texts)
+
+    named = [p for p in problems if "test_calc_001_broken" in p and "SyntaxError" in p]
+    assert named != [], problems
+    assert [p for p in problems if "test_calc_001_area" in p] == [], problems
+
+
 # New tests that fail for a valid reason: a module or a name that does not exist yet (the pattern of
-# the row `missing-part` finds the message), or a wrong result.
+# the row `missing-part` finds the message, or the output of a run with no report), or a wrong
+# result.
 VALID_FAILURES = {
-    "module": "from shapes import area\n\n\ndef test_calc_001_area() -> None:\n"
-    "    # EX-001: the area of 2 by 3.\n    assert area(2, 3) == 6\n",
-    "name": "from calc import multiply\n\n\ndef test_calc_001_product() -> None:\n"
-    "    # EX-001: the product of 2 and 3.\n    assert multiply(2, 3) == 6\n",
+    "module": MISSING_MODULE,
+    "name": MISSING_NAME,
     "wrong result": "from calc import same\n\n\ndef test_calc_001_same() -> None:\n"
     "    # EX-001: 2 and 3 are not equal.\n    assert same(2, 3)\n",
 }

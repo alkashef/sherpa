@@ -22,11 +22,12 @@ LINE_END: Final = re.compile(r"\r\n|\r|\n")
 
 @dataclass(frozen=True)
 class CaseResult:
-    """The result of one test: its name, its state and the message of its report."""
+    """The result of one test: its name, its state, the message and the class of its report."""
 
     name: str
     state: str  # passed, failed, error or skipped
     message: str
+    classname: str = ""  # such as `tests.test_calc`: with the name, it tells two tests apart
 
 
 def local_name(element: ET.Element) -> str:
@@ -37,12 +38,13 @@ def local_name(element: ET.Element) -> str:
 
 def case_result(case: ET.Element) -> CaseResult:
     """Return the result of one `testcase` element."""
+    name, classname = case.get("name", ""), case.get("classname", "")
     for tag, state in STATES:
         child = next((item for item in case if local_name(item) == tag), None)
         if child is not None:
             message = child.get("message") or (child.text or "")
-            return CaseResult(case.get("name", ""), state, message.strip())
-    return CaseResult(case.get("name", ""), "passed", "")
+            return CaseResult(name, state, message.strip(), classname)
+    return CaseResult(name, "passed", "", classname)
 
 
 def case_results(report: Path) -> list[CaseResult]:

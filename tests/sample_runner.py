@@ -5,9 +5,12 @@ Usage: sample_runner.py LOG WATCH REPORT LCOV FILES...
 - LOG: a folder outside the project. Each call first writes one JSON file there: the folder of the
   call (`cwd`), the text of `src/` below that folder (`code`, by name), and the text of the file
   WATCH (`watched`), so that a test knows what each call saw.
-- Then it compiles each `.py` file below `src/` and each test file in FILES. A file that does not
-  compile stops the call, as a compiler does: the error goes to the output, the call writes no
-  report, and it ends with exit code 1.
+- Then it compiles each `.py` file below `src/` and each test file in FILES, and it finds each
+  module that a test file imports at its top (in `src/`, or a module of Python), as a compiler of a
+  typed language does. Each error goes to the output: a file that does not compile gives its
+  `SyntaxError`, and a module that is not found gives `ModuleNotFoundError: No module named ...`
+  with the path of the test file. One error stops the call: it writes no report, and it ends with
+  exit code 1.
 - Then it imports each test file, with `src/` on the path, and runs each function whose name starts
   with `test_`. An `AssertionError` is a `failure`, and another exception is an `error`. A test file
   that does not import gives one `error` case with the message of the exception.
@@ -16,6 +19,7 @@ Usage: sample_runner.py LOG WATCH REPORT LCOV FILES...
 - It ends with exit code 1 if a test fails, else 0.
 """
 
+import ast
 import importlib.util
 import json
 import os
@@ -85,14 +89,39 @@ def log_call(log: Path, watch: Path, cwd: Path) -> None:
     (log / name).write_text(json.dumps(entry), encoding="utf-8")
 
 
-def compile_error(files: list[Path]) -> str:
-    """Give the error of the first file that does not compile, or ''."""
-    for path in files:
+def imported(tree: ast.Module) -> list[str]:
+    """Give the first part of each module that the top of a Python file imports, in order."""
+    names: list[str] = []
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            names += [alias.name.split(".")[0] for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names.append(node.module.split(".")[0])
+    return names
+
+
+def found(name: str, source: Path) -> bool:
+    """Tell if a module is in the folder `src/` or is a module of Python."""
+    if (source / f"{name}.py").is_file() or (source / name / "__init__.py").is_file():
+        return True
+    return importlib.util.find_spec(name) is not None
+
+
+def compile_errors(code: list[Path], tests: list[Path], source: Path) -> str:
+    """Give the error of each file that does not compile and of each module not found, or ''."""
+    errors: list[str] = []
+    for path in [*code, *tests]:
+        text = path.read_text(encoding="utf-8")
         try:
-            compile(path.read_text(encoding="utf-8"), str(path), "exec")
+            compile(text, str(path), "exec")
+            tree = ast.parse(text, str(path))
         except SyntaxError as error:
-            return "".join(traceback.format_exception_only(error))
-    return ""
+            errors.append("".join(traceback.format_exception_only(error)))
+            continue
+        if path in tests:
+            missing = [name for name in imported(tree) if not found(name, source)]
+            errors += [f"{path}: ModuleNotFoundError: No module named '{n}'\n" for n in missing]
+    return "".join(errors)
 
 
 def load(path: Path) -> ModuleType:
@@ -174,7 +203,7 @@ def main(arguments: list[str]) -> int:
     cwd = Path.cwd().resolve()
     log_call(Path(log), Path(watch), cwd)
     files = [cwd / name for name in names]
-    error = compile_error([*sorted((cwd / "src").rglob("*.py")), *files])
+    error = compile_errors(sorted((cwd / "src").rglob("*.py")), files, cwd / "src")
     if error:
         sys.stdout.write(error)
         return 1

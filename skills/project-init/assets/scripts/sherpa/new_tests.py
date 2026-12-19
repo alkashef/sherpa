@@ -387,6 +387,120 @@ def output_end(output: str) -> str:
     return " ".join(output.split())[-OUTPUT_CHARACTERS:]
 
 
+def _path_pattern(name: str) -> re.Pattern[str]:
+    """Return the pattern of the path of a file in a text, with either slash, not inside a name."""
+    form = r"[/\\]".join(re.escape(part) for part in relative_path(name).parts)
+    return re.compile(rf"(?<![\w.-]){form}(?![\w.-])")
+
+
+def _file_outputs(output: str, tests: Sequence[str]) -> dict[str, str | None]:
+    """Return the part of the output of each test file (DEC-080).
+
+    A part runs from a line that names the file to the next line that names a test file. A file
+    that no line names gets None, when a line names another file. When no line names a test file,
+    each file gets the whole output.
+    """
+    patterns = {name: _path_pattern(name) for name in tests}
+    parts: dict[str, list[str]] = {name: [] for name in tests}
+    current: list[str] = []
+    for line in output.splitlines():
+        named = [name for name, pattern in patterns.items() if pattern.search(line)]
+        current = named or current
+        for name in current:
+            parts[name].append(line)
+    if not any(parts.values()):
+        return dict.fromkeys(tests, output)
+    return {name: "\n".join(lines) if lines else None for name, lines in parts.items()}
+
+
+def _word(text: str) -> re.Pattern[str]:
+    """Return the pattern of a text as a whole word."""
+    return re.compile(rf"(?<!\w){re.escape(text)}(?!\w)")
+
+
+def _function_name(case: reports.CaseResult) -> str:
+    """Return the name of a test with no parameters, such as `test_sum` for `test_sum[1-2]`."""
+    return case.name.split("[", 1)[0]
+
+
+def _case_file(case: reports.CaseResult, texts: Mapping[str, str]) -> str:
+    """Return the test file of a case, or "" when it is not clear.
+
+    The class of the report is the path of the file with `.` or `/` (`tests.test_calc`), maybe with
+    a class after it. Else the file is the one test file whose text names the test.
+    """
+    for name in texts:
+        stem = relative_path(name).with_suffix("").as_posix()
+        for form in (stem.replace("/", "."), stem, name):
+            if case.classname == form or case.classname.startswith(f"{form}."):
+                return name
+    word = _word(_function_name(case))
+    holders = [name for name, text in texts.items() if word.search(text)]
+    return holders[0] if len(holders) == 1 else ""
+
+
+def _test_texts(text: str, names: Sequence[str]) -> dict[str, list[str]]:
+    """Return the lines of each test in the text of its file, with no blank line.
+
+    The lines of a test run from the first line that names it to the next line that names
+    another of the tests. A test that no line names is not in the result.
+    """
+    lines = text.splitlines()
+    starts: dict[str, int] = {}
+    for name in names:
+        word = _word(name)
+        start = next((index for index, line in enumerate(lines) if word.search(line)), None)
+        if start is not None:
+            starts[name] = start
+    result: dict[str, list[str]] = {}
+    for name, start in starts.items():
+        end = min((other for other in starts.values() if other > start), default=len(lines))
+        result[name] = [line.rstrip() for line in lines[start:end] if line.strip()]
+    return result
+
+
+TestKey = tuple[str, str]  # the file of a test (else the class of its report) and its name
+
+
+def _key(case: reports.CaseResult, texts: Mapping[str, str]) -> TestKey:
+    """Return the key of a case: two tests of one name in two files are two tests (DEC-080)."""
+    return _case_file(case, texts) or case.classname, case.name
+
+
+def _label(key: TestKey) -> str:
+    """Return the name of a test in a problem: its file and its name."""
+    return f"{key[0]}::{key[1]}" if key[0] else key[1]
+
+
+def _older_tests(
+    cases: Sequence[reports.CaseResult],
+    texts: Mapping[str, str],
+    bases: Mapping[str, bytes | None],
+) -> set[TestKey]:
+    """Return the tests that the change did not add or change (DEC-080).
+
+    Such a test is in a file of the change, and its lines are the same in the base of the file.
+    """
+    names: dict[str, set[str]] = {}
+    for case in cases:
+        file = _case_file(case, texts)
+        if file:
+            names.setdefault(file, set()).add(_function_name(case))
+    same: set[tuple[str, str]] = set()
+    for file, functions in names.items():
+        base = bases.get(file)
+        if base is None:
+            continue
+        old = _test_texts(base.decode("utf-8", errors="replace"), sorted(functions))
+        new = _test_texts(texts[file], sorted(functions))
+        same.update((file, name) for name in old if old[name] == new.get(name))
+    return {
+        _key(case, texts)
+        for case in cases
+        if (_case_file(case, texts), _function_name(case)) in same
+    }
+
+
 def code_lines(folder: Path, report: Path, tests: tuple[str, ...]) -> dict[str, list[int]]:
     """Return the lines that the tests ran by the LCOV report, by file below the folder.
 
@@ -405,44 +519,60 @@ def code_lines(folder: Path, report: Path, tests: tuple[str, ...]) -> dict[str, 
 
 
 def unkilled(
-    folder: Path, table: Mapping[str, Tool], tests: Sequence[str], passing: set[str]
-) -> set[str]:
+    folder: Path, table: Mapping[str, Tool], texts: Mapping[str, str], passing: set[TestKey]
+) -> set[TestKey]:
     """Return the passing tests that fail on no mutant of the lines that the tests ran.
 
-    The lines come from the LCOV report of the row `coverage`, which the first run wrote. The
-    mutants stop when each passing test failed on one.
+    `texts` holds the text of each test file of the run, by its path. The lines come from the LCOV
+    report of the row `coverage`, which the first run wrote. The mutants stop when each passing
+    test failed on one.
     """
     row, test_row = table.get(COVERAGE), table.get(check.TEST_FILES)
     if row is None or not row.report:
         return passing
+    tests = sorted(texts)
     patterns = (*(test_row.files if test_row is not None else ()), *tests)
     left = set(passing)
     for mutant in mutants.make_mutants(folder, code_lines(folder, folder / row.report, patterns)):
         if not left:
             break
         results = mutants.mutant_results(folder, mutant, tests)
-        left -= {case.name for case in results if case.state == "failed"}
+        left -= {_key(case, texts) for case in results if case.state == "failed"}
     return left
 
 
-def case_problems(
-    cases: Sequence[reports.CaseResult], pattern: re.Pattern[str] | None, output: str
-) -> tuple[list[str], set[str]]:
-    """Return the problems of the cases of a first run, and the names of the passing tests.
+def _own_output(parts: Mapping[str, str | None], output: str, file: str) -> str:
+    """Return the part of the output of a test file, or the whole output for an unknown file."""
+    return (parts[file] or "") if file in parts else output
 
-    A failed test has a wrong result: it is valid. An error is valid only when the pattern of
-    `missing-part` finds its message or the output. A skipped test is a problem.
+
+def case_problems(
+    cases: Sequence[reports.CaseResult],
+    pattern: re.Pattern[str] | None,
+    output: str,
+    texts: Mapping[str, str],
+) -> tuple[list[str], set[TestKey]]:
+    """Return the problems of the cases of a first run, and the keys of the passing tests.
+
+    `texts` holds the text of each test file of the run, by its path. A failed test has a wrong
+    result: it is valid. An error is valid only when the pattern of `missing-part` finds its own
+    message, or, with no message, the part of the output of its file (DEC-080). A skipped test is
+    a problem.
     """
+    parts = _file_outputs(output, sorted(texts))
     problems: list[str] = []
-    passing: set[str] = set()
+    passing: set[TestKey] = set()
     for case in cases:
+        key = _key(case, texts)
         if case.state == "passed":
-            passing.add(case.name)
+            passing.add(key)
         elif case.state == "skipped":
-            problems.append(f"{case.name}: the test is skipped, so it proves nothing.")
-        elif case.state == "error" and not is_missing_part(pattern, case.message, output):
-            error = case.message or output_end(output)
-            problems.append(f"{case.name}: the test fails with an error of its own: {error}")
+            problems.append(f"{_label(key)}: the test is skipped, so it proves nothing.")
+        elif case.state == "error":
+            own = case.message or _own_output(parts, output, key[0])
+            if not is_missing_part(pattern, own):
+                error = case.message or output_end(own)
+                problems.append(f"{_label(key)}: the test fails with an error of its own: {error}")
     return problems, passing
 
 
@@ -453,11 +583,33 @@ def copy_change(root: Path, folder: Path, change: ChangedTests) -> None:
         put(folder, name, source.read_bytes() if source.is_file() else None)
 
 
-def checked_tests(folder: Path, table: Mapping[str, Tool], tests: Sequence[str]) -> list[str]:
+def _no_report_problems(
+    pattern: re.Pattern[str] | None, output: str, tests: Sequence[str]
+) -> list[str]:
+    """Return the problems of a run that wrote no report with a test (DEC-080).
+
+    A test file is valid when the pattern of `missing-part` finds the part of the output of the
+    file. A file that the output does not name, when it names another file, gets no problem.
+    """
+    problems: list[str] = []
+    for name, part in _file_outputs(output, tests).items():
+        if part is not None and not is_missing_part(pattern, part):
+            error = f"the test command wrote no report with a test of it: {output_end(part)}"
+            problems.append(f"{name}: {error}")
+    return problems
+
+
+def checked_tests(
+    folder: Path,
+    table: Mapping[str, Tool],
+    tests: Sequence[str],
+    bases: Mapping[str, bytes | None],
+) -> list[str]:
     """Run the test files in the folder, then the mutants of their lines, and return the problems.
 
-    With no test in the report, the tests are valid only when the pattern of `missing-part` finds
-    the output, such as a module that does not exist yet. Else each file gets a problem.
+    `bases` holds each test file before the change (None: a new file). Only a new or changed test
+    must fail on a mutant. With no test in the report, a test file is valid only when the pattern
+    of `missing-part` finds its part of the output, such as a module that does not exist yet.
 
     Raises:
         ValueError: If the Tools table has no `unit` command with a report.
@@ -465,14 +617,17 @@ def checked_tests(folder: Path, table: Mapping[str, Tool], tests: Sequence[str])
     pattern = missing_part(table)
     cases, done = mutants.run_tests(folder, tests, check.CHECK_SECONDS)
     if not cases:
-        if is_missing_part(pattern, done.output):
-            return []
-        error = f"the test command wrote no report with a test of it: {output_end(done.output)}"
-        return [f"{name}: {error}" for name in tests]
-    problems, passing = case_problems(cases, pattern, done.output)
-    left = unkilled(folder, table, tests, passing) if passing else set()
+        return _no_report_problems(pattern, done.output, tests)
+    texts = {
+        name: folder.joinpath(*relative_path(name).parts).read_bytes().decode("utf-8", "replace")
+        for name in tests
+    }
+    older = _older_tests(cases, texts, bases)  # their errors count, but they need no mutant
+    counted = [case for case in cases if case.state == "error" or _key(case, texts) not in older]
+    problems, passing = case_problems(counted, pattern, done.output, texts)
+    left = unkilled(folder, table, texts, passing) if passing else set()
     reason = "the test passes, and it fails on no mutant of the lines that it runs."
-    return [*problems, *(f"{name}: {reason}" for name in sorted(left))]
+    return [*problems, *(f"{_label(key)}: {reason}" for key in sorted(left))]
 
 
 def run_problems(root: Path, table: Mapping[str, Tool], change: ChangedTests) -> list[str]:
@@ -485,10 +640,11 @@ def run_problems(root: Path, table: Mapping[str, Tool], change: ChangedTests) ->
     tests = sorted(name for name, data in change.files.items() if data is not None)
     if not tests:
         return []
+    bases = bases_of(root, change)
     head = check.git(root, "rev-parse", "HEAD").decode("ascii").strip()
     with repository.worktree(root, head) as folder:
         copy_change(root, folder, change)
-        return checked_tests(folder, table, tests)
+        return checked_tests(folder, table, tests, bases)
 
 
 def change_problems(root: Path, milestone: Milestone, change: ChangedTests) -> list[str]:

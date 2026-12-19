@@ -675,7 +675,9 @@ def test_a_rule_for_all_inputs_gets_a_property_test() -> None:
     # stays, with no name of a tool (NFR-001): a property test with 50 examples or more.
     text = " ".join(skill_text("write-tests").split())
     assert "property test" in text
-    assert "50 examples" in text
+    # A minimum: "at most 50 examples" or "50 examples" alone does not pass.
+    minimum = ("50 examples or more", "at least 50 examples")
+    assert [form for form in minimum if form in text] != [], text
 
 
 # The words of NFR-001: the tools of a language, which no file of a new project names.
