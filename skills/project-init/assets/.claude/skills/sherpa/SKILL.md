@@ -83,8 +83,9 @@ the design approves the two texts.
 5. **Plan:** no milestone row, and no milestone commit since the last release tag, while the
    design is complete (no open question, no stale text): `/write-plan`.
 6. **Question gate:** milestone rows, and `git status --short docs/` lists a change of
-   `docs/spec.md`, `docs/design.md` or `docs/plan.md`: the gate did not end, because `/write-plan`
-   commits the plan only after the answers. `/write-plan` runs
+   `docs/plan.md`: the gate did not end, because `/write-plan` commits the plan only after the
+   answers. A change of only `docs/spec.md` or `docs/design.md` is a plain edit: row 8 names it.
+   `/write-plan` runs
    `python scripts/milestones-runner.py --questions`, shows all the questions to the human at one
    time, and writes each answer into the spec or the design.
 7. **Design approval:** a `Proposed` decision, and no milestone row, or milestone rows that no run
