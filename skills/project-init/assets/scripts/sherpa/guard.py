@@ -596,11 +596,25 @@ def walked_files(root: Path) -> Iterator[str]:
 def git_listing(root: Path) -> list[str] | None:
     """Return the files that git tracks and the other files that git does not ignore, with `/`.
 
+    Git lists the files of the root only when `git rev-parse --show-toplevel` is the root. Else
+    git uses another repository, for example one that holds the root, or none (DEC-066).
+
     Returns:
         The paths below the root, or None when git cannot list the files.
     """
+    top = documents.git_run(root, "rev-parse", "--show-toplevel")
+    if top.returncode != 0 or not _same_folder(Path(top.stdout.strip()), root):
+        return None
     done = documents.git_run(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     return done.stdout.split("\0") if done.returncode == 0 else None
+
+
+def _same_folder(path: Path, root: Path) -> bool:
+    """Return True when the path is the folder of the root."""
+    try:
+        return path.samefile(root)
+    except OSError:
+        return False
 
 
 def project_files(root: Path) -> list[str]:
@@ -634,18 +648,33 @@ def _ignore_files(root: Path) -> list[str]:
     return [name for name in dict.fromkeys(names) if (root / name).is_file()]
 
 
-def snapshot(root: Path, role: str) -> dict[str, bytes]:
+class Snapshot(dict[str, bytes]):
+    """The bytes of the files of a snapshot, by their paths (DEC-066).
+
+    `listed` is True when git listed the files of the folder when the snapshot was taken, so the
+    snapshot holds no file that git ignores.
+    """
+
+    listed: bool = False
+
+
+def snapshot(root: Path, role: str) -> Snapshot:
     """Return the bytes of each file of the project that the role may not change (GUARD-003).
 
     It also holds each file of ignore rules, in the role or not, so that `restore` lists the new
-    files with the ignore rules as they were (DEC-063).
+    files with the ignore rules as they were (DEC-063). It records whether git listed the files
+    (DEC-066).
 
     Raises:
         ValueError: If the Tools table has a fault (DEC-019).
     """
     rules = rules_of(root, role)
+    listed = git_listing(root) is not None
     outside = [name for name in project_files(root) if not rules.allows(name)]
-    return {name: (root / name).read_bytes() for name in [*outside, *_ignore_files(root)]}
+    names = [*outside, *_ignore_files(root)]
+    taken = Snapshot((name, (root / name).read_bytes()) for name in names)
+    taken.listed = listed
+    return taken
 
 
 def put_back(root: Path, before: Mapping[str, bytes]) -> list[str]:
@@ -661,7 +690,7 @@ def put_back(root: Path, before: Mapping[str, bytes]) -> list[str]:
     return changed
 
 
-def restore(root: Path, role: str, before: Mapping[str, bytes]) -> list[str]:
+def restore(root: Path, role: str, before: Snapshot) -> list[str]:
     """Put back each file outside the role that is different, and delete each new one (GUARD-003).
 
     The files of the snapshot come back first, so the rules come from the design as it was, and
@@ -672,9 +701,10 @@ def restore(root: Path, role: str, before: Mapping[str, bytes]) -> list[str]:
     them (DEC-064). After the list, each file of ignore rules in the role gets the bytes of the
     session again, and so does a new one that the old rules hide.
 
-    When `.git` is there and git cannot list the files after the files of the snapshot come back,
-    a new file and a file that git ignores look the same. The repair then deletes no file and
-    makes no file of ignore rules empty, and the path `.git` is in the result (DEC-065).
+    When git listed the files for the snapshot and cannot list them after the files of the
+    snapshot come back, a new file and a file that git ignores look the same. The repair then
+    deletes no file and makes no file of ignore rules empty, and the path `.git` is in the result
+    (DEC-065, DEC-066). This is so also when `.git` is no longer there.
 
     Returns:
         The paths below the root, with `/`, in their order.
@@ -686,7 +716,7 @@ def restore(root: Path, role: str, before: Mapping[str, bytes]) -> list[str]:
     changed = put_back(root, before)
     rules = rules_of(root, role)
     changed = [name for name in changed if not rules.allows(name)]
-    if (root / GIT_FOLDER).exists() and git_listing(root) is None:  # DEC-065: delete no file
+    if before.listed and git_listing(root) is None:  # DEC-066: delete no file
         _give_back(root, rules, session, before)
         return sorted([*changed, GIT_FOLDER])
     for name in _ignore_files(root):  # a new one: `put_back` did not change its bytes
