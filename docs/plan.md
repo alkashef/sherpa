@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
 | **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | open |
 | **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
@@ -44,24 +43,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M14 — Folder of a test session
-
-- **Refs:** TEST-001, TEST-002
-- **Owner:** `S/sherpa/new_tests.py`
-- **Tests first:** in `tests/test_new_tests.py`
-  - `test_test_001_folder_has_no_code_and_no_plan`: and no git history and no link to the project.
-  - `test_test_001_folder_has_the_tests_of_the_earlier_milestones`
-  - `test_test_002_change_holds_a_changed_a_new_and_a_deleted_file`
-  - `test_test_002_two_milestones_change_one_test_file`: the two new tests are in the file after it.
-  - `test_test_002_changes_that_do_not_join_are_named`
-- **Old tests:** none.
-- **Build:** `ChangedTests`, `make_folder`, `read_change` and `apply_change`.
-  - The folder comes from a commit. It has the spec, the design, the test files, the locked files
-    and the files of Sherpa that the session needs.
-  - The result is a set of changed files, and it stays outside the project until the build.
-  - If a test file changed after the folder was made, `git merge-file` joins the two.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M14` pass.
 
 ### M15 — Mutants and new tests
 
