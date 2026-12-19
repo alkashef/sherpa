@@ -59,6 +59,7 @@ PROGRAM_ENDS: Final = (".exe", ".cmd", ".bat", ".com", ".ps1")
 SHELL_PROGRAMS: Final = frozenset({"cmd", "sh", "bash", "powershell", "pwsh"})
 OPTION: Final = re.compile(r"^(?:-|/[A-Za-z?]{1,2}$)")
 INSTALL: Final = "install"
+INSTALL_VERBS: Final = frozenset({INSTALL, "i", "add"})  # the first argument of an install
 # The options of git before its command that take a value as the next word.
 GIT_VALUE_OPTIONS: Final = frozenset(
     {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
@@ -252,10 +253,20 @@ def git_changes(words: Sequence[str]) -> bool:
     return True
 
 
+def _program_words(words: Sequence[str]) -> list[str]:
+    """Return the words of a command that can be its program: no option and no shell."""
+    return [
+        word
+        for word in words
+        if not OPTION.match(word) and program_name(word) not in SHELL_PROGRAMS
+    ]
+
+
 def install_programs(root: Path) -> frozenset[str]:
     """Return the programs of the `install` row: its first program, and the word before `install`.
 
-    A shell that starts the program, such as `cmd /c`, is not the program (DEC-015).
+    A shell that starts the program, such as `cmd /c` or `sh -c`, is not the program (DEC-015):
+    when the row gives its command as quoted text to a shell, the program is the one of that text.
 
     Raises:
         ValueError: If the Tools table has a fault (DEC-019).
@@ -263,24 +274,35 @@ def install_programs(root: Path) -> frozenset[str]:
     tool = documents.tools(root).get(INSTALL)
     if tool is None or not tool.command:
         return frozenset()
-    words = (commands_of(tool.command) or [[]])[0]
-    programs = [
-        program_name(word)
-        for word in words
-        if not OPTION.match(word) and program_name(word) not in SHELL_PROGRAMS
-    ]
-    names = set(programs[:1])
+    for words in commands_of(tool.command):
+        programs = _program_words(words)
+        if programs and not any(sign.isspace() for sign in programs[0]):
+            break
+    else:
+        return frozenset()
+    names = {program_name(programs[0])}
     found = [index for index, word in enumerate(words) if word.casefold() == INSTALL]
     if found and found[0] > 0 and not OPTION.match(words[found[0] - 1]):
         names.add(program_name(words[found[0] - 1]))
     return frozenset(names)
 
 
+def _installs(arguments: Sequence[str]) -> bool:
+    """Tell if the arguments after a program of the `install` row ask for an install.
+
+    They do with the word `install`, or with an install verb (`i`, `add`) as their first word that
+    is not an option.
+    """
+    folded = [word.casefold() for word in arguments]
+    first = next((word for word in folded if not OPTION.match(word)), "")
+    return INSTALL in folded or first in INSTALL_VERBS
+
+
 def shell_refusal(root: Path, command: str) -> str:
     """Return the reason to refuse a shell command, or "".
 
     The command is refused when it holds a git command that changes something, or an install:
-    a program of the `install` row with the word `install` after it (DEC-055).
+    a program of the `install` row that asks for an install (`_installs`, DEC-057).
     """
     programs = install_programs(root)
     for words in commands_of(command):
@@ -288,7 +310,7 @@ def shell_refusal(root: Path, command: str) -> str:
             name, rest = program_name(word), words[index + 1 :]
             if name == "git" and git_changes(rest):
                 return f"A session does not run a git command that changes something: {command}"
-            if name in programs and INSTALL in (part.casefold() for part in rest):
+            if name in programs and _installs(rest):
                 return f"A session does not install a part. The design names each part: {command}"
     return ""
 

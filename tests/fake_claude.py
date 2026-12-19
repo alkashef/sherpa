@@ -81,6 +81,8 @@ the arguments, the prompt, the folder, and the values of SHERPA_ROLE and SHERPA_
                      through the shell, with no hook: FAKE_CLAUDE_CHANGES is a JSON object of
                      paths (relative to the folder, with `/`) and their new text, or null to
                      delete the file (M11)
+    "session-changes-usage-limit" as "session-changes", but then each start ends at the usage
+                     limit, as "session-usage-limit" (M11)
 
 With `--output-format json` (as the runner calls claude), the report goes into one JSON object of
 type `result`, with the token counts of FAKE_USAGE, as claude writes it.
@@ -142,7 +144,10 @@ SESSION_STATES = (
     "session-outage-once",
     "session-hang",
     "session-changes",
+    "session-changes-usage-limit",
 )
+CHANGING_STATES = ("session-changes", "session-changes-usage-limit")
+LIMITED_STATES = ("session-usage-limit", "session-changes-usage-limit")
 USAGE_LIMIT = "You've hit your limit - resets 3pm (Europe/Berlin)"
 OUTAGE = "API Error: Connection refused (ECONNREFUSED)"
 OUTAGE_FIELDS = {"is_error": True, "terminal_reason": "api_error"}  # no usage limit
@@ -603,9 +608,9 @@ def act_session(args: list[str], state: str) -> int:
     log_run_session(args, prompt)
     if state == "session-hang":
         return hang()
-    if state == "session-changes":
+    if state in CHANGING_STATES:
         change_files()
-    if state == "session-usage-limit" or (state == "session-usage-limit-once" and earlier == 0):
+    if state in LIMITED_STATES or (state == "session-usage-limit-once" and earlier == 0):
         return answer(args, USAGE_LIMIT, 1, USAGE_LIMIT_FIELDS)
     if state == "session-outage-once" and earlier == 0:
         return answer(args, OUTAGE, 1, OUTAGE_FIELDS)

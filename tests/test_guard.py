@@ -6,6 +6,7 @@ is the JSON answer `deny` with a reason, and a permit prints nothing. The repair
 `run_session`, with the fake `claude`, which changes files as through the shell.
 """
 
+import contextlib
 import json
 import os
 import re
@@ -30,6 +31,7 @@ from helpers import (
     shim,
 )
 
+from sherpa import guard, records, sessions
 from sherpa.documents import Milestone
 from sherpa.records import read
 from sherpa.sessions import run_session
@@ -39,10 +41,19 @@ GUARD = Path("scripts/sherpa/guard.py")  # the hook in a project: a copy of S/sh
 SHELLS = ("Bash", "PowerShell")  # docs/design.md, section 2.7: each shell rule needs the two
 ROLES = ("test", "build", "review", "use", "questions")  # docs/design.md, section 3.6
 INSTALL = "pip install -r requirements.txt"  # the command of the `install` row
-TOOL_ROWS = (  # check, command, files, report (DEC-011: the test files and the locked files)
-    ("install", INSTALL, "", ""),
+OTHER_ROWS = (  # check, command, files, report (DEC-011: the test files and the locked files)
     ("test-files", "not applicable: a list of files", "tests/*.py", ""),
     ("locked-files", "not applicable: the configs of the tools", "ruff.toml, pytest.ini", ""),
+)
+INSTALL_ROWS = (  # the command of an `install` row; installs with its program; other commands
+    (
+        'sh -c "pip install -r requirements.txt"',  # a shell with quoted text (DEC-015, DEC-056)
+        ("pip install requests", "pip install -r requirements.txt"),
+        ("pip list",),
+    ),
+    ('cmd /c "pip install -r requirements.txt"', ("pip install requests",), ("pip list",)),
+    ("npm ci", ("npm install left-pad", "npm i left-pad", "npm add left-pad"), ("npm test",)),
+    ("uv sync", ("uv add requests",), ("uv run pytest",)),
 )
 FILES = {
     "src/app.py": "def value() -> int:\n    return 1\n",
@@ -123,8 +134,8 @@ class Project:
             env.update(SHERPA_ROLE=role, SHERPA_RUN=RUN)
         return env
 
-    def ask(self, role: str, tool: str, data: Mapping[str, Any]) -> str:
-        """Run the guard before one tool call; give the reason of its refusal, or ''."""
+    def call(self, tool: str, data: Mapping[str, Any]) -> str:
+        """The JSON that Claude Code gives the hook on stdin before one tool call."""
         call = {
             "session_id": "guard-test",
             "hook_event_name": "PreToolUse",
@@ -132,17 +143,26 @@ class Project:
             "tool_name": tool,
             "tool_input": dict(data),
         }
+        return json.dumps(call)
+
+    def ask(self, role: str, tool: str, data: Mapping[str, Any]) -> str:
+        """Run the guard before one tool call; give the reason of its refusal, or ''."""
         command = [sys.executable, str(self.root / GUARD)]
-        done = run(command, self.root, self.env(role), stdin=json.dumps(call))
-        assert done.returncode == 0, (tool, data, done.stdout + done.stderr)
-        if not done.stdout.strip():
-            return ""
-        answer = json.loads(done.stdout)["hookSpecificOutput"]
-        assert answer["hookEventName"] == "PreToolUse", answer
-        assert answer["permissionDecision"] == "deny", answer
-        reason = str(answer["permissionDecisionReason"])
-        assert reason.strip(), answer
-        return reason
+        done = run(command, self.root, self.env(role), stdin=self.call(tool, data))
+        return reason_of(done, (tool, data))
+
+
+def reason_of(done: subprocess.CompletedProcess[str], label: object) -> str:
+    """The reason of the refusal of a hook that ended with exit code 0, or '' for a permit."""
+    assert done.returncode == 0, (label, done.stdout + done.stderr)
+    if not done.stdout.strip():
+        return ""
+    answer = json.loads(done.stdout)["hookSpecificOutput"]
+    assert answer["hookEventName"] == "PreToolUse", answer
+    assert answer["permissionDecision"] == "deny", answer
+    reason = str(answer["permissionDecisionReason"])
+    assert reason.strip(), answer
+    return reason
 
 
 def git_env(base: Path) -> dict[str, str]:
@@ -153,10 +173,14 @@ def git_env(base: Path) -> dict[str, str]:
     return env
 
 
-def make_project(base: Path) -> Project:
-    """Write the files, the design with its Tools table and the shipped scripts, and commit."""
+def make_project(base: Path, install: str = INSTALL) -> Project:
+    """Write the files, the design with its Tools table and the shipped scripts, and commit.
+
+    `install` is the command of the `install` row.
+    """
     root = base / "project"
-    rows = "".join(f"| {' | '.join(row)} |\n" for row in TOOL_ROWS)
+    tool_rows = (("install", install, "", ""), *OTHER_ROWS)
+    rows = "".join(f"| {' | '.join(row)} |\n" for row in tool_rows)
     design = f"# Design\n\n### 2.5 Tools\n\n{TOOLS_HEADER}{rows}\n## 3. Data\n"
     for name, text in {**FILES, "docs/design.md": design}.items():
         path = root / name
@@ -243,6 +267,29 @@ def test_guard_002_guard_permits_a_read_in_the_project(project: Project) -> None
     assert refused == []
 
 
+@pytest.mark.parametrize(
+    ("install", "installs", "others"), INSTALL_ROWS, ids=[row[0] for row in INSTALL_ROWS]
+)
+def test_guard_002_guard_refuses_each_install_with_the_program_of_the_row(
+    tmp_path: Path, install: str, installs: tuple[str, ...], others: tuple[str, ...]
+) -> None:
+    """GUARD-002: an install with the program of the `install` row is refused, in each shell.
+
+    The row may start its command through a shell with quoted text (`sh -c "..."`, `cmd /c "..."`):
+    the program is the one of the quoted command. An install is also the verb `i` or `add` after
+    the program (`npm i`, `uv add`). Another command of the program is no install.
+    """
+    project = make_project(tmp_path, install)
+    asked = {
+        (shell, command): project.ask("build", shell, {"command": command})
+        for shell in SHELLS
+        for command in (*installs, *others)
+    }
+    permitted = [key for key, reason in asked.items() if key[1] in installs and not reason]
+    refused = [(key, reason) for key, reason in asked.items() if key[1] in others and reason]
+    assert (permitted, refused) == ([], [])
+
+
 def files_now(root: Path, names: set[str]) -> dict[str, bytes | None]:
     """The bytes of each file, or None for a file that does not exist."""
     return {name: (root / name).read_bytes() if (root / name).is_file() else None for name in names}
@@ -323,9 +370,59 @@ def test_guard_003_changed_locked_file_is_restored_and_recorded(
         reported, before = check_session(session_project, monkeypatch, role, changes)
         assert files_now(root, set(changes)) == expected_files(before, changes, REFUSED[role]), role
         assert reported == REFUSED[role], role
-        records = [r for r in read(root, kind="refused", run=RUN) if r["role"] == role]
-        assert {r["path"] for r in records} == REFUSED[role], role
-        assert {r["milestone"] for r in records} == {MILESTONE.id}, role
+        rows = [r for r in read(root, kind="refused", run=RUN) if r["role"] == role]
+        assert {r["path"] for r in rows} == REFUSED[role], role
+        assert {r["milestone"] for r in rows} == {MILESTONE.id}, role
+
+
+def fail_each_wait_record(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Make each record `wait` raise an OSError, as a full disk does during a wait.
+
+    The other records are written. Give a list that gets one item at each raise.
+    """
+    original = records.add
+    raised: list[str] = []
+
+    def add(*args: Any, **fields: Any) -> None:
+        kind = args[1] if len(args) > 1 else fields.get("kind")
+        if kind == "wait":
+            raised.append("wait")
+            raise OSError("No space left on the disk")
+        original(*args, **fields)
+
+    monkeypatch.setattr(records, "add", add)
+    for module in (sessions, guard):  # a module that imported the function by its name
+        for name, value in list(vars(module).items()):
+            if value is original:
+                monkeypatch.setattr(module, name, add)
+    return raised
+
+
+def test_guard_003_files_are_restored_and_recorded_when_the_session_ends_with_an_error(
+    session_project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DEC-056: the session changes files through the shell, and then its start raises.
+
+    The usage limit ends the start, and the record of the wait fails. Each file outside the role
+    is as before, and a record `refused` names each one, as after a session that ends.
+    """
+    root = session_project.root
+    before = files_now(root, set(BUILD_CHANGES))
+    monkeypatch.setenv("FAKE_CLAUDE_STATE", "session-changes-usage-limit")
+    monkeypatch.setenv("FAKE_CLAUDE_CHANGES", json.dumps(BUILD_CHANGES))
+    monkeypatch.setattr(sessions, "WAITS", (0.01, 0.01))
+    raised = fail_each_wait_record(monkeypatch)
+
+    with contextlib.suppress(OSError):
+        run_session(root, "build", "Do the work of the milestone.", MILESTONE)
+
+    assert raised, "the session wrote no record of a wait"
+    assert files_now(root, set(BUILD_CHANGES)) == expected_files(
+        before, BUILD_CHANGES, REFUSED["build"]
+    )
+    rows = read(root, kind="refused", run=RUN)
+    assert {r["path"] for r in rows} == REFUSED["build"]
+    assert {(r["role"], r["milestone"]) for r in rows} == {("build", MILESTONE.id)}
 
 
 def write_lock(root: Path, pid: int) -> None:
@@ -414,3 +511,86 @@ def test_guard_002_settings_start_the_guard_before_each_tool() -> None:
         assert not old.search(path.read_text("utf-8")), path
     skill = ASSETS / ".claude" / "skills" / "sherpa" / "SKILL.md"
     assert "check.py --runner" not in skill.read_text("utf-8")
+
+
+def guard_command() -> str:
+    """The command of the hook entry of the settings that starts the guard."""
+    entries = project_settings()["hooks"]["PreToolUse"]
+    commands = [
+        hook["command"]
+        for entry in entries
+        for hook in entry["hooks"]
+        if "scripts/sherpa/guard.py" in hook["command"]
+    ]
+    assert len(commands) == 1, entries
+    return commands[0]
+
+
+def git_bash() -> Path:
+    """The bash of Git for Windows, which runs the hooks of Claude Code, or the bash on PATH."""
+    git = Path(git_path()).resolve()
+    for folder in git.parents:
+        for name in ("bin/bash.exe", "usr/bin/bash.exe"):
+            if (folder / name).is_file():
+                return folder / name
+    found = shutil.which("bash")
+    assert found is not None, "no bash: the hooks of Claude Code cannot run"
+    return Path(found)
+
+
+def shell_folders(bash: Path) -> list[str]:
+    """The folders of bash and of `sh`, with no Python."""
+    folders = [bash.parent]
+    if bash.parent.name == "bin" and (bash.parent.parent / "usr" / "bin").is_dir():
+        folders.append(bash.parent.parent / "usr" / "bin")
+    return [str(folder) for folder in folders]
+
+
+def run_settings_hook(
+    project: Project, role: str, call: str, python: bool
+) -> subprocess.CompletedProcess[str]:
+    """Run the guard command of the settings as Claude Code runs it: by bash, in the root.
+
+    With python, PATH has the Python of the test first; without it, PATH has only the shell.
+    """
+    bash = git_bash()
+    env = {
+        key: value
+        for key, value in project.env(role).items()
+        if not key.upper().startswith(("CONDA", "PYTHON", "VIRTUAL_ENV"))
+    }
+    path = shell_folders(bash)
+    if python:
+        path += [str(Path(sys.executable).parent), *os.environ.get("PATH", "").split(os.pathsep)]
+    env["PATH"] = os.pathsep.join(path)
+    return run([str(bash), "-c", guard_command()], project.root, env, stdin=call)
+
+
+def test_guard_002_hook_command_of_the_settings_permits_and_refuses(project: Project) -> None:
+    """DEC-055 and DEC-056: the command of the settings starts `run-check.sh` with `guard.py`.
+
+    It refuses a change outside the role with the JSON answer, and permits a change in the role.
+    A fault of the command (such as `check.py` in place of the guard) refuses each call.
+    """
+    test_edit = project.call("Edit", change_input("Edit", project.root / "tests" / "test_app.py"))
+    code_edit = project.call("Edit", change_input("Edit", project.root / "src" / "app.py"))
+
+    refused = run_settings_hook(project, "build", test_edit, python=True)
+    permitted = run_settings_hook(project, "build", code_edit, python=True)
+
+    assert "test_app.py" in reason_of(refused, "refused")
+    assert reason_of(permitted, "permitted") == ""
+
+
+def test_guard_002_hook_command_with_no_python_refuses_only_a_session(project: Project) -> None:
+    """DEC-056: with no Python, the hook refuses the tool of a session (exit code 2).
+
+    A person, with no role, goes on (exit code 0).
+    """
+    code_edit = project.call("Edit", change_input("Edit", project.root / "src" / "app.py"))
+
+    session = run_settings_hook(project, "build", code_edit, python=False)
+    person = run_settings_hook(project, "", code_edit, python=False)
+
+    assert session.returncode == 2, session.stdout + session.stderr
+    assert person.returncode == 0, person.stdout + person.stderr

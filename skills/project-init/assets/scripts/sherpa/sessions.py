@@ -314,11 +314,12 @@ def starts_with_waits(root: Path, job: Job) -> list[Start]:
     return starts
 
 
-def guarded_starts(root: Path, job: Job) -> tuple[list[Start], tuple[str, ...], float]:
+def guarded_starts(root: Path, job: Job, number: int) -> tuple[list[Start], tuple[str, ...], float]:
     """Run the starts of a session, and then repair the files outside its role (GUARD-003).
 
     A shell command can go around the hook of the guard, so each file outside the role comes back
-    as it was, and each new one is deleted, also when the session ends with an error.
+    as it was, and each new one is deleted. Each such path gets a record `refused` of the
+    milestone `number`. The repair and its records come also when the session ends with an error.
 
     Returns:
         The starts, the paths that the repair put back or deleted, and the seconds of the session.
@@ -330,6 +331,8 @@ def guarded_starts(root: Path, job: Job) -> tuple[list[Start], tuple[str, ...], 
         seconds = time.monotonic() - began
     finally:
         refused = tuple(guard.restore(root, job.role, before))
+        for path in refused:
+            records.add(root, "refused", milestone=number, role=job.role, path=path)
     return starts, refused, seconds
 
 
@@ -372,9 +375,7 @@ def record_lines(
 
 
 def record_end(root: Path, number: int, role: str, report: SessionReport) -> None:
-    """Add a record `refused` for each path that the repair put back or deleted, and the session."""
-    for path in report.refused:
-        records.add(root, "refused", milestone=number, role=role, path=path)
+    """Add the record `session` of the end of the session."""
     records.add(
         root,
         "session",
@@ -467,10 +468,10 @@ def run_session(
     root, where = _full_paths(root, folder)
     command = tuple(session_command(root, role, milestone, where))
     job = Job(command, where, full_prompt(prompt), role)
-    starts, refused, seconds = guarded_starts(root, job)
+    number = milestone.id if milestone is not None else 0
+    starts, refused, seconds = guarded_starts(root, job, number)
     lines, broken = report_lines(starts[-1].text)
     report = replace(report_of(starts, milestone, seconds, lines), refused=refused)
-    number = milestone.id if milestone is not None else 0
     record_lines(root, number, lines, broken)
     record_end(root, number, role, report)
     return report
