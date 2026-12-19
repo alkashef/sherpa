@@ -1,6 +1,7 @@
 """Helpers for the tests: running the skill's scripts, git, the fake gh, and a conda that logs."""
 
 import ctypes
+import importlib
 import json
 import os
 import shutil
@@ -26,6 +27,10 @@ NOT_YET = {
     "docs/workflow.html",
     ".claude/skills/write-tests/",
     ".claude/skills/code-review-sherpa/",
+    # M15: the build of the review of M15 named a tool in these two. The test
+    # `test_nfr_001_new_tests_and_reports_name_no_tool_of_a_language` reads them itself.
+    "scripts/sherpa/new_tests.py",
+    "scripts/sherpa/reports.py",
 }
 # The plugin of the role `build` (M10, DEC-045), as a path below ASSETS and below a project: skills
 # of superpowers, copied with no change. Sherpa does not write their text, so the tests of the
@@ -396,17 +401,26 @@ def test_wait() -> None:
 """
 # The row `missing-part`: the messages of a part that does not exist yet, as a cell of a table.
 MISSING_PART = r"ModuleNotFoundError\|cannot import name"
+# The row `wrong-result` (review of M15): a pattern of a failed assertion. A `failed` case is a
+# wrong result only when the pattern finds its message or the text of its element. pytest and
+# `node --test` give each exception of a test as `failed`, also a `NameError` of the test itself.
+WRONG_RESULT = "AssertionError"
 
 
-def runner_rows(project: CheckProject, log: Path) -> list[tuple[str, str, str, str]]:
+def runner_rows(
+    project: CheckProject, log: Path, watch: Path | None = None, options: tuple[str, ...] = ()
+) -> list[tuple[str, str, str, str]]:
     """Give the rows of a Tools table whose `unit` command runs tests/sample_runner.py.
 
     The command writes the JUnit XML report of `unit` and the LCOV report that the row `coverage`
-    names (DEC-078). Each call writes what it sees into the folder `log`, with the text of
-    `src/calc.py` of the project.
+    names (DEC-078). Each call writes what it sees into the folder `log`, with the text of the file
+    `watch` (by default `src/calc.py` of the project). `options` go to the tool before its arguments
+    (`--pytest`, `--lib FOLDER`).
     """
-    programs = (Path(sys.executable), SAMPLE_RUNNER, log, project.root / "src" / "calc.py")
-    command = " ".join(f'"{path.as_posix()}"' for path in programs)
+    watched = project.root / "src" / "calc.py" if watch is None else watch
+    quoted = [f'"{path.as_posix()}"' for path in (Path(sys.executable), SAMPLE_RUNNER)]
+    places = [f'"{path.as_posix()}"' for path in (log, watched)]
+    command = " ".join([*quoted, *options, *places])
     versions = project.tool("versions", "versions", project.versions.as_posix())
     unit = f"{command} .reports/unit.xml .reports/unit.lcov {{files}}"
     return [
@@ -415,7 +429,38 @@ def runner_rows(project: CheckProject, log: Path) -> list[tuple[str, str, str, s
         ("coverage", "not applicable: the unit command writes it", "", ".reports/unit.lcov"),
         ("test-files", "not applicable: a list of files", "tests/test_*.py", ""),
         ("missing-part", MISSING_PART, "", ""),
+        ("wrong-result", WRONG_RESULT, "", ""),
     ]
+
+
+def make_link(link: Path, target: Path) -> None:
+    """Make a link to the folder target: a junction on Windows, else a symbolic link."""
+    if sys.platform == "win32":
+        winapi = importlib.import_module("_winapi")
+        winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+@contextmanager
+def folder_link(link: Path, target: Path) -> Iterator[Path]:
+    """Give a link to the folder target: a junction on Windows, else a symbolic link.
+
+    If a link is at the path already (one that the code made), give it and leave it. Else make
+    one, and remove it at the end, but not the folder that it leads to.
+    """
+    if os.path.lexists(link):
+        assert link.is_junction() or link.is_symlink(), f"{link} is not a link"
+        yield link
+        return
+    make_link(link, target)
+    try:
+        yield link
+    finally:
+        if link.is_junction():
+            link.rmdir()
+        else:
+            link.unlink()
 
 
 def make_runner_project(root: Path) -> tuple[CheckProject, Path]:

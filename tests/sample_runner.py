@@ -1,6 +1,6 @@
 """A small test tool for a sample project of the mutants (M15): it stands in for a test tool.
 
-Usage: sample_runner.py LOG WATCH REPORT LCOV FILES...
+Usage: sample_runner.py [--pytest] [--lib FOLDER] LOG WATCH REPORT LCOV FILES...
 
 - LOG: a folder outside the project. Each call first writes one JSON file there: the folder of the
   call (`cwd`), the text of `src/` below that folder (`code`, by name), and the text of the file
@@ -17,6 +17,19 @@ Usage: sample_runner.py LOG WATCH REPORT LCOV FILES...
 - It writes the results as a JUnit XML report (REPORT), and the lines that ran in the files below
   `src/` as an LCOV report (LCOV), with paths relative to the folder of the call.
 - It ends with exit code 1 if a test fails, else 0.
+
+`--lib FOLDER` (relative to the folder of the call, such as a dependency folder that the project
+ignores) is one more folder like `src/`: on the path, a place of modules, and in the LCOV report.
+
+`--pytest` writes the report in the form of pytest (`--junitxml`), and the output has no detail:
+- It compiles nothing first. A test file that does not import is a collection error: one case with
+  the class `""`, the dotted path of the file as its name (`tests.test_calc`), and
+  `<error message="collection failure">` with the traceback only in the text of the element. With a
+  collection error, it runs no test, and it ends with exit code 2.
+- Each exception of a test is a `failure`, also a `NameError`. The text of the element has the
+  traceback and ends with `<file>:<line>: <type of the exception>`. The message of an
+  `AssertionError` is the line of the assert (`assert same(2, 3)`), with no `AssertionError`; the
+  message of another exception is `<type>: <message>`.
 """
 
 import ast
@@ -31,7 +44,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from types import FrameType, ModuleType
 from typing import Any
-from xml.sax.saxutils import quoteattr
+from xml.sax.saxutils import escape, quoteattr
 
 # The errors that a test or the import of a test file can raise in the sample projects.
 ERRORS = (
@@ -49,27 +62,36 @@ ERRORS = (
 
 @dataclass
 class Case:
-    """The result of one test: its class, its name, its state and its message."""
+    """The result of one test: its class, its name, its state, its message and its text."""
 
     classname: str
     name: str
     state: str  # passed, failure or error
     message: str = ""
+    text: str = ""  # the text of the element of the state (the form of pytest only)
+
+
+@dataclass(frozen=True)
+class Options:
+    """The options of a call: the form of pytest, and the folders of the code (`src` first)."""
+
+    pytest: bool = False
+    folders: tuple[str, ...] = ("src",)
 
 
 @dataclass
 class Tracer:
-    """Count the lines that run in the files below one folder."""
+    """Count the lines that run in the files below the folders."""
 
-    folder: Path
+    folders: list[Path]
     lines: dict[str, dict[int, int]] = field(default_factory=dict)
 
     def trace(self, frame: FrameType, event: str, arg: object) -> Any:
-        """Count a line of a file below the folder, and trace each call."""
+        """Count a line of a file below a folder, and trace each call."""
         del arg
         if event == "line":
             path = Path(frame.f_code.co_filename)
-            if path.is_relative_to(self.folder):
+            if any(path.is_relative_to(folder) for folder in self.folders):
                 counts = self.lines.setdefault(path.as_posix(), {})
                 counts[frame.f_lineno] = counts.get(frame.f_lineno, 0) + 1
         return self.trace
@@ -100,14 +122,15 @@ def imported(tree: ast.Module) -> list[str]:
     return names
 
 
-def found(name: str, source: Path) -> bool:
-    """Tell if a module is in the folder `src/` or is a module of Python."""
-    if (source / f"{name}.py").is_file() or (source / name / "__init__.py").is_file():
-        return True
+def found(name: str, sources: list[Path]) -> bool:
+    """Tell if a module is in a folder of the code or is a module of Python."""
+    for source in sources:
+        if (source / f"{name}.py").is_file() or (source / name / "__init__.py").is_file():
+            return True
     return importlib.util.find_spec(name) is not None
 
 
-def compile_errors(code: list[Path], tests: list[Path], source: Path) -> str:
+def compile_errors(code: list[Path], tests: list[Path], sources: list[Path]) -> str:
     """Give the error of each file that does not compile and of each module not found, or ''."""
     errors: list[str] = []
     for path in [*code, *tests]:
@@ -119,7 +142,7 @@ def compile_errors(code: list[Path], tests: list[Path], source: Path) -> str:
             errors.append("".join(traceback.format_exception_only(error)))
             continue
         if path in tests:
-            missing = [name for name in imported(tree) if not found(name, source)]
+            missing = [name for name in imported(tree) if not found(name, sources)]
             errors += [f"{path}: ModuleNotFoundError: No module named '{n}'\n" for n in missing]
     return "".join(errors)
 
@@ -145,6 +168,31 @@ def run_test(classname: str, name: str, test: Callable[[], object]) -> Case:
     return Case(classname, name, "passed")
 
 
+def pytest_failure(classname: str, name: str, error: BaseException) -> Case:
+    """Give the `failure` case of an exception of a test, as pytest writes it."""
+    frames = error.__traceback__
+    if frames is not None and frames.tb_next is not None:
+        frames = frames.tb_next  # the frame of this tool, which pytest does not show either
+    last = traceback.extract_tb(frames)[-1]
+    kind = type(error).__name__
+    text = "".join(traceback.format_exception(type(error), error, frames))
+    text += f"\n{Path(last.filename).name}:{last.lineno}: {kind}\n"
+    if isinstance(error, AssertionError):
+        message = (last.line or "assert").strip()
+    else:
+        message = f"{kind}: {error}"
+    return Case(classname, name, "failure", message, text)
+
+
+def run_pytest_test(classname: str, name: str, test: Callable[[], object]) -> Case:
+    """Run one test function and give its result, as pytest does: each exception is a failure."""
+    try:
+        test()
+    except (AssertionError, *ERRORS) as error:
+        return pytest_failure(classname, name, error)
+    return Case(classname, name, "passed")
+
+
 def run_file(path: Path, cwd: Path) -> list[Case]:
     """Import one test file and run each of its tests."""
     classname = path.relative_to(cwd).with_suffix("").as_posix().replace("/", ".")
@@ -158,19 +206,40 @@ def run_file(path: Path, cwd: Path) -> list[Case]:
     return [run_test(classname, name, test) for name, test in tests]
 
 
-def junit(cases: list[Case]) -> str:
-    """Give the text of a JUnit XML report of the cases."""
+def run_pytest_file(path: Path, cwd: Path) -> list[Case]:
+    """Import one test file and run each of its tests, as pytest does.
+
+    A file that does not import gives one collection error: the class `""`, the dotted path of the
+    file as its name, the message `collection failure`, and the traceback as its text.
+    """
+    dotted = path.relative_to(cwd).with_suffix("").as_posix().replace("/", ".")
+    try:
+        module = load(path)
+    except (SyntaxError, *ERRORS) as error:
+        text = "".join(traceback.format_exception(error))
+        return [Case("", dotted, "error", "collection failure", text)]
+    tests = [(n, f) for n, f in vars(module).items() if n.startswith("test_") and callable(f)]
+    return [run_pytest_test(dotted, name, test) for name, test in tests]
+
+
+def junit(cases: list[Case], pytest: bool = False) -> str:
+    """Give the text of a JUnit XML report of the cases: the sample form, or the form of pytest."""
     body = []
     for case in cases:
         inner = ""
         if case.state != "passed":
-            inner = f"<{case.state} message={quoteattr(case.message)}/>"
+            state = f"{case.state} message={quoteattr(case.message)}"
+            inner = f"<{state}>{escape(case.text)}</{case.state}>" if pytest else f"<{state}/>"
         names = f"classname={quoteattr(case.classname)} name={quoteattr(case.name)}"
         body.append(f"<testcase {names}>{inner}</testcase>")
     failed = sum(case.state == "failure" for case in cases)
     errors = sum(case.state == "error" for case in cases)
-    head = f'<testsuite name="sample" tests="{len(cases)}" failures="{failed}" errors="{errors}">'
-    return f'<?xml version="1.0" encoding="utf-8"?>\n{head}{"".join(body)}</testsuite>\n'
+    tool = "pytest" if pytest else "sample"
+    head = f'<testsuite name="{tool}" tests="{len(cases)}" failures="{failed}" errors="{errors}">'
+    suite = f"{head}{''.join(body)}</testsuite>"
+    if pytest:
+        suite = f"<testsuites>{suite}</testsuites>"
+    return f'<?xml version="1.0" encoding="utf-8"?>\n{suite}\n'
 
 
 def lcov(lines: dict[str, dict[int, int]], cwd: Path) -> str:
@@ -184,34 +253,77 @@ def lcov(lines: dict[str, dict[int, int]], cwd: Path) -> str:
     return "TN:\n" + "".join(records)
 
 
-def run_files(files: list[Path], cwd: Path) -> tuple[list[Case], dict[str, dict[int, int]]]:
-    """Run the tests of the files, with `src/` on the path, and count the lines of `src/`."""
+def run_files(
+    files: list[Path], cwd: Path, options: Options
+) -> tuple[list[Case], dict[str, dict[int, int]]]:
+    """Run the tests of the files, with the folders of the code on the path, and count their lines.
+
+    In the form of pytest, a collection error stops the run before any test.
+    """
     sys.dont_write_bytecode = True
-    sys.path.insert(0, str(cwd / "src"))
-    tracer = Tracer(cwd / "src")
+    sources = [cwd / folder for folder in options.folders]
+    sys.path[:0] = [str(source) for source in sources]
+    tracer = Tracer(sources)
     sys.settrace(tracer.trace)
     try:
-        cases = [case for path in files for case in run_file(path, cwd)]
+        if options.pytest:
+            cases = pytest_cases(files, cwd)
+        else:
+            cases = [case for path in files for case in run_file(path, cwd)]
     finally:
         sys.settrace(None)
     return cases, tracer.lines
 
 
+def pytest_cases(files: list[Path], cwd: Path) -> list[Case]:
+    """Run the test files as pytest does: with a collection error, give only the errors."""
+    cases = [case for path in files for case in run_pytest_file(path, cwd)]
+    collection = [case for case in cases if case.message == "collection failure"]
+    return collection or cases
+
+
+def read_options(arguments: list[str]) -> tuple[Options, list[str]]:
+    """Give the options at the start of the arguments, and the arguments after them."""
+    pytest, folders, rest = False, ["src"], list(arguments)
+    while rest and rest[0].startswith("--"):
+        flag = rest.pop(0)
+        if flag == "--pytest":
+            pytest = True
+        elif flag == "--lib" and rest:
+            folders.append(rest.pop(0))
+        else:
+            raise SystemExit(f"sample_runner.py: unknown option {flag}")
+    return Options(pytest, tuple(folders)), rest
+
+
+def exit_code(cases: list[Case], options: Options) -> int:
+    """Give 2 for a collection error of pytest, 1 if a test did not pass, else 0."""
+    if options.pytest and any(case.message == "collection failure" for case in cases):
+        sys.stdout.write(f"{len(cases)} error during collection\n")
+        return 2
+    if options.pytest:
+        sys.stdout.write(f"{sum(case.state != 'passed' for case in cases)} failed\n")
+    return 1 if any(case.state != "passed" for case in cases) else 0
+
+
 def main(arguments: list[str]) -> int:
     """Log the call, compile, run the tests, and write the two reports."""
-    log, watch, report, coverage, *names = arguments
+    options, (log, watch, report, coverage, *names) = read_options(arguments)
     cwd = Path.cwd().resolve()
     log_call(Path(log), Path(watch), cwd)
     files = [cwd / name for name in names]
-    error = compile_errors(sorted((cwd / "src").rglob("*.py")), files, cwd / "src")
-    if error:
-        sys.stdout.write(error)
-        return 1
-    cases, lines = run_files(files, cwd)
-    for path, text in ((report, junit(cases)), (coverage, lcov(lines, cwd))):
+    sources = [cwd / folder for folder in options.folders]
+    if not options.pytest:
+        error = compile_errors(sorted((cwd / "src").rglob("*.py")), files, sources)
+        if error:
+            sys.stdout.write(error)
+            return 1
+    cases, lines = run_files(files, cwd, options)
+    texts = ((report, junit(cases, options.pytest)), (coverage, lcov(lines, cwd)))
+    for path, text in texts:
         (cwd / path).parent.mkdir(parents=True, exist_ok=True)
         (cwd / path).write_text(text, encoding="utf-8")
-    return 1 if any(case.state != "passed" for case in cases) else 0
+    return exit_code(cases, options)
 
 
 if __name__ == "__main__":

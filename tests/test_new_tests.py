@@ -14,7 +14,9 @@ folder below `tmp_path`, and it removes each folder that `make_folder` made else
 """
 
 import ast
+import json
 import os
+import re
 import shutil
 import tempfile
 from collections.abc import Iterator, Sequence
@@ -31,6 +33,7 @@ from helpers import (
     git_path,
     make_runner_project,
     run,
+    runner_rows,
 )
 
 from sherpa import new_tests
@@ -835,6 +838,92 @@ def test_test_003_message_of_a_missing_part_is_a_valid_failure(
     assert check_change(calc, calc_milestone(), texts) == []
 
 
+def use_tools(project: CheckProject, watch: Path | None, options: tuple[str, ...]) -> Path:
+    """Commit a Tools table whose `unit` command gets these options, and give its log folder."""
+    log = project.root.parent / "options.log.d"
+    project.write_tools(runner_rows(project, log, watch, options))
+    project.commit("The unit command with options")
+    return log
+
+
+def test_test_003_collection_error_of_pytest_is_valid_by_the_text_of_its_element(
+    calc: CheckProject,
+) -> None:
+    # Review of M15: pytest gives a test file that does not import as a collection error, with the
+    # class `""`, the dotted path of the file as its name (`tests.test_calc_001_area`), and
+    # `<error message="collection failure">`. The `ModuleNotFoundError` is only in the text of the
+    # element, and the output has no detail. The pattern of `missing-part` finds the text: the file
+    # of the missing module is valid. The file whose import raises its own `KeyError` is not: a
+    # problem names it and its error.
+    use_tools(calc, None, ("--pytest",))
+    texts = {
+        "tests/test_calc_001_area.py": MISSING_MODULE,
+        "tests/test_calc_001_own.py": OWN_ERROR,
+    }
+
+    problems = check_change(calc, calc_milestone(), texts)
+
+    named = [p for p in problems if "test_calc_001_own" in p and "KeyError" in p]
+    assert named != [], problems
+    assert [p for p in problems if "test_calc_001_area" in p] == [], problems
+
+
+# A new test with an error of its own in its body: pytest gives the `NameError` as `failed`.
+TYPO = (
+    "from calc import add\n\n\ndef test_calc_001_typo() -> None:\n"
+    "    # EX-001: the sum of 1 and 2 is 3.\n    assert add(1, 2) == totl\n"
+)
+
+
+def test_test_003_failure_that_is_not_an_assertion_is_a_problem(calc: CheckProject) -> None:
+    # Review of M15: pytest and `node --test` give each exception of a test as `failed`. A `failed`
+    # case is a wrong result only when the pattern of the row `wrong-result` (`AssertionError`)
+    # finds its message or the text of its element. pytest writes `assert same(2, 3)` as the
+    # message of a failed assert, and `AssertionError` only in the text: a wrong result, valid.
+    # The `NameError` of `test_calc_001_typo` is not: a problem names the test and its error.
+    use_tools(calc, None, ("--pytest",))
+    texts = {
+        "tests/test_calc_001_same.py": VALID_FAILURES["wrong result"],
+        "tests/test_calc_001_typo.py": TYPO,
+    }
+
+    problems = check_change(calc, calc_milestone(), texts)
+
+    named = [p for p in problems if "test_calc_001_typo" in p and "NameError" in p]
+    assert named != [], problems
+    assert [p for p in problems if "test_calc_001_same" in p] == [], problems
+
+
+# A dependency of the project in a top folder that the ignore rules exclude (DEC-081, (4)).
+DEPENDENCY = "def double(a: int) -> int:\n    return a + a\n"
+DOUBLE = (
+    "from dep import double\n\n\ndef test_calc_001_double() -> None:\n"
+    "    # EX-001: the double of 2 is 4.\n    assert double(2) == 4\n"
+)
+
+
+def test_test_003_lcov_path_into_a_linked_folder_gets_no_mutant(calc: CheckProject) -> None:
+    # Review of M15: the worktree of the check has a link to the ignored folder `vendor/` of the
+    # root (DEC-081, (4)). The new test runs only `vendor/dep.py`, so the LCOV report gives the
+    # relative path `vendor/dep.py`. Through the link, that file is the file of the root: it gets no
+    # mutant, and no call of the test tool sees a changed file of the root. The new test then kills
+    # no mutant, and a problem names it.
+    calc.write(".gitignore", ".claude/logs/\n.reports/\n__pycache__/\nvendor/\n")
+    dependency = calc.write("vendor/dep.py", "")
+    dependency.write_bytes(DEPENDENCY.encode("utf-8"))  # LF bytes: `write` gives CRLF on Windows
+    log = use_tools(calc, dependency, ("--lib", "vendor"))
+
+    problems = check_change(calc, calc_milestone(), {"tests/test_calc_001_double.py": DOUBLE})
+
+    entries = sorted(log.glob("*.json"), key=lambda path: path.name)
+    seen = [json.loads(path.read_text("utf-8"))["watched"] for path in entries]
+    assert seen != [], "the test command did not run"
+    assert [text for text in seen if text != DEPENDENCY] == [], "a mutant reached the root"
+    assert dependency.read_bytes() == DEPENDENCY.encode("utf-8")
+    assert problems != [], "a test that kills no mutant counts"
+    assert [p for p in problems if "test_calc_001_double" not in p] == [], problems
+
+
 # A good test of CALC-001 and EX-003, which kills the mutant of `return a + b`.
 COVERED = (
     "from calc import add\n\n\ndef test_calc_001_sum() -> None:\n"
@@ -871,3 +960,22 @@ def test_test_004_human_test_covers_its_id(missing: str, calc: CheckProject) -> 
     milestone = calc_milestone(requirements, examples, steps)
 
     assert check_change(calc, milestone, {"tests/test_calc_001_sum.py": COVERED}) == []
+
+
+LANGUAGE_WORDS = ("pytest", "ruff", "mypy", "npm", "eslint", "tsc", "playwright", "conda")
+
+
+def test_nfr_001_new_tests_and_reports_name_no_tool_of_a_language() -> None:
+    # NFR-001: the two shipped modules that M15 changes name no tool of a language. Their entries
+    # stay in NOT_YET (tests/helpers.py) until M26, so this test reads the files itself.
+    found: dict[str, list[str]] = {}
+    words = "|".join(LANGUAGE_WORDS)
+    pattern = re.compile(rf"(?<![a-z0-9])({words})(?![a-z0-9])", re.IGNORECASE)
+    for name in ("new_tests.py", "reports.py"):
+        path = SHIPPED / "sherpa" / name
+        assert path.is_file(), path
+        text = path.read_bytes().decode("utf-8", errors="replace")
+        named = sorted({match.group(1).lower() for match in pattern.finditer(text)})
+        if named:
+            found[name] = named
+    assert found == {}

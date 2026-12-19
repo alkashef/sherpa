@@ -39,6 +39,7 @@ SKILLS: Final = ".claude/skills"
 FOLDER_PREFIX: Final = "sherpa-tests-"
 FILE_MODES: Final = ("100644", "100755")  # a file of git: no link and no submodule
 MISSING_PART: Final = "missing-part"
+WRONG_RESULT: Final = "wrong-result"  # a pattern of a failed assertion, such as `AssertionError`
 COVERAGE: Final = "coverage"
 OUTPUT_CHARACTERS: Final = 1000  # the end of the output of a command that a problem holds
 
@@ -367,18 +368,26 @@ def missing_ids(
     return problems
 
 
-def missing_part(table: Mapping[str, Tool]) -> re.Pattern[str] | None:
-    """Return the pattern of the row `missing-part`, or None when the table has none.
+def _row_pattern(table: Mapping[str, Tool], check_name: str) -> re.Pattern[str] | None:
+    """Return the pattern of a row that holds a pattern, or None when the table has no such row.
 
     A text that is not a regular expression is a plain text to find.
     """
-    row = table.get(MISSING_PART)
+    row = table.get(check_name)
     if row is None or not row.command:
         return None
     try:
         return re.compile(row.command)
     except re.error:
         return re.compile(re.escape(row.command))
+
+
+def missing_part(table: Mapping[str, Tool]) -> re.Pattern[str] | None:
+    """Return the pattern of the row `missing-part`, or None when the table has none.
+
+    A text that is not a regular expression is a plain text to find.
+    """
+    return _row_pattern(table, MISSING_PART)
 
 
 def is_missing_part(pattern: re.Pattern[str] | None, *texts: str) -> bool:
@@ -431,12 +440,16 @@ def _case_file(case: reports.CaseResult, texts: Mapping[str, str]) -> str:
     """Return the test file of a case, or "" when it is not clear.
 
     The class of the report is the path of the file with `.` or `/` (`tests.test_calc`), maybe with
-    a class after it. Else the file is the one test file whose text names the test.
+    a class after it. A case with no class whose name is that path is the file itself, such as a
+    collection error of a test tool (DEC-082). Else the file is the one test file whose text names
+    the test.
     """
     for name in texts:
         stem = relative_path(name).with_suffix("").as_posix()
         for form in (stem.replace("/", "."), stem, name):
             if case.classname == form or case.classname.startswith(f"{form}."):
+                return name
+            if not case.classname and case.name == form:
                 return name
     word = _word(_function_name(case))
     holders = [name for name, text in texts.items() if word.search(text)]
@@ -553,18 +566,53 @@ def _own_output(parts: Mapping[str, str | None], output: str, file: str) -> str:
     return (parts[file] or "") if file in parts else output
 
 
+def _own_texts(case: reports.CaseResult, own_output: str) -> tuple[str, ...]:
+    """Return the texts of a case: its message and the text of its element, else its output."""
+    return (case.message, case.text) if case.message or case.text else (own_output,)
+
+
+def _error_of(case: reports.CaseResult, own_output: str) -> str:
+    """Return the error of a case on one line: its message and the last line of its text.
+
+    A case with neither gives the end of the part of the output of its file.
+    """
+    lines = [line.strip() for line in case.text.splitlines() if line.strip()]
+    last = lines[-1] if lines else ""
+    found = [case.message] if last and last in case.message else [case.message, last]
+    return ": ".join(part for part in found if part) or output_end(own_output)
+
+
+def _is_valid_failure(
+    case: reports.CaseResult,
+    patterns: tuple[re.Pattern[str] | None, re.Pattern[str] | None],
+    own: tuple[str, ...],
+) -> bool:
+    """Tell if a failed or an error case fails for a valid reason (DEC-082).
+
+    `patterns` holds the pattern of `missing-part` and that of `wrong-result`. An error is valid
+    when the first finds one of its texts. A failed case is valid also when the second finds one,
+    or when the table has no row `wrong-result`.
+    """
+    missing, wrong = patterns
+    if is_missing_part(missing, *own):
+        return True
+    return case.state == "failed" and (wrong is None or is_missing_part(wrong, *own))
+
+
 def case_problems(
     cases: Sequence[reports.CaseResult],
-    pattern: re.Pattern[str] | None,
+    patterns: tuple[re.Pattern[str] | None, re.Pattern[str] | None],
     output: str,
     texts: Mapping[str, str],
 ) -> tuple[list[str], set[TestKey]]:
     """Return the problems of the cases of a first run, and the keys of the passing tests.
 
-    `texts` holds the text of each test file of the run, by its path. A failed test has a wrong
-    result: it is valid. An error is valid only when the pattern of `missing-part` finds its own
-    message, or, with no message, the part of the output of its file (DEC-080). A skipped test is
-    a problem.
+    `patterns` holds the pattern of `missing-part` and that of `wrong-result`. `texts` holds the
+    text of each test file of the run, by its path. A failed test is valid when it has a wrong
+    result: the pattern of `wrong-result` finds its message or the text of its element, or the table
+    has no such row. An error is valid only when the pattern of `missing-part` finds its message or
+    its text, or, with neither, the part of the output of its file (DEC-080, DEC-082). A skipped
+    test is a problem.
     """
     parts = _file_outputs(output, sorted(texts))
     problems: list[str] = []
@@ -575,10 +623,10 @@ def case_problems(
             passing.add(key)
         elif case.state == "skipped":
             problems.append(f"{_label(key)}: the test is skipped, so it proves nothing.")
-        elif case.state == "error":
-            own = case.message or _own_output(parts, output, key[0])
-            if not is_missing_part(pattern, own):
-                error = case.message or output_end(own)
+        elif case.state in ("failed", "error"):
+            own_output = _own_output(parts, output, key[0])
+            if not _is_valid_failure(case, patterns, _own_texts(case, own_output)):
+                error = _error_of(case, own_output)
                 problems.append(f"{_label(key)}: the test fails with an error of its own: {error}")
     return problems, passing
 
@@ -654,7 +702,8 @@ def checked_tests(
     }
     older = _older_tests(cases, texts, bases)  # their errors count, but they need no mutant
     counted = [case for case in cases if case.state == "error" or _key(case, texts) not in older]
-    problems, passing = case_problems(counted, pattern, done.output, texts)
+    patterns = (pattern, _row_pattern(table, WRONG_RESULT))
+    problems, passing = case_problems(counted, patterns, done.output, texts)
     problems += _no_report_problems(pattern, done, tests, _files_of_cases(cases, texts))
     left = unkilled(folder, table, texts, passing) if passing else set()
     reason = "the test passes, and it fails on no mutant of the lines that it runs."

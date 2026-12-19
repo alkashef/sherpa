@@ -90,12 +90,19 @@ def mutated(text: str) -> str | None:
 
 
 def file_of(root: Path, name: str) -> Path | None:
-    """Return the path of a file below the root from its relative name, or None for another path."""
+    """Return the path of a file below the root from its relative name, or None for another path.
+
+    A path that a link or a junction leads out of the root, such as a file of a dependency folder
+    that the worktree links to the project (DEC-082), is another path: a mutant there would change
+    the file of the project.
+    """
     relative = PurePosixPath(name.replace("\\", "/"))
     if not relative.parts or relative.is_absolute() or ".." in relative.parts:
         return None
     path = Path(root).joinpath(*relative.parts)
-    return path if path.is_file() else None
+    if not path.is_file() or not path.resolve().is_relative_to(Path(root).resolve()):
+        return None
+    return path
 
 
 def make_mutants(root: Path, lines: Mapping[str, Sequence[int]]) -> list[Mutant]:

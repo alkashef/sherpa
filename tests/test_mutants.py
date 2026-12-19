@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from helpers import CALC, CheckProject, make_runner_project
+from helpers import CALC, CheckProject, folder_link, make_runner_project
 
 from sherpa import mutants
 from sherpa.mutants import Mutant, is_killed, make_mutants
@@ -130,6 +130,37 @@ def test_mut_001_file_is_the_same_after_a_mutant(
     assert time.monotonic() - began < 10, "the time limit did not stop the test command"
     assert killed is True or case == "time limit"
     assert not os.path.lexists(folder), "the worktree stayed"
+    assert sample.state() == before, "the project changed"
+
+
+DEPENDENCY = "def double(a: int) -> int:\n    return a + a\n"
+
+
+def test_mut_001_file_in_a_linked_folder_gets_no_mutant(sample: Sample) -> None:
+    # Review of M15: the worktree has a link (a junction on Windows) to the ignored folder `vendor/`
+    # of the root (DEC-081, (4)). The relative path `vendor/dep.py` of the worktree leads to the
+    # file of the root, so it is not below the worktree: `make_mutants` gives it no mutant, and
+    # `is_killed` refuses its mutant with `ValueError` before it writes. In the root, where the
+    # folder is real, the same line gets its mutant. The file of the root keeps its bytes.
+    project = sample.project
+    project.write(".gitignore", ".claude/logs/\n.reports/\n__pycache__/\nvendor/\n")
+    dependency = project.write("vendor/dep.py", "")
+    dependency.write_bytes(DEPENDENCY.encode("utf-8"))  # LF bytes: `write` gives CRLF on Windows
+    commit = project.commit("Ignore the folder of the dependencies")
+    lines = {"vendor/dep.py": [line_of(dependency, "    return a + a")]}
+    [mutant] = make_mutants(project.root, lines)
+    before = sample.state()
+
+    with (
+        worktree(project.root, commit) as folder,
+        folder_link(folder / "vendor", dependency.parent) as link,
+    ):
+        assert (link / "dep.py").read_bytes() == DEPENDENCY.encode("utf-8")
+        assert make_mutants(folder, lines) == []
+        with pytest.raises(ValueError, match=r".+"):
+            is_killed(folder, mutant, ["tests/test_calc.py"])
+
+    assert dependency.read_bytes() == DEPENDENCY.encode("utf-8"), "a mutant reached the root"
     assert sample.state() == before, "the project changed"
 
 

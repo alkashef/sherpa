@@ -21,7 +21,8 @@ from sherpa.documents import Milestone, Tool
 
 DOCUMENTS: Final = ("spec", "design")
 PARTS_TITLE: Final = "Approved parts"
-NO_COMMAND: Final = ("missing-part", "real-services")  # their cell holds a pattern or a setting
+# Their cell holds a pattern or a setting, not a command.
+NO_COMMAND: Final = ("missing-part", "wrong-result", "real-services")
 PART_SECONDS: Final = 300.0  # the time limit of the Check of one approved part
 PROBE_SECONDS: Final = 60.0  # the time limit of a version or a sign-in check
 PYTHONS: Final = ("python3", "python", "py -3")  # the programs that the scripts look for
