@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M11** Guard | A session cannot keep a change outside its role | opus | high | no | blocked |
+| **M11** Guard | A session cannot keep a change outside its role | opus | high | no | approved |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
 | **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
@@ -81,6 +81,13 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: the three findings are real, and no later milestone repairs them. The test session changes only `tests/test_guard.py`, as the items below say. The build session after it sees only the tests, so each new test states its rule in its docstring. Change nothing else.
+  - Finding 1 (GUARD-002), the rule: each simple command of the `install` row gives programs of the row, not only the first one. A simple command that only changes the folder (`cd web`) gives none. Each other simple command gives its first program that is not a shell, and the word before `install` when it has that word. What an install is stays the same: the word `install`, or `i` or `add` as the first argument that is no option.
+  - Finding 1, the tests: add these three rows to `INSTALL_ROWS` (the row, the installs that are refused, the other commands that are permitted). Row 1: `python -m venv .venv && .venv/Scripts/pip install -r requirements.txt`; refused `pip install requests`, `.venv/Scripts/pip install requests` and `python -m pip install requests`; permitted `pip list` and `python -m venv .venv`. Row 2: `corepack enable && pnpm install`; refused `pnpm add left-pad`, `pnpm install` and `pnpm i left-pad`; permitted `pnpm test` and `corepack enable`. Row 3: `nvm use && npm ci`; refused `npm install left-pad` and `npm i left-pad`; permitted `npm test` and `nvm use`. Write the rule above into the docstring of `test_guard_002_guard_refuses_each_install_with_the_program_of_the_row`, and write there that the rule changes the words "the first program of the `install` row" of DEC-059, so that the build session records a new decision.
+  - Finding 1, the code: `install_programs` in `skills/project-init/assets/scripts/sherpa/guard.py` reads each list of `commands_of(tool.command)` and adds the programs of each one by the rule. It does not stop at the first. The build session adds the rule to `docs/design.md` as the next free DEC-NNN, with the Status Proposed.
+  - Finding 2 (GUARD-003): add the test `test_guard_003_separate_folder_is_repaired_and_the_records_are_in_the_root`. It uses the fixture `session_project` and a second copy of the project in a folder outside the root (a git worktree of the project, or a copy of its folder). It calls `run_session(root, "build", "Do the work of the milestone.", MILESTONE, folder)` with `BUILD_CHANGES`, which the fake `claude` makes in the folder. It asserts four things: in the folder, each file of `REFUSED["build"]` is as before the session and each other change stays; in the root, each file of `BUILD_CHANGES` is as before the session; `report.refused` is `REFUSED["build"]`; the records `refused` of the root name `REFUSED["build"]`, and the folder has no record `refused`.
+  - Finding 3 (GUARD-002, DEC-058): `Project.env` sets `CLAUDE_CONFIG_DIR` to `<base>/config`. In `test_guard_002_guard_permits_a_read_in_the_project`, add three calls for each role: a `Read` of `<base>/temp/notes.txt`, a `Write` of `<base>/temp/notes.txt`, and a `Read` of `<base>/config/projects/project/session/tool-results/output.txt`. In `refusal_cases`, add three cases for the role `build`: an `Edit` and a `Write` of `<base>/config/projects/project/session/tool-results/output.txt`, and a `Read` of `<base>/config/settings.json`.
+  - The tests of findings 2 and 3 pass with the code of the branch. If one fails, the code has a fault: the build session repairs the code, not the test.
 
 ### M12 — Question gate
 

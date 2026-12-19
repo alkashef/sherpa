@@ -68,3 +68,6 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
   last review, and the third of M10. M10 merges as it is, and M28 adds the tests and the check.
   The test session did not write all the tests that the approval named. Prevented by REV-001 and
   FIX-001.
+- 2026-12-19, M11: the last review found three faults, and it blocked the merge. The thirteenth block by the last review, and the first of M11. The guard read only
+  the first command of the `install` row, and two rules of the guard had no test. The decider
+  answered, and the run did not stop. Prevented by REV-001 and FIX-001.
