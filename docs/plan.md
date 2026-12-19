@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
+| **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | blocked |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
 | **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
 | **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | open |
@@ -73,6 +73,14 @@ python scripts/milestones-runner.py
   - Until M23, `K/sherpa/SKILL.md` does not say that the dashboard marks the same stage. Its
     section 4 names no `--start` and no `--end`.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M12` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | skills/project-init/assets/scripts/sherpa/sessions.py:532 | GATE-001 (EX-036): `ask_questions` raises only when every QUESTION line is malformed, so a malformed line among valid ones is dropped from the list shown to the human. The only trace is a `broken` record in the log, which the `/write-plan` flow never reads. | Raise `RuntimeError` when `bad` is non-empty, or at least write each bad line to stderr, and say in the message that the cause is lost. Update the docstring `Raises:` to match. (requirement GATE-001 in docs/spec.md)
+  - FINDING: high | tests/test_questions.py:332 | GATE-001 (EX-036): `test_dec_047_question_line_with_too_few_parts_is_not_data_and_not_hidden` asserts that a malformed QUESTION line next to valid ones is silently dropped and the exit code is 0. It passes while the code hides a cause. | Rewrite the test so that the mixed report (two valid lines and one with three parts) gives exit code 1 or a message on stderr. Keep the valid lines off stdout, and keep the `broken` record check. (requirement GATE-001 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/.claude/skills/write-plan/SKILL.md:21 | WAY-001, APPR-002 (EX-026, EX-037): the baseline check of `/write-plan` stops with "missing step: /write-spec" when `is_approved(root, "spec")` is false. After a gate answer changes the spec, the hash differs and only the earlier row in `approvals.json` remains. `/sherpa` rows 3, 4 and 5 treat that spec as approved and route to the plan. So a second `/write-plan` before the design approval (the skill's own description allows it, to add milestones when the design changes) names the wrong next step. | Use the same test as the routing: the hash is current, or `docs/approvals.json` has an earlier row for the spec (as DEC-042 does). Add a test in tests/test_questions.py that the skill text names the earlier row, as `test_way_001_rows_keep_an_earlier_approval_of_the_spec` does for `/sherpa`. (requirement WAY-001 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/.claude/skills/write-plan/SKILL.md:121 | GATE-001 (EX-036): the skill runs `python scripts/milestones-runner.py --questions` as an ordinary shell command. The command starts a full `claude` session with a time limit of 180 minutes and waits of up to 6 hours. A chat shell call times out after 2 minutes by default and 10 minutes at most, so the gate is killed or reported as failed on any real plan. | Tell the skill to start the command in the background, or with the longest shell timeout, and to wait for its end before it reads the output. Add a check to `test_gate_001_plan_skill_runs_the_gate_and_shows_the_questions_at_one_time` in tests/test_questions.py that the skill text names the timeout or the background run. (requirement GATE-001 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M13 — Start checks
 
