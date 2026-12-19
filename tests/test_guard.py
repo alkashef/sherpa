@@ -707,6 +707,50 @@ def test_guard_003_new_file_hidden_by_an_upper_case_gitignore_is_deleted_and_rec
     check_hidden_files_session(session_project, monkeypatch, changes, {UPPER_IGNORE, HIDDEN})
 
 
+BROKEN_GIT_REFUSED = {GIT_CONFIG, NESTED_IGNORE, HIDDEN}
+
+
+def test_guard_003_broken_git_config_cannot_hide_a_new_gitignore(
+    session_project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GUARD-003: a session breaks `.git/config` and hides new files with a new `.gitignore`.
+
+    The session adds the line `[core` with no `]` to `.git/config`, so git cannot read the file
+    and each git command fails. It also writes a new `docs/.gitignore` with `*`, which hides
+    itself, and a new `docs/hidden.md`. The rule: `restore` puts back the files of the snapshot
+    first, and only then lists the files of ignore rules. Thus a `.git/config` that git cannot
+    read hides no new `.gitignore` from the repair. After the session `.git/config` has its bytes
+    from before, the new `docs/.gitignore` and `docs/hidden.md` are gone, and the change of the
+    code stays. The report and the records `refused` name the three paths, and no other.
+
+    The build session records this rule in `docs/design.md` as the next free DEC-NNN, with the
+    Status Proposed. The decision states one limit: the repair reads the ignore rules of the
+    folder of the session, and not the global excludes file of the user (`core.excludesFile`).
+    """
+    root = session_project.root
+    config = (root / GIT_CONFIG).read_bytes()
+    assert [name for name in (NESTED_IGNORE, HIDDEN) if (root / name).exists()] == []
+    changes = {
+        GIT_CONFIG: (root / GIT_CONFIG).read_text("utf-8") + "[core\n",  # git cannot read it
+        NESTED_IGNORE: "*\n",
+        HIDDEN: "A hidden note.\n",
+        "src/app.py": NEW_CODE,  # the role build may change the code
+    }
+    monkeypatch.setenv("FAKE_CLAUDE_CHANGES", json.dumps(changes))
+
+    report = run_session(root, "build", "Do the work of the milestone.", MILESTONE)
+
+    assert report.state == "finished"
+    assert (root / GIT_CONFIG).read_bytes() == config
+    assert [name for name in (NESTED_IGNORE, HIDDEN) if (root / name).exists()] == []
+    assert (root / "src" / "app.py").read_bytes() == NEW_CODE.encode("utf-8")
+    assert set(report.refused) == BROKEN_GIT_REFUSED
+    rows = read(root, kind="refused", run=RUN)
+    assert {(r["path"], r["role"], r["milestone"]) for r in rows} == {
+        (path, "build", MILESTONE.id) for path in BROKEN_GIT_REFUSED
+    }
+
+
 def write_lock(root: Path, pid: int) -> None:
     """Write the lock of the runner, as the runner of M17 does while a run works."""
     lock = root / ".claude" / "logs" / "runner.lock"

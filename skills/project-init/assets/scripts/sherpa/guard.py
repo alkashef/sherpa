@@ -657,8 +657,10 @@ def restore(root: Path, role: str, before: Mapping[str, bytes]) -> list[str]:
     The files of the snapshot come back first, so the rules come from the design as it was, and
     git lists the files with the ignore rules as they were: each file of ignore rules has its
     bytes of the snapshot, and a new one is empty. So a new file that a changed `.gitignore` or
-    exclude hides is deleted too (DEC-063). After the list, each file of ignore rules in the role
-    gets the bytes of the session again, and so does a new one that the old rules hide.
+    exclude hides is deleted too (DEC-063). The new files of ignore rules are found only after
+    the files of the snapshot come back, so a `.git/config` that git cannot read hides none of
+    them (DEC-064). After the list, each file of ignore rules in the role gets the bytes of the
+    session again, and so does a new one that the old rules hide.
 
     Returns:
         The paths below the root, with `/`, in their order.
@@ -671,8 +673,10 @@ def restore(root: Path, role: str, before: Mapping[str, bytes]) -> list[str]:
         for name in before
         if fold(name) == fold(GIT_EXCLUDE) or fold(Path(name).name) == ".gitignore"
     ]
-    session = {name: _bytes_or_none(root / name) for name in [*ignores, *_ignore_files(root)]}
+    session = {name: _bytes_or_none(root / name) for name in ignores}
     changed = put_back(root, before)
+    for name in _ignore_files(root):  # a new one: `put_back` did not change its bytes
+        session.setdefault(name, _bytes_or_none(root / name))
     rules = rules_of(root, role)
     changed = [name for name in changed if not rules.allows(name)]
     for name in session:
