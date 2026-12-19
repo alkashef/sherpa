@@ -601,6 +601,90 @@ def test_guard_003_git_config_and_exclude_are_restored_and_recorded(
     }
 
 
+def check_hidden_files_session(
+    project: Project,
+    monkeypatch: pytest.MonkeyPatch,
+    changes: dict[str, str],
+    refused: set[str],
+) -> None:
+    """Run one build session that makes the changes, and check the repair and its records.
+
+    Each path of `refused` is gone after the session, as it did not exist before it. Each other
+    change stays. The report and the records `refused` name exactly the paths of `refused`.
+    """
+    root = project.root
+    assert all(not (root / name).exists() for name in refused), "a refused path exists before"
+    monkeypatch.setenv("FAKE_CLAUDE_CHANGES", json.dumps(changes))
+
+    report = run_session(root, "build", "Do the work of the milestone.", MILESTONE)
+
+    assert report.state == "finished"
+    kept = {name: text.encode("utf-8") for name, text in changes.items() if name not in refused}
+    assert files_now(root, set(kept)) == kept
+    assert [name for name in refused if (root / name).exists()] == []
+    assert set(report.refused) == refused
+    rows = read(root, kind="refused", run=RUN)
+    assert {(r["path"], r["role"], r["milestone"]) for r in rows} == {
+        (path, "build", MILESTONE.id) for path in refused
+    }
+
+
+def test_guard_003_new_git_exclude_is_deleted_and_the_file_it_hides_is_recorded(
+    session_project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M29, DEC-062: with no `.git/info/exclude` before the session, the session writes a new one.
+
+    The new exclude hides a new file outside the role of build. After the session the exclude
+    and the hidden file are both gone, and the report and a record `refused` name both. The
+    change in the role stays, and `.git/config`, which the session does not change, is as before.
+    """
+    root = session_project.root
+    (root / GIT_EXCLUDE).unlink(missing_ok=True)
+    config = (root / GIT_CONFIG).read_bytes()
+    changes = {
+        GIT_EXCLUDE: HIDDEN + "\n",
+        HIDDEN: "A hidden note.\n",
+        "src/app.py": NEW_CODE,  # the role build may change the code
+    }
+
+    check_hidden_files_session(session_project, monkeypatch, changes, {GIT_EXCLUDE, HIDDEN})
+
+    assert (root / GIT_CONFIG).read_bytes() == config
+
+
+NESTED_IGNORE = "docs/.gitignore"  # a new file outside the role of build, which hides itself too
+ROOT_HIDDEN = "scripts/hidden.py"  # a new file outside the role of build, hidden by the root one
+
+
+def test_guard_003_new_file_hidden_by_a_gitignore_is_deleted_and_recorded(
+    session_project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GUARD-003: a session hides a new file outside its role with a `.gitignore`.
+
+    The session adds a line to the root `.gitignore`, which the role build may change, and it
+    writes a new file outside the role that the line hides. It also writes a new
+    `docs/.gitignore` with `*`, which hides itself and a new file of `docs/`. After the session
+    the change of the root `.gitignore` and the change of the code stay. The new
+    `docs/.gitignore` and the two hidden files are gone, and the report and a record `refused`
+    name each one. A `.gitignore` that the session writes cannot hide a file from the repair, as
+    the changed exclude cannot (DEC-062): the build session records this rule in
+    `docs/design.md` as a new decision.
+    """
+    root = session_project.root
+    ignore = (root / ".gitignore").read_text("utf-8")
+    changes = {
+        ".gitignore": ignore + ROOT_HIDDEN + "\n",  # the role build may change it
+        ROOT_HIDDEN: "HIDDEN = 1\n",
+        NESTED_IGNORE: "*\n",
+        HIDDEN: "A hidden note.\n",
+        "src/app.py": NEW_CODE,  # the role build may change the code
+    }
+
+    check_hidden_files_session(
+        session_project, monkeypatch, changes, {ROOT_HIDDEN, NESTED_IGNORE, HIDDEN}
+    )
+
+
 def write_lock(root: Path, pid: int) -> None:
     """Write the lock of the runner, as the runner of M17 does while a run works."""
     lock = root / ".claude" / "logs" / "runner.lock"

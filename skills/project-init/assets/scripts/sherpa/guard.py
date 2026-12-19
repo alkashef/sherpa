@@ -129,6 +129,9 @@ SESSION_SETTINGS: Final = (".claude/settings.local.json",)
 # The files of git that a session can change to turn off a check or to hide a file: the repair
 # reads them too. Git and the runner change the other files of `.git/` (DEC-062).
 GIT_FILES: Final = (".git/config", ".git/info/exclude")
+GIT_EXCLUDE: Final = ".git/info/exclude"
+# The files of ignore rules in the folders of a project, also those that git ignores (DEC-063).
+IGNORE_FILES: Final = ":(glob)**/.gitignore"
 
 
 def fold(text: str) -> str:
@@ -607,15 +610,33 @@ def project_files(root: Path) -> list[str]:
     return [name for name in kept if (root / name).is_file()]
 
 
+def _ignore_files(root: Path) -> list[str]:
+    """Return each file of ignore rules below the root, with `/`, also one that git ignores.
+
+    They are each `.gitignore` and the `.git/info/exclude` of a git folder (DEC-063). In a folder
+    with no git, there are none.
+    """
+    done = documents.git_run(root, "ls-files", "-z", "--cached", "--others", "--", IGNORE_FILES)
+    if done.returncode != 0:
+        return []
+    names = [name for name in done.stdout.split("\0") if name and not name.startswith(LOGS)]
+    if (root / GIT_FOLDER).is_dir():
+        names.append(GIT_EXCLUDE)
+    return [name for name in dict.fromkeys(names) if (root / name).is_file()]
+
+
 def snapshot(root: Path, role: str) -> dict[str, bytes]:
     """Return the bytes of each file of the project that the role may not change (GUARD-003).
+
+    It also holds each file of ignore rules, in the role or not, so that `restore` lists the new
+    files with the ignore rules as they were (DEC-063).
 
     Raises:
         ValueError: If the Tools table has a fault (DEC-019).
     """
     rules = rules_of(root, role)
-    outside = (name for name in project_files(root) if not rules.allows(name))
-    return {name: (root / name).read_bytes() for name in outside}
+    outside = [name for name in project_files(root) if not rules.allows(name)]
+    return {name: (root / name).read_bytes() for name in [*outside, *_ignore_files(root)]}
 
 
 def put_back(root: Path, before: Mapping[str, bytes]) -> list[str]:
@@ -635,8 +656,10 @@ def restore(root: Path, role: str, before: Mapping[str, bytes]) -> list[str]:
     """Put back each file outside the role that is different, and delete each new one (GUARD-003).
 
     The files of the snapshot come back first, so the rules come from the design as it was, and
-    git lists the files with the `.git/info/exclude` that it was: a new file that a changed
-    exclude hides is deleted too (DEC-062).
+    git lists the files with the ignore rules as they were: each file of ignore rules has its
+    bytes of the snapshot, and a new one is empty. So a new file that a changed `.gitignore` or
+    exclude hides is deleted too (DEC-063). After the list, each file of ignore rules in the role
+    gets the bytes of the session again, and so does a new one that the old rules hide.
 
     Returns:
         The paths below the root, with `/`, in their order.
@@ -644,13 +667,36 @@ def restore(root: Path, role: str, before: Mapping[str, bytes]) -> list[str]:
     Raises:
         ValueError: If the Tools table has a fault (DEC-019).
     """
+    ignores = [name for name in before if name == GIT_EXCLUDE or Path(name).name == ".gitignore"]
+    session = {name: _bytes_or_none(root / name) for name in [*ignores, *_ignore_files(root)]}
     changed = put_back(root, before)
     rules = rules_of(root, role)
+    changed = [name for name in changed if not rules.allows(name)]
+    for name in session:
+        if name not in before:
+            (root / name).write_bytes(b"")
     for name in project_files(root):
         if name not in before and not rules.allows(name):
             (root / name).unlink(missing_ok=True)
             changed.append(name)
+            session.pop(name, None)
+    for name, data in session.items():
+        if rules.allows(name) or name not in before:
+            _write_or_delete(root / name, data)
     return sorted(changed)
+
+
+def _bytes_or_none(path: Path) -> bytes | None:
+    """Return the bytes of the file, or None when it is not there."""
+    return path.read_bytes() if path.is_file() else None
+
+
+def _write_or_delete(path: Path, data: bytes | None) -> None:
+    """Write the bytes into the file, or delete it when the bytes are None."""
+    if data is None:
+        path.unlink(missing_ok=True)
+    else:
+        path.write_bytes(data)
 
 
 if __name__ == "__main__":
