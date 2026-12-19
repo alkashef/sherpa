@@ -12,7 +12,7 @@ from pathlib import Path
 from helpers import ASSETS, PLUGIN, SCRIPTS, Sandbox, build, is_not_yet, run, text_files
 
 SHARED_MODULES = ("commands.py", "documents.py", "records.py")
-OLD_SCRIPTS = ("milestones-runner.py", "live_checks.py")  # M17 and M19 make new ones
+OLD_SCRIPTS = ("live_checks.py",)  # M19 makes a new one; the new runner is there since M12
 # The words of NFR-001: the tools of a language, which no file of a new project names.
 LANGUAGE_WORDS = ("pytest", "ruff", "mypy", "npm", "eslint", "tsc", "playwright", "conda")
 # The fixed list of INIT-001 (DEC-045, which supersedes DEC-026 and adds the plugin of the role
@@ -259,7 +259,8 @@ def check_shared_folder(sandbox: Sandbox) -> list[str]:
 def test_init_001_new_project_has_the_shared_modules(sandbox: Sandbox) -> None:
     """EX-001: a new project gets the shared modules, and a script of it can import `sherpa`.
 
-    The old runner and the old live checks leave the new project (M17 and M19 make new ones).
+    The old live checks leave the new project (M19 makes new ones). The new runner is a script of
+    `S` since M12 (it has the option `--questions`), so a new project gets a copy of it.
     """
     result = sandbox.init()
     assert result.returncode == 0, result.stderr

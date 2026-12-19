@@ -347,54 +347,119 @@ def routing_rows() -> dict[int, str]:
     return {int(number): body for number, body in rows if body.startswith("**")}
 
 
-def test_appr_001_routing_rows_5_and_6_read_the_hash_and_do_not_overlap() -> None:
-    # Rows 5 and 6 of the routing themselves read the hash of the design, and no row routes on a
+def test_appr_001_routing_rows_4_and_7_read_the_hash_and_do_not_overlap() -> None:
+    # The rows of the routing are the ten steps of WAY-001, from 1 to 10 (DEC-068). Row 4 (design)
+    # and row 7 (design approval) themselves read the hash of the design, and no row routes on a
     # `Proposed` status alone.
     by_number = routing_rows()
-    for number in (5, 6):
+    for number in (4, 7):
         assert number in by_number, f"routing row {number} not found"
         assert 'is_approved(root, "design")' in by_number[number], f"row {number}"
-    for number, body in by_number.items():
-        if "Proposed" in body:
-            assert "is_approved(" in body, f"row {number} routes on a Proposed status"
-    # The conditions of rows 5 and 6 do not overlap: a design that is complete and not approved
-    # goes to row 6, and only an open question or a stale design goes to row 5. Row 5 names the
-    # open question and the stale text as its own conditions, and row 6 does not take them.
-    row5, row6 = by_number[5].lower(), by_number[6].lower()
-    assert "open question" in row5 or "proposed" in row5, "row 5 names no open question"
-    assert "stale" in row5 or "changed" in row5 or "change" in row5, "row 5 names no stale design"
-    assert 'is_approved(root, "design")' in row6
-    assert "complete" in row6 or "no open question" in row6 or "no `proposed`" in row6, (
-        "row 6 does not say that the design is complete"
+    assert [row_label(by_number.get(number, "")) for number in range(1, 11)] == list(STEPS)
+    proposed = [n for n, body in by_number.items() if "Proposed" in body]
+    assert [n for n in proposed if "is_approved(" not in by_number[n]] == [], "routes on Proposed"
+    # The conditions of rows 4 and 7 do not overlap: a design that is complete and not approved
+    # goes to row 7, and only an open question or a stale design goes to row 4. Row 4 names the
+    # open question and the stale text as its own conditions, and row 7 does not take them.
+    row4, row7 = by_number[4].lower(), by_number[7].lower()
+    assert "open question" in row4 or "proposed" in row4, "row 4 names no open question"
+    assert "stale" in row4 or "changed" in row4 or "change" in row4, "row 4 names no stale design"
+    assert 'is_approved(root, "design")' in row7
+    assert "complete" in row7 or "no open question" in row7 or "no `proposed`" in row7, (
+        "row 7 does not say that the design is complete"
     )
-    assert "approve" in row6, "row 6 does not send the human to Approve"
-    # Row 6 must not take the conditions of row 5, or the two rows would overlap.
-    assert "stale" not in row6.split("approve")[0] or "not stale" in row6 or "no stale" in row6
+    assert "approve" in row7, "row 7 does not send the human to Approve"
+    # Row 7 must not take the conditions of row 4, or the two rows would overlap.
+    assert "stale" not in row7.split("approve")[0] or "not stale" in row7 or "no stale" in row7
 
 
-def stage_labels() -> list[str]:
-    """Return the labels of the stages of a version, in the order of the dashboard."""
-    dashboard = (ASSETS / "scripts" / "dashboard.py").read_text(encoding="utf-8")
-    return re.findall(r'Stage\("[a-z-]+", "([^"]+)"', dashboard)
+STEPS = (  # WAY-001: the steps of a version, in order; each is the bold label of a list item
+    "spec",
+    "screens",
+    "spec approval",
+    "design",
+    "plan",
+    "question gate",
+    "design approval",
+    "run",
+    "run report",
+    "release",
+)
+ITEM = re.compile(r"(?m)^[ \t]*(?:\d+\.|[-*])[ \t]+\*\*([^*\n]+?)\*\*")  # a list item with a label
+SKILL_OF_STEP = {  # what the skill of /sherpa names for a step, so that it starts that step
+    "spec": ("/write-spec",),
+    "screens": ("/write-ui",),
+    "spec approval": ("Approve",),
+    "design": ("/write-design",),
+    "plan": ("/write-plan",),
+    "question gate": ("/write-plan", "--questions"),
+    "design approval": ("Approve",),
+    "run": ("scripts/milestones-runner.py",),
+    "release": ("scripts/release.py",),
+}
+SAME_STAGE = re.compile(r"\bdashboard\b[^.]{0,60}\bmarks?\b[^.]{0,40}\bstage\b", re.IGNORECASE)
 
 
-def test_sherpa_the_workflow_and_the_page_name_the_stages_of_the_dashboard() -> None:
-    # /sherpa names the stages in the order of the dashboard, which marks the same stage.
-    labels = stage_labels()
-    assert len(labels) == 9
-    stages = skill_text("sherpa").split("## 3.")[1]
-    places = [stages.index(f"**{label}:**") for label in labels]
-    assert places == sorted(places)
-    assert "No going back" in stages
-    assert "python scripts/dashboard.py --background" in skill_text("sherpa")
-    workflow = workflow_text()
-    order = ", ".join(label if label == "UI design" else label.lower() for label in labels)
-    ui = "UI design (only for an app with a user interface)"
-    assert order.replace("UI design", ui) in workflow
-    assert "- No going back:" in workflow
-    assert "The plan has no approval" in workflow
-    cards = set(re.findall(r'data-step="([a-z]+)"', workflow_page()))
-    assert {"version", "spec", "ui", "specreview", "design", "designreview", "plan"} <= cards
+def step_name(label: str) -> str:
+    """Return the name of a step from the bold label of a list item, in lower case, with no note."""
+    name = label.strip().rstrip(":").strip().lower()
+    return re.sub(r"\s*\(.*\)$", "", name)
+
+
+def row_label(row: str) -> str:
+    """Return the name of the step that a routing row starts with, or '' when it has none."""
+    found = re.match(r"\*\*([^*]+?)\*\*", row.strip())
+    return step_name(found[1]) if found else ""
+
+
+def step_texts(text: str) -> dict[str, str]:
+    """Return the text of each step in a skill, by name, in the order of its first item.
+
+    A step is a list item whose bold label is the name of a step. A step with two items (a routing
+    row and a stage) gets the text of both.
+    """
+    marks = list(ITEM.finditer(text))
+    texts: dict[str, str] = {}
+    for mark, following in zip(marks, [*marks[1:], None], strict=True):
+        name = step_name(mark[1])
+        if name in STEPS:
+            end = following.start() if following else len(text)
+            texts[name] = texts.get(name, "") + text[mark.start() : end]
+    return texts
+
+
+def test_way_001_order_of_the_steps() -> None:
+    # EX-037: /sherpa knows the order and names the skill of each step. The steps are spec, screens,
+    # spec approval, design, plan, question gate, design approval, run, run report and release.
+    # Until M23, the skill does not say that the dashboard marks the same stage (DEC-068).
+    skill = skill_text("sherpa")
+    steps = step_texts(skill)
+    assert list(steps) == list(STEPS)
+    for name, words in SKILL_OF_STEP.items():
+        assert any(word in steps[name] for word in words), f"the step {name} names {words}"
+    assert 'is_approved(root, "spec")' in flat(steps["design"]), "no spec check in design"
+    section = re.search(r"(?ms)^## 4\..*?(?=^## |\Z)", skill)
+    assert section is not None, "the skill has no section 4"
+    assert "--start" not in section[0]
+    assert "--end" not in section[0]
+    assert SAME_STAGE.search(flat(skill)) is None
+
+
+def says(found: list[str], *patterns: str) -> bool:
+    """Return True when one of the sentences matches each pattern, with no case."""
+    return any(all(re.search(pattern, s, re.IGNORECASE) for pattern in patterns) for s in found)
+
+
+def test_way_002_new_wish_after_an_approval_goes_to_the_ideas() -> None:
+    # EX-038: a wish for an export during the design is one new line of the unapproved ideas, and
+    # the spec does not change. Only a fix of a behavior that the spec states goes to the plan.
+    found = sentences(skill_text("sherpa"))
+    wish = r"\b(?:wish|idea)\b"
+    negation = r"\b(?:not|never|no)\b[^.]*\b(?:chang\w*|open\w*|edit\w*)\b"
+    one_line = (wish, r"\bafter\b[^.]*\bapprov", r"\bone line\b", r"unapproved-ideas\.md")
+    assert says(found, *one_line), "no sentence puts a wish after an approval in one line"
+    assert says(found, wish, r"\bspec\b", negation), "no sentence says that a wish keeps the spec"
+    assert says(found, r"\bfix\b", r"\bplan\b", r"\bspec\b"), "no sentence sends a fix to the plan"
 
 
 def test_no_asset_mentions_the_inbox() -> None:
@@ -658,7 +723,7 @@ def test_the_workflow_page_holds_the_philosophy() -> None:
 def test_a_decision_of_a_milestone_waits_for_the_end_of_the_build() -> None:
     # zuno_02: after M4, four Proposed decisions of the milestone reviews sent the dashboard and
     # /sherpa back to Design review, with 13 milestones still open.
-    rule = "6. **Design review:** a `Proposed` decision, and no milestone row"
+    rule = "7. **Design approval:** a `Proposed` decision, and no milestone row"
     assert rule in skill_text("sherpa")
     assert "this stage comes back after the last milestone" in workflow_page()
 

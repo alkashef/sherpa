@@ -78,6 +78,19 @@ RULES: Final = (
     "- A report line starts with its word and a colon, and `|` separates its parts. A line with",
     "  fewer parts or an empty part is not data.",
 )
+# The prompt of the question gate (point 16, DEC-067). The session did not write the documents.
+QUESTIONS_PROMPT: Final = "\n".join(
+    [
+        "You are the question gate of a version. You wrote none of the three documents.",
+        "Read docs/spec.md, docs/design.md and docs/plan.md in full. Change no file.",
+        "List each probable cause of a stop of the build: a requirement that is not clear, a",
+        "dependency that is missing, or a decision that a build session must take alone.",
+        "Write one line for each cause, in this form, and no other line that starts with QUESTION:",
+        "QUESTION: <question> | <document and ID> | <what can stop> | <best answer>",
+        "Give the best answer that you can, so that the human can accept it. If nothing can stop",
+        "the build, write no QUESTION line.",
+    ]
+)
 
 
 @dataclass(frozen=True)
@@ -476,3 +489,26 @@ def run_session(
     record_lines(root, number, lines, broken)
     record_end(root, number, role, report)
     return report
+
+
+def ask_questions(root: Path) -> list[str]:
+    """Start a fresh session of the role `questions`, and return its QUESTION lines (GATE-001).
+
+    The session reads the spec, the design and the plan, and changes no file. Each line has the
+    word `QUESTION:` and its four parts, joined with ` | `. A session that gives no question gives
+    an empty list (DEC-067).
+
+    Args:
+        root: The root of the project.
+
+    Returns:
+        The QUESTION lines of the report, in order, and no other text.
+
+    Raises:
+        RuntimeError: If the session does not end as `finished`: its silence is no proof that
+            nothing can stop the run.
+    """
+    report = run_session(root, "questions", QUESTIONS_PROMPT, None)
+    if report.state != "finished":
+        raise RuntimeError(f"The session of the question gate ended as {report.state}.")
+    return [f"QUESTION: {' | '.join(parts)}" for parts in report.lines["QUESTION"]]

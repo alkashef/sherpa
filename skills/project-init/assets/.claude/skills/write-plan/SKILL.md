@@ -115,10 +115,35 @@ Refs and Depends on exists in the spec or the design. Run
 is still `Proposed` is not yours to correct: never change a Status. Tell the user to confirm it
 with `/write-design`.
 
-Commit `docs/plan.md`, the configs, the dependency files and `.github/workflows/clean.yml` with the
-message `Plan of <version name>` (the Name of section 1 of the spec). Run
+## Run the question gate
+
+After the consistency check and before the commit, run the question gate (point 16). A fresh
+session that wrote none of the three documents lists each probable cause of a stop of the build:
+
+1. Run `python scripts/milestones-runner.py --questions`. It prints one `QUESTION` line for each
+   cause, in the form `QUESTION: <question> | <document and ID> | <what can stop> | <best answer>`,
+   and nothing else. A plan of fix milestones only needs no gate: the command prints nothing.
+   When the command fails, give its message to the user and stop: a silent gate proves nothing.
+2. Show all the questions to the user at one time, as one numbered list. Give the best answer of
+   each one. Ask the user to answer the list in one message. Do not ask the questions one by one.
+3. Write each answer into the spec or the design, where its ID is. Add the requirement, the
+   example or the decision that the answer needs. Change the plan when an answer changes a
+   milestone. These changes are the only exception to the rule that this skill does not change
+   the spec or the design. Do not set a Status, and do not approve a document.
+4. Run `python scripts/spec_coverage.py --consistency` again and correct what it lists.
+5. When the list is empty, tell the user that nothing can stop the build.
+
+The spec keeps its earlier approval, and the human approves the changed spec together with the
+design on the design review page (`/write-design`).
+
+## Commit
+
+Commit `docs/plan.md`, the answers, the configs, the dependency files and
+`.github/workflows/clean.yml` with the message `Plan of <version name>` (the Name of section 1 of
+the spec). Run
 `python scripts/dashboard.py --background` and give the user its link with `#plan` at its end: the
 plan opens there. Report in a few lines: the number of milestones, how many have a human test, each
-requirement left uncovered, and the parts of the table Approved parts to make available before the
-run. Tell the user the next step: the approval of the design with `/write-design`, then
-`python scripts/milestones-runner.py`. Stop there.
+requirement left uncovered, each answer of the gate and the file that it changed, and the parts of
+the table Approved parts to make available before the run. Tell the user the next step: the
+approval of the design with `/write-design`, then `python scripts/milestones-runner.py`. Stop
+there.

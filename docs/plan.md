@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | approved |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
 | **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
 | **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | open |
@@ -46,77 +45,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M12 — Question gate
-
-- **Refs:** GATE-001, WAY-001, WAY-002; DEC-010
-- **Owner:** `S/sherpa/sessions.py` and `S/milestones-runner.py`
-- **Tests first:** in `tests/test_questions.py` and `tests/test_assets.py`
-  - `test_gate_001_questions_prints_only_question_lines`: the fake session also writes other text.
-  - `test_gate_001_version_of_fixes_needs_no_question_gate`
-  - `test_way_001_order_of_the_steps`: the steps in `K/sherpa/SKILL.md` are spec, screens, spec
-    approval, design, plan, question gate, design approval, run, run report, release.
-  - `test_way_002_new_wish_after_an_approval_goes_to_the_ideas`
-- **Old tests:** in `tests/test_assets.py`,
-  `test_sherpa_the_workflow_and_the_page_name_the_stages_of_the_dashboard` leaves, and
-  `test_appr_001_routing_rows_5_and_6_read_the_hash_and_do_not_overlap` and
-  `test_a_decision_of_a_milestone_waits_for_the_end_of_the_build` change to the rows of the new
-  order. In `tests/test_build_instance.py`, `OLD_SCRIPTS` loses `milestones-runner.py`.
-- **Build:** `ask_questions`, and a new `S/milestones-runner.py` that has only the option
-  `--questions`.
-  - The session has the role `questions`. It reads the spec, the design and the plan, and prints one
-    `QUESTION` line for each probable stop.
-  - `K/write-plan/SKILL.md` runs it, shows all the questions to the human at one time, and writes
-    the answers into the spec or the design.
-  - `K/sherpa/SKILL.md` has the order above. After an approval, a new wish becomes one line of
-    `docs/unapproved-ideas.md`. Only a fix of a behavior that the spec states goes to the plan.
-  - Until M23, `K/sherpa/SKILL.md` does not say that the dashboard marks the same stage. Its
-    section 4 names no `--start` and no `--end`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M12` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | skills/project-init/assets/scripts/sherpa/sessions.py:532 | GATE-001 (EX-036): `ask_questions` raises only when every QUESTION line is malformed, so a malformed line among valid ones is dropped from the list shown to the human. The only trace is a `broken` record in the log, which the `/write-plan` flow never reads. | Raise `RuntimeError` when `bad` is non-empty, or at least write each bad line to stderr, and say in the message that the cause is lost. Update the docstring `Raises:` to match. (requirement GATE-001 in docs/spec.md)
-  - FINDING: high | tests/test_questions.py:332 | GATE-001 (EX-036): `test_dec_047_question_line_with_too_few_parts_is_not_data_and_not_hidden` asserts that a malformed QUESTION line next to valid ones is silently dropped and the exit code is 0. It passes while the code hides a cause. | Rewrite the test so that the mixed report (two valid lines and one with three parts) gives exit code 1 or a message on stderr. Keep the valid lines off stdout, and keep the `broken` record check. (requirement GATE-001 in docs/spec.md)
-  - FINDING: medium | skills/project-init/assets/.claude/skills/write-plan/SKILL.md:21 | WAY-001, APPR-002 (EX-026, EX-037): the baseline check of `/write-plan` stops with "missing step: /write-spec" when `is_approved(root, "spec")` is false. After a gate answer changes the spec, the hash differs and only the earlier row in `approvals.json` remains. `/sherpa` rows 3, 4 and 5 treat that spec as approved and route to the plan. So a second `/write-plan` before the design approval (the skill's own description allows it, to add milestones when the design changes) names the wrong next step. | Use the same test as the routing: the hash is current, or `docs/approvals.json` has an earlier row for the spec (as DEC-042 does). Add a test in tests/test_questions.py that the skill text names the earlier row, as `test_way_001_rows_keep_an_earlier_approval_of_the_spec` does for `/sherpa`. (requirement WAY-001 in docs/spec.md)
-  - FINDING: medium | skills/project-init/assets/.claude/skills/write-plan/SKILL.md:121 | GATE-001 (EX-036): the skill runs `python scripts/milestones-runner.py --questions` as an ordinary shell command. The command starts a full `claude` session with a time limit of 180 minutes and waits of up to 6 hours. A chat shell call times out after 2 minutes by default and 10 minutes at most, so the gate is killed or reported as failed on any real plan. | Tell the skill to start the command in the background, or with the longest shell timeout, and to wait for its end before it reads the output. Add a check to `test_gate_001_plan_skill_runs_the_gate_and_shows_the_questions_at_one_time` in tests/test_questions.py that the skill text names the timeout or the background run. (requirement GATE-001 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way: the four findings are real, and no later milestone repairs
-  them. Do only what this entry names. The skill file is
-  `skills/project-init/assets/.claude/skills/write-plan/SKILL.md`. A section of it is the text from
-  its `## ` heading to the next `## ` heading.
-  - Test session, only in `tests/test_questions.py`, three changes:
-  - Test 1: change `test_dec_047_question_line_with_too_few_parts_is_not_data_and_not_hidden`. Keep
-    its name and its report (two complete QUESTION lines, and between them one with three parts).
-    `ask_questions(project.root)` raises `RuntimeError`, and the message holds the broken line in
-    full. The record `broken` of the run holds the broken line, as before. `project.questions()`
-    ends with exit code 1, prints no line on the standard output, and writes the broken line in
-    full to the error output, with no `Traceback`.
-  - Test 2: add `test_way_001_plan_skill_keeps_an_earlier_approval_of_the_spec`. The section
-    `## Establish the baseline` of the skill file names `approvals.json` and has the word
-    `earlier` (`\bearlier\b`, with no case).
-  - Test 3: in `test_gate_001_plan_skill_runs_the_gate_and_shows_the_questions_at_one_time`, add
-    one check: the section `## Run the question gate` of the skill file has the word `background`
-    (`\bbackground\b`, with no case). Do not search the full file: its section `## Commit` names
-    `--background` for the dashboard.
-  - Build and repair sessions, four changes, and no change in `tests/`:
-  - Code: in `skills/project-init/assets/scripts/sherpa/sessions.py`, `ask_questions` raises
-    `RuntimeError` when the report has one or more QUESTION lines with too few parts or an empty
-    part, also when other QUESTION lines are complete. The message gives the number of these lines
-    and each one in full, as the session wrote it, and says that the gate must run again. Update
-    `Raises:` in its docstring. `milestones-runner.py` does not change: it already writes the
-    message to the error output and ends with exit code 1. The record `broken` stays.
-  - Skill, section `## Establish the baseline`: when `is_approved` prints `False`, read
-    `docs/approvals.json`. If it has an earlier row for the spec (the key `spec` with a `sha256`),
-    an answer of the question gate changed the spec, and the spec keeps its earlier approval
-    (DEC-042): go on. Stop and name `/write-spec` only when the file has no row for the spec.
-  - Skill, section `## Run the question gate`, step 1: start the command in the background (the
-    option `run_in_background` of the shell tool), because the session can run for hours and a
-    shell call has a time limit of minutes. Wait for its end, and only then read its output and
-    its exit code. Do not change what the skill does when the command fails.
-  - Design: in `docs/design.md`, add one DEC-NNN (the next free number, Status `Proposed`,
-    `auto-decided in M12, review` in its Why) that states these three behaviors. DEC-047 and
-    DEC-070 keep their text.
 
 ### M13 — Start checks
 
