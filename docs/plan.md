@@ -23,13 +23,14 @@ python scripts/milestones-runner.py
 - A `blocked` milestone has a question in its block. `workflow.md` says how to answer it.
 - You can change a model or an effort in the table before a run.
 
-**Next milestone number: M30**
+**Next milestone number: M31**
 
 ## Milestones at a glance
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M29** Git files in the repair | A session cannot keep a change of `.git/config` or `.git/info/exclude` | opus | high | no | blocked |
+| **M29** Git files in the repair | A session cannot keep a change of `.git/config` or `.git/info/exclude` | opus | high | no | approved |
+| **M30** Git that cannot list the files | When git cannot list the files, the repair deletes no file that git ignores | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
 | **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
@@ -125,6 +126,53 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 1. Merge it as it is. The finding is a real fault of GUARD-003: when git cannot
+  list the files, `restore` deletes the files that git ignores. But the fault is older than M29,
+  and the diff of M29 does not touch it. The milestone had its round of repair, so the fix
+  milestone M30 repairs the fault. No session runs for M29.
+
+### M30 — Git that cannot list the files
+
+- **Refs:** GUARD-003; DEC-011
+- **Fixes:** M29
+- **Owner:** `S/sherpa/guard.py`
+- **Tests first:** in `tests/test_guard.py`
+  - `test_guard_003_ignored_file_stays_when_git_cannot_list_the_files`: with the fixture
+    `session_project`, the role `test` and the fake `claude` (`FAKE_CLAUDE_CHANGES`). Before the
+    session, the test writes the new file `src/__pycache__/app.pyc` with the bytes `b"cache"`.
+    The `.gitignore` of the fixture has the line `__pycache__/`, and the test sees with
+    `git check-ignore -q` that git ignores the file. The session makes three changes.
+    `.git/index` gets the text `broken`, so `git ls-files` fails. `src/app.py` gets a new text.
+    `tests/test_app.py` gets a new text. After the session, `report.state` is `finished`,
+    `src/__pycache__/app.pyc` has its bytes, `src/app.py` has the bytes from before the session,
+    and the change of `tests/test_app.py` stays. `report.refused` and the records `refused` of
+    the root name `src/app.py` and `.git`, and no other path. The test does not read
+    `.git/index` after the session. The docstring states the rule of Build, and it says that the
+    build session records the rule in `docs/design.md` as the next free DEC-NNN, with the Status
+    Proposed.
+- **Old tests:** none. Each test of `tests/test_guard.py` stays as it is.
+- **Build:** the repair deletes a new file only when git lists the files.
+  - The fault: `snapshot` lists the files with git, so it holds no file that git ignores. If a
+    session then breaks `.git/index` or `.git/HEAD` through the shell, `git ls-files` fails in
+    `restore`, and `project_files` gives all the files of the folder. `restore` deletes each one
+    that is not in the snapshot and is outside the role, also the files that git ignores (such
+    as `.venv/` or `data/`), and records each one as `refused`.
+  - The rule: in `restore`, after `put_back`, when `.git` is there (a folder or a file) and
+    `git ls-files` fails, the repair cannot tell a new file from a file that git ignores. It
+    then deletes no file and makes no file of ignore rules empty. The files of the snapshot come
+    back as now, and their paths outside the role are in the result. The result also has the
+    path `.git` one time, so `SessionReport.refused` and one record `refused` name it.
+  - When `.git` is not there, `restore` reads all the files, as now. `snapshot` does not change.
+    The repair does not put back `.git/index` or `.git/HEAD`, and it reads no other file of
+    `.git/`.
+  - The hook and its rules do not change.
+  - Record the rule in `docs/design.md` as the next free DEC-NNN, with the Status Proposed. The
+    decision states one limit: when git cannot list the files, a new file outside the role
+    stays. The path `.git` in the record shows this case, and the next git command of the runner
+    fails, so the new file gets into no commit.
+  - If the new test fails for another reason, the code has a fault: the build session repairs
+    the code, not the test.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M30` pass.
 
 ### M12 — Question gate
 
