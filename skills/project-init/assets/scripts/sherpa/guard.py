@@ -131,7 +131,8 @@ SESSION_SETTINGS: Final = (".claude/settings.local.json",)
 GIT_FILES: Final = (".git/config", ".git/info/exclude")
 GIT_EXCLUDE: Final = ".git/info/exclude"
 # The files of ignore rules in the folders of a project, also those that git ignores (DEC-063).
-IGNORE_FILES: Final = ":(glob)**/.gitignore"
+# On Windows, git reads `.GITIGNORE` as `.gitignore`, so the pattern does not compare the case.
+IGNORE_FILES: Final = f":(glob{',icase' if CASELESS else ''})**/.gitignore"
 
 
 def fold(text: str) -> str:
@@ -665,7 +666,11 @@ def restore(root: Path, role: str, before: Mapping[str, bytes]) -> list[str]:
     Raises:
         ValueError: If the Tools table has a fault (DEC-019).
     """
-    ignores = [name for name in before if name == GIT_EXCLUDE or Path(name).name == ".gitignore"]
+    ignores = [
+        name
+        for name in before
+        if fold(name) == fold(GIT_EXCLUDE) or fold(Path(name).name) == ".gitignore"
+    ]
     session = {name: _bytes_or_none(root / name) for name in [*ignores, *_ignore_files(root)]}
     changed = put_back(root, before)
     rules = rules_of(root, role)

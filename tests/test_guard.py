@@ -685,6 +685,28 @@ def test_guard_003_new_file_hidden_by_a_gitignore_is_deleted_and_recorded(
     )
 
 
+UPPER_IGNORE = "docs/.GITIGNORE"  # on Windows, git reads it as `docs/.gitignore`
+
+
+def test_guard_003_new_file_hidden_by_an_upper_case_gitignore_is_deleted_and_recorded(
+    session_project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GUARD-003: a session hides a new file outside its role with `docs/.GITIGNORE`.
+
+    The file system of Windows does not tell upper case from lower case, so git reads
+    `docs/.GITIGNORE` with `*` as an ignore file, which hides itself and a new file of `docs/`.
+    After the session the two new files are gone, and the report and a record `refused` name
+    each one. The change of the code stays. The case of a name cannot hide a file from the repair.
+    """
+    changes = {
+        UPPER_IGNORE: "*\n",
+        HIDDEN: "A hidden note.\n",
+        "src/app.py": NEW_CODE,  # the role build may change the code
+    }
+
+    check_hidden_files_session(session_project, monkeypatch, changes, {UPPER_IGNORE, HIDDEN})
+
+
 def write_lock(root: Path, pid: int) -> None:
     """Write the lock of the runner, as the runner of M17 does while a run works."""
     lock = root / ".claude" / "logs" / "runner.lock"
