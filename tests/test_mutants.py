@@ -213,15 +213,25 @@ def lazy_report(folder: Path, code: str) -> str:
     return report.read_text(encoding="utf-8")
 
 
-def lazy_mutants(sample: Sample) -> tuple[Mutant, Mutant]:
+def lazy_mutants(
+    sample: Sample, wrong_result: bool = True, files: dict[str, str] | None = None
+) -> tuple[Mutant, Mutant]:
     """Commit a `unit` command with `--pytest` and the test file `LAZY`, and give two mutants.
 
-    The mutants are those of `if a == b:`: the one of `make_mutants` (`!=`), and a broken one
-    (`!= =`). Fail if the test tool does not give the broken one as a failed test.
+    With `wrong_result` False, the Tools table has no row `wrong-result`. `files` are more test
+    files to commit, by name. The mutants are those of `if a == b:`: the one of `make_mutants`
+    (`!=`), and a broken one (`!= =`). Fail if the test tool does not give the broken one as a
+    failed test.
     """
     project, name = sample.project, "src/calc.py"
-    project.write_tools(runner_rows(project, sample.log, None, ("--pytest",)))
+    rows = runner_rows(project, sample.log, None, ("--pytest",))
+    if not wrong_result:
+        rows = [row for row in rows if row[0] != "wrong-result"]
+        assert len(rows) == len(runner_rows(project, sample.log)) - 1, rows
+    project.write_tools(rows)
     project.write("tests/test_lazy.py", LAZY)
+    for test, text in (files or {}).items():
+        project.write(test, text)
     project.commit("A test that loads the code in its body")
     [mutant] = make_mutants(project.root, {name: [line_of(project.root / name, "    if a == b:")]})
     broken = replace(mutant, new=mutant.new.replace("!=", "!= ="))
@@ -246,6 +256,67 @@ def test_mut_001_failure_that_is_not_a_wrong_result_kills_no_mutant(sample: Samp
         assert (folder / "tests" / "test_lazy.py").is_file()
         assert is_killed(folder, mutant, tests) is True
         assert is_killed(folder, broken, tests) is None
+        check_restored(sample, folder, name)
+        check_calls(sample, folder, name, broken)
+
+    assert sample.state() == before, "the project changed"
+
+
+# A test file that passes and does not load the code: a broken mutant does not reach it.
+OTHER = "def test_other() -> None:\n    assert 1 + 1 == 2\n"
+
+
+def test_mut_001_failure_that_is_not_a_wrong_result_next_to_a_pass_kills_no_mutant(
+    sample: Sample,
+) -> None:
+    # Review of M31, MUT-001: next to `LAZY`, a test file that passes and does not load the code.
+    # The broken mutant (`!= =`) fails `LAZY` with a `SyntaxError`, which is not a wrong result,
+    # and `OTHER` passes: the mutant does not count (None). It is not a surviving mutant (False).
+    # The mutant `!=` fails `LAZY` with an `AssertionError`: killed.
+    project, name = sample.project, "src/calc.py"
+    tests = ["tests/test_lazy.py", "tests/test_other.py"]
+    mutant, broken = lazy_mutants(sample, files={"tests/test_other.py": OTHER})
+    before = sample.state()
+
+    with worktree(project.root, project.git("rev-parse", "HEAD")) as folder:
+        assert (folder / "tests" / "test_other.py").is_file()
+        assert is_killed(folder, mutant, tests) is True
+        assert is_killed(folder, broken, tests) is None
+        check_restored(sample, folder, name)
+        check_calls(sample, folder, name, broken)
+
+    assert sample.state() == before, "the project changed"
+
+
+def unknown_name(sample: Sample, mutant: Mutant) -> Mutant:
+    """Give the mutant `if a == c:` of the line of the mutant: `c` is not a name.
+
+    Fail if the test tool does not fail `LAZY` with a `NameError` and no `AssertionError`.
+    """
+    unknown = replace(mutant, new=mutant.old.replace("a == b", "a == c"))
+    assert unknown.new != mutant.old, mutant
+    code = CALC.replace(mutant.old, unknown.new)
+    report = lazy_report(sample.project.root.parent / "unknown", code)
+    assert '<failure message="NameError' in report
+    assert "AssertionError" not in report
+    return unknown
+
+
+def test_mut_001_with_no_row_wrong_result_each_failure_kills(sample: Sample) -> None:
+    # Review of M31, DEC-084: with no row `wrong-result`, each `failed` case kills, as before. The
+    # unit command has `--pytest`. The mutant `if a == c:` fails `LAZY` with a `NameError`, and the
+    # broken mutant (`!= =`) fails it with a `SyntaxError`: no `AssertionError` in either, and
+    # both kill (True). The mutant `!=` kills too. The project does not change.
+    project, name, tests = sample.project, "src/calc.py", ["tests/test_lazy.py"]
+    mutant, broken = lazy_mutants(sample, wrong_result=False)
+    unknown = unknown_name(sample, mutant)
+    before = sample.state()
+
+    with worktree(project.root, project.git("rev-parse", "HEAD")) as folder:
+        assert "wrong-result" not in (folder / "docs" / "design.md").read_text("utf-8")
+        assert is_killed(folder, mutant, tests) is True
+        assert is_killed(folder, unknown, tests) is True
+        assert is_killed(folder, broken, tests) is True
         check_restored(sample, folder, name)
         check_calls(sample, folder, name, broken)
 
