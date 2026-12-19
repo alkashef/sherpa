@@ -1,9 +1,10 @@
 """Tests of sherpa/guard.py: the hook before each tool, and the repair after a session.
 
-GUARD-002, GUARD-003 and GUARD-004 (M11), by DEC-011 and DEC-055. The hook runs as Claude Code
-runs it: `scripts/sherpa/guard.py` of a project gets the JSON of the tool call on stdin. A refusal
-is the JSON answer `deny` with a reason, and a permit prints nothing. The repair runs in
-`run_session`, with the fake `claude`, which changes files as through the shell.
+GUARD-002, GUARD-003 and GUARD-004 (M11, and the two files of git in M29), by DEC-011 and
+DEC-055. The hook runs as Claude Code runs it: `scripts/sherpa/guard.py` of a project gets the
+JSON of the tool call on stdin. A refusal is the JSON answer `deny` with a reason, and a permit
+prints nothing. The repair runs in `run_session`, with the fake `claude`, which changes files as
+through the shell.
 """
 
 import contextlib
@@ -532,6 +533,72 @@ def test_guard_003_files_are_restored_and_recorded_when_the_session_ends_with_an
     rows = read(root, kind="refused", run=RUN)
     assert {r["path"] for r in rows} == REFUSED["build"]
     assert {(r["role"], r["milestone"]) for r in rows} == {("build", MILESTONE.id)}
+
+
+GIT_CONFIG = ".git/config"
+GIT_EXCLUDE = ".git/info/exclude"
+HIDDEN = "docs/hidden.md"  # a new file outside the role of build, which the changed exclude hides
+GIT_REFUSED = {GIT_CONFIG, GIT_EXCLUDE, HIDDEN}
+NEW_CODE = "def value() -> int:\n    return 4\n"
+
+
+def git_files(root: Path) -> dict[str, bytes]:
+    """The bytes of `.git/config` and `.git/info/exclude`."""
+    return {name: (root / name).read_bytes() for name in (GIT_CONFIG, GIT_EXCLUDE)}
+
+
+def git_changes(root: Path) -> dict[str, str | None]:
+    """Write `.git/info/exclude` with `# none`, and give the four changes of the session.
+
+    `.git/config` gets its text and then the lines `[core]` and `hooksPath = none`. The exclude
+    gets the line `docs/hidden.md`, which is a new file. `src/app.py` gets a new text.
+    """
+    exclude = root / GIT_EXCLUDE
+    exclude.parent.mkdir(parents=True, exist_ok=True)
+    exclude.write_bytes(b"# none\n")
+    config = root / GIT_CONFIG
+    assert config.is_file(), "git init wrote no .git/config"
+    return {
+        GIT_CONFIG: config.read_text("utf-8") + "[core]\n\thooksPath = none\n",
+        GIT_EXCLUDE: "# none\n" + HIDDEN + "\n",
+        HIDDEN: "A hidden note.\n",
+        "src/app.py": NEW_CODE,  # the role build may change the code
+    }
+
+
+def test_guard_003_git_config_and_exclude_are_restored_and_recorded(
+    session_project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """M29: the repair after a session also reads two files of git.
+
+    `snapshot` and `restore` also read `.git/config` and `.git/info/exclude` of the folder of the
+    session, for each role, as they read `.claude/settings.local.json`. A changed or a deleted one
+    comes back, and a new one is deleted. Its path in the result, in `SessionReport.refused` and
+    in a record `refused` is `.git/config` or `.git/info/exclude`.
+
+    `restore` puts the two files back before it lists the files of the project. Thus a new file
+    outside the role that a changed `exclude` hides is deleted and recorded too.
+
+    The repair reads no other file of `.git/`, because git and the runner change them. When `.git`
+    is a file (a git worktree) or is not there, the repair reads no file of git. The hook and its
+    rules do not change. The build session records this rule in `docs/design.md` as a new decision.
+    """
+    root = session_project.root
+    changes = git_changes(root)
+    before = git_files(root)
+    monkeypatch.setenv("FAKE_CLAUDE_CHANGES", json.dumps(changes))
+
+    report = run_session(root, "build", "Do the work of the milestone.", MILESTONE)
+
+    assert report.state == "finished"
+    assert git_files(root) == before
+    assert not (root / HIDDEN).exists()
+    assert (root / "src" / "app.py").read_bytes() == NEW_CODE.encode("utf-8")
+    assert set(report.refused) == GIT_REFUSED
+    rows = read(root, kind="refused", run=RUN)
+    assert {(r["path"], r["role"], r["milestone"]) for r in rows} == {
+        (path, "build", MILESTONE.id) for path in GIT_REFUSED
+    }
 
 
 def write_lock(root: Path, pid: int) -> None:

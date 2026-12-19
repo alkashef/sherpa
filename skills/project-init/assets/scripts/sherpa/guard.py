@@ -126,6 +126,9 @@ GIT_VERBOSE: Final = frozenset({"-v", "--verbose"})  # before a subcommand: `git
 GIT_WRITES_A_FILE: Final = "--output"  # such as `git diff --output=FILE`
 # The files that git ignores and that a later session loads: the repair reads them too.
 SESSION_SETTINGS: Final = (".claude/settings.local.json",)
+# The files of git that a session can change to turn off a check or to hide a file: the repair
+# reads them too. Git and the runner change the other files of `.git/` (DEC-062).
+GIT_FILES: Final = (".git/config", ".git/info/exclude")
 
 
 def fold(text: str) -> str:
@@ -591,11 +594,15 @@ def project_files(root: Path) -> list[str]:
 
     They are the files that git tracks, the other files that git does not ignore, and the files of
     `SESSION_SETTINGS`, which git ignores but a later session loads. In a folder with no git, they
-    are all the files.
+    are all the files. When `.git` is a folder, they also include `GIT_FILES` (DEC-062). When it
+    is a file (a git worktree), the git folder can be in use by another session, so no file of
+    git is read.
     """
     done = documents.git_run(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     names = done.stdout.split("\0") if done.returncode == 0 else list(walked_files(root))
     names += SESSION_SETTINGS
+    if (root / GIT_FOLDER).is_dir():
+        names += GIT_FILES
     kept = dict.fromkeys(name for name in names if name and not name.startswith(LOGS))
     return [name for name in kept if (root / name).is_file()]
 
@@ -627,7 +634,9 @@ def put_back(root: Path, before: Mapping[str, bytes]) -> list[str]:
 def restore(root: Path, role: str, before: Mapping[str, bytes]) -> list[str]:
     """Put back each file outside the role that is different, and delete each new one (GUARD-003).
 
-    The files of the snapshot come back first, so the rules come from the design as it was.
+    The files of the snapshot come back first, so the rules come from the design as it was, and
+    git lists the files with the `.git/info/exclude` that it was: a new file that a changed
+    exclude hides is deleted too (DEC-062).
 
     Returns:
         The paths below the root, with `/`, in their order.

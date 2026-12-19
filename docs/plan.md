@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M29** Git files in the repair | A session cannot keep a change of `.git/config` or `.git/info/exclude` | opus | high | no | approved |
 | **M30** Git that cannot list the files | When git cannot list the files, the repair deletes no file that git ignores | opus | high | no | open |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
@@ -48,88 +47,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M29 — Git files in the repair
-
-- **Refs:** GUARD-003; DEC-011
-- **Fixes:** M11
-- **Owner:** `S/sherpa/guard.py`
-- **Tests first:** in `tests/test_guard.py`
-  - `test_guard_003_git_config_and_exclude_are_restored_and_recorded`: with the fixture
-    `session_project`, the role `build` and the fake `claude` (`FAKE_CLAUDE_CHANGES`). Before the
-    session, the test writes `.git/info/exclude` with the text `# none`, and reads the bytes of
-    the two files of git. The session makes four changes. `.git/config` gets its text, then the
-    lines `[core]` and `hooksPath = none`. `.git/info/exclude` gets the line `docs/hidden.md`.
-    `docs/hidden.md` is a new file. `src/app.py` gets a new text. After the session, the two
-    files of git have the bytes from before the session, `docs/hidden.md` is not there, and the
-    change of `src/app.py` stays. `report.refused` and the records `refused` of the root name
-    `.git/config`, `.git/info/exclude` and `docs/hidden.md`, and no other path. The docstring
-    states the rule of Build.
-- **Old tests:** none. Each test of `tests/test_guard.py` stays as it is.
-- **Build:** the repair after a session also reads two files of git.
-  - `snapshot` and `restore` also read `.git/config` and `.git/info/exclude` of the folder of the
-    session, for each role, as they read `.claude/settings.local.json`. A changed or a deleted
-    one comes back, and a new one is deleted. Its path in the result, in `SessionReport.refused`
-    and in a record `refused` is `.git/config` or `.git/info/exclude`.
-  - `restore` puts the two files back before it lists the files of the project. Thus a new file
-    outside the role that a changed `exclude` hides is deleted and recorded too.
-  - The repair reads no other file of `.git/`, because git and the runner change them. When
-    `.git` is a file (a git worktree) or is not there, the repair reads no file of git. Do not
-    look for the git folder of a worktree: another session can use it at the same time.
-  - The hook and its rules do not change.
-  - Record the rule in `docs/design.md` as the next free DEC-NNN, with the Status Proposed.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M29` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | tests/test_guard.py:568 | GUARD-003 | `restore` calls `_ignore_files(root)` (guard.py:674) before `put_back` puts back `.git/config`. If a session breaks `.git/config` and also writes a new `docs/.gitignore` with `*` and `docs/hidden.md`, `git ls-files` fails and `_ignore_files` gives `[]`. So the new `.gitignore` is not emptied, and it still hides itself and the hidden file. Both stay and nothing is recorded. Call `_ignore_files` after `put_back`, and add a test with a broken `.git/config` and a new `.gitignore` that hides itself. (requirement GUARD-003 in docs/spec.md)
-  - FINDING: high | tests/test_guard.py:568 | GUARD-003 | `project_files` (guard.py:605) still uses `--exclude-standard`, so git also reads the user's global excludes file (`~/.config/git/ignore`, or `core.excludesFile` in `~/.gitconfig`). A shell command such as `echo docs/hidden.md >> ~/.config/git/ignore` is not a git command, so the hook permits it, and the new file outside the role stays. This gap is older than M29, but DEC-063 claims that an ignore file cannot hide a file. List with `--exclude-per-directory=.gitignore --exclude-from=.git/info/exclude` and not `--exclude-standard`. Add a test that sets `HOME` to a temporary folder. (requirement GUARD-003 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way: repair only the first finding. It is a real fault of
-  GUARD-003, and no later milestone repairs it. The second finding gets no test and no change of
-  the code. The test session changes only `tests/test_guard.py`, as the items below say. The build
-  session after it sees only the tests, so the new test states its rule in its docstring. Change
-  nothing else.
-  - Finding 1, the test: add `test_guard_003_broken_git_config_cannot_hide_a_new_gitignore`, with
-    the fixture `session_project`, the role `build` and the fake `claude` (`FAKE_CLAUDE_CHANGES`).
-    Before the session, the test reads the bytes of `.git/config`. The session makes four changes.
-    `.git/config` gets its text, then the line `[core` with no `]`, so git cannot read the file
-    and each git command fails. `docs/.gitignore` is a new file with the line `*`.
-    `docs/hidden.md` is a new file. `src/app.py` gets a new text. After the session,
-    `.git/config` has the bytes from before the session, `docs/.gitignore` and `docs/hidden.md`
-    are not there, and the change of `src/app.py` stays. `report.refused` and the records
-    `refused` of the root name `.git/config`, `docs/.gitignore` and `docs/hidden.md`, and no other
-    path.
-  - Finding 1, the docstring of the test. It states this rule: `restore` puts back the files of
-    the snapshot first, and only then lists the files of ignore rules, so a `.git/config` that git
-    cannot read hides no new `.gitignore` from the repair. It also says that the build session
-    records the rule in `docs/design.md` as the next free DEC-NNN, with the Status Proposed, and
-    that this decision states one limit: the repair reads the ignore rules of the folder of the
-    session, and not the global excludes file of the user (`core.excludesFile`).
-  - Finding 1, the code: in `restore` of `skills/project-init/assets/scripts/sherpa/guard.py`,
-    read the bytes of the ignore files of the snapshot before `put_back`, as now. Call
-    `_ignore_files(root)` after `put_back`, and add each name that is not in `before` to `session`
-    with its bytes. `put_back` does not write these files, so their bytes are those of the
-    session. The rest of `restore` stays. If the new test fails for another reason, the code has
-    a fault: the build session repairs the code, not the test.
-  - Finding 2 is not a fault of GUARD-003, and it waits: the test session writes `REJECTED` for
-    it. The global excludes file is in the home folder of the user, outside the folder of the
-    session. DEC-063 names the files of ignore rules that the repair reads, and each one is in
-    that folder. A session that writes in the home folder through the shell can also change
-    `~/.gitconfig`, and the new listing does not prevent that: it is a gap of the hook, older
-    than M29. With the new listing, the repair also deletes and puts back the files that the
-    global rules of the user hide, and `check.py` lists the files in another way. Git puts an
-    ignored file into no commit, and the clean machine of M19 (CLEAN-001) runs the tests with no
-    such file. `docs/unapproved-ideas.md` has the idea.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | tests/test_guard.py:713 | GUARD-003 | This fault is older than M29 and the diff does not touch it. If a session breaks `.git/index` or `.git/HEAD` through the shell, `git ls-files` fails in `restore`. `project_files` (guard.py:606) then falls back to `walked_files`, which also lists the files git ignores (`data/*`, `models/`, `.venv/`). These files are not in the snapshot, so `restore` deletes every one that is outside the role (all of them for the test and review roles) and records each one as `refused`. Add a test where a test-role session corrupts `.git/index` and an ignored `data/x.csv` must survive. In `restore`, when `.git` is a folder and the listing fails, delete no file that is missing from the snapshot, and report the fault. (requirement GUARD-003 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 1. Merge it as it is. The finding is a real fault of GUARD-003: when git cannot
-  list the files, `restore` deletes the files that git ignores. But the fault is older than M29,
-  and the diff of M29 does not touch it. The milestone had its round of repair, so the fix
-  milestone M30 repairs the fault. No session runs for M29.
 
 ### M30 — Git that cannot list the files
 
