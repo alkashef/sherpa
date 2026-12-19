@@ -82,9 +82,11 @@ the design approves the two texts.
    `docs/approvals.json`: it counts as approved here, so this row does not send the human back to 3.
 5. **Plan:** no milestone row, and no milestone commit since the last release tag, while the
    design is complete (no open question, no stale text): `/write-plan`.
-6. **Question gate:** milestone rows, and `git status --short docs/` lists a change of
-   `docs/plan.md`: the gate did not end, because `/write-plan` commits the plan only after the
-   answers. A change of only `docs/spec.md` or `docs/design.md` is a plain edit: row 8 names it.
+6. **Question gate:** milestone rows, none of them `blocked`, and `git status --short docs/` lists
+   a change of `docs/plan.md`: the gate did not end, because `/write-plan` commits the plan only
+   after the answers. With a `blocked` row, the change is most likely the approval of the user:
+   row 8 comes first. A change of only `docs/spec.md` or `docs/design.md` is a plain edit: row 8
+   names it.
    `/write-plan` runs
    `python scripts/milestones-runner.py --questions`, shows all the questions to the human at one
    time, and writes each answer into the spec or the design.
