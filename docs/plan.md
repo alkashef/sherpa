@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M29** Git files in the repair | A session cannot keep a change of `.git/config` or `.git/info/exclude` | opus | high | no | open |
+| **M29** Git files in the repair | A session cannot keep a change of `.git/config` or `.git/info/exclude` | opus | high | no | blocked |
 | **M12** Question gate | A fresh session lists the causes of a stop, and `/sherpa` knows the order | sonnet | high | no | open |
 | **M13** Start checks | One list shows all the problems before the first session | sonnet | high | no | open |
 | **M14** Folder of a test session | Tests come from the spec, with no code, and two changes join | opus | high | no | open |
@@ -78,6 +78,12 @@ python scripts/milestones-runner.py
   - The hook and its rules do not change.
   - Record the rule in `docs/design.md` as the next free DEC-NNN, with the Status Proposed.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M29` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_guard.py:568 | GUARD-003 | `restore` calls `_ignore_files(root)` (guard.py:674) before `put_back` puts back `.git/config`. If a session breaks `.git/config` and also writes a new `docs/.gitignore` with `*` and `docs/hidden.md`, `git ls-files` fails and `_ignore_files` gives `[]`. So the new `.gitignore` is not emptied, and it still hides itself and the hidden file. Both stay and nothing is recorded. Call `_ignore_files` after `put_back`, and add a test with a broken `.git/config` and a new `.gitignore` that hides itself. (requirement GUARD-003 in docs/spec.md)
+  - FINDING: high | tests/test_guard.py:568 | GUARD-003 | `project_files` (guard.py:605) still uses `--exclude-standard`, so git also reads the user's global excludes file (`~/.config/git/ignore`, or `core.excludesFile` in `~/.gitconfig`). A shell command such as `echo docs/hidden.md >> ~/.config/git/ignore` is not a git command, so the hook permits it, and the new file outside the role stays. This gap is older than M29, but DEC-063 claims that an ignore file cannot hide a file. List with `--exclude-per-directory=.gitignore --exclude-from=.git/info/exclude` and not `--exclude-standard`. Add a test that sets `HOME` to a temporary folder. (requirement GUARD-003 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M12 — Question gate
 
