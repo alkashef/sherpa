@@ -1,6 +1,6 @@
 """A small test tool for a sample project of the mutants (M15): it stands in for a test tool.
 
-Usage: sample_runner.py [--pytest] [--lib FOLDER] LOG WATCH REPORT LCOV FILES...
+Usage: sample_runner.py [--pytest] [--titles] [--lib FOLDER] LOG WATCH REPORT LCOV FILES...
 
 - LOG: a folder outside the project. Each call first writes one JSON file there: the folder of the
   call (`cwd`), the text of `src/` below that folder (`code`, by name), and the text of the file
@@ -12,14 +12,22 @@ Usage: sample_runner.py [--pytest] [--lib FOLDER] LOG WATCH REPORT LCOV FILES...
   with the path of the test file. One error stops the call: it writes no report, and it ends with
   exit code 1.
 - Then it imports each test file, with `src/` on the path, and runs each function whose name starts
-  with `test_`. An `AssertionError` is a `failure`, and another exception is an `error`. A test file
-  that does not import gives one `error` case with the message of the exception.
+  with `test_`, then each method whose name starts with `test_` of each class whose name starts
+  with `Test`, on a new object of the class. The class of the report is the dotted path of the
+  file (`tests.test_calc`) for a function, and `<dotted path>.<name of the class>` for a method; the
+  name is the name of the function or the method. An `AssertionError` is a `failure`, and another
+  exception is an `error`. A test file that does not import gives one `error` case with the message
+  of the exception.
 - It writes the results as a JUnit XML report (REPORT), and the lines that ran in the files below
   `src/` as an LCOV report (LCOV), with paths relative to the folder of the call.
 - It ends with exit code 1 if a test fails, else 0.
 
 `--lib FOLDER` (relative to the folder of the call, such as a dependency folder that the project
 ignores) is one more folder like `src/`: on the path, a place of modules, and in the LCOV report.
+
+`--titles` (not with `--pytest`) gives each case the class `suite`, and as its name the name of the
+test with a space in place of each `_` (`test calc 001 strong`), as a tool that reports titles does:
+no test file holds the name of a case.
 
 `--pytest` writes the report in the form of pytest (`--junitxml`), and the output has no detail:
 - It compiles nothing first. A test file that does not import is a collection error: one case with
@@ -73,10 +81,11 @@ class Case:
 
 @dataclass(frozen=True)
 class Options:
-    """The options of a call: the form of pytest, and the folders of the code (`src` first)."""
+    """The options of a call: the form of pytest, the folders of the code, and titles."""
 
     pytest: bool = False
     folders: tuple[str, ...] = ("src",)
+    titles: bool = False
 
 
 @dataclass
@@ -157,6 +166,31 @@ def load(path: Path) -> ModuleType:
     return module
 
 
+def method_test(kind: type, name: str) -> Callable[[], object]:
+    """Give a test that runs the method of this name on a new object of the class."""
+
+    def test() -> object:
+        return getattr(kind(), name)()
+
+    return test
+
+
+def tests_of(module: ModuleType, dotted: str) -> list[tuple[str, str, Callable[[], object]]]:
+    """Give the class of the report, the name and the test of each test of a module, in order.
+
+    A function whose name starts with `test_` has the class `dotted`. A method whose name starts
+    with `test_` of a class whose name starts with `Test` has the class `<dotted>.<class>`.
+    """
+    tests: list[tuple[str, str, Callable[[], object]]] = []
+    for name, value in vars(module).items():
+        if isinstance(value, type) and name.startswith("Test"):
+            methods = [n for n, f in vars(value).items() if n.startswith("test_") and callable(f)]
+            tests += [(f"{dotted}.{name}", n, method_test(value, n)) for n in methods]
+        elif name.startswith("test_") and callable(value):
+            tests.append((dotted, name, value))
+    return tests
+
+
 def run_test(classname: str, name: str, test: Callable[[], object]) -> Case:
     """Run one test function and give its result."""
     try:
@@ -171,8 +205,14 @@ def run_test(classname: str, name: str, test: Callable[[], object]) -> Case:
 def pytest_failure(classname: str, name: str, error: BaseException) -> Case:
     """Give the `failure` case of an exception of a test, as pytest writes it."""
     frames = error.__traceback__
-    if frames is not None and frames.tb_next is not None:
-        frames = frames.tb_next  # the frame of this tool, which pytest does not show either
+    this_tool = Path(__file__).resolve()
+    # The frames of this tool, which pytest does not show either.
+    while (
+        frames is not None
+        and frames.tb_next is not None
+        and Path(frames.tb_frame.f_code.co_filename).resolve() == this_tool
+    ):
+        frames = frames.tb_next
     last = traceback.extract_tb(frames)[-1]
     kind = type(error).__name__
     text = "".join(traceback.format_exception(type(error), error, frames))
@@ -202,8 +242,7 @@ def run_file(path: Path, cwd: Path) -> list[Case]:
         message = f"{type(error).__name__}: {error}"
         sys.stdout.write(message + "\n")
         return [Case(classname, path.stem, "error", message)]
-    tests = [(n, f) for n, f in vars(module).items() if n.startswith("test_") and callable(f)]
-    return [run_test(classname, name, test) for name, test in tests]
+    return [run_test(kind, name, test) for kind, name, test in tests_of(module, classname)]
 
 
 def run_pytest_file(path: Path, cwd: Path) -> list[Case]:
@@ -218,8 +257,7 @@ def run_pytest_file(path: Path, cwd: Path) -> list[Case]:
     except (SyntaxError, *ERRORS) as error:
         text = "".join(traceback.format_exception(error))
         return [Case("", dotted, "error", "collection failure", text)]
-    tests = [(n, f) for n, f in vars(module).items() if n.startswith("test_") and callable(f)]
-    return [run_pytest_test(dotted, name, test) for name, test in tests]
+    return [run_pytest_test(kind, name, test) for kind, name, test in tests_of(module, dotted)]
 
 
 def junit(cases: list[Case], pytest: bool = False) -> str:
@@ -270,6 +308,7 @@ def run_files(
             cases = pytest_cases(files, cwd)
         else:
             cases = [case for path in files for case in run_file(path, cwd)]
+            cases = titled(cases) if options.titles else cases
     finally:
         sys.settrace(None)
     return cases, tracer.lines
@@ -284,16 +323,28 @@ def pytest_cases(files: list[Path], cwd: Path) -> list[Case]:
 
 def read_options(arguments: list[str]) -> tuple[Options, list[str]]:
     """Give the options at the start of the arguments, and the arguments after them."""
-    pytest, folders, rest = False, ["src"], list(arguments)
+    pytest, titles, folders, rest = False, False, ["src"], list(arguments)
     while rest and rest[0].startswith("--"):
         flag = rest.pop(0)
         if flag == "--pytest":
             pytest = True
+        elif flag == "--titles":
+            titles = True
         elif flag == "--lib" and rest:
             folders.append(rest.pop(0))
         else:
             raise SystemExit(f"sample_runner.py: unknown option {flag}")
-    return Options(pytest, tuple(folders)), rest
+    if pytest and titles:
+        raise SystemExit("sample_runner.py: --titles is not for the form of pytest")
+    return Options(pytest, tuple(folders), titles), rest
+
+
+def titled(cases: list[Case]) -> list[Case]:
+    """Give each case the class `suite`, and its name with a space in place of each `_`."""
+    return [
+        Case("suite", case.name.replace("_", " "), case.state, case.message, case.text)
+        for case in cases
+    ]
 
 
 def exit_code(cases: list[Case], options: Options) -> int:

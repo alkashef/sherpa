@@ -152,30 +152,56 @@ def unit_tool(worktree: Path) -> documents.Tool:
     return tool
 
 
+def _delete(*paths: Path | None) -> None:
+    """Delete each file of the paths that exists. None is no file."""
+    for path in paths:
+        if path is not None:
+            path.unlink(missing_ok=True)
+
+
+def _lcov_record(coverage: Path | None) -> list[bytes]:
+    """Return the bytes of the LCOV report with one line end at the end, or [] for no report."""
+    if coverage is None or not coverage.is_file():
+        return []
+    return [coverage.read_bytes().rstrip(b"\r\n") + b"\n"]
+
+
 def run_tests(
-    worktree: Path, tests: Sequence[str], seconds: float
+    worktree: Path, tests: Sequence[str], seconds: float, lcov: str = ""
 ) -> tuple[list[reports.CaseResult], commands.Done]:
     """Run the `unit` command on the test files in the worktree, and give its cases and its end.
 
     The test files are paths below the worktree with `/`, and they go to `{files}`. A long list
     runs as the commands that `check.batches` gives (DEC-023), and the cases of each report count.
-    A report from before a command does not count: the call deletes it first.
+    A report from before a command does not count: the call deletes it first. `lcov` is the path
+    below the worktree of an LCOV report that each command writes again, or "": at the end it holds
+    the records of each command, one after the other (DEC-083).
 
     Raises:
         ValueError: If the Tools table has no `unit` command with a report and `{files}`.
     """
     tool = unit_tool(worktree)
     report = worktree / tool.report
+    coverage = worktree.joinpath(*PurePosixPath(lcov).parts) if lcov else None
     cases: list[reports.CaseResult] = []
     ends: list[commands.Done] = []
+    records: list[bytes] = []
     for command in check.batches(tool.command, worktree, tests):
-        report.unlink(missing_ok=True)
+        _delete(report, coverage)
         ends.append(check.run_command(worktree, command, seconds))
         cases += reports.case_results(report)
+        records += _lcov_record(coverage)
+    if coverage is not None and records:
+        coverage.write_bytes(b"".join(records))
+    return cases, _joined_end(ends)
+
+
+def _joined_end(ends: Sequence[commands.Done]) -> commands.Done:
+    """Return the end of a run of commands: the first exit code that is not 0, and all outputs."""
     code = next((done.code for done in ends if done.code), 0)
     output = "\n".join(done.output for done in ends)
     seconds_used = sum(done.seconds for done in ends)
-    return cases, commands.Done(code, output, seconds_used, any(d.timed_out for d in ends))
+    return commands.Done(code, output, seconds_used, any(d.timed_out for d in ends))
 
 
 def mutant_results(

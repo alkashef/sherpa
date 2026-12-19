@@ -436,57 +436,91 @@ def _function_name(case: reports.CaseResult) -> str:
     return case.name.split("[", 1)[0]
 
 
-def _case_file(case: reports.CaseResult, texts: Mapping[str, str]) -> str:
-    """Return the test file of a case, or "" when it is not clear.
+def _holders(case: reports.CaseResult, texts: Mapping[str, str]) -> list[str]:
+    """Return the test files whose text names the test of the case."""
+    word = _word(_function_name(case))
+    return [name for name, text in texts.items() if word.search(text)]
+
+
+def _case_place(case: reports.CaseResult, texts: Mapping[str, str]) -> tuple[str, str]:
+    """Return the test file of a case and its class in the file, or "" for a part that is not clear.
 
     The class of the report is the path of the file with `.` or `/` (`tests.test_calc`), maybe with
-    a class after it. A case with no class whose name is that path is the file itself, such as a
-    collection error of a test tool (DEC-082). Else the file is the one test file whose text names
-    the test.
+    a class after it (`tests.test_calc.TestSum` gives the class `TestSum`). A case with no class
+    whose name is that path is the file itself, such as a collection error of a test tool
+    (DEC-082). Else the file is the one test file whose text names the test, with no class.
     """
     for name in texts:
         stem = relative_path(name).with_suffix("").as_posix()
         for form in (stem.replace("/", "."), stem, name):
-            if case.classname == form or case.classname.startswith(f"{form}."):
-                return name
-            if not case.classname and case.name == form:
-                return name
-    word = _word(_function_name(case))
-    holders = [name for name, text in texts.items() if word.search(text)]
-    return holders[0] if len(holders) == 1 else ""
+            if case.classname == form or (not case.classname and case.name == form):
+                return name, ""
+            if case.classname.startswith(f"{form}."):
+                return name, case.classname.removeprefix(f"{form}.")
+    holders = _holders(case, texts)
+    return (holders[0], "") if len(holders) == 1 else ("", "")
 
 
-def _test_texts(text: str, names: Sequence[str]) -> dict[str, list[str]]:
-    """Return the lines of each test in the text of its file, with no blank line.
+def _name_line(lines: Sequence[str], parts: Sequence[str]) -> int | None:
+    """Return the first line that names the last part, after the lines that name the parts before.
 
-    The lines of a test run from the first line that names it to the next line that names
-    another of the tests. A test that no line names is not in the result.
+    The parts are the classes of a test, from the outer one, and then its name.
+    """
+    at = 0
+    for part in parts:
+        word = _word(part)
+        found = next((index for index in range(at, len(lines)) if word.search(lines[index])), None)
+        if found is None:
+            return None
+        at = found
+    return at
+
+
+def _test_texts(text: str, tests: Sequence[tuple[str, str]]) -> dict[tuple[str, str], list[str]]:
+    """Return the lines of each test (its class and its name) in the text of its file.
+
+    No blank line is in the result.
+
+    The line that names a test is the first line that names it after the lines that name its
+    classes. The lines of a test start after the last blank line above that line, so a decorator
+    or a class line directly above it is a line of the test, but not a line that names another of
+    the tests. They end where the lines of the next test start (DEC-083). A test that no line names
+    is not in the result.
     """
     lines = text.splitlines()
-    starts: dict[str, int] = {}
-    for name in names:
-        word = _word(name)
-        start = next((index for index, line in enumerate(lines) if word.search(line)), None)
-        if start is not None:
-            starts[name] = start
-    result: dict[str, list[str]] = {}
-    for name, start in starts.items():
+    named: dict[tuple[str, str], int] = {}
+    for cls, name in tests:
+        at = _name_line(lines, [*filter(None, cls.split(".")), name])
+        if at is not None:
+            named[(cls, name)] = at
+    starts: dict[tuple[str, str], int] = {}
+    for test, at in named.items():
+        floor = max((other + 1 for other in named.values() if other < at), default=0)
+        blanks = [index for index in range(floor, at) if not lines[index].strip()]
+        starts[test] = blanks[-1] + 1 if blanks else floor
+    result: dict[tuple[str, str], list[str]] = {}
+    for test, start in starts.items():
         end = min((other for other in starts.values() if other > start), default=len(lines))
-        result[name] = [line.rstrip() for line in lines[start:end] if line.strip()]
+        result[test] = [line.rstrip() for line in lines[start:end] if line.strip()]
     return result
 
 
-TestKey = tuple[str, str]  # the file of a test (else the class of its report) and its name
+TestKey = tuple[str, str, str]  # the file of a test (or ""), its class, and its name (DEC-083)
 
 
 def _key(case: reports.CaseResult, texts: Mapping[str, str]) -> TestKey:
-    """Return the key of a case: two tests of one name in two files are two tests (DEC-080)."""
-    return _case_file(case, texts) or case.classname, case.name
+    """Return the key of a case: its file, the class of its report and its name (DEC-083).
+
+    Two tests of one name in two files, or in two classes of one file, are two tests. With no
+    clear file, the class is the class of the report.
+    """
+    file, cls = _case_place(case, texts)
+    return file, cls if file else case.classname, case.name
 
 
 def _label(key: TestKey) -> str:
-    """Return the name of a test in a problem: its file and its name."""
-    return f"{key[0]}::{key[1]}" if key[0] else key[1]
+    """Return the name of a test in a problem: its file, its class and its name, if not empty."""
+    return "::".join(part for part in key if part)
 
 
 def _older_tests(
@@ -494,27 +528,27 @@ def _older_tests(
     texts: Mapping[str, str],
     bases: Mapping[str, bytes | None],
 ) -> set[TestKey]:
-    """Return the tests that the change did not add or change (DEC-080).
+    """Return the tests that the change did not add or change (DEC-080, DEC-083).
 
     Such a test is in a file of the change, and its lines are the same in the base of the file.
     """
-    names: dict[str, set[str]] = {}
+    tests: dict[str, set[tuple[str, str]]] = {}
     for case in cases:
-        file = _case_file(case, texts)
+        file, cls = _case_place(case, texts)
         if file:
-            names.setdefault(file, set()).add(_function_name(case))
-    same: set[tuple[str, str]] = set()
-    for file, functions in names.items():
+            tests.setdefault(file, set()).add((cls, _function_name(case)))
+    same: set[tuple[str, str, str]] = set()
+    for file, found in tests.items():
         base = bases.get(file)
         if base is None:
             continue
-        old = _test_texts(base.decode("utf-8", errors="replace"), sorted(functions))
-        new = _test_texts(texts[file], sorted(functions))
-        same.update((file, name) for name in old if old[name] == new.get(name))
+        old = _test_texts(base.decode("utf-8", errors="replace"), sorted(found))
+        new = _test_texts(texts[file], sorted(found))
+        same.update((file, *test) for test in old if old[test] == new.get(test))
     return {
         _key(case, texts)
         for case in cases
-        if (_case_file(case, texts), _function_name(case)) in same
+        if (*_case_place(case, texts), _function_name(case)) in same
     }
 
 
@@ -641,14 +675,14 @@ def copy_change(root: Path, folder: Path, change: ChangedTests) -> None:
 def _files_of_cases(cases: Sequence[reports.CaseResult], texts: Mapping[str, str]) -> set[str]:
     """Return the test files that have a case in the report.
 
-    A case whose file is not clear counts for each test file whose text names its test.
+    A case whose file is not clear counts for each test file whose text names its test. A case that
+    no test file names, such as a title of a test tool, can be a case of each file, so it counts
+    for each of them (DEC-083).
     """
     found: set[str] = set()
     for case in cases:
-        file = _case_file(case, texts)
-        word = _word(_function_name(case))
-        holders = [name for name, text in texts.items() if word.search(text)]
-        found.update([file] if file else holders)
+        file, _ = _case_place(case, texts)
+        found.update([file] if file else _holders(case, texts) or texts)
     return found
 
 
@@ -693,7 +727,9 @@ def checked_tests(
         ValueError: If the Tools table has no `unit` command with a report and `{files}`.
     """
     pattern = missing_part(table)
-    cases, done = mutants.run_tests(folder, tests, check.CHECK_SECONDS)
+    coverage = table.get(COVERAGE)
+    lcov = coverage.report if coverage is not None else ""
+    cases, done = mutants.run_tests(folder, tests, check.CHECK_SECONDS, lcov)
     if not cases:
         return _no_report_problems(pattern, done, tests, None)
     texts = {

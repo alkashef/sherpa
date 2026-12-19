@@ -23,6 +23,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import check
 import pytest
 from helpers import (
     ASSETS,
@@ -744,6 +745,119 @@ def test_test_003_tests_of_one_name_in_two_files_are_two_tests(calc: CheckProjec
     assert [p for p in problems if "test_calc_001_a" in p] == [], problems
 
 
+def commit_lf(project: CheckProject, name: str, text: str) -> None:
+    """Commit a test file with LF line ends, as `check_change` writes the change."""
+    project.write(name, "").write_bytes(text.encode("utf-8"))  # `write` gives CRLF on Windows
+    project.commit(f"The test file {name}")
+
+
+# One new file with a test of the same name in two classes: the one of `TestStrong` kills the
+# mutant of `return a + b`, the one of `TestWeak` asserts nothing.
+TWO_CLASSES = (
+    "from calc import add\n\n\n"
+    "class TestStrong:\n    def test_calc_001_sum(self) -> None:\n"
+    "        # EX-001: the sum of 1 and 2 is 3.\n        assert add(1, 2) == 3\n\n\n"
+    "class TestWeak:\n    def test_calc_001_sum(self) -> None:\n"
+    "        # EX-001: the sum of 1 and 2.\n        add(1, 2)\n"
+)
+
+
+def test_test_003_tests_of_one_name_in_two_classes_are_two_tests(calc: CheckProject) -> None:
+    # Review of M15 (DEC-083, rule 1): a test is its file, the class of its report and its name.
+    # The test of `TestWeak` kills no mutant, and the test of the same name in `TestStrong` does not
+    # hide it: a problem names `TestWeak`, and none names `TestStrong`.
+    texts = {"tests/test_calc_001_classes.py": TWO_CLASSES}
+
+    problems = check_change(calc, calc_milestone(), texts)
+
+    assert problems != [], "the test of `TestWeak` kills no mutant, and no problem names it"
+    assert [p for p in problems if "TestWeak" not in p] == [], problems
+    assert [p for p in problems if "TestStrong" in p] == [], problems
+
+
+# A committed file with a test of the same name in two classes, and one more test in the first.
+FIRST_AND_SECOND = (
+    "from calc import add\n\n\n"
+    "class TestFirst:\n    def test_calc_001_sum(self) -> None:\n"
+    "        # EX-001: the sum of 1 and 2 is 3.\n        assert add(1, 2) == 3\n\n"
+    "    def test_calc_001_more(self) -> None:\n"
+    "        # EX-001: the sum of 2 and 2 is 4.\n        assert add(2, 2) == 4\n\n\n"
+    "class TestSecond:\n    def test_calc_001_sum(self) -> None:\n"
+    "        # EX-001: the sum of 1 and 2 is 3.\n        assert add(1, 2) == 3\n"
+)
+
+
+def test_test_003_changed_test_of_one_name_in_two_classes_is_a_new_test(
+    calc: CheckProject,
+) -> None:
+    # Review of M15 (DEC-083, rule 1): the change makes the test of `TestSecond` assert nothing. Its
+    # name is in `TestFirst` too, with lines that did not change, but it is a new test: a problem
+    # names `TestSecond`, and none names `TestFirst`.
+    commit_lf(calc, "tests/test_calc_001_pairs.py", FIRST_AND_SECOND)
+    head, second = FIRST_AND_SECOND.split("class TestSecond:", 1)
+    changed = second.replace("assert add(1, 2) == 3", "add(1, 2)")
+    assert changed != second
+    texts = {"tests/test_calc_001_pairs.py": f"{head}class TestSecond:{changed}"}
+
+    problems = check_change(calc, calc_milestone(), texts)
+
+    assert problems != [], "the changed test of `TestSecond` kills no mutant, and no problem"
+    assert [p for p in problems if "TestSecond" not in p] == [], problems
+    assert [p for p in problems if "TestFirst" in p] == [], problems
+
+
+# A committed file with two decorators that give back their argument, an older strong test, and an
+# older weak test with a decorator directly above it.
+DECORATED = (
+    "from calc import add\n\n\n"
+    "def keep(test: object) -> object:\n    return test\n\n\n"
+    "def also(test: object) -> object:\n    return test\n\n\n"
+    "def test_older_strong() -> None:\n    assert add(2, 2) == 4\n\n\n"
+    "@keep\ndef test_older_weak() -> None:\n    add(2, 2)\n"
+)
+
+
+def test_test_003_change_of_only_the_decorator_of_a_test_makes_it_a_new_test(
+    calc: CheckProject,
+) -> None:
+    # Review of M15 (DEC-083, rule 2): the lines of a test start after the last blank line above
+    # its name, so its decorator is a line of it. The change replaces only `@keep` with `@also`:
+    # `test_older_weak` is a new test that kills no mutant, and a problem names it. The test above
+    # it did not change: no problem names it. The human test holds the IDs of the milestone.
+    commit_lf(calc, "tests/test_decorated.py", DECORATED)
+    texts = {"tests/test_decorated.py": DECORATED.replace("@keep\n", "@also\n")}
+    assert texts["tests/test_decorated.py"] != DECORATED
+    steps = ("Start the calculator, and add 2 and 2 by hand.", "Expected (CALC-001, EX-001): 4.")
+
+    problems = check_change(calc, calc_milestone(human_test=steps), texts)
+
+    assert problems != [], "the test of the changed decorator kills no mutant, and no problem"
+    assert [p for p in problems if "test_older_weak" not in p] == [], problems
+    assert [p for p in problems if "test_older_strong" in p] == [], problems
+
+
+# Two new files, each one a command of its own: the first one by its name runs and kills a mutant
+# of `add`, the second one of `same`.
+TWO_COMMANDS = {
+    "tests/test_calc_001_add.py": "from calc import add\n\n\ndef test_calc_001_add() -> None:\n"
+    "    # EX-001: the sum of 1 and 2 is 3.\n    assert add(1, 2) == 3\n",
+    "tests/test_calc_001_same.py": "from calc import same\n\n\ndef test_calc_001_same() -> None:\n"
+    "    # EX-001: 2 and 2 are equal.\n    assert same(2, 2)\n",
+}
+
+
+def test_test_003_test_files_of_two_commands_get_the_mutants_of_their_lines(
+    calc: CheckProject, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review of M15 (DEC-083, rule 3): with a short command, each test file runs in a command of its
+    # own, and each command writes the LCOV report again. The lines of each command count: the
+    # lines of `add`, which only the first command runs, get their mutant, and each new test kills
+    # one. No problem.
+    monkeypatch.setattr(check, "COMMAND_CHARACTERS", 1)
+
+    assert check_change(calc, calc_milestone(), TWO_COMMANDS) == []
+
+
 BROKEN = (
     "from calc import add\n\n\ndef test_calc_001_broken() -> None:\n"
     "    # EX-001: the sum of 1 and 2 is 3.\n    assert add(1, 2) == = 3\n"
@@ -866,6 +980,27 @@ def test_test_003_collection_error_of_pytest_is_valid_by_the_text_of_its_element
     named = [p for p in problems if "test_calc_001_own" in p and "KeyError" in p]
     assert named != [], problems
     assert [p for p in problems if "test_calc_001_area" in p] == [], problems
+
+
+@pytest.mark.parametrize("strength", list(PASSING))
+def test_test_003_case_name_that_no_test_file_holds_is_not_a_missing_report(
+    strength: str, calc: CheckProject
+) -> None:
+    # Review of M15 (DEC-083, rule 4): the test tool reports titles: the class `suite`, and the name
+    # of a test with spaces (`test calc 001 weak`). No file and no text of a test file has the name
+    # of a case, so no test file gets the problem that it wrote no report. `strong` kills the
+    # mutant: no problem. `weak` kills no mutant: a problem names its case.
+    use_tools(calc, None, ("--titles",))
+    name = f"test_calc_001_{strength}"
+
+    problems = check_change(calc, calc_milestone(), {f"tests/{name}.py": PASSING[strength]})
+
+    if strength == "strong":
+        assert problems == []
+    else:
+        case = name.replace("_", " ")
+        assert problems != [], "a test that kills no mutant counts"
+        assert [problem for problem in problems if case not in problem] == [], problems
 
 
 # A new test with an error of its own in its body: pytest gives the `NameError` as `failed`.

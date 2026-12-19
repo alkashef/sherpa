@@ -790,6 +790,14 @@ def test_the_design_records_who_decided() -> None:
         assert status in skill_text("write-design"), status
 
 
+def test_test_003_design_template_says_when_the_row_wrong_result_is_necessary() -> None:
+    # Review of M15: a test tool that gives each exception of a test as a failed test needs the row
+    # `wrong-result`, or an error of the test itself is a valid failure. The template says when.
+    design = (ASSETS / "docs" / "design.md").read_text(encoding="utf-8")
+    sentence = "Write this row when the test tool gives each exception of a test as a failed test."
+    assert sentence in " ".join(design.split())
+
+
 def test_unapproved_ideas_are_never_built_from() -> None:
     ideas = (ASSETS / "docs" / "unapproved-ideas.md").read_text(encoding="utf-8")
     assert "never\ndesign, plan, test or build from this file" in ideas
