@@ -56,6 +56,21 @@ INSTALL_ROWS = (  # the command of an `install` row; installs with its program; 
     ("uv sync", ("uv add requests",), ("uv run pytest",)),
     ("cd web && npm ci", ("npm install left-pad",), ("npm test",)),  # a setup step first
     ("Set-Location web; npm ci", ("npm install left-pad",), ("npm test",)),
+    (  # the install is in the second simple command of the row
+        "python -m venv .venv && .venv/Scripts/pip install -r requirements.txt",
+        (
+            "pip install requests",
+            ".venv/Scripts/pip install requests",
+            "python -m pip install requests",
+        ),
+        ("pip list", "python -m venv .venv"),
+    ),
+    (
+        "corepack enable && pnpm install",
+        ("pnpm add left-pad", "pnpm install", "pnpm i left-pad"),
+        ("pnpm test", "corepack enable"),
+    ),
+    ("nvm use && npm ci", ("npm install left-pad", "npm i left-pad"), ("npm test", "nvm use")),
 )
 FILES = {
     "src/app.py": "def value() -> int:\n    return 1\n",
@@ -139,6 +154,7 @@ class Project:
         temp.mkdir(exist_ok=True)
         env.update(TMP=str(temp), TEMP=str(temp), TMPDIR=str(temp))
         env["CLAUDE_PROJECT_DIR"] = str(self.root)
+        env["CLAUDE_CONFIG_DIR"] = str(self.base / "config")  # the config folder of Claude Code
         if role:
             env.update(SHERPA_ROLE=role, SHERPA_RUN=RUN)
         return env
@@ -231,6 +247,16 @@ def refusal_cases(project: Project) -> list[Case]:
     ]
     outside = project.base / "elsewhere" / "notes.txt"  # not in the project or the temp folder
     cases.append(Case("build Read outside", "build", "Read", {"file_path": str(outside)}))
+    # DEC-058: a tool that changes a file may not use the config folder of Claude Code, and a read
+    # there is permitted only in its folder `projects`.
+    output = project.base / "config" / "projects" / "project" / "session" / "tool-results"
+    output = output / "output.txt"
+    cases += [
+        Case(f"build {tool} tool-results", "build", tool, change_input(tool, output), str(output))
+        for tool in ("Edit", "Write")
+    ]
+    settings = project.base / "config" / "settings.json"
+    cases.append(Case("build Read config", "build", "Read", {"file_path": str(settings)}))
     cases += [
         Case(f"build {shell} {command}", "build", shell, {"command": command})
         for shell in SHELLS
@@ -260,12 +286,22 @@ def test_guard_002_guard_refuses(project: Project) -> None:
 
 
 def test_guard_002_guard_permits_a_read_in_the_project(project: Project) -> None:
-    """Each role may read the files of the project, also the tests, and read git."""
+    """Each role may read the files of the project, also the tests, and read git.
+
+    DEC-058: each role may also read and write a file of the temporary folder, and read a file of
+    the folder `projects` of the config folder of Claude Code (`CLAUDE_CONFIG_DIR`), where Claude
+    Code saves a long tool output.
+    """
+    temp = project.base / "temp" / "notes.txt"
+    output = project.base / "config" / "projects" / "project" / "session" / "tool-results"
     reads = (
         ("Read", {"file_path": str(project.root / "tests" / "test_app.py")}),
         ("Grep", {"pattern": "value", "path": str(project.root)}),
         ("Bash", {"command": "git status"}),
         ("PowerShell", {"command": "git diff HEAD"}),
+        ("Read", {"file_path": str(temp)}),
+        ("Write", change_input("Write", temp)),
+        ("Read", {"file_path": str(output / "output.txt")}),
     )
     refused = [
         (role, tool, data, reason)
@@ -282,11 +318,22 @@ def test_guard_002_guard_permits_a_read_in_the_project(project: Project) -> None
 def test_guard_002_guard_refuses_each_install_with_the_program_of_the_row(
     tmp_path: Path, install: str, installs: tuple[str, ...], others: tuple[str, ...]
 ) -> None:
-    """GUARD-002: an install with the program of the `install` row is refused, in each shell.
+    """GUARD-002: an install with a program of the `install` row is refused, in each shell.
 
     The row may start its command through a shell with quoted text (`sh -c "..."`, `cmd /c "..."`):
-    the program is the one of the quoted command. An install is also the verb `i` or `add` after
-    the program (`npm i`, `uv add`). Another command of the program is no install.
+    the program is the one of the quoted command. An install is the word `install`, or `i` or
+    `add` as the first argument that is no option (`npm i`, `uv add`). Another command of the
+    program is no install.
+
+    Each simple command of the `install` row gives programs of the row, not only the first one.
+    A simple command that only changes the folder (`cd web`) gives none. Each other simple command
+    gives its first program that is not a shell, and the word before `install` when it has that
+    word. So `python -m venv .venv && .venv/Scripts/pip install -r requirements.txt` gives
+    `python` and `.venv/Scripts/pip`, and `corepack enable && pnpm install` gives `corepack` and
+    `pnpm`.
+
+    This rule changes the words "the first program of the `install` row" of DEC-059: the build
+    session records it in `docs/design.md` as a new decision.
     """
     project = make_project(tmp_path, install)
     asked = {
@@ -396,6 +443,45 @@ def test_guard_003_changed_locked_file_is_restored_and_recorded(
         rows = [r for r in read(root, kind="refused", run=RUN) if r["role"] == role]
         assert {r["path"] for r in rows} == REFUSED[role], role
         assert {r["milestone"] for r in rows} == {MILESTONE.id}, role
+
+
+def make_worktree(project: Project) -> Path:
+    """A git worktree of the project outside its root, with the local settings of Claude Code."""
+    folder = project.base / "worktree"
+    add = [git_path(), "worktree", "add", "--detach", str(folder), "HEAD"]
+    done = run(add, project.root, git_env(project.base))
+    assert done.returncode == 0, done.stderr
+    (folder / LOCAL_SETTINGS).write_bytes(LOCAL_SETTINGS_TEXT.encode("utf-8"))
+    return folder
+
+
+def test_guard_003_separate_folder_is_repaired_and_the_records_are_in_the_root(
+    session_project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DEC-048 and DEC-059: a session works in a separate folder, a git worktree of the project.
+
+    `run_session` repairs the folder of the session: each file outside the role is as before, and
+    each other change stays. The root stays as it was. The report names each path of the repair,
+    and the records `refused` are in the root, not in the folder.
+    """
+    root = session_project.root
+    folder = make_worktree(session_project)
+    names = set(BUILD_CHANGES)
+    root_before = files_now(root, names)
+    folder_before = files_now(folder, names)
+    monkeypatch.setenv("FAKE_CLAUDE_CHANGES", json.dumps(BUILD_CHANGES))
+
+    report = run_session(root, "build", "Do the work of the milestone.", MILESTONE, folder)
+
+    expected = expected_files(folder_before, BUILD_CHANGES, REFUSED["build"])
+    assert (report.state, set(report.refused)) == ("finished", REFUSED["build"])
+    assert (files_now(folder, names), files_now(root, names)) == (expected, root_before)
+    rows = read(root, kind="refused", run=RUN)
+    assert {(r["path"], r["role"], r["milestone"]) for r in rows} == {
+        (path, "build", MILESTONE.id) for path in REFUSED["build"]
+    }
+    log = folder / ".claude" / "logs" / "run.jsonl"
+    assert not log.is_file() or read(folder, kind="refused") == []
 
 
 def fail_each_wait_record(monkeypatch: pytest.MonkeyPatch) -> list[str]:

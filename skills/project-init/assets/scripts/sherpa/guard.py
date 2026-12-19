@@ -351,12 +351,35 @@ def _program_words(words: Sequence[str]) -> list[str]:
     ]
 
 
+def _row_programs(words: Sequence[str]) -> set[str]:
+    """Return the programs that one simple command of the `install` row gives (DEC-061).
+
+    They are its first program that is not a shell, and the word before `install`. A command that
+    only changes the folder (`cd web`) gives none, and so does a shell with quoted text: the text
+    is a simple command of its own.
+    """
+    programs = _program_words(words)
+    if (
+        not programs
+        or any(sign.isspace() for sign in programs[0])
+        or program_name(programs[0]) in FOLDER_PROGRAMS
+    ):
+        return set()
+    names = {program_name(programs[0])}
+    found = [index for index, word in enumerate(words) if word.casefold() == INSTALL]
+    if found and found[0] > 0 and not OPTION.match(words[found[0] - 1]):
+        names.add(program_name(words[found[0] - 1]))
+    return names
+
+
 def install_programs(root: Path) -> frozenset[str]:
-    """Return the programs of the `install` row: its first program, and the word before `install`.
+    """Return the programs of the `install` row: the programs of each of its simple commands.
 
     A shell that starts the program, such as `cmd /c` or `sh -c`, is not the program (DEC-015):
     when the row gives its command as quoted text to a shell, the program is the one of that text.
-    A set-up step that changes the folder (`cd web &&`, `Set-Location web;`) is not the program.
+    A set-up step that changes the folder (`cd web &&`, `Set-Location web;`) gives no program.
+    So `python -m venv .venv && .venv/Scripts/pip install -r requirements.txt` gives `python` and
+    `pip` (DEC-061).
 
     Raises:
         ValueError: If the Tools table has a fault (DEC-019).
@@ -364,21 +387,7 @@ def install_programs(root: Path) -> frozenset[str]:
     tool = documents.tools(root).get(INSTALL)
     if tool is None or not tool.command:
         return frozenset()
-    for words in commands_of(tool.command):
-        programs = _program_words(words)
-        if (
-            programs
-            and not any(sign.isspace() for sign in programs[0])
-            and program_name(programs[0]) not in FOLDER_PROGRAMS
-        ):
-            break
-    else:
-        return frozenset()
-    names = {program_name(programs[0])}
-    found = [index for index, word in enumerate(words) if word.casefold() == INSTALL]
-    if found and found[0] > 0 and not OPTION.match(words[found[0] - 1]):
-        names.add(program_name(words[found[0] - 1]))
-    return frozenset(names)
+    return frozenset(name for words in commands_of(tool.command) for name in _row_programs(words))
 
 
 def _installs(arguments: Sequence[str]) -> bool:
