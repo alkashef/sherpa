@@ -597,15 +597,13 @@ def project_files(root: Path) -> list[str]:
 
     They are the files that git tracks, the other files that git does not ignore, and the files of
     `SESSION_SETTINGS`, which git ignores but a later session loads. In a folder with no git, they
-    are all the files. When `.git` is a folder, they also include `GIT_FILES` (DEC-062). When it
-    is a file (a git worktree), the git folder can be in use by another session, so no file of
-    git is read.
+    are all the files. They also include `GIT_FILES` (DEC-062). When `.git` is a file (a git
+    worktree), the git folder can be in use by another session, so no file of git is read: the
+    paths of `GIT_FILES` are then not files.
     """
     done = documents.git_run(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     names = done.stdout.split("\0") if done.returncode == 0 else list(walked_files(root))
-    names += SESSION_SETTINGS
-    if (root / GIT_FOLDER).is_dir():
-        names += GIT_FILES
+    names += [*SESSION_SETTINGS, *GIT_FILES]
     kept = dict.fromkeys(name for name in names if name and not name.startswith(LOGS))
     return [name for name in kept if (root / name).is_file()]
 
