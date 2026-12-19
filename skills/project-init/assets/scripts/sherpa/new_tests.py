@@ -16,6 +16,7 @@ mutants run in a worktree, never in the project.
 import os
 import re
 import shutil
+import sys
 import tempfile
 import threading
 from collections.abc import Mapping, Sequence
@@ -25,9 +26,12 @@ from typing import Final
 
 import check
 
-from sherpa import documents, mutants, reports, repository
+from sherpa import commands, documents, mutants, reports, repository
 from sherpa.documents import Milestone, Tool
 from sherpa.sessions import ROLE_SKILLS
+
+if sys.platform == "win32":
+    import _winapi  # a junction to a folder needs no right of an administrator
 
 DOCUMENTS: Final = ("docs/spec.md", "docs/design.md")
 SHERPA_FILES: Final = (".claude/settings.json", "scripts/")  # the guard of the session needs them
@@ -524,8 +528,9 @@ def unkilled(
     """Return the passing tests that fail on no mutant of the lines that the tests ran.
 
     `texts` holds the text of each test file of the run, by its path. The lines come from the LCOV
-    report of the row `coverage`, which the first run wrote. The mutants stop when each passing
-    test failed on one.
+    report of the row `coverage`, which the first run wrote. A mutant runs only the files of the
+    tests that did not fail on a mutant yet, and the mutants stop when each passing test failed on
+    one (DEC-081).
     """
     row, test_row = table.get(COVERAGE), table.get(check.TEST_FILES)
     if row is None or not row.report:
@@ -536,7 +541,9 @@ def unkilled(
     for mutant in mutants.make_mutants(folder, code_lines(folder, folder / row.report, patterns)):
         if not left:
             break
-        results = mutants.mutant_results(folder, mutant, tests)
+        files = sorted({key[0] for key in left})  # only the files of the tests that are left
+        run = files if set(files) <= texts.keys() else tests
+        results = mutants.mutant_results(folder, mutant, run)
         left -= {_key(case, texts) for case in results if case.state == "failed"}
     return left
 
@@ -583,19 +590,42 @@ def copy_change(root: Path, folder: Path, change: ChangedTests) -> None:
         put(folder, name, source.read_bytes() if source.is_file() else None)
 
 
-def _no_report_problems(
-    pattern: re.Pattern[str] | None, output: str, tests: Sequence[str]
-) -> list[str]:
-    """Return the problems of a run that wrote no report with a test (DEC-080).
+def _files_of_cases(cases: Sequence[reports.CaseResult], texts: Mapping[str, str]) -> set[str]:
+    """Return the test files that have a case in the report.
 
-    A test file is valid when the pattern of `missing-part` finds the part of the output of the
-    file. A file that the output does not name, when it names another file, gets no problem.
+    A case whose file is not clear counts for each test file whose text names its test.
     """
+    found: set[str] = set()
+    for case in cases:
+        file = _case_file(case, texts)
+        word = _word(_function_name(case))
+        holders = [name for name, text in texts.items() if word.search(text)]
+        found.update([file] if file else holders)
+    return found
+
+
+def _no_report_problems(
+    pattern: re.Pattern[str] | None,
+    done: commands.Done,
+    tests: Sequence[str],
+    found: set[str] | None,
+) -> list[str]:
+    """Return a problem for each test file that has no case in the report (DEC-081).
+
+    `found` holds the files that have a case, or None when the report has no case. A file is valid
+    when the pattern of `missing-part` finds the part of the output of the file. With no case, a
+    file that the output does not name, when it names another file, gets no problem (DEC-080).
+    """
+    reason = "the test command wrote no report with a test of it"
+    if done.timed_out:
+        reason = f"the test command did not end in {check.CHECK_SECONDS:.0f} seconds, and {reason}"
     problems: list[str] = []
-    for name, part in _file_outputs(output, tests).items():
-        if part is not None and not is_missing_part(pattern, part):
-            error = f"the test command wrote no report with a test of it: {output_end(part)}"
-            problems.append(f"{name}: {error}")
+    for name, part in _file_outputs(done.output, tests).items():
+        if name in (found or ()) or (part is None and found is None):
+            continue
+        if not is_missing_part(pattern, part or ""):
+            end = output_end(part or "") or "the output does not name the file"
+            problems.append(f"{name}: {reason}: {end}")
     return problems
 
 
@@ -608,16 +638,16 @@ def checked_tests(
     """Run the test files in the folder, then the mutants of their lines, and return the problems.
 
     `bases` holds each test file before the change (None: a new file). Only a new or changed test
-    must fail on a mutant. With no test in the report, a test file is valid only when the pattern
+    must fail on a mutant. A test file with no test in the report is valid only when the pattern
     of `missing-part` finds its part of the output, such as a module that does not exist yet.
 
     Raises:
-        ValueError: If the Tools table has no `unit` command with a report.
+        ValueError: If the Tools table has no `unit` command with a report and `{files}`.
     """
     pattern = missing_part(table)
     cases, done = mutants.run_tests(folder, tests, check.CHECK_SECONDS)
     if not cases:
-        return _no_report_problems(pattern, done.output, tests)
+        return _no_report_problems(pattern, done, tests, None)
     texts = {
         name: folder.joinpath(*relative_path(name).parts).read_bytes().decode("utf-8", "replace")
         for name in tests
@@ -625,26 +655,92 @@ def checked_tests(
     older = _older_tests(cases, texts, bases)  # their errors count, but they need no mutant
     counted = [case for case in cases if case.state == "error" or _key(case, texts) not in older]
     problems, passing = case_problems(counted, pattern, done.output, texts)
+    problems += _no_report_problems(pattern, done, tests, _files_of_cases(cases, texts))
     left = unkilled(folder, table, texts, passing) if passing else set()
     reason = "the test passes, and it fails on no mutant of the lines that it runs."
     return [*problems, *(f"{_label(key)}: {reason}" for key in sorted(left))]
 
 
+def _dependency_folders(root: Path, table: Mapping[str, Tool]) -> list[str]:
+    """Return the top folders of the root that the ignore rules exclude, such as `node_modules`.
+
+    A worktree does not have them, and a test tool can need them (DEC-081). `.claude` and the
+    folders of the reports of the Tools table are not in the result: a run of the tests writes
+    there.
+
+    Raises:
+        check.CheckError: If git fails.
+    """
+    args = ("ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+    reports_of = (PurePosixPath(tool.report).parts[0] for tool in table.values() if tool.report)
+    written = {".claude", *reports_of}
+    folders: list[str] = []
+    for name in check.names_of(check.git(root, *args)):
+        top = name.removesuffix("/")
+        if name.endswith("/") and "/" not in top and top not in written:
+            folders.append(top)
+    return folders
+
+
+def _link_folders(root: Path, folder: Path, names: Sequence[str], links: list[Path]) -> None:
+    """Link each folder of the root into the folder, and add each new link to `links`."""
+    for name in names:
+        link, target = folder / name, root.resolve() / name
+        if link.exists() or link.is_symlink():
+            continue
+        if sys.platform == "win32":
+            _winapi.CreateJunction(str(target), str(link))
+        else:
+            link.symlink_to(target, target_is_directory=True)
+        links.append(link)
+
+
+def _unlink_folders(links: Sequence[Path]) -> None:
+    """Remove the links, and keep the folders of the root that they lead to."""
+    for link in links:
+        if sys.platform == "win32":
+            link.rmdir()  # removes the junction, not the files of its folder
+        else:
+            link.unlink()
+
+
+def _unit_files(root: Path, change: ChangedTests) -> list[str]:
+    """Return the test files of the change that the row `unit` selects, as in `check.py` (DEC-020).
+
+    Raises:
+        ValueError: If the change has a file and the Tools table has no `unit` command with a
+            report and `{files}`.
+    """
+    written = [name for name, data in change.files.items() if data is not None]
+    if not written:
+        return []
+    unit = mutants.unit_tool(root)
+    return sorted(name for name in written if check.matches(name, unit.files))
+
+
 def run_problems(root: Path, table: Mapping[str, Tool], change: ChangedTests) -> list[str]:
     """Run the test files of the change in a worktree of HEAD, and return their problems (TEST-003).
 
+    Only the files of the change that the row `unit` selects run (DEC-020). The worktree gets a
+    link to each dependency folder of the root (DEC-081).
+
     Raises:
-        ValueError: If the Tools table has no `unit` command with a report.
+        ValueError: If the Tools table has no `unit` command with a report and `{files}`.
         check.CheckError: If git fails.
     """
-    tests = sorted(name for name, data in change.files.items() if data is not None)
+    tests = _unit_files(root, change)
     if not tests:
         return []
     bases = bases_of(root, change)
     head = check.git(root, "rev-parse", "HEAD").decode("ascii").strip()
     with repository.worktree(root, head) as folder:
-        copy_change(root, folder, change)
-        return checked_tests(folder, table, tests, bases)
+        links: list[Path] = []
+        try:
+            _link_folders(root, folder, _dependency_folders(root, table), links)
+            copy_change(root, folder, change)
+            return checked_tests(folder, table, tests, bases)
+        finally:
+            _unlink_folders(links)
 
 
 def change_problems(root: Path, milestone: Milestone, change: ChangedTests) -> list[str]:

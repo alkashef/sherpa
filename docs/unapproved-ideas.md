@@ -13,6 +13,12 @@ plan, test or build from this file.
   uses the global excludes file of the user (`core.excludesFile`). A session that writes this file
   through the shell can hide a new file outside its role. The last review of M29 found it, and no
   case occurred. A repair must not delete the files that the global rules of the user hide.
+- 2026-12-19: the loop of the mutants in the check of new tests has no total time limit. Each
+  mutant has 600 seconds, and the number of mutants has no limit. The review of M15 found it, and
+  no case occurred. A total limit must not make a weak test pass.
+- 2026-12-19: the worktree of the check of new tests links each ignored top folder of the root
+  (DEC-081). A cache folder there, such as `.pytest_cache`, then gets the writes of the tests of
+  the worktree. The repair of the review of M15 made it, and no case occurred.
 
 ## Causes from the rig
 

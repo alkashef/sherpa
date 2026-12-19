@@ -134,11 +134,14 @@ def unit_tool(worktree: Path) -> documents.Tool:
     """Return the row `unit` of the Tools table of the worktree.
 
     Raises:
-        ValueError: If the table has no `unit` command, or the row names no report.
+        ValueError: If the table has no `unit` command, the row names no report, or the command
+            has no `{files}`: with none, each run of a mutant runs the whole suite (DEC-081).
     """
     tool = documents.tools(worktree).get(UNIT)
     if tool is None or not tool.command or not tool.report:
         raise ValueError("The Tools table of docs/design.md has no unit command with a report.")
+    if check.FILES not in tool.command:
+        raise ValueError(f"The unit command of docs/design.md has no {check.FILES}.")
     return tool
 
 
@@ -147,17 +150,25 @@ def run_tests(
 ) -> tuple[list[reports.CaseResult], commands.Done]:
     """Run the `unit` command on the test files in the worktree, and give its cases and its end.
 
-    The test files are paths below the worktree with `/`, and they go to `{files}`. A report from
-    before the command does not count: the call deletes it first.
+    The test files are paths below the worktree with `/`, and they go to `{files}`. A long list
+    runs as the commands that `check.batches` gives (DEC-023), and the cases of each report count.
+    A report from before a command does not count: the call deletes it first.
 
     Raises:
-        ValueError: If the Tools table has no `unit` command with a report.
+        ValueError: If the Tools table has no `unit` command with a report and `{files}`.
     """
     tool = unit_tool(worktree)
     report = worktree / tool.report
-    report.unlink(missing_ok=True)
-    done = check.run_command(worktree, check.expand(tool.command, worktree, tests), seconds)
-    return reports.case_results(report), done
+    cases: list[reports.CaseResult] = []
+    ends: list[commands.Done] = []
+    for command in check.batches(tool.command, worktree, tests):
+        report.unlink(missing_ok=True)
+        ends.append(check.run_command(worktree, command, seconds))
+        cases += reports.case_results(report)
+    code = next((done.code for done in ends if done.code), 0)
+    output = "\n".join(done.output for done in ends)
+    seconds_used = sum(done.seconds for done in ends)
+    return cases, commands.Done(code, output, seconds_used, any(d.timed_out for d in ends))
 
 
 def mutant_results(

@@ -79,7 +79,8 @@ each command here, and no other file repeats it. `/write-design` writes the rows
 as its command, and then the review looks for the faults of that check. Two checks with one command
 share a row (`lint, complexity`). In a command, `{files}` gets the selected files, and `{folder}` gets the
 folder of the package. Files holds glob patterns. Each test command writes a JUnit XML report to
-the file in Report, and `unit` also writes an LCOV report. When the table has a row,
+the file in Report, and `unit` also writes an LCOV report and runs only the test files of
+`{files}`. When the table has a row,
 `scripts/spec_coverage.py --consistency` fails if one of these checks has no row:
 
 - Project: `install`, `versions`, `test-files`, `locked-files`, `missing-part` (a pattern of the

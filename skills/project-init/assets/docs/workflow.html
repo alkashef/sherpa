@@ -834,7 +834,7 @@
           ])],
         ['The checks of the runner',
           ul([
-            'ruff and mypy pass on `tests/`. ESLint, Prettier and `tsc` pass on the JavaScript files of `tests/` that changed. `tsc` does not count an error of a missing module or export, because the code does not exist yet.',
+            'The static checks of the Tools table pass on the test files. A type check does not count an error of a missing module or export, because the code does not exist yet.',
             'Each new test fails for a valid reason: a wrong value, or a missing module that the Owner of the milestone names. A syntax error, a missing fixture, a `NameError` or `TypeError` in the test, or a missing test helper is not valid. pytest and `node --test` run the new tests, with the same rules.',
             'Each older test passes, Python and JavaScript. If an older test also fails on the commit before the session, the failure is older than the milestone: the run stops for a fix milestone.'
           ]),
