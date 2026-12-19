@@ -42,7 +42,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -157,14 +157,25 @@ def git(root: Path, *args: str, stdin: bytes = b"") -> bytes:
     Raises:
         CheckError: If git is not on the PATH or fails.
     """
+    return run_git(root, *args, stdin=stdin).stdout
+
+
+def run_git(
+    root: Path, *args: str, stdin: bytes = b"", codes: Container[int] = (0,)
+) -> subprocess.CompletedProcess[bytes]:
+    """Run git in the root, and return the ended process when its exit code is one of the codes.
+
+    Raises:
+        CheckError: If git is not on the PATH, or it ends with another exit code.
+    """
     program = shutil.which("git")
     if program is None:
         raise CheckError("git is not on the PATH. The checks need it.")
     done = subprocess.run([program, *args], cwd=root, input=stdin, capture_output=True, check=False)
-    if done.returncode:
+    if done.returncode not in codes:
         error = done.stderr.decode("utf-8", errors="replace").strip()
         raise CheckError(f"git {' '.join(args)} failed: {error}")
-    return done.stdout
+    return done
 
 
 def names_of(output: bytes) -> list[str]:

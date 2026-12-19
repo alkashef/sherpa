@@ -10,7 +10,6 @@ lane gives it to `apply_change`, which joins it with the test files of the proje
 
 import os
 import shutil
-import subprocess
 import tempfile
 import threading
 from collections.abc import Iterable, Mapping, Sequence
@@ -47,10 +46,11 @@ class ChangedTests:
 
 @dataclass(frozen=True)
 class Made:
-    """A folder as `make_folder` made it: the patterns of its test files, and these files."""
+    """A folder as `make_folder` made it: the patterns of its test files, these files, the root."""
 
     patterns: tuple[str, ...]
     tests: dict[str, bytes]
+    root: Path  # its ignore rules leave the generated files out of a change
 
 
 _MADE: dict[str, Made] = {}
@@ -176,7 +176,7 @@ def fill_folder(root: Path, folder: Path, commit: str, earlier: Sequence[Changed
     for change in earlier:
         for name, data in change.files.items():
             put(folder, name, data)
-    return Made(tests, files_of(folder, tests))
+    return Made(tests, files_of(folder, tests), root)
 
 
 def make_folder(root: Path, commit: str, earlier: Sequence[ChangedTests]) -> Path:
@@ -202,11 +202,34 @@ def make_folder(root: Path, commit: str, earlier: Sequence[ChangedTests]) -> Pat
     return folder
 
 
+def discard(folder: Path) -> None:
+    """Remove a folder that `make_folder` made, and its record. Another folder stays as it is."""
+    key = str(Path(folder).resolve())
+    with _LOCK:
+        made = _MADE.pop(key, None)
+    if made is not None:
+        shutil.rmtree(key, ignore_errors=True)
+
+
+def ignored(root: Path, names: Sequence[str]) -> set[str]:
+    """Return the names that the ignore rules of the root exclude, such as `__pycache__/`.
+
+    Raises:
+        check.CheckError: If git fails.
+    """
+    if not names:
+        return set()
+    request = b"".join(name.encode("utf-8", errors="surrogateescape") + b"\0" for name in names)
+    args = ("check-ignore", "--no-index", "-z", "--stdin")
+    done = check.run_git(root, *args, stdin=request, codes=(0, 1))  # 1: no name is ignored
+    return set(check.names_of(done.stdout))
+
+
 def read_change(folder: Path, milestone: int, commit: str) -> ChangedTests:
     """Return the test files that the session changed, added or deleted in its folder (TEST-002).
 
     A test file is a file that the row `test-files` selects. A change of another file of the folder
-    is not in the result.
+    is not in the result, and neither is a new file that the ignore rules of the root exclude.
 
     Raises:
         ValueError: If `make_folder` did not make the folder.
@@ -219,22 +242,24 @@ def read_change(folder: Path, milestone: int, commit: str) -> ChangedTests:
     files: dict[str, bytes | None] = {
         name: data for name, data in now.items() if made.tests.get(name) != data
     }
+    for name in ignored(made.root, [name for name in files if name not in made.tests]):
+        del files[name]
     files.update({name: None for name in made.tests if name not in now})
     before = {name: made.tests.get(name) for name in files}
     return ChangedTests(milestone, commit, dict(sorted(files.items())), before)
 
 
 def merged(root: Path, ours: bytes, base: bytes, theirs: bytes) -> bytes | None:
-    """Return the join of two changes of one base with `git merge-file`, or None on a conflict."""
-    program = shutil.which("git")
-    if program is None:
-        raise check.CheckError("git is not on the PATH. The join of the tests needs it.")
+    """Return the join of two changes of one base with `git merge-file`, or None on a conflict.
+
+    Raises:
+        check.CheckError: If git fails (an exit code above 127).
+    """
     with tempfile.TemporaryDirectory(prefix=FOLDER_PREFIX) as temp:
         paths = [Path(temp, name) for name in ("ours", "base", "theirs")]
         for path, data in zip(paths, (ours, base, theirs), strict=True):
             path.write_bytes(data)
-        command = [program, "merge-file", "-p", *map(str, paths)]
-        done = subprocess.run(command, cwd=root, capture_output=True, check=False)
+        done = check.run_git(root, "merge-file", "-p", *map(str, paths), codes=range(128))
     return done.stdout if done.returncode == 0 else None
 
 
@@ -260,11 +285,14 @@ def bases_of(root: Path, change: ChangedTests) -> dict[str, bytes | None]:
     """Return the base of each file of the change: the folder as made, else the commit.
 
     Raises:
-        ValueError: If a path of the change is not a relative path below the root.
+        ValueError: If a path of the change is not a relative path below the root, or a link in the
+            root leads it out of the root.
     """
     names = sorted(change.files)
+    inside = Path(root).resolve()
     for name in names:
-        relative_path(name)
+        if not Path(root).joinpath(*relative_path(name).parts).resolve().is_relative_to(inside):
+            raise ValueError(f"A link in the root leads the path {name!r} out of the root.")
     missing = [name for name in names if name not in change.before]
     committed = blobs(root, (f"{change.base}:{name}" for name in missing))
     bases = dict(zip(missing, committed, strict=True))
@@ -276,16 +304,20 @@ def apply_change(root: Path, change: ChangedTests) -> list[str]:
 
     A file of the root that is equal to its base gets the new bytes, or goes away. Else
     `git merge-file` joins the two changes. A file that does not join keeps its bytes, with no
-    conflict marks (TEST-002, DEC-073).
+    conflict marks (TEST-002, DEC-073). A path that is a folder in the root, or that has a file
+    among its parents in the root, does not join (DEC-075).
 
     Raises:
-        ValueError: If a path of the change is not a relative path below the root.
+        ValueError: If a path of the change is not a relative path below the root, or a link in the
+            root leads it out of the root. No file changes then.
     """
     root = Path(root)
     refused: list[str] = []
     for name, base in bases_of(root, change).items():
-        target = root.joinpath(*relative_path(name).parts)
-        if target.exists() and not target.is_file():
+        path = relative_path(name)
+        target = root.joinpath(*path.parts)
+        blocked = any(root.joinpath(*parent.parts).is_file() for parent in path.parents)
+        if blocked or (target.exists() and not target.is_file()):
             refused.append(name)
             continue
         current = target.read_bytes() if target.is_file() else None
