@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | approved |
+| **M15** Mutants and new tests | No test counts without a valid failure | opus | high | no | blocked |
 | **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
 | **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
@@ -163,6 +163,13 @@ python scripts/milestones-runner.py
        `Superseded`. Add one line to the ideas of `docs/unapproved-ideas.md`: with rule 4, a test
        file with no case gets no problem when the test tool gives case names that no file holds,
        and no case occurred.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_new_tests.py:682 | MUT-001 (in `unkilled`, new_tests.py:582, each `failed` case of a mutant run counts as a kill. A test tool that reports each exception as `failed` (pytest and `node --test`, by DEC-082) also reports a mutant that does not compile as `failed` when a test imports the code inside its own body. That mutant then kills the test. `unkilled` also copies the kill rule of `mutants.is_killed` instead of calling it, and the test of MUT-001 in test_mutants.py:167 checks only `is_killed`, which `change_problems` never calls) | Put the kill rule in one function that `unkilled` and `is_killed` share. In it, a `failed` case kills only when the `wrong-result` pattern finds its message or text, if the table has that row. Add a test in which a mutant that does not compile fails a weak test with an error of its own, and that weak test is still refused. (requirement MUT-001 in docs/spec.md)
+  - FINDING: high | tests/test_new_tests.py:867 | TEST-003 (`_unit_files`, new_tests.py:781, runs only the files of the change that the `unit` row selects. A new `e2e` or `ui` test file is never run, so a syntax error in it is accepted, against TEST-003 and EX-044) | Also run the files of the change that the other test rows select (`e2e`, `ui`) with their own commands, and apply the rules of a valid failure to their cases. Add a test with a new `e2e` test file that has a syntax error. (requirement TEST-003 in docs/spec.md)
+  - FINDING: high | tests/test_new_tests.py:738 | TEST-003 (`_case_place`, new_tests.py:456-462, gives the first test file whose dotted path starts the class of the report, not the longest. With `tests/test_calc.py` and `tests/test_calc/test_x.py`, a case of class `tests.test_calc.test_x` goes to `tests/test_calc.py` with class `test_x`. The mutants then run only that file, so a strong test in `test_x.py` gets a false problem and the run stops) | Choose the longest form that matches. Add a test with a module and a folder of the same name, each with a test. (requirement TEST-003 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M16 — Build lane
 
