@@ -359,6 +359,39 @@ def test_start_003_failed_fast_check_becomes_the_first_milestone(
     assert "unit" in " ".join([fix.title, *fix.build]).lower()
 
 
+def test_start_003_second_call_gives_the_open_fix_milestone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The same failure, a second call: first_fix gives the open fix milestone and adds no other.
+    start = make_start(tmp_path, monkeypatch, Setup(failing_unit=True))
+    root = start.root
+    before = milestones(root)
+
+    first = first_fix(root)
+    second = first_fix(root)
+
+    assert first is not None
+    assert second == first
+    after = milestones(root)
+    assert after.count(first) == 1, "the fix milestone is in the plan more than once"
+    assert len(after) == len(before) + 1, "a second call added a milestone"
+    assert [milestone for milestone in after if milestone != first] == before
+
+
+def test_start_003_wrong_tools_table_gives_no_fix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A Tools table with no row has no command for `unit`: first_fix has nothing to run, gives None,
+    # and changes no milestone.
+    start = make_start(tmp_path, monkeypatch, Setup(tools="none", failing_unit=True))
+    root = start.root
+    before = milestones(root)
+
+    assert first_fix(root) is None
+
+    assert milestones(root) == before
+
+
 def test_start_003_passed_fast_checks_do_not_run_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -513,3 +546,23 @@ def test_start_001_staged_and_renamed_files_have_one_line_each(
     assert len(renamed) == 1, problems
     assert staged != renamed, problems
     assert len(problems) == 2, problems
+
+
+def test_start_001_design_that_is_not_utf8_has_a_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # START-001: a document that cannot be read gives a line, and no exception. The start reads the
+    # table Approved parts of the design, so a design with bytes that are not UTF-8 must not raise.
+    start = make_start(tmp_path, monkeypatch)
+    (start.root / "docs" / "design.md").write_bytes(b"# Design\n\n\xff\xfe\x80 not utf-8\n")
+    start.project.commit("Break the design")
+
+    try:
+        problems = start_problems(start.root)
+    except UnicodeDecodeError as error:
+        raise AssertionError(f"a design that is not UTF-8 raised an exception: {error}") from error
+
+    assert isinstance(problems, list), problems
+    assert problems, "a design that cannot be read gave no line"
+    assert all(isinstance(line, str) for line in problems), problems
+    assert naming(problems, "docs/design.md"), problems

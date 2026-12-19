@@ -209,7 +209,8 @@ def start_problems(root: Path) -> list[str]:
         spec_coverage.consistency_problems, root, "docs/spec.md, docs/design.md or docs/plan.md"
     )
     problems += approval_problems(root) + table_lines + program_problems(root, table)
-    problems += part_problems(root) + python_problems(root) + sign_in_problems(root)
+    problems += _readable(part_problems, root, "docs/design.md")
+    problems += python_problems(root) + sign_in_problems(root)
     problems += commit_problems(root)  # last: the command `install` can change a file
     return list(dict.fromkeys(problems))
 
