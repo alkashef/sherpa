@@ -1250,6 +1250,11 @@ def test_test_003_case_goes_to_the_test_file_with_the_longest_path(
     else:
         assert problems != [], "the test in the folder kills no mutant, and no problem names it"
         assert [problem for problem in problems if SUM_INNER not in problem] == [], problems
+        # DEC-087: the class in the file is the part of the class of the report after the form, here
+        # empty, so the problem names the test as `<file>::<name>`, not with a wrong class such as
+        # `test_inner`.
+        inner_test = f"{SUM_INNER}::test_calc_001_inner"
+        assert [problem for problem in problems if inner_test in problem] != [], problems
 
 
 # A good test of CALC-001 and EX-003, which kills the mutant of `return a + b`.
