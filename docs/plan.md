@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | blocked |
+| **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | approved |
 | **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
@@ -80,6 +80,34 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: the two findings are one real fault (REV-002, EX-064). A
+  mutant whose run was stopped by its own time limit is not a mutant that survived.
+  - Code: in `skills/project-init/assets/scripts/sherpa/mutants.py`, function `run_killed`, add
+    `if run.timed_out: return None` directly after the check of the cases that kill. A run that
+    timed out then gives True when a case of a report kills the mutant, and else None, never False.
+    `is_killed` gets the same rule through `run_killed`. Change no other rule of `run_killed`.
+  - Do not change the rules of `mutant_state` in
+    `skills/project-init/assets/scripts/sherpa/version_checks.py`. It still gives `not run` when
+    the time limit of the mutants stopped the run (`run.timed_out`, with less time left than
+    `mutants.TIME_LIMIT`). When `mutants.TIME_LIMIT` stopped the run and no case kills, it now
+    gives "": the mutant gets no record `mutant` and is in no review prompt, as a mutant that does
+    not compile. Correct the docstrings of `run_killed`, `is_killed` and `mutant_state`.
+  - Test: in `tests/test_version_checks.py`, add
+    `test_rev_002_mutant_stopped_by_its_own_time_limit_is_not_a_survivor`. It calls
+    `make_version(tmp_path, monkeypatch, [SLOW_MILESTONE], {})`. Then it sets
+    `check.COMMAND_CHARACTERS` to 1, so that `tests/test_calc.py` and `tests/test_slow.py` run in
+    two commands, and `mutants.TIME_LIMIT` to 5 seconds. `version_checks.MUTANTS_TIME` stays 1800.
+    It calls `version_faults`. The command of `tests/test_calc.py` passes on the mutant of
+    `DELAY = 0`, and the command of `tests/test_slow.py` is stopped by `mutants.TIME_LIMIT`. The
+    test passes when no record `mutant` has the file `src/slow.py` and the line `DELAY_LINE`, no
+    prompt of a review session contains `DELAY = 1`, and the two review sessions start. Change no
+    other test.
+  - Design: in `docs/design.md` of the branch, add DEC-119 with the Status `Proposed`: DEC-118,
+    with this change: a run of a mutant that timed out never gives `survived`. `run_killed` gives
+    None for it when no case kills, so the mutant has no record and is in no prompt. Its Why says
+    'auto-decided for M20', and that a mutant that makes a later command wait had the state
+    `survived` from the cases of the first command. Set DEC-118 to `Superseded`.
+  - Use no new library.
 
 ### M21 — Use and hidden scenarios
 
