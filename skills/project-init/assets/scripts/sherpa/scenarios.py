@@ -51,6 +51,7 @@ BEHAVIOR: Final = "behavior"
 TRIES: Final = 2  # the session that writes the scenarios gets one more try (point 35)
 SHORT_LINE: Final = 3  # a line of a scenario with fewer signs, such as `)`, tells nothing of it
 HIDDEN_NOTE: Final = "The message repeats a line of the scenario, so it is not shown."
+VERSION_FILE: Final = "version"  # beside the hidden folder: the version of its scenarios
 
 
 @dataclass(frozen=True)
@@ -169,38 +170,58 @@ def written_change(root: Path, prompt: str) -> ChangedTests | None:
     return None
 
 
+def _store(hidden: Path, version: str, written: Mapping[str, bytes]) -> None:
+    """Save the scenarios of this version into the hidden folder (DEC-142).
+
+    The folder first loses its scenarios when the file `version` beside it names another version.
+    """
+    marker = hidden.parent / VERSION_FILE
+    try:
+        same = marker.read_text(encoding="utf-8").strip() == version
+    except OSError:
+        same = False
+    if not same:
+        shutil.rmtree(hidden, ignore_errors=True)
+    save(hidden, written)
+    marker.write_text(f"{version}\n", encoding="utf-8")
+
+
 def write_scenarios(root: Path, milestones: Sequence[Milestone]) -> list[Fault]:
-    """Write the hidden scenarios of the requirements of the milestones (SCEN-001, DEC-136).
+    """Write the hidden scenarios of the requirements of the milestones (SCEN-001, DEC-142).
 
     One session of the role `test` writes them in a folder outside the root with no code. Each new
-    or changed file that the row `e2e` or `ui` selects goes to the hidden folder, which first loses
-    the scenarios of an earlier version. Nothing goes into the root or into a commit. With no row
-    `e2e` or `ui`, or no requirement, no session starts. A session that does not finish two times,
-    or that finishes and writes no scenario, gives one fault of the kind `tool` with the source
-    `scenarios`: the version has no scenario.
+    or changed file that the row `e2e` or `ui` selects goes to the hidden folder. The folder first
+    loses the scenarios of an earlier version, and keeps those of an earlier run of this version,
+    whose milestones left the plan. Nothing goes into the root or into a commit. With no row `e2e`
+    or `ui`, or no requirement, no session starts. A session that does not finish two times, or
+    that finishes and writes no scenario, removes the hidden folder and gives one fault of the kind
+    `tool` with the source `scenarios`: the version has no scenario.
 
     Raises:
-        ValueError: If the Tools table cannot be read, or it has no row `test-files` with files.
+        ValueError: If the Tools table cannot be read, it has no row `test-files` with files, or
+            the spec names no version.
         check.CheckError: If git fails.
     """
     root = Path(root)
     rows = scenario_rows(documents.tools(root))
     if not rows or not any(milestone.requirements for milestone in milestones):
         return []
+    version = repository.version_name(root)
     change = written_change(root, write_prompt(milestones, rows))
     hidden = guard.scenarios_folder(root)
-    shutil.rmtree(hidden, ignore_errors=True)
     if change is None:
+        shutil.rmtree(hidden, ignore_errors=True)
         text = "The session that writes the hidden scenarios did not finish two times."
         return [Fault(TOOL_KIND, text, SOURCE)]
     written = scenarios_of(change, rows)
     if not written:  # it finished, so it gets no second try (DEC-136)
+        shutil.rmtree(hidden, ignore_errors=True)
         text = (
             "The session that writes the hidden scenarios wrote no scenario that the row e2e or ui"
             " selects."
         )
         return [Fault(TOOL_KIND, text, SOURCE)]
-    save(hidden, written)
+    _store(hidden, version, written)
     return []
 
 

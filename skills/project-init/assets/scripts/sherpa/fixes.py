@@ -17,14 +17,23 @@ run.
 
 import contextlib
 import os
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final
 
 import check
 
-from sherpa import documents, lanes, mutants, new_tests, records, repository, version_checks
+from sherpa import (
+    documents,
+    lanes,
+    mutants,
+    new_tests,
+    records,
+    repository,
+    scenarios,
+    version_checks,
+)
 from sherpa.documents import Milestone
 from sherpa.faults import Fault
 from sherpa.live_checks import live_faults
@@ -48,7 +57,6 @@ MISSING_TEST: Final = "missing test"
 TESTED: Final = (BEHAVIOR, MISSING_TEST, "wrong test", "wrong fake")  # they get a test session
 NEEDS_TEST: Final = (BEHAVIOR, MISSING_TEST)  # the test session must write or change a test
 FINDINGS: Final = ("review", "use")  # the sources of a finding (DEC-140(6))
-REVIEW: Final = "review"
 DOCS: Final = "docs/"  # a change of these files is no change for a check or the review (DEC-139)
 LIVE: Final = "live"
 NO_TEST: Final = "The test session wrote no test of the faults, so the round cannot prove a repair."
@@ -83,11 +91,14 @@ class Start:
 # The fix milestones (FIX-001, FIX-002, DEC-139(1)).
 
 
-def module_of(root: Path, fault: Fault) -> str:
-    """Return the module of a fault, or else the module of the milestone of its requirement."""
+def module_of(fault: Fault, built: Mapping[str, tuple[int, str]]) -> str:
+    """Return the module of a fault, or else the module of the milestone of its requirement.
+
+    `built` gives the result of `built_by` for each requirement of the faults.
+    """
     if fault.module or not fault.requirement:
         return fault.module
-    return repository.built_by(root, fault.requirement)[1]
+    return built[fault.requirement][1]
 
 
 def module_milestones(root: Path) -> dict[str, set[int]]:
@@ -103,30 +114,31 @@ def module_milestones(root: Path) -> dict[str, set[int]]:
     return found
 
 
-def fixes_of(root: Path, module: str, faults: Sequence[Fault]) -> tuple[int, ...]:
+def fixes_of(
+    module: str,
+    faults: Sequence[Fault],
+    built: Mapping[str, tuple[int, str]],
+    modules: Mapping[str, set[int]],
+) -> tuple[int, ...]:
     """Return the milestones that made the faults, sorted.
 
-    A fault with a requirement was made by the milestone that built the requirement. A fault with
-    only a module was made by each milestone of the version with this module.
+    A fault with a requirement was made by the milestone that built the requirement (`built`). A
+    fault with only a module was made by each milestone of the version with this module (`modules`).
     """
     numbers: set[int] = set()
-    modules: dict[str, set[int]] | None = None
     for fault in faults:
-        number = repository.built_by(root, fault.requirement)[0] if fault.requirement else 0
-        if number:
-            numbers.add(number)
-            continue
-        modules = module_milestones(root) if modules is None else modules
-        numbers |= modules.get(module, set())
+        number = built[fault.requirement][0] if fault.requirement else 0
+        numbers |= {number} if number else modules.get(module, set())
     return tuple(sorted(numbers))
 
 
 def step_of(fault: Fault) -> str:
     """Return the build step of a fault: its kind, its source and its text, on one line."""
-    return lanes.one_line(f"Repair this {fault.kind} fault that {fault.source} found: {fault.text}")
+    text = f"Repair this {fault.kind} fault that {fault.source} found: {fault.text}"
+    return lanes.one_line(text, start=True)
 
 
-def wanted(root: Path, module: str, faults: Sequence[Fault]) -> Milestone:
+def wanted(module: str, faults: Sequence[Fault], fixes: tuple[int, ...]) -> Milestone:
     """Return the fix milestone of the faults of one module, with the number 0."""
     requirements = tuple(dict.fromkeys(fault.requirement for fault in faults if fault.requirement))
     return Milestone(
@@ -140,7 +152,7 @@ def wanted(root: Path, module: str, faults: Sequence[Fault]) -> Milestone:
         depends_on=(),
         build=tuple(step_of(fault) for fault in faults),
         human_test=(),
-        fixes=fixes_of(root, module, faults),
+        fixes=fixes,
         stays="",
     )
 
@@ -166,15 +178,22 @@ def planned(root: Path, faults: Sequence[Fault]) -> list[Planned]:
 
     A `spec gap`, and a fault with no module, make no milestone.
     """
+    kept = [fault for fault in faults if fault.kind != SPEC_GAP]
+    requirements = dict.fromkeys(fault.requirement for fault in kept if fault.requirement)
+    built = {item: repository.built_by(root, item) for item in requirements}
     groups: dict[str, list[Fault]] = {}
-    for fault in faults:
-        module = "" if fault.kind == SPEC_GAP else module_of(root, fault)
+    for fault in kept:
+        module = module_of(fault, built)
         if module:
             groups.setdefault(module, []).append(fault)
-    return [
-        Planned(add(root, wanted(root, module, group)), tuple(group))
-        for module, group in groups.items()
-    ]
+    grouped = [fault for group in groups.values() for fault in group]
+    unbuilt = any(not (fault.requirement and built[fault.requirement][0]) for fault in grouped)
+    modules = module_milestones(root) if unbuilt else {}
+    work: list[Planned] = []
+    for module, group in groups.items():
+        fixes = fixes_of(module, group, built, modules)
+        work.append(Planned(add(root, wanted(module, group, fixes)), tuple(group)))
+    return work
 
 
 def fix_milestones(root: Path, faults: Sequence[Fault]) -> list[Milestone]:
@@ -208,7 +227,7 @@ def test_prompt(milestone: Milestone, faults: Sequence[Fault]) -> str:
             "The checks of the version found these faults. Each one is a behavior, not code:",
             *(
                 f"- {fault.kind} of {fault.requirement or 'no requirement'}: "
-                f"{lanes.one_line(fault.text)}"
+                f"{lanes.one_line(fault.text, start=True)}"
                 for fault in faults
             ),
             *TEST_RULES,
@@ -402,55 +421,26 @@ def rows_again(root: Path, names: Sequence[str]) -> list[Fault]:
     update and the hidden scenarios run on it.
     """
     faults: list[Fault] = []
-    with new_package(root) as built:
-        if isinstance(built, Package):
-            faults += full_again(root, [*names, *check.CHANGED_ONLY])
-            faults += [*update_faults(root, built), *scenario_faults(root, built)]
-        else:
-            faults += [*([built] if built else []), *full_again(root, names)]
-    return [*faults, *(live_faults(root) if LIVE in names else [])]
-
-
-def review_prompt(review: version_checks.Review, changed: version_checks.Changed) -> str:
-    """Return the prompt of the one review of the round: its diff, its lines and its mutants."""
-    untested, survived = version_checks.review_facts(review, changed)
-    return "\n".join(
-        [
-            version_checks.SKILL,
-            "Review the change of the round of fixes of this run.",
-            f"The diff is `git diff {review.base} {review.commit}`. The folder holds the commit "
-            f"{review.commit}. Do not change a file.",
-            *version_checks.listed("The lines with no test (<file>:<line>)", untested),
-            *version_checks.listed(
-                "The mutants that survived (<file>:<line>: <the changed line>)", survived
-            ),
-            "Start each finding with what the code breaks: a requirement ID of docs/spec.md, a "
-            "DEC-NNN of docs/design.md, or one of the words production-level, correct, readable, "
-            "tested, maintainable or spec gap. The runner refuses each other finding.",
-            "FINDING: <what it breaks> | <file:line> | <fault> | <simplest repair>",
-        ]
-    )
-
-
-def finding_fault(root: Path, parts: Sequence[str]) -> Fault:
-    """Return the fault of a valid finding of the review of the round."""
-    first = parts[0].strip()
-    kind = version_checks.finding_kind(root, first)
-    text = f"The review of the round of fixes: {' | '.join(parts)}"
-    return Fault(kind, text, REVIEW, first if kind == BEHAVIOR else "")
+    try:
+        with new_package(root) as built:
+            if isinstance(built, Package):
+                faults += full_again(root, [*names, *check.CHANGED_ONLY])
+                faults += update_faults(root, built)
+                faults += scenario_faults(root, built)
+            else:
+                faults += [*([built] if built else []), *full_again(root, names)]
+            faults += live_faults(root) if LIVE in names else []
+    except (ValueError, RuntimeError, check.CheckError) as error:  # as in the main checks
+        text = f"The package or its hidden scenarios cannot run after the round of fixes: {error}"
+        faults.append(Fault(TOOL_KIND, text, scenarios.SOURCE))
+    return faults
 
 
 def round_review(root: Path, commit: str) -> list[Fault]:
     """Run the mutation tests on the lines of the round, then one review of its diff."""
     changed = version_checks.mutation_tests(root, commit)
-    head = repository.commit_of(root, "HEAD")
-    review = version_checks.Review(None, head, commit)
-    table = documents.tools(root)
-    with repository.worktree(root, head) as folder, new_tests.dependency_links(root, folder, table):
-        prompt = review_prompt(review, changed)
-        findings = version_checks.review_session(root, review, folder, prompt)
-    valid = [parts for parts in findings if version_checks.is_valid_finding(root, parts)]
-    return [*changed.faults, *(finding_fault(root, parts) for parts in valid)]
+    review = version_checks.Review(None, repository.commit_of(root, "HEAD"), commit)
+    return [*changed.faults, *version_checks.run_reviews(root, [review], changed)]
 
 
 def checks_after(root: Path, start: Start) -> list[Fault]:
@@ -558,6 +548,9 @@ def run_round(root: Path, faults: Sequence[Fault]) -> list[Fault]:
         check.CheckError: If git fails.
     """
     root = Path(root)
+    if not faults:
+        lanes.say("The round of fixes ended: 0 faults stay.")
+        return []
     start = Start(repository.commit_of(root, "HEAD"), row_hashes(root))
     left = left_after(root, _round_work(root, faults), faults)
     after = checks_after(root, start)
