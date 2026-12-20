@@ -6,7 +6,8 @@ other module of Sherpa.
 
 On Windows, the command runs in a job of the system: a process that it starts goes into the job too,
 and stays in it when its parent ends. So a stop of the job reaches a child of a parent that ended,
-which `taskkill /T` does not find (EX-005).
+which `taskkill /T` does not find (EX-005). `Background` runs a command while its caller works,
+such as the start of a package, and stops its tree at the end (DEC-106).
 
 S603 is ignored on the two calls of `subprocess` on purpose: this module exists to run the
 commands of the project, and no command goes through a shell.
@@ -187,6 +188,68 @@ def run(command: str, folder: Path, seconds: float, extra: Mapping[str, str] | N
     """
     began = time.monotonic()
     return finish(start(command, folder, extra), seconds, began)
+
+
+class Background:
+    """A command that works while its caller does other work, such as the start of a server.
+
+    The command runs as in `run`, in a job of the system on Windows. Its output is read line by
+    line, so a full pipe never stops it. `stop` ends the process and each process that it started,
+    also a child of a parent that ended (CMD-001).
+    """
+
+    def __init__(self, command: str, folder: Path, extra: Mapping[str, str] | None = None) -> None:
+        """Start the command in the folder, with the extra settings.
+
+        Raises:
+            OSError: If the program of the command cannot start.
+        """
+        self.process = start(command, folder, extra)
+        self.job = _join_job(self.process)
+        self.lines: list[str] = []
+        self.reader = threading.Thread(
+            target=_collect, args=(self.process.stdout, self.lines), daemon=True
+        )
+        self.reader.start()
+
+    def ended(self, seconds: float) -> bool:
+        """Wait up to the seconds for the end of the process and its output. True if both ended."""
+        return _ended(self.process, self.reader, seconds)
+
+    def code(self) -> int:
+        """Return the exit code, or NO_CODE while the process works."""
+        return NO_CODE if self.process.returncode is None else self.process.returncode
+
+    def output(self) -> str:
+        """Return the output of the command up to now, with its errors."""
+        return "".join(list(self.lines))
+
+    def stop(self) -> None:
+        """Stop the process and each process that it started, and wait for the end of its output."""
+        try:
+            _stop_background(self.process, self.job)
+            _ended(self.process, self.reader, KILL_WAIT_SECONDS)
+        finally:
+            if self.job is not None:
+                _kernel().CloseHandle(self.job)
+                self.job = None
+            if not self.reader.is_alive() and self.process.stdout is not None:
+                self.process.stdout.close()
+
+
+def _stop_background(process: subprocess.Popen[str], job: int | None) -> None:
+    """Stop the tree of a process. After its end, only the job holds the processes that it started.
+
+    On Windows, `taskkill` does not get the ID of a process that ended: the system can give that ID
+    to another process.
+    """
+    if sys.platform == "win32":
+        if process.poll() is None:
+            stop_tree(process, job)
+        elif job is not None:
+            _kernel().TerminateJobObject(job, KILLED)
+    else:  # with this form, the type checker finds no unreachable line on each system
+        stop_tree(process, job)
 
 
 def finish(process: subprocess.Popen[str], seconds: float, began: float) -> Done:

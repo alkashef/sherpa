@@ -9,6 +9,12 @@ the branch of the version after a crash (RUN-001, DEC-009), and it changes no br
 version and the branches of the milestones (RUN-002). The terminal gets one line for each step,
 and the last line has the number of stops.
 
+After the last milestone, the runner builds the package one time and installs it in a new
+temporary folder. The full checks then run with `SHERPA_PACKAGE` set to that folder, so the `e2e`
+and `ui` tests run on the package that the user gets (PKG-001). A package that does not build,
+install or start gets one fix milestone first, which is not a part of the round of fixes (PKG-002,
+DEC-105).
+
 `--questions` is the question gate (GATE-001, DEC-067). It starts a fresh session that lists each
 probable cause of a stop, and it prints the `QUESTION` lines of that session, one for each line. A
 version of fix milestones only has no new requirement, so it needs no gate (DEC-010): the option
@@ -17,19 +23,23 @@ needs no `SHERPA_RUN`.
 """
 
 import argparse
+import contextlib
 import ctypes
 import io
 import os
 import secrets
 import sys
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import check
 
-from sherpa import guard, lanes, records, repository, start_checks
-from sherpa.documents import Milestone, milestones, read_plan
+from sherpa import guard, lanes, package, records, repository, start_checks
+from sherpa.documents import Milestone, add_milestone, milestones, read_plan, tools
+from sherpa.faults import Fault
+from sherpa.package import Package, build_package, installed
 from sherpa.sessions import ask_questions
 
 EXIT_OK = 0
@@ -173,24 +183,169 @@ def last_line(outcomes: Sequence[lanes.Outcome], stops: int) -> str:
     return f"The run ended: {', '.join(parts)}, and {counted(stops, 'stop')}."
 
 
-def run_lanes(root: Path) -> list[lanes.Outcome]:
-    """Run the two lanes. An error that nobody expects is a record `stop` and no outcome."""
+def run_lanes(root: Path) -> list[lanes.Outcome] | None:
+    """Run the two lanes. An error that nobody expects is a record `stop` and None."""
     began = time.monotonic()
     try:
         return lanes.run_milestones(root)
     except Exception as error:  # noqa: BLE001 (the run ends with a stop, not a traceback alone)
         lanes.stopped(root, "the run", error, began)
+        return None
+
+
+# The package and the full checks after the last milestone (PKG-001, PKG-002, DEC-105).
+
+
+@contextlib.contextmanager
+def package_setting(folder: Path | None) -> Iterator[None]:
+    """Set SHERPA_PACKAGE to the folder of the installed package while the block runs.
+
+    With no folder, the variable is not set, so `{folder}` gets the root (DEC-021).
+    """
+    before = os.environ.pop(check.PACKAGE_VARIABLE, None)
+    if folder is not None:
+        os.environ[check.PACKAGE_VARIABLE] = str(folder)
+    try:
+        yield
+    finally:
+        os.environ.pop(check.PACKAGE_VARIABLE, None)
+        if before is not None:
+            os.environ[check.PACKAGE_VARIABLE] = before
+
+
+def full_checks(root: Path, folder: Path | None) -> None:
+    """Run the full checks, with the `e2e` and `ui` tests on the installed package in the folder.
+
+    Each check gives a record `check` with the milestone 0, and the terminal gets one line.
+    """
+    with package_setting(folder):
+        results = check.checks_of_mode(root, check.FULL)
+    lanes.record_checks(root, 0, results)
+    failed = [result.name for result in results if result.state == lanes.FAILED]
+    where = "on the installed package" if folder is not None else "on the files of the project"
+    end = f"these failed: {', '.join(failed)}" if failed else "none failed"
+    lanes.say(f"The full checks ran {where}: {end}.")
+
+
+def record_fault(root: Path, fault: Fault) -> None:
+    """Add a record `check` with the milestone 0 for the step of the package that failed."""
+    text = lanes.one_line(fault.text)
+    records.add(
+        root,
+        "check",
+        milestone=0,
+        name=fault.source,
+        state=lanes.FAILED,
+        detail=text,
+        seconds=0.0,
+        cached=False,
+    )
+    lanes.say(f"The package: the step {fault.source} failed. {text}")
+
+
+def numbered(root: Path, milestone: Milestone) -> Milestone:
+    """Give the milestone the next free number of the plan, and leave the plan file as it was.
+
+    As for the fix of the start, only the clean branch of the milestone holds its block (DEC-099).
+    """
+    path = root / lanes.PLAN_FILE
+    before = path.read_bytes()
+    try:
+        number = add_milestone(root, milestone)
+        return next(item for item in milestones(root) if item.id == number)
+    finally:
+        path.write_bytes(before)
+
+
+def package_fix(root: Path, fault: Fault) -> Milestone:
+    """Return the one fix milestone of a package that does not build, install or start (PKG-002).
+
+    Its build step holds the text of the fault. It is not a part of the round of fixes.
+    """
+    last = (
+        "Then the commands of the rows build, install-package and start of the Tools table of "
+        "docs/design.md must build, install and start the package."
+    )
+    first = f"Make the step {fault.source} of the package pass."
+    wanted = replace(
+        start_checks.fix_milestone([fault.source]),
+        title=f"Repair the package: the step {fault.source} fails",
+        build=(lanes.one_line(f"{first} Its command said: {fault.text}"), last),
+    )
+    try:
+        return numbered(root, wanted)
+    except ValueError:  # a text that the plan cannot hold as it is
+        return numbered(root, replace(wanted, build=(first, last)))
+
+
+def proved_package(root: Path) -> tuple[Package | None, list[lanes.Outcome]]:
+    """Build the package. When it fails, build one fix milestone first, then the package again.
+
+    A second fault gives no second fix milestone (PKG-002). Give the package, or None, and the
+    outcome of the fix milestone, if any.
+    """
+    built = build_package(root)
+    if isinstance(built, Package):
+        return built, []
+    record_fault(root, built)
+    fix = package_fix(root, built)
+    outcome = lanes.build_milestone(root, fix, lanes.empty_change(fix))
+    built = build_package(root)
+    if isinstance(built, Package):
+        return built, [outcome]
+    record_fault(root, built)
+    return None, [outcome]
+
+
+def check_versions(root: Path) -> list[lanes.Outcome]:
+    """Build the package, and run the full checks with the `e2e` and `ui` tests on it (PKG-001).
+
+    With no command `build`, the project has no package, and the full checks run on the files of
+    the project (DEC-021). A package that does not build, install or start gets one fix milestone
+    before the full checks (PKG-002). Give the outcome of that fix milestone, if any.
+    """
+    tool = tools(root).get(package.BUILD)
+    if tool is None or not tool.command:
+        full_checks(root, None)
+        return []
+    built, outcomes = proved_package(root)
+    if built is not None:
+        with installed(root, built) as folder:
+            full_checks(root, folder)
+    return outcomes
+
+
+def after_milestones(root: Path) -> list[lanes.Outcome]:
+    """Run the checks after the last milestone on the branch of the version (DEC-105).
+
+    An error that nobody expects is a record `stop`. When the root is not on the branch of the
+    version, a milestone stopped on such an error, and no check runs.
+    """
+    version = f"{repository.VERSION_PREFIX}{repository.version_name(root)}"
+    if current_branch(root) != version:
+        lanes.say("The checks after the last milestone do not run: the root is not on the version.")
+        return []
+    began = time.monotonic()
+    try:
+        return check_versions(root)
+    except Exception as error:  # noqa: BLE001 (the run ends with a stop, not a traceback alone)
+        lanes.stopped(root, "the checks after the last milestone", error, began)
         return []
 
 
 def run_started(root: Path) -> int:
-    """Run the milestones after the start checks passed, and give the exit code."""
+    """Run the milestones after the start checks passed, then the checks of the package.
+
+    Give the exit code.
+    """
     run = os.environ[repository.RUN_VARIABLE]
     records.add(root, "run", event="start")
     outcomes = run_lanes(root)
+    if outcomes is not None:
+        outcomes += after_milestones(root)
     records.add(root, "run", event="end")
     stops = len(records.read(root, "stop", run))
-    lanes.say(last_line(outcomes, stops))
+    lanes.say(last_line(outcomes or [], stops))
     return EXIT_OK if stops == 0 else EXIT_FAILED
 
 

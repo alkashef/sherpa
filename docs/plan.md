@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | approved |
 | **M19** Clean machine, update and live checks | The proofs that need another machine, an old release or a real service | opus | high | no | open |
 | **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | open |
 | **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
@@ -40,75 +39,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M18 — Installed package
-
-- **Refs:** PKG-001, PKG-002, PKG-003
-- **Owner:** `S/sherpa/package.py`, `S/sherpa/faults.py` and `S/milestones-runner.py`
-- **Tests first:** in `tests/test_package.py`
-  - `test_pkg_001_tests_run_against_the_installed_package`
-  - `test_pkg_002_package_that_does_not_start_comes_first`
-  - `test_pkg_003_new_commit_ends_the_proof_of_the_package`
-  - `test_pkg_001_processes_of_the_package_stop_after_the_tests`
-- **Old tests:** none.
-- **Build:** `Fault` in `faults.py`, then `build_package` and `installed`.
-  - The runner builds the package one time and installs it in a new temporary folder (`{folder}`).
-    It starts it, and the `e2e` and `ui` tests of the full checks run with `SHERPA_PACKAGE` set to
-    that folder.
-  - If the package does not build, install or start, one fix milestone comes first. It is not a part
-    of the round.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M18` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: medium | tests/test_package.py:426 | PKG-001, PKG-002 (DEC-109(2)): no test checks that a row `install-package` with no command gives a `Fault`, or that a command `install-package` or `start` that changes a tracked file gives a `Fault`. Remove `or changed_fault(root, INSTALL)`, or the check for no command in `proof_fault`, and the suite still passes | Add one test for each rule: a project with `install-package` `not applicable` gives `Fault(source="install-package")`, and an install or a start that writes a tracked file gives a `Fault` with the source of its row (requirement PKG-001 in docs/spec.md)
-  - FINDING: medium | skills/project-init/assets/scripts/milestones-runner.py:266 | PKG-002: some faults can only be repaired in the Tools table of `docs/design.md`. Examples: no command `install-package`, or a Report cell that names the wrong file. The build session cannot edit `docs/` (`guard.BUILD_CLOSED`), so the fix milestone fails each try and stays in the plan, run after run | Do not give a build fix milestone for a fault of the Tools table. Record it as a stop with its cause, so it goes to the design step (requirement PKG-002 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way: the two findings are real faults. Change only
-  `tests/test_package.py`, `tests/sample_package.py`,
-  `skills/project-init/assets/scripts/sherpa/start_checks.py` and `docs/design.md`. Add no library
-  and no service.
-  - Tests of the first finding, in `tests/test_package.py`. Each test makes a new project with
-    `make_package_project` and calls `build_package`. `tests/sample_package.py` gets the two
-    actions that the tests need: an install and a start that do their work, write a new text into
-    a file of the current folder, and end with 0.
-    - `test_pkg_001_build_with_no_install_command_gives_a_fault`, with two cases. Case
-      `not-applicable`: the command of the row `install-package` is `not applicable: <a reason>`.
-      Case `no-row`: the Tools table has no row `install-package`. Expected in each case:
-      `build_package` gives a `Fault` with the source `install-package`. The log has one call
-      `build`, no call `install` and no call `start`.
-    - `test_pkg_002_install_that_changes_a_tracked_file_gives_a_fault`: the command
-      `install-package` installs the package and writes a new text into the tracked file
-      `app/main.txt` of the root. Expected: a `Fault` with the source `install-package`, and no
-      call `start`.
-    - `test_pkg_002_start_that_changes_a_tracked_file_gives_a_fault`: the command `start` writes a
-      new text into `app/main.txt` of the root and ends with 0. Expected: a `Fault` with the source
-      `start`.
-  - Repair of the second finding: a start check, and not the record `stop` that the finding names.
-    A fault of the Tools table then shows before the first session, while the human is there
-    (START-001, point 17). Thus no fix milestone gets a fault that a build session cannot repair.
-    - In `start_checks.py`, `start_problems` gives two new lines. A Tools table whose row `build`
-      has a command, and whose row `install-package` has no command (`not applicable`, or no row),
-      gives one line that holds `build` and `install-package`. A row `build` that has a command and
-      an empty Report cell gives one line that holds `build` and `Report`. A table with no command
-      `build` gives no such line. A table with a command `install-package` and a Report cell of
-      `build` gives no such line.
-    - Change no line of `milestones-runner.py` and no line of `sherpa/package.py`: the runner
-      records no `stop`, and `build_package` keeps its fault for a row `install-package` with no
-      command.
-    - The session that changes `start_checks.py` records the rule in `docs/design.md` as the next
-      free `DEC-NNN`, with the Status `Proposed` and 'auto-decided in M18, review' in its Why. The
-      rule is an addition to DEC-072 and DEC-109.
-    - Test, in `tests/test_package.py`:
-      `test_pkg_002_design_with_a_build_and_no_install_command_does_not_start`. It is a run of
-      `make_package_run` with the app `(FULL, "ok")`. In its design, the command of the row
-      `install-package` is `not applicable: <a reason>`, and the Report cell of the row `build` is
-      empty. Expected: the exit code of the runner is 1. Its output has one line that holds `build`
-      and `install-package`, and one line that holds `build` and `Report`. No session started, and
-      the log of the package tool has no call.
-  - A fault that only the run shows stays as it is. An example is a Report cell that names another
-    file than the file that the command `build` writes. It is an idea in
-    `docs/unapproved-ideas.md`.
 
 ### M19 — Clean machine, update and live checks
 
