@@ -13,10 +13,10 @@ build step.
 The live table is a part of the page of `dashboard.py`. Its test reads the page as text (section
 5.2 of the design), from records that the test writes.
 
-The review of M17 adds three cases. LANE-002 with START-003 (DEC-099, DEC-100): a fix of the start
+The review of M17 adds four cases. LANE-002 with START-003 (DEC-099, DEC-100): a fix of the start
 whose build sessions fail ends as `failed` with no commit and no stop. GUARD-004: a second start
 while a run works changes nothing. RUN-001: after a crash that follows `first_fix`, the next start
-continues.
+continues, also when the lock names a process that started after the lock was written (DEC-101).
 """
 
 import html
@@ -455,6 +455,12 @@ def test_run_001_start_after_a_crash_after_the_fix_of_the_start_continues(
     done = made.start()
 
     assert done.returncode == 0, done.stdout + done.stderr
+    check_fix_then_both(made, tmp_path / "plan")
+    assert crashed.returncode == CRASHED
+
+
+def check_fix_then_both(made: Run, folder: Path) -> None:
+    """The fix of the start, M1 and M2 passed in this order, each with one build session."""
     ended = made.ended()
     assert len(ended) == 3, ended
     fix = ended[0][0]
@@ -462,8 +468,55 @@ def test_run_001_start_after_a_crash_after_the_fix_of_the_start_continues(
     assert ended == [(fix, "passed"), (1, "passed"), (2, "passed")]
     assert len(made.sessions("build")) == 3
     assert made.in_version("src/calc.py") == CALC
-    check_both_built(made, tmp_path / "plan")
-    assert crashed.returncode == CRASHED
+    check_both_built(made, folder)
+
+
+def reuse_the_lock(root: Path, dead: int, pid: int) -> None:
+    """Put this process ID in place of the dead runner in its lock, as Windows gives the ID again.
+
+    The rest of the text of the lock stays. The lock was written one hour back, as before a
+    restart, so the process of the ID started after the lock was written.
+    """
+    lock = root / ".claude" / "logs" / "runner.lock"
+    assert lock.is_file(), "the crash left no lock"
+    text = lock.read_text("utf-8")
+    assert text.split()[:1] == [str(dead)], f"the lock of the runner: {text!r}"
+    written = lock.stat().st_mtime - 3600
+    lock.write_text(text.replace(str(dead), str(pid), 1), encoding="utf-8")
+    os.utime(lock, (written, written))
+
+
+def start_with_a_newer_process(made: Run, dead: int) -> subprocess.CompletedProcess[str]:
+    """Give the ID of the dead runner in the lock to a new process that works, and start the runner.
+
+    Fail if that process ended during the run: then the lock named no process that works.
+    """
+    newer = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3600)"])
+    try:
+        reuse_the_lock(made.root, dead, newer.pid)
+        done = made.start()
+        assert newer.poll() is None, "the process of the lock ended during the run"
+    finally:
+        newer.kill()
+        newer.wait(timeout=60)
+    return done
+
+
+def test_run_001_lock_of_a_process_that_started_later_does_not_stop_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review of M17 (DEC-101): the machine stops after `first_fix`, and the lock still names the
+    # runner that died. After a restart, Windows gives that process ID to another process, which
+    # works. That process started after the lock was written, so it is not the runner of the lock,
+    # and no run works: the next start continues as after the crash, and the fix, M1 and M2 pass.
+    repair: Step = {"changes": {"src/calc.py": CALC}}
+    made = make_run(tmp_path, monkeypatch, [repair, TOTAL_BUILD, PRODUCT_BUILD], bug=True)
+    crashed = crash_at_the_first_clean_branch(made, tmp_path)
+
+    done = start_with_a_newer_process(made, crashed.pid)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    check_fix_then_both(made, tmp_path / "plan")
 
 
 # --- GUARD-004: a second start while a run works --------------------------------------------------

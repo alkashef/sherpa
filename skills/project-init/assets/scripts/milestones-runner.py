@@ -4,7 +4,7 @@ With no option, the runner is the run (`run_version`, M17): the start checks, th
 `sherpa.lanes`. It works in the root of the project: the folder where the command runs. It makes
 the ID of the run (`SHERPA_RUN`), keeps the machine awake, and writes its process ID to
 `.claude/logs/runner.lock`, which the guard reads (GUARD-004). While that lock names another
-runner that works, a start changes nothing and ends with exit code 1 (DEC-101). It continues from
+runner that works, a start changes nothing and ends with exit code 1 (DEC-104). It continues from
 the branch of the version after a crash (RUN-001, DEC-009), and it changes no branch but the
 version and the branches of the milestones (RUN-002). The terminal gets one line for each step,
 and the last line has the number of stops.
@@ -214,7 +214,8 @@ def run_version(root: Path) -> int:
     a crash in a milestone (DEC-009), and checks out that branch, or makes it from HEAD (RUN-001).
     Then a start problem stops the start: the run starts no session and adds no record
     (START-001). When the lock names another runner that works, the start changes no file, no
-    branch and no lock, so the guard still refuses an edit in a chat (GUARD-004, DEC-101).
+    branch and no lock, so the guard still refuses an edit in a chat (GUARD-004, DEC-104). A lock
+    whose process started after the lock was written names no runner that works.
     """
     root = Path(root)
     other = guard.working_runner(root)

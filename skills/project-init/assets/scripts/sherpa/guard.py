@@ -11,7 +11,8 @@ variable SHERPA_ROLE gives the role (section 3.6 of the design). For a role, the
 - an install with the program of the `install` row of the Tools table.
 
 With no role, a person works, and the hook refuses only an edit while a run works. A run is the
-file `.claude/logs/runner.lock` with the process ID of a runner that is alive.
+file `.claude/logs/runner.lock` with the process ID of a runner that is alive and that started
+before the lock was written (DEC-104).
 
 A refusal is a JSON `deny` decision with exit code 0, and a permit prints nothing. For a role, a
 fault of the guard refuses the call (DEC-059). A shell command can go around the hook, so
@@ -55,6 +56,10 @@ LOGS: Final = ".claude/logs/"  # the log of the run: the runner writes it during
 RUNNER_LOCK: Final = Path(".claude") / "logs" / "runner.lock"  # the runner's process ID
 PROCESS_QUERY_LIMITED_INFORMATION: Final = 0x1000
 STILL_ACTIVE: Final = 259  # the exit code of a Windows process that still runs
+FILETIME_AT_EPOCH: Final = 116_444_736_000_000_000  # a Windows FILETIME at 1970-01-01 UTC
+FILETIME_STEPS: Final = 10_000_000  # the steps of 100 nanoseconds in one second
+# The seconds that a file time can be early: a FAT file system keeps it in steps of 2 seconds.
+LOCK_TIME_MARGIN: Final = 2.0
 CASELESS: Final = sys.platform == "win32"  # Windows does not compare the case of a file name
 CHANGE_TOOLS: Final = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 SHELL_TOOLS: Final = frozenset({"Bash", "PowerShell"})
@@ -457,18 +462,51 @@ def posix_process_lives(pid: int) -> bool:
     return True
 
 
+def _process_started(pid: int) -> float | None:
+    """Return the time when the process with this ID started, as `time.time()` gives it.
+
+    Only Windows gives it here. Outside Windows, or when the process cannot be read, it is None.
+    """
+    if sys.platform != "win32":
+        return None
+    kernel = ctypes.windll.kernel32
+    handle = kernel.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return None
+    try:
+        times = [ctypes.c_ulonglong() for _ in range(4)]  # start, end, kernel and user time
+        if not kernel.GetProcessTimes(handle, *(ctypes.byref(part) for part in times)):
+            return None
+        return (times[0].value - FILETIME_AT_EPOCH) / FILETIME_STEPS
+    finally:
+        kernel.CloseHandle(handle)
+
+
+def _started_after(pid: int, written: float) -> bool:
+    """Tell if the process started after the lock was written, so it is not the runner of the lock.
+
+    The runner starts before it writes its lock. A later process got the ID again from Windows,
+    such as after a restart (DEC-104). With no start time, the process can be the runner.
+    """
+    started = _process_started(pid)
+    return started is not None and started > written + LOCK_TIME_MARGIN
+
+
 def working_runner(root: Path) -> int | None:
     """Return the process ID of the runner that works in the project, or None.
 
-    A lock that is missing, or whose process ended, is no run.
+    A lock that is missing, whose process ended, or whose process started after the lock was
+    written (DEC-104) is no run.
     """
+    path = root / RUNNER_LOCK
     try:
-        text = (root / RUNNER_LOCK).read_text(encoding="utf-8").strip()
+        text = path.read_text(encoding="utf-8").strip()
+        written = path.stat().st_mtime
     except OSError:
         return None
-    if not text.isdigit():
+    if not text.isdigit() or not process_lives(int(text)):
         return None
-    return int(text) if process_lives(int(text)) else None
+    return None if _started_after(int(text), written) else int(text)
 
 
 def run_refusal(root: Path) -> str:
