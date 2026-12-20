@@ -6,13 +6,16 @@ trailers `Sherpa-Run`, `Sherpa-Milestone`, `Sherpa-Module` and `Sherpa-Refs`, on
 version is the entry Name of the spec (DEC-088). A sample project of tests/helpers.py
 (`make_lane_project`) is a real git repository on the branch `main`. The worktree of this module is
 in tests/test_mutants.py (M15).
+
+LANE-002 and point 35 (M34, DEC-096): a milestone that stays again with the same reason gives a
+commit with no change. Then `commit_milestone` makes no commit and gives the commit of the version.
 """
 
 import re
 from pathlib import Path
 
 import pytest
-from helpers import CheckProject, make_lane_project
+from helpers import CheckProject, make_lane_project, without_error
 
 from sherpa.documents import milestones
 from sherpa.repository import commit_milestone, merge_milestone, start_milestone, start_version
@@ -80,4 +83,25 @@ def test_lane_001_commit_has_the_four_trailers(project: CheckProject) -> None:
     assert project.git_run("cat-file", "-e", f"{commit}:src/total.py").returncode == 0
     merge_milestone(root, 1)
     assert project.git_run("merge-base", "--is-ancestor", commit, VERSION).returncode == 0
+    assert project.git("branch", "--list", "milestone/M1") == ""
+
+
+def test_lane_002_commit_with_no_change_makes_no_commit(project: CheckProject) -> None:
+    # Point 35 (M34, DEC-096): M1 stays again with the same reason, so the files of its commit are
+    # the files of the version. `commit_milestone` raises no exception, makes no commit, and gives
+    # the commit of the version, which does not move. The merge then adds nothing: the version
+    # keeps its commit and is the current branch, and the branch of M1 is gone.
+    root = project.root
+    [total, _] = milestones(root)
+    start_version(root)
+    start_milestone(root, 1)
+    before = project.git("rev-parse", VERSION)
+
+    commit = without_error(lambda: commit_milestone(root, total), "commit_milestone")
+
+    assert project.git("rev-parse", commit) == before
+    assert project.git("rev-parse", VERSION) == before
+    without_error(lambda: merge_milestone(root, 1), "merge_milestone")
+    assert project.git("rev-parse", VERSION) == before
+    assert project.git("branch", "--show-current") == VERSION
     assert project.git("branch", "--list", "milestone/M1") == ""

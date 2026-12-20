@@ -548,6 +548,9 @@ def keep(job: Build, reason: str) -> Outcome:
     The commit holds the plan and each helper or fake of the change, and no code (DEC-088). When
     the fast checks fail with the helpers, the commit has only the plan. The tests then wait for
     the next run. The reason keeps its start: only a tool output in it is cut (`one_line`).
+
+    A milestone that stays again with the same reason and the same helpers changes no file of the
+    version. Then the version gets no commit, and its tests wait as before (DEC-096).
     """
     text = " ".join(reason.split())
     helpers = part_of(job.change, job.helpers)

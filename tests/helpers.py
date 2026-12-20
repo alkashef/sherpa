@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,6 +72,18 @@ def git_path() -> str:
     if path is None:
         raise RuntimeError("git is not installed")
     return path
+
+
+def without_error[T](action: Callable[[], T], what: str) -> T:
+    """Return the result of the action. An exception fails the test with an AssertionError.
+
+    Thus a test that expects no exception fails with a wrong result before the build (M34).
+    """
+    try:
+        result = action()
+    except Exception as error:
+        raise AssertionError(f"{what} raised {type(error).__name__}: {error}") from error
+    return result
 
 
 def path_without_real_tools() -> list[str]:

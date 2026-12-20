@@ -175,6 +175,10 @@ def commit_milestone(root: Path, milestone: Milestone) -> str:
     are, so the version gets only commits of the runner (point 18). The commit hook of the project
     runs, so the files need a pass of the fast checks.
 
+    When the files are the files of the version, the call makes no commit and gives the commit of
+    the version (DEC-096). An example is a milestone that stays again with the same reason and the
+    same helpers. The branch then names the commit of the version, so the merge adds nothing.
+
     Raises:
         ValueError: If `SHERPA_RUN` has no value, or a value of a trailer has a line end.
         check.CheckError: If git fails, such as when the commit hook refuses the files.
@@ -188,6 +192,9 @@ def commit_milestone(root: Path, milestone: Milestone) -> str:
     check.git(root, "update-ref", branch, base)  # the index and the files do not change
     check.git(root, "symbolic-ref", "HEAD", branch)
     check.git(root, "add", "--all")
+    same = check.run_git(root, "diff", "--cached", "--quiet", base, codes=(0, 1))
+    if same.returncode == 0:  # no file changed, so the version gets no commit
+        return base
     check.git(root, "commit", "--quiet", "--file", "-", stdin=message.encode("utf-8"))
     return commit_of(root, "HEAD")
 

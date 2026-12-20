@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M34** Kept milestone with no change | A milestone that stays again with the same reason gets no stop | opus | xhigh | no | open |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
 | **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
 | **M19** Clean machine, update and live checks | The proofs that need another machine, an old release or a real service | opus | high | no | open |
@@ -42,51 +41,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M34 — Kept milestone with no change
-
-- **Refs:** LANE-002
-- **Fixes:** M16
-- **Owner:** `S/sherpa/repository.py`
-- **Tests first:** in `tests/test_repository.py` and `tests/test_lanes.py`, with the fake `claude`
-  - `test_lane_002_commit_with_no_change_makes_no_commit`, in `tests/test_repository.py`, with
-    the fixture `project`. The test calls `start_version(root)` and `start_milestone(root, 1)`,
-    changes no file, and calls `commit_milestone(root, total)` with M1 of the plan. Expected: no
-    exception. The result is the commit of `version/v1`, and that branch has the same commit as
-    before the call. Then `merge_milestone(root, 1)` raises no exception: `version/v1` still has
-    that commit, it is the current branch, and the branch `milestone/M1` is gone.
-  - `test_lane_002_milestone_that_stays_again_with_the_same_reason_gets_no_stop`, in
-    `tests/test_lanes.py`, with the fixture `lane`. Each build session is one `step` that writes
-    `WRONG_CODE` to `src/total.py` and ends with the report `STOPPED` and the exit code 1. The
-    test calls `build_milestone` two times for M1, as two runs do. The first change holds
-    `TOTAL_FILE` with `WRONG_TEST`. Before the second call, the test reads M1 again from the plan
-    of the project (`milestone(lane, 1)`) and makes a new change (`change_of`) that holds
-    `TOTAL_FILE` with `TOTAL_TEST`. Expected: each outcome is `failed`, and the two reasons are
-    equal. `read(lane.root, "stop")` is empty. The branch of the version has the same commit after
-    the first call and after the second call. `check_kept` passes. `lane.pending(1, TOTAL_FILE)`
-    gives the bytes of `TOTAL_TEST`. The project has no branch `milestone/*`, and the version has
-    no `src/total.py`.
-- **Old tests:** none.
-- **Build:** `commit_milestone` in `repository.py`, then DEC-096.
-  - `commit_milestone`: after `git add --all`, compare the staged files with the commit of the
-    version: `check.run_git(root, "diff", "--cached", "--quiet", base, codes=(0, 1))`. With the
-    exit code 0, nothing changed: make no commit, and give the commit of the version. With the
-    exit code 1, commit as before. Do not use `--allow-empty`: the version gets no commit that
-    changes nothing.
-  - `merge_milestone` needs no change. The branch `milestone/M<n>` then names the commit of the
-    version, so the fast-forward merge adds nothing, the version is checked out, and the branch
-    goes away.
-  - `keep` in `S/sherpa/lanes.py` needs no change to its steps: `save_pending` runs after the
-    commit, so the tests of the second run wait. The docstrings of `commit_milestone` and of
-    `keep` say what a commit with no change gives.
-  - Add DEC-096 to `docs/design.md`, with the Status `Proposed` and `auto-decided for M16` in its
-    Why. It is an addition to DEC-095, which keeps (2) and (6) of DEC-089. It says: when the
-    files of the commit of a milestone are the files of the version, `commit_milestone` makes no
-    commit and gives the commit of the version. Thus a milestone that stays again with the same
-    reason and the same helpers adds no commit to the version. Its tests wait as before, and the
-    run gets no record `stop`.
-  - Add no library and no service.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M34` pass.
 
 ### M17 — Two lanes and the runner
 

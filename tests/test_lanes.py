@@ -1,7 +1,8 @@
 """The build lane: one milestone from its tests to its merge, with one more try (M16).
 
 LANE-001 to LANE-005 (EX-048 to EX-052), points 18, 23, 24, 25 and 35, DEC-004, DEC-023, DEC-088,
-DEC-089, DEC-092 and DEC-095 (a test session that did not finish gives no change). A sample
+DEC-089, DEC-092, DEC-095 (a test session that did not finish gives no change) and DEC-096 (M34: a
+milestone that stays again with the same reason adds no commit to the version). A sample
 project of tests/helpers.py (`make_lane_project`) is a real git repository with the shipped
 scripts, a spec of the version `v1`, a plan of two milestones, and a `unit` command that runs
 tests/sample_runner.py. Its branch `version/v1` comes from `start_version`.
@@ -32,6 +33,7 @@ from helpers import (
     make_lane_project,
     path_without_real_tools,
     shim,
+    without_error,
 )
 
 from sherpa.documents import Milestone, milestones, table
@@ -398,6 +400,36 @@ def test_lane_002_second_failed_try_keeps_the_milestone_with_its_reason(
     assert lane.pending(1, TOTAL_FILE) == TOTAL_TEST.encode("utf-8")
     waiting = (PENDING / "M1" / TOTAL_FILE).as_posix()
     assert lane.project.git_run("check-ignore", "-q", waiting).returncode == 0, "git sees it"
+
+
+def test_lane_002_milestone_that_stays_again_with_the_same_reason_gets_no_stop(
+    lane: Lane, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # EX-049 in two runs (M34, DEC-096): each build session writes a wrong total and ends with the
+    # exit code 1, so M1 stays in the first run. The second run reads M1 again from the plan, with
+    # new tests, and M1 stays again with the same reason. The plan and the helpers do not change,
+    # so the version gets no commit, and the run gets no record `stop`. The tests of the second run
+    # wait for the next run, and the code of M1 is not in the version.
+    use_steps(monkeypatch, build=[step({"src/total.py": WRONG_CODE}, STOPPED, 1)])
+    first_change = change_of(lane, {TOTAL_FILE: WRONG_TEST})
+    first = without_error(
+        lambda: build_milestone(lane.root, milestone(lane, 1), first_change), "the first run"
+    )
+    kept = lane.project.git("rev-parse", VERSION)
+    again = milestone(lane, 1)
+    second_change = change_of(lane, {TOTAL_FILE: TOTAL_TEST})
+    second = without_error(
+        lambda: build_milestone(lane.root, again, second_change), "the second run"
+    )
+
+    assert (first.state, second.state) == ("failed", "failed"), (first.reason, second.reason)
+    assert second.reason == first.reason
+    assert read(lane.root, "stop") == []
+    assert lane.project.git("rev-parse", VERSION) == kept
+    check_kept(lane, tmp_path / "plan")
+    assert lane.pending(1, TOTAL_FILE) == TOTAL_TEST.encode("utf-8")
+    assert lane.project.git("branch", "--list", "milestone/*") == ""
+    assert lane.in_version("src/total.py") is None
 
 
 def built_refs(project: CheckProject, before: str) -> list[str]:
