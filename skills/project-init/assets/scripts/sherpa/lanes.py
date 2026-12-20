@@ -94,6 +94,7 @@ class Build:
     moved: dict[str, tuple[str, ChangedTests]] = field(default_factory=dict)  # reason, tests
     helpers: frozenset[str] = frozenset()  # the helpers and fakes of the last report (DEC-088)
     reason: str = ""  # the reason of the last failed try
+    steps: tuple[str, ...] = ()  # the build steps for the prompt of a fix milestone (DEC-141(1))
 
 
 @dataclass(frozen=True)
@@ -657,8 +658,11 @@ def failed_try(job: Build, reason: str) -> Outcome | None:
 
 
 def build_notes(job: Build) -> list[str]:
-    """Return the notes of a build session: the moved requirements, a decision, an earlier try."""
+    """Return the notes of a build session: the steps of a fix, the moves, a decision, a try."""
     notes = []
+    if job.steps:
+        notes.append("Do these build steps of its block:")
+        notes += [f"- {step}" for step in job.steps]
     if job.moved:
         notes.append(f"These requirements moved, so do not build them: {ids_text([*job.moved])}.")
     if job.decided:

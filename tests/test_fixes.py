@@ -19,21 +19,54 @@ The tests of FIX-001 and FIX-002 give faults to `fix_milestones`, with the spec 
 build lane (CALC-001 to CALC-004) and one built milestone, M1, the total in `src/total.py`. The fake
 `claude` plays each session in the state `session-steps`: the n-th session of a role does the n-th
 step of that role, and logs its prompt and the files of its folder.
+
+The review of M22 adds four cases. A full check whose file the round changes runs again, and its
+failure is left (DEC-139(4), DEC-140(3)). A milestone with only `tool` and `quality` faults gets no
+test session (DEC-139(2)), and a test session that writes no test keeps its milestone
+(DEC-140(1)). RUN-001 with DEC-102: the machine stops in the test session of the round, and the
+next start continues. That case starts the runner of a sample project of a whole run
+(`make_run_project`), as tests/test_runner.py does.
 """
 
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import check
 import pytest
-from helpers import LANE_SPEC, make_lane_project, runner_rows, without_error
+from helpers import (
+    LANE_SPEC,
+    Process,
+    make_lane_project,
+    make_run_project,
+    runner_rows,
+    without_error,
+)
 from test_documents import block_lines, entry, plan_text
-from test_lanes import TOTAL_CODE, TOTAL_FILE, TOTAL_TEST, WRONG_CODE, only
+from test_lanes import (
+    PRODUCT_CODE,
+    PRODUCT_FILE,
+    PRODUCT_TEST,
+    TOTAL_CODE,
+    TOTAL_FILE,
+    TOTAL_TEST,
+    WRONG_CODE,
+    only,
+)
 from test_package import PASSED, add_origin, junit
-from test_runner import Run, Step, use_fakes
+from test_runner import (
+    PRODUCT_BUILD,
+    RUN_LIMIT,
+    TOTAL_BUILD,
+    Run,
+    Step,
+    start_runner,
+    use_fakes,
+    wait_for_mark,
+)
 
-from sherpa.documents import Milestone, milestones
+from sherpa.documents import Milestone, approve, milestones
 from sherpa.faults import Fault
 from sherpa.fixes import fix_milestones, run_round
 from sherpa.mutants import Mutant
@@ -369,12 +402,13 @@ def make_total(
     return make_project(tmp_path, patch, LANE_SPEC, built, steps=steps)
 
 
-def add_scans(tmp_path: Path, made: Run) -> None:
+def add_scans(tmp_path: Path, made: Run, security: str = "config/*.txt") -> None:
     """Add the rows of the two scans to the Tools table, and their file, in a commit of the
-    version. Run the full checks of the scans one time, as the version checks did."""
+    version. `security` is the Files cell of the scan that fails. Run the full checks of the scans
+    one time, as the version checks did."""
     project = made.project
     scans: list[Row] = [
-        ("security", project.tool("exit", "security", "1"), "config/*.txt", ""),
+        ("security", project.tool("exit", "security", "1"), security, ""),
         ("dependencies", project.tool("scan", "dependencies"), "config/*.txt", ""),
     ]
     project.write_tools([*lane_rows(tmp_path, made), *scans])
@@ -433,6 +467,200 @@ def test_fix_003_check_with_no_changed_file_does_not_run_again(
     after = {name: len(made.project.calls(name)) for name in SCANS}
     assert after == before
     assert len(made.sessions("review")) == 1, made.sessions("review")
+
+
+def test_fix_003_check_whose_file_changed_runs_again_and_its_failure_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-071, DEC-139(4) and DEC-140(3) (review of M22): the scan `security` reads `src/*.py` and
+    # fails, and `dependencies` reads only `config/settings.txt`. The round repairs the total, so
+    # it changes `src/total.py`: `security` runs again one time, and `dependencies` does not. The
+    # scan still fails after the round, so its failure is a fault of the kind `tool` with the name
+    # of the check as its source. It starts no second round: no more test or build session. The
+    # round gives it back, and it is one question (a record `fault` that stays, DEC-139(5)).
+    steps: dict[str, list[Step]] = {"test": [TEST_STEP], "build": [REPAIR_STEP]}
+    made = make_total(tmp_path, monkeypatch, steps, WRONG_CODE)
+    add_scans(tmp_path, made, security="src/*.py")
+    before = {name: len(made.project.calls(name)) for name in SCANS}
+    assert before == {"security": 1, "dependencies": 1}, before
+
+    left = without_error(lambda: run_round(made.root, [WRONG_TOTAL]), "run_round")
+
+    assert made.in_version("src/total.py") == TOTAL_CODE
+    after = {name: len(made.project.calls(name)) for name in SCANS}
+    assert after == {"security": 2, "dependencies": 1}, after
+    counts = {role: len(made.sessions(role)) for role in ("test", "build")}
+    assert counts == {"test": 1, "build": 1}, counts
+    failed = [fault for fault in left if fault.source == "security"]
+    assert [fault.kind for fault in failed] == ["tool"], left
+    asked = [record for record in questions(made, "tool") if record.get("source") == "security"]
+    assert len(asked) == 1, read(made.root, "fault")
+
+
+# A fault of a tool and a fault of the quality of the total, each with the module of the total and
+# with no requirement (DEC-139(2)). The build session of their milestone changes the docstring.
+LINT_FAULT = Fault(
+    kind="tool",
+    text="The lint of the total fails: the docstring of the function ends with no full stop.",
+    source="lint",
+    module="src/total.py",
+)
+LONG_TOTAL = Fault(
+    kind="quality",
+    text="The function of the total has a name of one word for two numbers.",
+    source="complexity",
+    module="src/total.py",
+)
+TIDY_CODE = TOTAL_CODE.replace("Give the total of the two numbers.", "Give the sum of a and b.")
+TIDY_STEP: Step = {"changes": {"src/total.py": TIDY_CODE}}
+# A test session that finishes and writes no test (DEC-140(1)).
+NO_TEST_STEP: Step = {"report": "The tests of the total are already there."}
+SOURCE = WRONG_TOTAL.source  # `scenarios`
+
+
+def test_fix_003_milestone_of_tool_and_quality_faults_gets_no_test_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-139(2) (review of M22): the two faults of the module of the total are of the kinds `tool`
+    # and `quality`, so they make one fix milestone that gets no test session. Its build session
+    # gets the text of each fault, and its change is in the version.
+    steps: dict[str, list[Step]] = {"test": [TEST_STEP], "build": [TIDY_STEP]}
+    made = make_total(tmp_path, monkeypatch, steps, TOTAL_CODE)
+
+    without_error(lambda: run_round(made.root, [LINT_FAULT, LONG_TOTAL]), "run_round")
+
+    assert made.sessions("test") == []
+    builds = made.sessions("build")
+    assert builds, "the round started no build session"
+    for fault in (LINT_FAULT, LONG_TOTAL):
+        assert fault.text in builds[0]["prompt"], builds[0]["prompt"]
+    assert made.in_version("src/total.py") == TIDY_CODE
+
+
+def test_fix_003_test_session_that_writes_no_test_keeps_the_milestone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-140(1) (review of M22): the fix milestone of a `behavior` fault gets one test session,
+    # which finishes and writes no test. The round cannot prove a repair with no test, so the
+    # milestone stays in the plan with a reason, and the version gets no change of the total and no
+    # test. The session finished, so it gets no second try. The fault is left, and it is one
+    # question (a record `fault` that stays).
+    steps: dict[str, list[Step]] = {"test": [NO_TEST_STEP], "build": [REPAIR_STEP]}
+    made = make_total(tmp_path, monkeypatch, steps, WRONG_CODE)
+
+    left = without_error(lambda: run_round(made.root, [WRONG_TOTAL]), "run_round")
+
+    assert len(made.sessions("test")) == 1, made.sessions("test")
+    assert made.in_version("src/total.py") == WRONG_CODE
+    assert made.in_version(TOTAL_FILE) is None
+    total = [fault for fault in left if fault.requirement == "CALC-001"]
+    assert [(fault.kind, fault.text) for fault in total] == [("behavior", WRONG_TOTAL.text)], left
+    asked = [record for record in questions(made, "behavior") if record.get("source") == SOURCE]
+    assert len(asked) == 1, read(made.root, "fault")
+    assert WRONG_TOTAL.text in str(asked[0].get("text")), asked
+    staying = [each for each in milestones(made.root) if "CALC-001" in each.requirements]
+    assert len(staying) == 1, milestones(made.root)
+    assert staying[0].module == "src/total.py", staying
+    assert staying[0].stays.strip(), staying
+
+
+# --- RUN-001: the machine stops in the round -----------------------------------------------------
+
+ROUND_MARK = "round-test.mark"  # the file that the test session of the round writes at its start
+ROUND_RELEASE = "round-release.mark"  # the file that lets that session end
+# The steps of the role `test` in a whole run. The sessions whose prompt holds CALC-001 are the
+# test session of M1, then the test session of the round of the first start, which works until
+# the test kills the runner, then the test session of the round of the next start, which writes no
+# test. The test session of M2 writes the test of the product.
+CRASH_TESTS: list[Step] = [
+    {"changes": {TOTAL_FILE: TOTAL_TEST}, "when": "CALC-001"},
+    {
+        "changes": {},
+        "mark": ROUND_MARK,
+        "after": ROUND_RELEASE,
+        "within": RUN_LIMIT,
+        "when": "CALC-001",
+    },
+    {**NO_TEST_STEP, "when": "CALC-001"},
+    {"changes": {PRODUCT_FILE: PRODUCT_TEST}, "when": "CALC-003"},
+]
+
+
+def make_crash_run(tmp_path: Path, patch: pytest.MonkeyPatch) -> Run:
+    """Make a sample project of a whole run with approved documents, and the fakes.
+
+    Each review session finds the fault FINDING of CALC-001 in `src/total.py`, so the checks after
+    the last milestone give the round a fix milestone of the total.
+    """
+    project = make_run_project(tmp_path)
+    steps: dict[str, list[Step]] = {
+        "test": CRASH_TESTS,
+        "build": [TOTAL_BUILD, PRODUCT_BUILD],
+        "review": [{"report": FINDING}],
+    }
+    use_fakes(tmp_path, project, patch, steps)
+    approve(project.root, "spec")
+    approve(project.root, "design")
+    return Run(project, tmp_path / "fake")
+
+
+def kill_in_the_round(made: Run, output: Path) -> int:
+    """Start the runner, and kill it while the test session of the round works, as a machine stops.
+
+    Then the session gets its release and ends with no change, so nothing works in the project.
+    Give the number of test sessions until the kill.
+    """
+    runner = start_runner(made, output)
+    try:
+        wait_for_mark(made.logs / ROUND_MARK, runner, output)
+        tests = made.sessions("test")
+        session = Process(int(tests[-1]["pid"]))
+        stop(runner)
+    finally:
+        (made.logs / ROUND_RELEASE).write_text("", encoding="utf-8")
+        stop(runner)
+    let_end(session)
+    return len(tests)
+
+
+def stop(runner: subprocess.Popen[bytes]) -> None:
+    """Kill the runner if it still works, and wait for its end."""
+    if runner.poll() is None:
+        runner.kill()
+    runner.wait(timeout=60)
+
+
+def let_end(session: Process) -> None:
+    """Fail if the session does not end soon after its release, and free its handle."""
+    try:
+        assert session.ended(60), "the test session of the round did not end after its release"
+    finally:
+        session.close()
+
+
+def test_run_001_start_after_a_crash_in_the_round_continues(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review of M22 (RUN-001, DEC-009, DEC-102): M1 and M2 pass, and the reviews after the last
+    # milestone find a fault of CALC-001, so the round makes a fix milestone and starts its test
+    # session. The machine stops in that session. The next start continues from the branch of the
+    # version: no start problem names `docs/plan.md` (a plan that is not committed), and the round
+    # of the fault starts again with a test session of CALC-001. M1 and M2 stay in the version.
+    made = make_crash_run(tmp_path, monkeypatch)
+    crashed = kill_in_the_round(made, tmp_path / "first-run.txt")
+
+    done = made.start()
+
+    output = done.stdout + done.stderr
+    refused = [line for line in output.splitlines() if "plan.md" in line]
+    assert [line for line in refused if "commit" in line.lower()] == [], output
+    later = made.sessions("test")[crashed:]
+    assert [session for session in later if "CALC-001" in session["prompt"]], output
+    causes = [record.get("cause") for record in read(made.root, "stop")]
+    assert "unexpected-error" not in causes, output
+    assert made.ended()[:2] == [(1, "passed"), (2, "passed")], output
+    for name, text in {"src/total.py": TOTAL_CODE, "src/product.py": PRODUCT_CODE}.items():
+        assert made.in_version(name) == text, name
 
 
 # The fault of a missing test (point 31): the mutant of line 6 of TOTAL_CODE gives the product in

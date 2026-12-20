@@ -326,11 +326,12 @@ def build_fix(root: Path, item: Planned) -> lanes.Outcome:
     """Build one fix milestone one time, with its one record `milestone` (DEC-140(9)).
 
     The test session is a part of the milestone, so an error that nobody expects in it stops only
-    this milestone, as in `build_milestone`.
+    this milestone, as in `build_milestone`. Its build session gets the text of each fault in its
+    prompt, as the build steps of the milestone (DEC-141(1)).
     """
     milestone = item.milestone
     empty = lanes.empty_change(milestone)
-    job = lanes.Build(root, milestone, empty, empty)
+    job = lanes.Build(root, milestone, empty, empty, steps=milestone.build)
     return lanes.guarded(job, lambda built: fixed(built, item))
 
 
@@ -517,6 +518,21 @@ def record_left(root: Path, left: Sequence[Fault]) -> None:
         lanes.say(f"Fault that stays ({fault.kind}): {text}")
 
 
+def _round_work(root: Path, faults: Sequence[Fault]) -> list[Planned]:
+    """Give the fix milestones of the round, and leave the plan file as it was (DEC-141(2)).
+
+    Only the clean branch of each fix milestone holds its block (`lanes.clean_branch`), as for the
+    fix of the start (DEC-099, DEC-102). So a crash in the round leaves no change of the plan, and
+    the next start continues (RUN-001).
+    """
+    path = root / lanes.PLAN_FILE
+    before = path.read_bytes()
+    try:
+        return planned(root, faults)
+    finally:
+        path.write_bytes(before)
+
+
 def left_after(root: Path, work: Sequence[Planned], faults: Sequence[Fault]) -> list[Fault]:
     """Build each fix milestone one time, and give the faults that are left.
 
@@ -543,7 +559,7 @@ def run_round(root: Path, faults: Sequence[Fault]) -> list[Fault]:
     """
     root = Path(root)
     start = Start(repository.commit_of(root, "HEAD"), row_hashes(root))
-    left = left_after(root, planned(root, faults), faults)
+    left = left_after(root, _round_work(root, faults), faults)
     after = checks_after(root, start)
     commit_plan(root, fix_milestones(root, after))
     left += after

@@ -17,6 +17,10 @@ Each test sets USERPROFILE and HOME to a folder of `tmp_path`, so the scenarios 
 writes the scenarios (`write_scenarios`). The next one compares a failed scenario with the spec
 (`scenario_faults`): it leaves a right scenario, or corrects a wrong one with the step key `edit`,
 which finds the scenario in its folder by its text.
+
+The review of M22 adds a run (DEC-131, DEC-140(7)): the runner of a sample project of a whole run
+with a package (`make_run_project`, as in tests/test_package.py) writes the scenarios before the
+first session, runs them after the last milestone, and gives their faults to the round of fixes.
 """
 
 import json
@@ -37,16 +41,21 @@ from helpers import (
     CheckProject,
     lane_plan,
     make_check_project,
+    make_run_project,
     run,
     without_error,
 )
 from test_guard import reason_of
+from test_lanes import PRODUCT_FILE as PRODUCT_TEST_FILE
+from test_lanes import PRODUCT_TEST, TOTAL_TEST
+from test_lanes import TOTAL_FILE as TOTAL_TEST_FILE
 from test_package import FULL, calls, package_design, write_app
-from test_runner import VERSION, Run, Step, use_fakes
+from test_runner import PRODUCT_BUILD, TOTAL_BUILD, VERSION, Run, Step, use_fakes
 
-from sherpa.documents import milestones
+from sherpa.documents import approve, milestones
 from sherpa.faults import Fault
 from sherpa.package import Package, build_package
+from sherpa.records import read
 from sherpa.scenarios import scenario_faults, write_scenarios
 
 RUN_ID = "run-m21"
@@ -516,3 +525,124 @@ def test_scen_002_second_scenario_is_written_for_a_real_fault(
     texts = hidden_texts(version.home).values()
     assert TOTAL_SCENARIO in texts
     assert SECOND_SCENARIO in texts
+
+
+# --- M22: the runner calls the scenarios, and their faults go to the round -----------------------
+
+STAYS = (True, "true")  # the value `stays` of a record `fault` that stays after the round
+# The steps of the role `test` in a whole run. The session that writes the scenarios names CALC-001
+# and CALC-003, so its key is CALC-001, the first `when` of the list, and it does the first step of
+# that key: the scenario of CALC-001. The test session of M1 does the second step. Each later
+# session of that key (the comparison, and the test session of the round) changes nothing, so the
+# scenario is right and the fix milestone of the round gets no test (DEC-140(1)).
+RUN_TESTS: list[Step] = [
+    {"changes": {TOTAL_FILE: TOTAL_SCENARIO}, "when": "CALC-001"},
+    {"changes": {TOTAL_TEST_FILE: TOTAL_TEST}, "when": "CALC-001"},
+    {**KEEP, "when": "CALC-001"},
+    {"changes": {PRODUCT_TEST_FILE: PRODUCT_TEST}, "when": "CALC-003"},
+]
+
+
+@dataclass(frozen=True)
+class ScenarioRun:
+    """A whole run with a package, the log of its package tool, and the end of its runner."""
+
+    made: Run
+    log: Path
+    output: str
+
+
+def run_with_scenarios(tmp_path: Path, patch: pytest.MonkeyPatch) -> ScenarioRun:
+    """Make a sample project of a whole run with a package whose app has no `app/total.txt`.
+
+    Approve its documents, and run its runner until it ends. The home folder is `tmp_path/home`
+    (`use_fakes`), so the hidden scenarios go below it.
+    """
+    project = make_run_project(tmp_path)
+    steps: dict[str, list[Step]] = {"test": RUN_TESTS, "build": [TOTAL_BUILD, PRODUCT_BUILD]}
+    use_fakes(tmp_path, project, patch, steps)
+    log = tmp_path / "package.log.d"
+    project.write("docs/design.md", package_design(project, tmp_path / "runner.log.d", log))
+    ignored = (project.root / ".gitignore").read_text(encoding="utf-8")
+    project.write(".gitignore", f"{ignored.rstrip()}\ndist/\n")
+    write_app(project, FULL, "ok")
+    project.commit("The package of the app")
+    approve(project.root, "spec")
+    approve(project.root, "design")
+    made = Run(project, tmp_path / "fake")
+    done = made.start()
+    return ScenarioRun(made, log, done.stdout + done.stderr)
+
+
+def check_written_first(ran: ScenarioRun, home: Path) -> None:
+    """The first session of the run wrote the scenarios: a session of the role `test` whose prompt
+    names CALC-001 and CALC-003, in a folder with no code. The hidden folder holds the scenario,
+    and the version does not."""
+    first = ran.made.sessions()[0]
+    assert (first["role"], first["key"]) == ("test", "CALC-001"), first
+    for requirement in ("CALC-001", "CALC-003"):
+        assert requirement in first["prompt"], first["prompt"]
+    code = [name for name in first["files"] if name.startswith(("src/", "app/"))]
+    assert code == [], f"the folder of the scenarios holds code: {code}"
+    assert hidden_texts(home).get(TOTAL_FILE) == TOTAL_SCENARIO, hidden_texts(home)
+    assert ran.made.in_version(TOTAL_FILE) is None
+
+
+def check_ran_after_the_milestones(ran: ScenarioRun) -> int:
+    """The scenario ran on the installed package and failed, and the session that compared it with
+    the spec came after the build sessions of M1 and M2. Give the index of that session."""
+    states = [
+        (call["results"][TOTAL_CASE], bool(call["package"]))
+        for call in calls(ran.log, "check")
+        if TOTAL_CASE in call.get("results", {})
+    ]
+    assert states[:1] == [("failed", True)], f"{states}\n{ran.output}"
+    sessions = ran.made.sessions()
+    builds = [index for index, session in enumerate(sessions) if session["role"] == "build"]
+    compared = [
+        index
+        for index, session in enumerate(sessions)
+        if session["role"] == "test" and TOTAL_FILE in session["files"]
+    ]
+    assert len(builds) >= 2, [session["role"] for session in sessions]
+    assert compared, "no session compared the scenario with the spec"
+    assert compared[0] > builds[1], [session["role"] for session in sessions]
+    return compared[0]
+
+
+def test_scen_002_runner_gives_the_faults_of_the_scenarios_to_the_round(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review of M22 (DEC-131, DEC-140(7)): the runner calls `write_scenarios` before the first
+    # session, so the first session writes the scenario of CALC-001 into the hidden folder. M1 and
+    # M2 pass. After the last milestone, `scenario_faults` runs the scenario on the installed
+    # package, which has no `app/total.txt`, so it fails, and one session compares it with the spec
+    # and leaves it. Its fault goes to the round: the test session of the fix milestone of CALC-001
+    # gets the symptom, in a folder with no scenario. That session writes no test, so the fault is
+    # left, as one record `fault` of the source `scenarios` that stays.
+    ran = run_with_scenarios(tmp_path, monkeypatch)
+
+    errors = [
+        record
+        for record in read(ran.made.root, "stop")
+        if record.get("cause") == "unexpected-error"
+    ]
+    assert errors == [], ran.output
+    assert ran.made.ended()[:2] == [(1, "passed"), (2, "passed")], ran.output
+    check_written_first(ran, tmp_path / "home")
+    compared = check_ran_after_the_milestones(ran)
+    fixes = [
+        session
+        for session in ran.made.sessions()[compared + 1 :]
+        if session["role"] == "test" and TOTAL_FILE not in session["files"]
+    ]
+    assert fixes, f"the round started no test session\n{ran.output}"
+    assert SYMPTOM in fixes[0]["prompt"], fixes[0]["prompt"]
+    assert "CALC-001" in fixes[0]["prompt"], fixes[0]["prompt"]
+    left = [
+        record
+        for record in read(ran.made.root, "fault")
+        if record.get("source") == "scenarios" and record.get("stays") in STAYS
+    ]
+    assert left, read(ran.made.root, "fault")
+    assert SYMPTOM in str(left[0].get("text")), left
