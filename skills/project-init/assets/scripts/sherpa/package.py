@@ -353,14 +353,18 @@ def run_cases(
 ) -> CasesRun:
     """Run the command of a test row on its files, with the settings, and read its reports.
 
-    With `folder`, `{folder}` gets that folder. A row with no Report cell gives no case.
+    With `folder`, `{folder}` gets that folder. A row with no Report cell, or a command with
+    `{files}` and no selected file, runs nothing and gives no case (CHK-003).
     """
     if not tool.report:
         return CasesRun([], f"The row {tool.check} names no report.", True)
     command = tool.command
     if folder is not None:
         command = command.replace(check.FOLDER, check.quoted([str(folder)]))
-    parts = check.batches(command, root, selected_files(root, tool))
+    files = selected_files(root, tool)
+    if check.FILES in command and not files:
+        return CasesRun([], f"The row {tool.check} selects no file for {check.FILES}.", True)
+    parts = check.batches(command, root, files)
     runs = [run_batch(root, part, root / tool.report, extra) for part in parts]
     cases = [case for ran in runs for case in ran.cases]
     output = "".join(ran.output for ran in runs)
@@ -382,13 +386,23 @@ def case_faults(ran: CasesRun, source: str, where: str) -> list[Fault]:
     if bad:
         texts = [f"The test {case_name(case)} failed {where}. {case.message}" for case in bad]
         return [Fault(KIND, text.strip(), source) for text in texts]
+    return unproved_faults(ran, source, where)
+
+
+def unproved_faults(ran: CasesRun, source: str, where: str) -> list[Fault]:
+    """Return one fault of the kind `tool` for a run that proves nothing, or [].
+
+    A run proves nothing when it has no case that ran (CHK-003), or when a command failed and its
+    reports have no failed test. A failed test is not looked at here: `case_faults` gives it.
+    """
+    bad = any(case.state in check.BAD_CASES for case in ran.cases)
     if all(case.state == "skipped" for case in ran.cases):  # also no case at all
         text = f"The tests {where} gave no report with a test that ran (CHK-003)."
-        return [Fault(TOOL_KIND, f"{text}\n{tail(ran.output)}".strip(), source)]
-    if ran.failed:
+    elif ran.failed and not bad:
         text = f"The tests {where} failed, and their reports have no failed test."
-        return [Fault(TOOL_KIND, f"{text}\n{tail(ran.output)}".strip(), source)]
-    return []
+    else:
+        return []
+    return [Fault(TOOL_KIND, f"{text}\n{tail(ran.output)}".strip(), source)]
 
 
 # The update (UPD-001).
@@ -399,7 +413,7 @@ def has_release(root: Path) -> bool:
     rows = documents.table(root, "releases", "Releases")
     if any(any(cell.strip() for cell in found.values()) for found in rows):
         return True
-    return bool(check.git(root, "tag", "--list", "v*").strip())
+    return bool(check.git(root, "tag", "--list", "v[0-9]*").strip())
 
 
 def update_faults(root: Path, package: Package) -> list[Fault]:
@@ -472,10 +486,7 @@ def gh(root: Path, seconds: float, *args: str) -> commands.Done:
     program = shutil.which("gh")
     if program is None:
         return commands.Done(check.NO_START, "The program gh is not on the PATH.", 0.0, False)
-    try:
-        return commands.run(check.quoted([program, *args]), root, seconds)
-    except OSError as error:
-        return commands.Done(check.NO_START, f"The program gh did not start: {error}", 0.0, False)
+    return check.run_command(root, check.quoted([program, *args]), seconds)
 
 
 def push_version(root: Path, branch: str) -> str:
@@ -518,6 +529,9 @@ def run_of(runs: list[Any], commit: str) -> str:
 def find_run(root: Path, branch: str, commit: str) -> tuple[str, str]:
     """Wait for the run of the workflow of the clean machine for the commit.
 
+    A failed `gh run list` can be short-lived, for example just after the first push of the
+    workflow, so the wait goes on. Only a `gh` that cannot start ends it at once.
+
     Returns:
         The ID of the run and "", or "" and the reason why no run is there.
     """
@@ -526,12 +540,16 @@ def find_run(root: Path, branch: str, commit: str) -> tuple[str, str]:
     while True:
         done = gh(root, GH_SECONDS, *listing)
         if done.code != 0 or done.timed_out:
-            return "", f"The call gh run list failed:\n{tail(done.output)}"
-        found = run_of(json_list(done.output), commit)
-        if found:
-            return found, ""
+            reason = f"The call gh run list failed:\n{tail(done.output)}"
+            if done.code == check.NO_START:
+                return "", reason
+        else:
+            found = run_of(json_list(done.output), commit)
+            if found:
+                return found, ""
+            reason = f"No run of {WORKFLOW} for the commit {commit} came in {RUN_APPEAR:g} s."
         if time.monotonic() >= end:
-            return "", f"No run of {WORKFLOW} for the commit {commit} came in {RUN_APPEAR:g} s."
+            return "", reason
         time.sleep(RUN_POLL)
 
 

@@ -19,7 +19,7 @@ import check
 from sherpa import documents
 from sherpa.documents import Tool
 from sherpa.faults import Fault
-from sherpa.package import KIND, TOOL_KIND, CasesRun, case_name, row, run_cases, tail
+from sherpa.package import KIND, CasesRun, case_name, row, run_cases, unproved_faults
 
 LIVE: Final = "live"
 REAL_SERVICES: Final = "real-services"
@@ -51,14 +51,6 @@ def ceiling_faults(root: Path) -> list[Fault]:
         for part in services
         if not part.get("Ceiling", "").strip()
     ]
-
-
-def proof_faults(ran: CasesRun, where: str) -> list[Fault]:
-    """Return one fault for a run of the live tests with no test that ran (CHK-003), or []."""
-    if all(case.state == "skipped" for case in ran.cases):  # also no case at all
-        text = f"The live tests {where} gave no report with a test that ran (CHK-003)."
-        return [Fault(TOOL_KIND, f"{text}\n{tail(ran.output)}".strip(), LIVE)]
-    return []
 
 
 def compared(fake: CasesRun, real: CasesRun) -> list[Fault]:
@@ -105,5 +97,6 @@ def live_faults(root: Path) -> list[Fault]:
     name, value = setting
     fake = run_cases(root, tool, {name: ""})
     real = run_cases(root, tool, {name: value})
-    unproved = proof_faults(fake, "with the fakes") + proof_faults(real, "with the services")
+    unproved = unproved_faults(fake, LIVE, "of live with the fakes")
+    unproved += unproved_faults(real, LIVE, "of live with the services")
     return unproved or compared(fake, real)
