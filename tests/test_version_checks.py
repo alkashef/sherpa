@@ -787,6 +787,108 @@ def test_rev_002_changed_continuation_line_of_a_statement_that_never_runs_has_no
     no_mutant_on(made.root, prompts, "src/total.py", changed)
 
 
+def lines_with_no_test(tmp_path: Path, text: Sequence[str], counts: dict[int, int]) -> list[int]:
+    """Write the lines of `text` to `src/code.py` below `tmp_path`, with each line changed, and
+    give the lines of the file that `version_checks.untested_lines` gives as lines with no test.
+    `counts` holds the `DA` records of a report that lists a statement only on its first line."""
+    code = tmp_path / "src" / "code.py"
+    code.parent.mkdir(parents=True, exist_ok=True)
+    code.write_text("\n".join(text) + "\n", encoding="utf-8")
+    lines = {"src/code.py": {n: ("0" * 40, n) for n in range(1, len(text) + 1)}}
+    listed = {"src/code.py": dict(counts)}
+    result = version_checks.untested_lines(tmp_path, lines, listed)
+    return sorted(result.get("src/code.py", []))
+
+
+def test_rev_002_bracket_in_a_trailing_comment_does_not_count(tmp_path: Path) -> None:
+    # REV-002, EX-064 and DEC-122 (review of M35): a bracket in a trailing comment is not code.
+    # Text 1: the `(` of the comment opens no bracket, so `else:` is not a part of line 3.
+    opens = [
+        "def pick(x):",
+        "    if x:",
+        "        y = g(x)  # see (note",
+        "    else:",
+        "        y = 0",
+        "    return y",
+    ]
+    assert lines_with_no_test(tmp_path, opens, {1: 1, 2: 1, 3: 0, 5: 1, 6: 1}) == [3]
+    # Text 2: the `)` of the comment closes no bracket, so the call stays open to its `)`.
+    closes = [
+        "def pick(x):",
+        "    if x:",
+        "        return foo(  # )",
+        "            x,",
+        "        )",
+        "    return 0",
+    ]
+    assert lines_with_no_test(tmp_path, closes, {1: 1, 2: 1, 3: 0, 6: 1}) == [3, 4, 5]
+
+
+def test_rev_002_line_that_starts_with_a_star_closes_its_bracket(tmp_path: Path) -> None:
+    # REV-002, EX-064 and DEC-122 (review of M35): `**kwargs)` is code, so its `)` closes the call,
+    # and `else:` is not a part of the call.
+    text = [
+        "def pick(a, kwargs):",
+        "    if a:",
+        "        return call(a,",
+        "            **kwargs)",
+        "    else:",
+        "        return 0",
+    ]
+    given = lines_with_no_test(tmp_path, text, {1: 1, 2: 1, 3: 0, 6: 1})
+    assert 3 in given, given
+    assert 5 not in given, given
+
+
+def test_rev_002_changed_line_of_a_string_on_more_than_one_line_has_no_test(
+    tmp_path: Path,
+) -> None:
+    # REV-002, EX-064 and DEC-122 (review of M35): a line of a string on more than one line is a
+    # part of the statement of the listed line, as a line in an open bracket is. The `(` in the
+    # string opens no bracket, so `else:` after the string is not a part of the statement.
+    double = [
+        "def query(x):",
+        "    if x:",
+        '        text = """',
+        "        select (a",
+        "        from b",
+        '        """',
+        "    else:",
+        '        text = ""',
+        "    return text",
+    ]
+    single = [line.replace('"""', "'''") for line in double]
+    assert single != double
+    for text in (double, single):
+        assert lines_with_no_test(tmp_path, text, {1: 1, 2: 1, 3: 0, 8: 1, 9: 1}) == [3, 4, 5, 6]
+        assert lines_with_no_test(tmp_path, text, {1: 1, 2: 1, 3: 1, 8: 1, 9: 1}) == []
+
+
+def test_rev_002_backslash_at_the_end_of_a_comment_joins_no_line(tmp_path: Path) -> None:
+    # REV-002, EX-064 and DEC-122 (review of M35): only a `\` at the end of the code joins the next
+    # line. Text 1: the `\` ends the comment, so `else:` is not a part of line 3.
+    comment = [
+        "def load_all(x):",
+        "    if x:",
+        "        y = load()  # C:\\data\\",
+        "    else:",
+        "        y = 0",
+        "    return y",
+    ]
+    assert lines_with_no_test(tmp_path, comment, {1: 1, 2: 1, 3: 0, 5: 1, 6: 1}) == [3]
+    # Text 2: the `\` ends the code, so `load()` is a part of line 3.
+    code = [
+        "def load_all(x):",
+        "    if x:",
+        "        y = load() + \\",
+        "            load()",
+        "    else:",
+        "        y = 0",
+        "    return y",
+    ]
+    assert lines_with_no_test(tmp_path, code, {1: 1, 2: 1, 3: 0, 6: 1, 7: 1}) == [3, 4]
+
+
 def test_rev_003_version_faults_hold_only_the_valid_finding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

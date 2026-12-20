@@ -7,7 +7,7 @@ LCOV report of the row `coverage`. Such a report lists each line that can run, w
 when no test ran it. A changed line of code of the version is a line with no test in two cases only
 (DEC-120): the report lists the line with the count 0, or the report has no record of its file. A
 tool such as coverage.py lists a statement of more than one line only on its first line, so a
-continuation line of a statement counts as the first line of the statement (DEC-121). Each other
+continuation line of a statement counts as the first line of the statement (DEC-122). Each other
 line of a file with a record and with no `DA` record of its own cannot run, so it is not a line
 with no test. A run that failed, did not end in time or wrote no LCOV report gives a fault of the
 kind `tool`, and no mutant runs (DEC-117). Each changed line with a count of 1 or more gets a mutant
@@ -62,9 +62,10 @@ DECISIONS: Final = "Decisions"
 MUTATION: Final = "mutation tests"  # the source of a fault of the run of the tests at HEAD
 BLAME_LINE: Final = re.compile(r"^([0-9a-f]{40,64}) (\d+) (\d+)(?: \d+)?$")
 BOUNDARY: Final = "boundary"  # git blame: the commit is outside the range
-OPENERS: Final = "([{"  # the brackets that keep a statement open on the next line (DEC-121)
+OPENERS: Final = "([{"  # the brackets that keep a statement open on the next line (DEC-122)
 CLOSERS: Final = ")]}"
-QUOTED: Final = re.compile(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'")  # a string on one line
+QUOTES: Final = ('"""', "'''", '"', "'")  # the quotes of a string, the longest first (DEC-122)
+LINE_COMMENTS: Final = ("//", "--")  # a line that starts with one of them is a comment (DEC-122)
 
 Place = tuple[str, int]  # the commit that wrote a line, and the number of the line in that commit
 
@@ -76,7 +77,7 @@ class Changed:
     `lines` gives, for each file and each changed line of HEAD, its place in the commit that wrote
     it. `untested` holds the changed lines of code of HEAD that can run and that no test runs: the
     LCOV report lists them with the count 0, or it has no record of their file (DEC-120). A
-    continuation line of a statement counts as the first line of the statement (DEC-121). A line
+    continuation line of a statement counts as the first line of the statement (DEC-122). A line
     that cannot run is not in it. `survived` holds the mutants that no test killed. `faults` holds
     the fault of a run of the tests at HEAD that proves nothing (DEC-117). A line of HEAD counts
     from 1.
@@ -294,30 +295,66 @@ def has_no_test(listed: Mapping[str, Mapping[int, int]], name: str, line: int) -
     return counts is None or counts.get(line) == 0
 
 
-def _depth(text: str) -> int:
-    """Give the brackets that a line opens less the brackets that it closes, out of its strings."""
-    bare = QUOTED.sub("", text) if is_code_line(text) else ""
-    return sum(bare.count(sign) for sign in OPENERS) - sum(bare.count(sign) for sign in CLOSERS)
+def _past_string(text: str, place: int, quote: str) -> tuple[int, str]:
+    r"""Read the string that is open at a place of a line, up to its end or the end of the line.
+
+    Give the place after what it read, and the quote of the string while it is still open ("" when
+    it ended). A sign after a `\` does not end the string.
+    """
+    while place < len(text):
+        if text[place] == "\\":
+            place += 2
+        elif text.startswith(quote, place):
+            return place + len(quote), ""
+        else:
+            place += 1
+    return place, quote
+
+
+def _scan_line(text: str, depth: int, quote: str) -> tuple[int, str, bool]:
+    r"""Read one line of a statement from its state at the start of the line (DEC-122).
+
+    The state is the brackets still open, and the quote of the string still open ("" for none).
+    Give the state at the end of the line, and if a `\` at the end of its code joins the next line.
+    A bracket, a `#` or a `\` in a string does not count, and a trailing comment after `#` is not
+    code. A string between one `"` or one `'` ends with its line, unless a `\` joins the next line.
+    """
+    if not quote and text.lstrip().startswith(LINE_COMMENTS):
+        return depth, quote, False  # a line that is only a comment
+    end, place = len(text), 0
+    while place < len(text):
+        if quote:
+            place, quote = _past_string(text, place, quote)
+        elif text[place] == "#":
+            end = place  # a trailing comment: the rest of the line is not code
+            break
+        else:
+            quote = next((sign for sign in QUOTES if text.startswith(sign, place)), "")
+            depth += (text[place] in OPENERS) - (text[place] in CLOSERS)
+            place += len(quote) or 1
+    joined = text[:end].rstrip().endswith("\\")
+    ends = len(quote) == 1 and not joined  # a string on one line ends with its line
+    return depth, "" if ends else quote, joined
 
 
 def _counted_line(texts: Sequence[str], counts: Mapping[int, int], line: int) -> int:
-    """Give the line whose `DA` record counts for a line (DEC-121).
+    """Give the line whose `DA` record counts for a line (DEC-122).
 
     A tool such as coverage.py lists a statement of more than one line only on its first line. A
     line with no `DA` record of its own is a continuation line of the statement of the listed line
-    before it when a bracket of that statement is still open, or when the line before it ends with
-    a backslash: it counts as that listed line. Each other line counts as itself.
+    before it when a bracket of that statement is still open, when a string of that statement
+    between three quotes is still open, or when the code of the line before it ends with a
+    backslash: it counts as that listed line. Each other line counts as itself.
     """
     start = max((number for number in counts if number < line), default=None)
     if line in counts or start is None:
         return line
-    depth, joined = 0, True
+    depth, quote, joined = 0, "", True
     for text in texts[start - 1 : line - 1]:
-        if depth <= 0 and not joined:
+        if depth <= 0 and not quote and not joined:
             return line  # the statement of the listed line ended before this line
-        depth += _depth(text)
-        joined = text.rstrip().endswith("\\")
-    return start if depth > 0 or joined else line
+        depth, quote, joined = _scan_line(text, depth, quote)
+    return start if depth > 0 or quote or joined else line
 
 
 def untested_lines(
@@ -327,7 +364,7 @@ def untested_lines(
 
     `listed` holds the lines that the LCOV report lists, by file of the code, with their counts.
     A line of code is not blank and is no comment. A continuation line of a statement counts as
-    the first line of the statement (`_counted_line`, DEC-121).
+    the first line of the statement (`_counted_line`, DEC-122).
     """
     found: dict[str, list[int]] = {}
     for name, places in lines.items():
