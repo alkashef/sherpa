@@ -342,6 +342,24 @@ def runner_folder() -> Path | None:
     return Path(value) if value and Path(value).is_dir() else None
 
 
+@contextlib.contextmanager
+def package_setting(folder: Path | None) -> Iterator[None]:
+    """Set SHERPA_PACKAGE to the folder of the installed package while the block runs.
+
+    With no folder, the variable is not set, so `{folder}` gets the root (DEC-021). At the end, the
+    variable gets its value from before the block again (DEC-140).
+    """
+    before = os.environ.pop(check.PACKAGE_VARIABLE, None)
+    if folder is not None:
+        os.environ[check.PACKAGE_VARIABLE] = str(folder)
+    try:
+        yield
+    finally:
+        os.environ.pop(check.PACKAGE_VARIABLE, None)
+        if before is not None:
+            os.environ[check.PACKAGE_VARIABLE] = before
+
+
 # The tests of a row, run with a folder and settings (M19).
 
 

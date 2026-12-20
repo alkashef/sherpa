@@ -135,13 +135,15 @@ def use_fakes(
 ) -> None:
     """Put the fakes first on the PATH, and set git, the steps of the fake and the temp folder.
 
-    The runner makes the ID of its run, so no SHERPA_RUN is set.
+    The runner makes the ID of its run, so no SHERPA_RUN is set. The home folder is below tmp_path
+    too: from M22, the runner writes the hidden scenarios below it at the start of a run (DEC-131).
     """
     shim(tmp_path / "bin", "claude", FAKE_CLAUDE)
     shim(tmp_path / "bin", "gh", FAKE_GH)
-    for name in ("fake", "temp"):
+    for name in ("fake", "temp", "home"):
         (tmp_path / name).mkdir(exist_ok=True)
     temp = str(tmp_path / "temp")
+    home = str(tmp_path / "home")
     folders = [str(tmp_path / "bin"), str(Path(sys.executable).parent), *path_without_claude()]
     values = {
         "PATH": os.pathsep.join(folders),
@@ -155,6 +157,8 @@ def use_fakes(
         "TMP": temp,
         "TEMP": temp,
         "TMPDIR": temp,
+        "USERPROFILE": home,
+        "HOME": home,
     }
     for name, value in values.items():
         patch.setenv(name, value)

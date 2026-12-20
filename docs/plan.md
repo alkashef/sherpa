@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | approved |
 | **M39** Numbers in the round of fixes | A requirement that moves in the round keeps its milestone | opus | high | no | open |
 | **M40** Missing test of a mutant | A finding at a mutant that survived is a missing test with its mutant | opus | high | no | open |
 | **M41** No package after the round | The e2e and ui checks do not run again when the package does not build | opus | high | no | open |
@@ -40,119 +39,6 @@ python scripts/milestones-runner.py
 | **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
 
 ## Milestones
-
-### M22 — One round of fixes
-
-- **Refs:** FIX-001, FIX-002, FIX-003, FIX-004
-- **Owner:** `S/sherpa/fixes.py` and `S/milestones-runner.py`
-- **Tests first:** in `tests/test_fixes.py`
-  - `test_fix_001_three_faults_of_one_module_make_one_milestone`
-  - `test_fix_001_module_comes_from_the_milestone_of_the_requirement`
-  - `test_fix_002_spec_gap_makes_no_milestone`
-  - `test_fix_003_run_has_one_round`: a fault after the round starts no second one.
-  - `test_fix_003_check_with_no_changed_file_does_not_run_again`
-  - `test_fix_001_fixes_entry_names_the_milestone`
-  - `test_fix_004_new_test_must_kill_the_mutant_of_its_fault`
-- **Old tests:** none.
-- **Build:** `fix_milestones` and `run_round`. The kinds of a fault are `behavior`, `missing test`,
-  `wrong test`, `wrong fake`, `tool`, `quality` and `spec gap`.
-  - If a fault names only a requirement, its module is that of `built_by`.
-  - The round uses `build_milestone`. The test session gets the behavior, not the code. A milestone
-    with only `tool` and `quality` faults has no test session.
-  - A `missing test` fault holds its mutant. The new test counts only if `is_killed` says yes.
-  - After the round, a check runs again only if its `input_hash` changed. The mutation tests run on
-    the lines of the round, and one review reads its diff.
-  - A fault that is left becomes a milestone of the next run and a question. A `spec gap` is only a
-    question. A finding that stays gets a decision record.
-  - The runner calls `write_scenarios` with the milestones of the run before the first session, and
-    `scenario_faults` with the package after the last milestone, with the other version checks
-    (DEC-131). Their faults go into the round.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M22` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | skills/project-init/assets/scripts/sherpa/fixes.py:397 | EX-071 / FIX-003: a full check that fails after the round (for example `unit` or `security`) gives a `tool` fault with no module and no requirement. `planned` drops it, so `_next_plan` makes no fix milestone for the next run, and the fault is only a question. The module docstring (lines 13-15) says that such a fault becomes a fix milestone of the next run, which is not true. | Give the fault of a failed full check a module (the files of its failed cases, or the module of the round's fix milestone), or change DEC-139(1) and EX-071 with the user's approval.
-  - FINDING: high | tests/test_fixes.py:501 | EX-071 / FIX-003: `test_fix_003_check_whose_file_changed_runs_again_and_its_failure_is_left` checks only that the failure of `security` is a question. It passes when the next run gets no fix milestone. | Assert that the plan of the version holds one fix milestone of the next run for the failed check, in the commit `Plan of the next run`.
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way: the two findings are one real fault. EX-071 and point 33
-  give a check that fails after the round a fix milestone of the next run, and the code gives only
-  a question. No later milestone repairs it. Do only this repair.
-  - The rule (the new DEC-145): for the plan of the next run, a fault after the round that is not
-    a `spec gap` and that has no module after `built_by` gets the module of the round. The module
-    of the round is the module of the first fix milestone of the round, in its order, that passed.
-    So the fault gets a fix milestone of the next run, together with the other faults of that
-    module (FIX-001). The fault is still a question too: the fault that `run_round` gives back and
-    its record `fault` that stays do not change, and they keep their empty module.
-    - The rule applies to each fault that `checks_after` gives: a full check that failed, a
-      finding of the review of the round with no requirement, a fault of the update, of the clean
-      machine or of the `live` tests, and the fault of an error (DEC-143(2), DEC-144(1)).
-    - When no fix milestone of the round passed, the fault is only a question, as before.
-    - The round itself does not change. A fault with no module makes no milestone in the round
-      (DEC-139(1)). This includes the fault of a full check that failed before the round
-      (DEC-143(1)).
-  - Code: in `skills/project-init/assets/scripts/sherpa/fixes.py`:
-    - `planned(root, faults, place="")`: a fault that has no module after `module_of` gets the
-      module `place`. With an empty `place`, it makes no milestone, as before.
-    - `_next_plan(root, faults, place)` makes the milestones with `planned(root, faults, place)`
-      and gives them to `commit_plan`. The rest of `_next_plan` stays (DEC-144(2)).
-    - `_round` gives `_next_plan` the module of the round: the `module` of the milestone of the
-      first item of `_round_work` for which `build_fix` gave the state `lanes.PASSED`, or `""`
-      when none passed. `left_after` can give it together with the faults that are left.
-    - `fix_milestones(root, faults)` keeps its form and its result. `_round_work`, `module_of`,
-      `fixes_of`, `full_again`, `record_left`, and `full_checks` of `milestones-runner.py` do not
-      change.
-    - Correct the docstrings of `planned`, `_next_plan` and `run_round`. Then the last sentence of
-      the docstring of the module is true.
-  - Design: in `docs/design.md` of the branch, add the row DEC-145 below DEC-144, with the Status
-    `Proposed`. Its text is the rule above, as an addition to DEC-139(1) and DEC-139(5). Its Why:
-    the last review of M22 found that a full check that failed after the round gave a fault with
-    no module, so the next run got no fix milestone, against EX-071. The round changed a file that
-    the check reads, so the module of the round is the nearest place. End the Why with
-    `auto-decided for M22`.
-  - Tests: in `tests/test_fixes.py`, change one test and add one test. Write the rule in the
-    comment of each one. `check_next_run_committed` can get a parameter that selects the
-    milestone.
-    - Change `test_fix_003_check_whose_file_changed_runs_again_and_its_failure_is_left`: keep each
-      assertion, and add these. In the plan of the version
-      (`made.version_plan(tmp_path / "version-plan")`), exactly one milestone has a build step
-      that names the check `security`. Its module is `src/total.py`, and its `fixes` hold 1. The
-      version has exactly one commit whose subject starts with `Plan of the next run`. The subject
-      is `Plan of the next run: M<n>` with the number of that milestone. The body has
-      `Sherpa-Run:` and no `Sherpa-Milestone:`. `git status --porcelain -- docs/plan.md` gives no
-      line.
-    - Add `test_fix_003_fault_with_no_module_after_the_round_gets_a_fix_milestone_of_the_next_run`,
-      in the form of `test_fix_003_run_has_one_round`. The project is
-      `make_total(tmp_path, monkeypatch, steps, WRONG_CODE)`, and the call is
-      `run_round(made.root, [WRONG_TOTAL])`. The steps are `TEST_STEP` for the role `test`,
-      `REPAIR_STEP` for the role `build`, and one step for the role `review`. The report of that
-      step is one line with four parts, in the form of the constant `FINDING` of the file: the
-      first part is `production-level`, the second is `src/total.py:6`, the third is
-      `The total stops when a number is a text.`, and the fourth is
-      `Give an error with a message.`. The test asserts these: the round started one test
-      session, one build session and one review session. The faults that `run_round` gives
-      back hold exactly one fault with the source `review`: its kind is `quality`, and it has no
-      requirement. Exactly one record `fault` of the kind `quality` with the source `review`
-      stays. In the plan of the version, exactly one milestone has a build step that holds
-      `The total stops when a number is a text.`, and its module is `src/total.py`. The commit
-      `Plan of the next run: M<n>` and `docs/plan.md` are as in the test above.
-    - Change no other test. If the rule makes an assertion of an older test wrong, correct only
-      that assertion.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | tests/test_fixes.py:969 | LANE-003 / FIX-001 | `_round_work` (skills/project-init/assets/scripts/sherpa/fixes.py:558) gives numbers to all fix milestones (for example M10 and M11), then writes back the plan file with its old counter. When M10's build session gives a CANNOT line, `finish` calls `add_milestone(moved_milestone(...))`, and the counter gives the moved requirement M11. That commit goes into the version. Then `clean_branch` for the fix M11 finds an M11 already and adds no block, so the build session reads the block of the moved requirement, and `finish` removes the wrong milestone. Repair: give each fix milestone its number only on its own clean branch, just before its build (or keep the counter above the round's numbers). Add a test with two modules where the first fix milestone sends a CANNOT line, and assert that the moved milestone and the second fix milestone get different numbers. (requirement LANE-003 in docs/spec.md)
-  - FINDING: high | tests/test_fixes.py:947 | FIX-004 | No code makes a fault `Fault(kind="missing test", mutant=...)`. `version_checks.finding_kind` (skills/project-init/assets/scripts/sherpa/version_checks.py:574) gives only `behavior`, `quality` or `spec gap`, and a mutant that survives goes only into the review prompt. So `kill_problems` always gives `[]`, and point 31 ("the script checks that the new test kills the mutant") does not happen in a real run. `test_fix_004_new_test_must_kill_the_mutant_of_its_fault` makes the fault by hand, so it passes. Repair: turn a finding about a mutant that survived into a `missing test` fault that holds the `Mutant` (`finding_fault` / `mutation_tests`). Add a test that starts from a mutant that survived and goes through `run_round`, with no fault made by hand. (requirement FIX-004 in docs/spec.md)
-  - FINDING: high | tests/test_fixes.py:540 | PKG-001 | In `rows_again` (skills/project-init/assets/scripts/sherpa/fixes.py:434), when `build_package` fails after the round, `full_again(root, names)` still runs `e2e` or `ui` when their hash changed. They run with no `SHERPA_PACKAGE`, so `{folder}` is the root, not the installed package. The runner skips the full checks after a second fault of the package (DEC-116(1)). Repair: in the branch with no package, remove `check.CHANGED_ONLY` from `names`. Add a test with a build command that fails after the round and a changed `e2e` file, and assert that `e2e` does not run again. (requirement PKG-001 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 1. Merge it as it is. The milestone had its round of repair (the Approval above),
-  so the three findings do not block the merge. Each finding is a real fault, and no later
-  milestone of the plan repairs it. Each one has a fix milestone below, which runs next:
-  - M39: the milestone of a requirement that moves in the round gets the number of the next fix
-    milestone, and that fix milestone removes it (LANE-003).
-  - M40: no code makes a `missing test` fault with its mutant, so no new test is checked on a
-    mutant in a real run (FIX-004).
-  - M41: the `e2e` and `ui` checks run again on the files of the project when the package does
-    not build after the round (PKG-001).
 
 ### M39 — Numbers in the round of fixes
 

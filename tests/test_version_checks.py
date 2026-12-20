@@ -273,8 +273,11 @@ def no_mutant_on(root: Path, prompts: Sequence[str], file: str, line: int) -> No
 
 
 def built(ran: Ran) -> None:
-    """The three milestones passed, so the run reached the version checks."""
-    assert ran.made.ended() == [(1, "passed"), (2, "passed"), (3, "passed")], ran.output()
+    """The three milestones passed, so the run reached the version checks.
+
+    From M22, the fix milestones of the round come after them (DEC-139).
+    """
+    assert ran.made.ended()[:3] == [(1, "passed"), (2, "passed"), (3, "passed")], ran.output()
 
 
 def code_of(session: dict[str, Any]) -> frozenset[str]:
@@ -303,10 +306,13 @@ def test_rev_001_each_milestone_gets_one_review(three_milestones: Ran) -> None:
     assert len({review["pid"] for review in reviews}) == 4
     root = ran.made.root.resolve()
     assert [review for review in reviews if Path(review["folder"]).resolve() == root] == []
+    # The build session of M3 is the third one. From M22, the round of fixes after the reviews
+    # can start more test and build sessions (DEC-139), so only the three of the milestones count.
     sessions = ran.made.sessions()
-    last_work = max(i for i, s in enumerate(sessions) if s.get("role") in ("test", "build"))
+    builds = [i for i, s in enumerate(sessions) if s.get("role") == "build"]
+    assert len(builds) >= 3, [s.get("role") for s in sessions]
     first_review = min(i for i, s in enumerate(sessions) if s.get("role") == "review")
-    assert first_review > last_work, "a review started before the last milestone ended"
+    assert first_review > builds[2], "a review started before the last milestone ended"
 
 
 def gathered(ran: Ran) -> list[dict[str, Any]]:
@@ -369,7 +375,8 @@ def test_rev_003_run_records_only_the_valid_finding(three_milestones: Ran) -> No
     # valid finding of CALC-001. The runner adds a record `fault` for each fault of the version
     # checks. Only the valid finding is there: the source `review`, the kind `behavior`, the
     # requirement CALC-001, `stays` false, and the module of a reviewed milestone. No record holds
-    # the finding "not elegant".
+    # the finding "not elegant". From M22, a finding that is left after the round gets one more
+    # record, with `stays` true (DEC-139(5)), after the records of the version checks.
     ran = three_milestones
     built(ran)
     faults = read(ran.made.root, "fault")
@@ -377,7 +384,9 @@ def test_rev_003_run_records_only_the_valid_finding(three_milestones: Ran) -> No
     assert reviewed != [], f"no fault of a review\n{faults}\n{ran.output()}"
     found = {(record.get("fault"), record.get("requirement")) for record in reviewed}
     assert found == {("behavior", "CALC-001")}, reviewed
-    assert [record for record in reviewed if record.get("stays") not in (False, "false")] == []
+    assert reviewed[0].get("stays") in (False, "false"), reviewed
+    states = [record.get("stays") in (False, "false") for record in reviewed]
+    assert states == sorted(states, reverse=True), reviewed
     assert "src/total.py" in {record.get("module") for record in reviewed}, reviewed
     text = json.dumps(faults)
     assert ELEGANT not in text, faults

@@ -1,0 +1,494 @@
+"""The one round of fixes after the checks of a version (M22).
+
+FIX-001 (EX-069), FIX-002 (EX-070), FIX-003 (EX-071) and FIX-004 (EX-072), points 15, 31 and 33,
+and DEC-139. FIX-001, FIX-003 and FIX-004 are of the level `e2e`, with real git, the fake `claude`
+and small commands. FIX-002 is of the level `unit`, with real files (docs/design.md, section 5.2).
+
+A sample project is the project of the build lane (`make_lane_project`): a real git repository with
+the shipped scripts, a `unit` command that runs tests/sample_runner.py, and a plan with no
+milestone and the counter of the next number. Its branch of the version has one commit for each
+milestone that the run built, with the trailers of the runner (docs/design.md, section 3.6), so
+`built_by` finds the milestone and the module of a requirement. `main` is on a local bare remote
+that the fake `gh` knows, and the clean machine of the fake gives a report with only passed tests,
+so the release checks give no fault of their own. The tests work in the root of the project, as
+the runner does.
+
+The tests of FIX-001 and FIX-002 give faults to `fix_milestones`, with the spec of a store
+(STORE-001 to STORE-003) and three built milestones: M1 and M3 in `src/store.py`, and M2 in
+`src/report.py`. The tests of FIX-003 and FIX-004 give faults to `run_round`, with the spec of the
+build lane (CALC-001 to CALC-004) and one built milestone, M1, the total in `src/total.py`. The fake
+`claude` plays each session in the state `session-steps`: the n-th session of a role does the n-th
+step of that role, and logs its prompt and the files of its folder.
+"""
+
+import re
+from pathlib import Path
+from typing import Any
+
+import check
+import pytest
+from helpers import LANE_SPEC, make_lane_project, runner_rows, without_error
+from test_documents import block_lines, entry, plan_text
+from test_lanes import TOTAL_CODE, TOTAL_FILE, TOTAL_TEST, WRONG_CODE, only
+from test_package import PASSED, add_origin, junit
+from test_runner import Run, Step, use_fakes
+
+from sherpa.documents import Milestone, milestones
+from sherpa.faults import Fault
+from sherpa.fixes import fix_milestones, run_round
+from sherpa.mutants import Mutant
+from sherpa.records import read
+
+RUN_ID = "run-m22"
+VERSION = "version/v1"  # the name of the version in the two specs is `v1`
+TRUE = (True, "true")  # the value `stays` of a record `fault` that stays after the round
+Built = tuple[int, str, str, str, dict[str, str]]  # number, title, refs, module and files
+Row = tuple[str, str, str, str]  # check, command, files and report
+
+
+def round_plan(number: int) -> str:
+    """Give the plan of a version after its milestones: no milestone, and the next number."""
+    return f"""# Plan
+
+The milestones of the version, in their order.
+
+**Next milestone number: M{number}**
+
+## Milestones at a glance
+
+| Milestone | Description | Model | Effort | Human test | Status |
+| --- | --- | --- | --- | --- | --- |
+
+## Milestones
+
+None planned.
+"""
+
+
+def milestone_message(number: int, title: str, refs: str, module: str) -> str:
+    """Give the message of the commit of a milestone, with the trailers of the runner."""
+    return (
+        f"M{number}: {title}\n\nSherpa-Run: {RUN_ID}\nSherpa-Milestone: M{number}\n"
+        f"Sherpa-Module: {module}\nSherpa-Refs: {refs}\n"
+    )
+
+
+def lane_rows(tmp_path: Path, made: Run) -> list[Row]:
+    """Give the rows of the Tools table of the project of the build lane."""
+    return [
+        (name, command, "tests/*.py" if name == "test-files" else files, report)
+        for name, command, files, report in runner_rows(made.project, tmp_path / "runner.log.d")
+    ]
+
+
+def make_project(
+    tmp_path: Path,
+    patch: pytest.MonkeyPatch,
+    spec: str,
+    built: list[Built],
+    *,
+    steps: dict[str, list[Step]],
+) -> Run:
+    """Make the sample project with this spec, on its branch of the version with a commit for each
+    built milestone. Put the fakes in place with these steps, set the run, and go to the root."""
+    project = make_lane_project(tmp_path, plan=round_plan(len(built) + 1))
+    project.write("docs/spec.md", spec)
+    if project.git("status", "--porcelain"):
+        project.commit("The spec of the version")
+    add_origin(project, tmp_path / "remote.git")
+    project.git("switch", "-c", VERSION)
+    for number, title, refs, module, files in built:
+        for name, text in files.items():
+            project.write(name, text)
+        project.commit(milestone_message(number, title, refs, module))
+    use_fakes(tmp_path, project, patch, steps)
+    use_clean_machine(tmp_path, patch)
+    patch.setenv("SHERPA_RUN", RUN_ID)
+    patch.chdir(project.root)
+    return Run(project, tmp_path / "fake")
+
+
+def use_clean_machine(tmp_path: Path, patch: pytest.MonkeyPatch) -> None:
+    """Let the fake `gh` know the remote, and let its clean machine give only passed tests."""
+    report = tmp_path / "clean.xml"
+    report.write_text(junit(PASSED), encoding="utf-8")
+    patch.setenv("FAKE_GH_REMOTE", str(tmp_path / "remote.git"))
+    patch.setenv("FAKE_GH_JUNIT", str(report))
+
+
+def questions(made: Run, kind: str) -> list[dict[str, Any]]:
+    """Return each record `fault` of this kind that stays after the round: a question."""
+    return [
+        record
+        for record in read(made.root, "fault")
+        if record.get("fault") == kind and record.get("stays") in TRUE
+    ]
+
+
+# --- FIX-001 and FIX-002: the fix milestones of a store ------------------------------------------
+
+STORE_SPEC = """# Spec of Store
+
+## 1. Version
+
+- **Name:** v1
+
+## 5. Functional requirements
+
+| ID | Requirement | Source | Example |
+| --- | --- | --- | --- |
+| STORE-001 | When the user saves a key, Store shall keep one row for it. | Point 1 | EX-001 |
+| STORE-002 | When the user opens the report, Store shall show the total. | Point 1 | EX-002 |
+| STORE-003 | When the user lists the rows, Store shall sort them by key. | Point 1 | EX-003 |
+
+## 7. Acceptance examples
+
+| ID | Requirement IDs | Situation and input | Expected result |
+| --- | --- | --- | --- |
+| EX-001 | STORE-001 | The key `a`, saved two times | One row `a` |
+| EX-002 | STORE-002 | The rows 1 and 3 | The total 4 |
+| EX-003 | STORE-003 | The keys `b` and `a` | `a`, then `b` |
+"""
+STORE_CODE = (
+    '"""The store of the rows."""\n\n\n'
+    "def save(rows: dict[str, int], key: str, value: int) -> None:\n"
+    '    """Keep one row for the key."""\n'
+    "    rows[key] = value\n"
+)
+ORDERED_CODE = STORE_CODE + (
+    "\n\ndef keys(rows: dict[str, int]) -> list[str]:\n"
+    '    """Give the keys in their order."""\n'
+    "    return sorted(rows)\n"
+)
+REPORT_CODE = (
+    '"""The report of the rows."""\n\n\n'
+    "def total(rows: dict[str, int]) -> int:\n"
+    '    """Give the total of the rows."""\n'
+    "    return sum(rows.values())\n"
+)
+STORE = "src/store.py"
+REPORT = "src/report.py"
+# M1 and M3 made the module of the store, and M2 the module of the report.
+STORE_BUILT: list[Built] = [
+    (1, "Save rows", "STORE-001, EX-001", STORE, {STORE: STORE_CODE}),
+    (2, "Report", "STORE-002, EX-002", REPORT, {REPORT: REPORT_CODE}),
+    (3, "Order of the rows", "STORE-003, EX-003", STORE, {STORE: ORDERED_CODE}),
+]
+# Three faults of the module of the store (EX-069): with a requirement and the module, with only
+# the module, and with only a requirement that M3 built in the store.
+SAVE_FAULT = Fault(
+    kind="behavior",
+    text="Two saves of the key a give two rows, and EX-001 gives one row.",
+    source="review",
+    requirement="STORE-001",
+    module=STORE,
+)
+LONG_FAULT = Fault(
+    kind="quality",
+    text="The function that saves a row has 60 lines.",
+    source="complexity",
+    module=STORE,
+)
+ORDER_FAULT = Fault(
+    kind="behavior",
+    text="The list of the keys b and a gives b first, and EX-003 gives a first.",
+    source="scenarios",
+    requirement="STORE-003",
+)
+# A fault of the module of the report, with only a requirement that M2 built.
+TOTAL_FAULT = Fault(
+    kind="behavior",
+    text="The report of the rows 1 and 3 shows no total, and EX-002 gives 4.",
+    source="review",
+    requirement="STORE-002",
+)
+# EX-070: the spec does not say the order of a list.
+GAP = Fault(
+    kind="spec gap",
+    text="The spec does not say the order of the rows in the report.",
+    source="review",
+    requirement="STORE-002",
+)
+
+
+def make_store(tmp_path: Path, patch: pytest.MonkeyPatch) -> Run:
+    """Make the project of the store, with M1, M2 and M3 built in its version, and the fakes."""
+    return make_project(tmp_path, patch, STORE_SPEC, STORE_BUILT, steps={})
+
+
+def by_module(made: list[Milestone]) -> dict[str, list[Milestone]]:
+    """Return the milestones by their module."""
+    found: dict[str, list[Milestone]] = {}
+    for milestone in made:
+        found.setdefault(milestone.module, []).append(milestone)
+    return found
+
+
+def in_the_plan(root: Path, made: list[Milestone]) -> None:
+    """Each milestone is in the plan with its number, its module and its `fixes`, and the numbers
+    are new: no built milestone (M1 to M3) has one of them."""
+    planned = {(each.id, each.module, each.fixes) for each in milestones(root)}
+    given = {(each.id, each.module, each.fixes) for each in made}
+    assert given <= planned, (given, planned)
+    assert [each.id for each in made if each.id in (1, 2, 3)] == [], made
+
+
+def test_fix_001_three_faults_of_one_module_make_one_milestone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-069: three faults of the module of the store, and one fault of the module of the report.
+    # The three faults of the store make one fix milestone, which holds their requirements and the
+    # text of each one in its build steps. Its `fixes` are M1 and M3, the milestones that made the
+    # store, and not M2. The fault of the report makes the second milestone. The plan holds the two
+    # milestones with new numbers.
+    made = make_store(tmp_path, monkeypatch)
+    faults = [SAVE_FAULT, TOTAL_FAULT, LONG_FAULT, ORDER_FAULT]
+
+    result = without_error(lambda: fix_milestones(made.root, faults), "fix_milestones")
+
+    modules = by_module(result)
+    assert sorted(modules) == [REPORT, STORE], result
+    store = only(modules[STORE], f"fix milestones of {STORE}")
+    assert set(store.requirements) == {"STORE-001", "STORE-003"}, store
+    steps = "\n".join(store.build)
+    store_faults = (SAVE_FAULT, LONG_FAULT, ORDER_FAULT)
+    assert [fault.text for fault in store_faults if fault.text not in steps] == [], store.build
+    assert TOTAL_FAULT.text not in steps, store.build
+    assert store.fixes == (1, 3), store
+    check_report(modules[REPORT])
+    in_the_plan(made.root, result)
+
+
+def check_report(made: list[Milestone]) -> None:
+    """The one milestone of the report holds the fault of the report, and fixes M2 only."""
+    report = only(made, f"fix milestones of {REPORT}")
+    assert report.requirements == ("STORE-002",), report
+    assert report.fixes == (2,), report
+    assert TOTAL_FAULT.text in "\n".join(report.build), report.build
+
+
+def test_fix_001_module_comes_from_the_milestone_of_the_requirement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Point 15: a fault that names only a requirement gets the module of the milestone that built
+    # the requirement (`built_by`). STORE-003 was built by M3 in the store, and STORE-002 by M2 in
+    # the report. So the two faults make two milestones, each in the module of its requirement,
+    # and each one fixes the milestone that built its requirement.
+    made = make_store(tmp_path, monkeypatch)
+
+    result = without_error(
+        lambda: fix_milestones(made.root, [ORDER_FAULT, TOTAL_FAULT]), "fix_milestones"
+    )
+
+    found = {each.module: (each.requirements, each.fixes) for each in result}
+    assert found == {STORE: (("STORE-003",), (3,)), REPORT: (("STORE-002",), (2,))}, result
+    in_the_plan(made.root, result)
+
+
+def test_fix_001_fixes_entry_names_the_milestone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-069 and point 15: the `Fixes:` entry of the block of the fix milestone in the plan names
+    # the milestones that made its faults: M1 (STORE-001) and M3 (STORE-003), in this order, and
+    # not M2. The plan reads back the same `fixes`.
+    made = make_store(tmp_path, monkeypatch)
+
+    result = without_error(
+        lambda: fix_milestones(made.root, [ORDER_FAULT, SAVE_FAULT]), "fix_milestones"
+    )
+
+    store = only(result, "fix milestones")
+    assert store.fixes == (1, 3), store
+    lines = block_lines(made.root, store.id)
+    fixes = entry(lines, "Fixes")
+    assert len(fixes) == 1, lines
+    assert re.findall(r"\bM\d+\b", fixes[0]) == ["M1", "M3"], fixes
+    planned = only([each for each in milestones(made.root) if each.id == store.id], "blocks")
+    assert planned.fixes == (1, 3), planned
+
+
+def test_fix_002_spec_gap_makes_no_milestone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-070: the spec does not say the order of a list. The round gives the gap back as a fault
+    # that is left, starts no session and does not change the plan. The gap is one question: one
+    # record `fault` of the kind `spec gap` that stays, with its text (DEC-139(5)). With a fault of
+    # the same requirement, `fix_milestones` makes one milestone for that fault only, and the gap
+    # is not in it and not in the plan.
+    made = make_store(tmp_path, monkeypatch)
+    plan = plan_text(made.root)
+
+    left = without_error(lambda: run_round(made.root, [GAP]), "run_round")
+
+    check_gap_is_a_question(made, left, plan)
+    assert without_error(lambda: fix_milestones(made.root, [GAP]), "fix_milestones") == []
+    assert plan_text(made.root) == plan
+    result = without_error(lambda: fix_milestones(made.root, [GAP, TOTAL_FAULT]), "fix_milestones")
+    report = only(result, "fix milestones")
+    assert report.module == REPORT, report
+    assert GAP.text not in "\n".join(report.build), report.build
+    assert GAP.text not in plan_text(made.root)
+
+
+def check_gap_is_a_question(made: Run, left: list[Fault], plan: str) -> None:
+    """The round gave the gap back, started no session and did not change the plan. The gap is
+    one record `fault` of the kind `spec gap` that stays, with its text."""
+    assert [(fault.kind, fault.text) for fault in left] == [("spec gap", GAP.text)], left
+    assert made.sessions() == []
+    assert plan_text(made.root) == plan
+    asked = questions(made, "spec gap")
+    assert len(asked) == 1, read(made.root, "fault")
+    assert GAP.text in str(asked[0].get("text")), asked
+
+
+# --- FIX-003 and FIX-004: the round of the total -------------------------------------------------
+
+# The fault of the scenario of CALC-001 (EX-067): the code of M1 gives a difference.
+WRONG_TOTAL = Fault(
+    kind="behavior",
+    text="The total of the numbers 1 and 3 is -2, and EX-001 gives 4.",
+    source="scenarios",
+    requirement="CALC-001",
+    module="src/total.py",
+)
+# A valid finding of CALC-001 (REV-003), in the form of docs/design.md, section 3.4.
+FINDING = "FINDING: CALC-001 | src/total.py:6 | The total of 2 and 2 is 5. | Add the two numbers."
+TEST_STEP: Step = {"changes": {TOTAL_FILE: TOTAL_TEST}}  # the test of the behavior of the fault
+REPAIR_STEP: Step = {"changes": {"src/total.py": TOTAL_CODE}}  # the repair of the total
+# The two scans of the full checks read only `config/settings.txt`, which the round does not
+# change. `security` fails, as a scan with a finding does, and `dependencies` passes.
+SCANS = ("security", "dependencies")
+
+
+def make_total(
+    tmp_path: Path, patch: pytest.MonkeyPatch, steps: dict[str, list[Step]], code: str
+) -> Run:
+    """Make the project of the build lane, with M1 (CALC-001) built in `src/total.py` with this
+    code and with no test of the total, and the fakes with these steps."""
+    built: list[Built] = [(1, "Total", "CALC-001, EX-001", "src/total.py", {"src/total.py": code})]
+    return make_project(tmp_path, patch, LANE_SPEC, built, steps=steps)
+
+
+def add_scans(tmp_path: Path, made: Run) -> None:
+    """Add the rows of the two scans to the Tools table, and their file, in a commit of the
+    version. Run the full checks of the scans one time, as the version checks did."""
+    project = made.project
+    scans: list[Row] = [
+        ("security", project.tool("exit", "security", "1"), "config/*.txt", ""),
+        ("dependencies", project.tool("scan", "dependencies"), "config/*.txt", ""),
+    ]
+    project.write_tools([*lane_rows(tmp_path, made), *scans])
+    project.write("config/settings.txt", "level 1\n")
+    project.commit("The scans")
+    results = {result.name: result.state for result in check.run_checks(made.root, list(SCANS))}
+    assert results == {"security": "failed", "dependencies": "passed"}, results
+
+
+def test_fix_003_run_has_one_round(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # EX-071: the round builds the fix of the total: one test session writes the test of the
+    # behavior, and one build session repairs the code. Then the one review of the diff of the
+    # round finds a fault of CALC-001, so a check fails after the round. That fault starts no
+    # second round: no more test, build or review session. `run_round` gives it back, it is one
+    # question (a record `fault` that stays), and it is one fix milestone of the next run in the
+    # plan, which the round did not build.
+    steps: dict[str, list[Step]] = {
+        "test": [TEST_STEP],
+        "build": [REPAIR_STEP],
+        "review": [{"report": FINDING}],
+    }
+    made = make_total(tmp_path, monkeypatch, steps, WRONG_CODE)
+
+    left = without_error(lambda: run_round(made.root, [WRONG_TOTAL]), "run_round")
+
+    assert made.in_version("src/total.py") == TOTAL_CODE
+    assert made.in_version(TOTAL_FILE) == TOTAL_TEST
+    counts = {role: len(made.sessions(role)) for role in ("test", "build", "review")}
+    assert counts == {"test": 1, "build": 1, "review": 1}, counts
+    found = [fault for fault in left if fault.source == "review"]
+    assert [(fault.kind, fault.requirement) for fault in found] == [("behavior", "CALC-001")], left
+    asked = [record for record in questions(made, "behavior") if record.get("source") == "review"]
+    assert len(asked) == 1, read(made.root, "fault")
+    later = [each for each in milestones(made.root) if "CALC-001" in each.requirements]
+    assert len(later) == 1, milestones(made.root)
+    assert later[0].module == "src/total.py", later
+
+
+def test_fix_003_check_with_no_changed_file_does_not_run_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # FIX-003 and DEC-139(4): the scans of the full checks ran before the round, and `security`
+    # failed. The round repairs the total, so it changes only `src/total.py` and the test of the
+    # total. The two scans read only `config/settings.txt`, so after the round neither one runs
+    # again: not the scan that passed, and not the scan that failed. The changed code still gets
+    # its one review.
+    steps: dict[str, list[Step]] = {"test": [TEST_STEP], "build": [REPAIR_STEP]}
+    made = make_total(tmp_path, monkeypatch, steps, WRONG_CODE)
+    add_scans(tmp_path, made)
+    before = {name: len(made.project.calls(name)) for name in SCANS}
+    assert before == {"security": 1, "dependencies": 1}, before
+
+    without_error(lambda: run_round(made.root, [WRONG_TOTAL]), "run_round")
+
+    assert made.in_version("src/total.py") == TOTAL_CODE
+    after = {name: len(made.project.calls(name)) for name in SCANS}
+    assert after == before
+    assert len(made.sessions("review")) == 1, made.sessions("review")
+
+
+# The fault of a missing test (point 31): the mutant of line 6 of TOTAL_CODE gives the product in
+# place of the total, and no test of the version kills it. The text of the fault is the behavior,
+# with no text of the code.
+MUTANT = Mutant(file="src/total.py", line=6, old="    return a + b", new="    return a * b")
+MISSING = Fault(
+    kind="missing test",
+    text="No test gives the total of the numbers 1 and 3 (EX-001), so a wrong total can pass.",
+    source="review",
+    requirement="CALC-001",
+    module="src/total.py",
+    mutant=MUTANT,
+)
+# A new test that passes on the code and on the mutant: two times 2 is also 2 and 2 added. A
+# mutant of the usual check of new tests (`a - b`) kills it, but the mutant of the fault does not.
+WEAK_TEST = (
+    "from total import total\n\n\n"
+    "def test_calc_001_total_of_two_equal_numbers() -> None:\n"
+    "    # The numbers 2 and 2 give 4.\n"
+    "    assert total(2, 2) == 4\n"
+)
+
+
+def check_behavior_not_code(made: Run) -> None:
+    """The round gave the missing test to one test session, and to one more at most (point 23).
+    The prompt of the first one has the text of the fault and no text of its mutant, and its
+    folder has no code (point 22)."""
+    tests = made.sessions("test")
+    assert 1 <= len(tests) <= 2, tests
+    first = tests[0]
+    assert MISSING.text in first["prompt"], first["prompt"]
+    assert MUTANT.new.strip() not in first["prompt"], first["prompt"]
+    assert [name for name in first["files"] if name.startswith("src/")] == [], first["files"]
+
+
+@pytest.mark.parametrize("written", ["weak", "strong"])
+def test_fix_004_new_test_must_kill_the_mutant_of_its_fault(
+    written: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-072 and point 31: the round gives the missing test of CALC-001 to a test session. Its
+    # prompt has the behavior and no text of the mutant, and its folder has no code (point 22).
+    # `weak`: the new test passes on the mutant of the fault, so the test is refused: it is not in
+    # the version, and the fault is left. `strong`: the new test (EX-001: 1 and 3 give 4) kills
+    # the mutant, so it counts: it is in the version, and no fault of CALC-001 is left.
+    text = TOTAL_TEST if written == "strong" else WEAK_TEST
+    steps: dict[str, list[Step]] = {"test": [{"changes": {TOTAL_FILE: text}}]}
+    made = make_total(tmp_path, monkeypatch, steps, TOTAL_CODE)
+
+    left = without_error(lambda: run_round(made.root, [MISSING]), "run_round")
+
+    check_behavior_not_code(made)
+    missing = [fault for fault in left if fault.requirement == "CALC-001"]
+    if written == "strong":
+        assert made.in_version(TOTAL_FILE) == TOTAL_TEST
+        assert missing == [], left
+    else:
+        assert made.in_version(TOTAL_FILE) is None
+        assert [fault.kind for fault in missing] == ["missing test"], left

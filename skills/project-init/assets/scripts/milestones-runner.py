@@ -18,8 +18,13 @@ DEC-105).
 The version checks and the release checks run at the same time as the full checks, in threads
 (M20, point 32, DEC-116): the mutation tests of the changed lines, then one review for each
 milestone and one for the version, three sessions at most at one time (MUT-002, REV-001 to
-REV-003, DEC-114); the clean machine (CLEAN-001); and, after the full checks, the update and the
-`live` tests (UPD-001, LIVE-001). Each fault of these checks is a record `fault`.
+REV-003, DEC-114), then the hidden scenarios on the package (SCEN-002); the clean machine
+(CLEAN-001); and, after the full checks, the update and the `live` tests (UPD-001, LIVE-001). Each
+fault of these checks is a record `fault`. The hidden scenarios are written before the first
+session of the run (SCEN-001, DEC-131).
+
+Then the one round of fixes builds a fix milestone for the faults of each module (FIX-001 to
+FIX-004, DEC-139). Each fault that is left is a question of the run report.
 
 `--questions` is the question gate (GATE-001, DEC-067). It starts a fresh session that lists each
 probable cause of a stop, and it prints the `QUESTION` lines of that session, one for each line. A
@@ -29,25 +34,33 @@ needs no `SHERPA_RUN`.
 """
 
 import argparse
-import contextlib
 import ctypes
 import io
 import os
 import secrets
 import sys
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
 import check
 
-from sherpa import guard, lanes, package, records, repository, start_checks
+from sherpa import guard, lanes, package, records, repository, scenarios, start_checks
 from sherpa.documents import Milestone, add_milestone, milestones, read_plan, tools
 from sherpa.faults import Fault
+from sherpa.fixes import run_round
 from sherpa.live_checks import live_faults
-from sherpa.package import Package, build_package, clean_machine_faults, installed, update_faults
+from sherpa.package import (
+    Package,
+    build_package,
+    clean_machine_faults,
+    installed,
+    package_setting,
+    update_faults,
+)
+from sherpa.scenarios import scenario_faults, write_scenarios
 from sherpa.sessions import ask_questions
 from sherpa.version_checks import version_faults
 
@@ -205,23 +218,6 @@ def run_lanes(root: Path) -> list[lanes.Outcome] | None:
 # The package and the full checks after the last milestone (PKG-001, PKG-002, DEC-105).
 
 
-@contextlib.contextmanager
-def package_setting(folder: Path | None) -> Iterator[None]:
-    """Set SHERPA_PACKAGE to the folder of the installed package while the block runs.
-
-    With no folder, the variable is not set, so `{folder}` gets the root (DEC-021).
-    """
-    before = os.environ.pop(check.PACKAGE_VARIABLE, None)
-    if folder is not None:
-        os.environ[check.PACKAGE_VARIABLE] = str(folder)
-    try:
-        yield
-    finally:
-        os.environ.pop(check.PACKAGE_VARIABLE, None)
-        if before is not None:
-            os.environ[check.PACKAGE_VARIABLE] = before
-
-
 def full_checks(root: Path, folder: Path | None) -> None:
     """Run the full checks, with the `e2e` and `ui` tests on the installed package in the folder.
 
@@ -236,8 +232,8 @@ def full_checks(root: Path, folder: Path | None) -> None:
     lanes.say(f"The full checks ran {where}: {end}.")
 
 
-def record_faults(root: Path, faults: Sequence[Fault]) -> None:
-    """Add a record `fault` for each fault of the version and release checks, with one line each."""
+def add_faults(root: Path, faults: Sequence[Fault]) -> None:
+    """Add a record `fault` that does not stay for each fault, with one line each."""
     for fault in faults:
         text = lanes.one_line(fault.text, start=True)
         records.add(
@@ -251,7 +247,45 @@ def record_faults(root: Path, faults: Sequence[Fault]) -> None:
             stays=False,
         )
         lanes.say(f"Fault ({fault.kind}): {text}")
+
+
+def record_faults(root: Path, faults: Sequence[Fault]) -> None:
+    """Add a record `fault` for each fault of the version and release checks, with one line each."""
+    add_faults(root, faults)
     lanes.say(f"The version and release checks ended: {counted(len(faults), 'fault')}.")
+
+
+def start_scenarios(root: Path) -> list[Fault]:
+    """Write the hidden scenarios of the milestones of the plan, before the first session.
+
+    Each fault gets a record `fault` and goes into the round of fixes (DEC-131, DEC-140(7)). A
+    fault that stops the writing, such as a Tools table that cannot be read, is a fault of the kind
+    `tool` with the source `scenarios`, and the run continues.
+    """
+    try:
+        faults = write_scenarios(root, milestones(root))
+    except (OSError, ValueError, check.CheckError) as error:
+        text = f"The hidden scenarios cannot be written: {error}"
+        faults = [Fault(package.TOOL_KIND, text, scenarios.SOURCE)]
+    add_faults(root, faults)
+    return faults
+
+
+def version_and_scenarios(root: Path, built: Package | None) -> list[Fault]:
+    """Run the version checks, then the hidden scenarios on the package, and give the faults.
+
+    They run in one thread, one after the other, so that no more than three sessions work at one
+    time (DEC-131). A package that does not install or start, or that has no proof, gives one fault
+    of the kind `tool` with the source `scenarios` (DEC-140(7)).
+    """
+    faults = version_faults(root, built)
+    if built is None:
+        return faults
+    try:
+        return [*faults, *scenario_faults(root, built)]
+    except (ValueError, RuntimeError) as error:
+        text = f"The hidden scenarios cannot run on the package: {error}"
+        return [*faults, Fault(package.TOOL_KIND, text, scenarios.SOURCE)]
 
 
 def local_checks(root: Path, built: Package | None, folder: Path | None, full: bool) -> list[Fault]:
@@ -269,26 +303,28 @@ def local_checks(root: Path, built: Package | None, folder: Path | None, full: b
 
 def checks_at_once(
     root: Path, built: Package | None, folder: Path | None, *, full: bool = True
-) -> None:
+) -> list[Fault]:
     """Run the full checks, the version checks and the release checks at the same time (point 32).
 
     Three threads: the checks of the root (`local_checks`), the version checks (the mutation tests,
-    then the reviews: `version_checks.version_faults`), and the clean machine. SHERPA_PACKAGE holds
-    the folder of the installed package for the threads, or nothing for a project with no package.
-    It is set before the threads start, so no thread changes the environment while another one
-    starts a process. Each fault of the threads gives a record `fault` (DEC-116). When a thread
-    raises, the faults of the other threads still get their records, and then the error goes up
-    (DEC-117).
+    then the reviews, then the hidden scenarios: `version_and_scenarios`), and the clean machine.
+    SHERPA_PACKAGE holds the folder of the installed package for the threads, or nothing for a
+    project with no package. It is set before the threads start, so no thread changes the
+    environment while another one starts a process. Each fault of the threads gives a record
+    `fault` (DEC-116). When a thread raises, the faults of the other threads still get their
+    records, and then the error goes up (DEC-117). Give the faults.
     """
     with package_setting(folder), ThreadPoolExecutor(max_workers=3) as pool:
         local = pool.submit(local_checks, root, built, folder, full)
-        found = pool.submit(version_faults, root, built)
+        found = pool.submit(version_and_scenarios, root, built)
         clean = pool.submit(clean_machine_faults, root)
         threads = (local, clean, found)
         ended = [thread for thread in threads if thread.exception() is None]
-        record_faults(root, [fault for thread in ended for fault in thread.result()])
+        faults = [fault for thread in ended for fault in thread.result()]
+        record_faults(root, faults)
         for thread in threads:
             thread.result()  # the error of a thread that raised
+    return faults
 
 
 def record_fault(root: Path, fault: Fault) -> None:
@@ -383,27 +419,40 @@ def proved_package(root: Path) -> tuple[Package | None, list[lanes.Outcome]]:
     return None, [outcome]
 
 
-def check_versions(root: Path) -> list[lanes.Outcome]:
+def checked_faults(root: Path) -> tuple[list[Fault], list[lanes.Outcome]]:
     """Build the package, and run the full checks with the `e2e` and `ui` tests on it (PKG-001).
 
     With no command `build`, the project has no package, and the full checks run on the files of
     the project (DEC-021). A package that does not build, install or start gets one fix milestone
-    before the full checks (PKG-002). Give the outcome of that fix milestone, if any.
+    before the full checks (PKG-002). Give the faults of the checks, and the outcome of that fix
+    milestone, if any.
     """
     tool = tools(root).get(package.BUILD)
     if tool is None or not tool.command:
-        checks_at_once(root, None, None)
-        return []
+        return checks_at_once(root, None, None), []
     built, outcomes = proved_package(root)
     if built is not None:
         with installed(root, built) as folder:
-            checks_at_once(root, built, folder)
-    elif current_branch(root) == version_branch(root):  # a second fault of the package
-        checks_at_once(root, None, None, full=False)
+            return checks_at_once(root, built, folder), outcomes
+    if current_branch(root) == version_branch(root):  # a second fault of the package
+        return checks_at_once(root, None, None, full=False), outcomes
+    return [], outcomes
+
+
+def check_versions(root: Path, early: Sequence[Fault]) -> list[lanes.Outcome]:
+    """Run the checks after the last milestone, then the one round of fixes (FIX-001 to FIX-004).
+
+    The round gets the faults of the hidden scenarios of the start (`early`) and of the checks. It
+    runs after the package of the checks stops, on the branch of the version (DEC-139). Give the
+    outcome of the fix milestone of the package, if any.
+    """
+    faults, outcomes = checked_faults(root)
+    if current_branch(root) == version_branch(root):
+        run_round(root, [*early, *faults])
     return outcomes
 
 
-def after_milestones(root: Path) -> list[lanes.Outcome]:
+def after_milestones(root: Path, early: Sequence[Fault]) -> list[lanes.Outcome]:
     """Run the checks after the last milestone on the branch of the version (DEC-105).
 
     An error that nobody expects is a record `stop`. When the root is not on the branch of the
@@ -413,22 +462,23 @@ def after_milestones(root: Path) -> list[lanes.Outcome]:
     try:
         if not _on_version(root):
             return []
-        return check_versions(root)
+        return check_versions(root, early)
     except Exception as error:  # noqa: BLE001 (the run ends with a stop, not a traceback alone)
         lanes.stopped(root, "the checks after the last milestone", error, began)
         return []
 
 
 def run_started(root: Path) -> int:
-    """Run the milestones after the start checks passed, then the checks of the package.
+    """Run the milestones after the start checks passed, then the checks and the round of fixes.
 
-    Give the exit code.
+    The hidden scenarios are written before the first session (DEC-131). Give the exit code.
     """
     run = os.environ[repository.RUN_VARIABLE]
     records.add(root, "run", event="start")
+    early = start_scenarios(root)
     outcomes = run_lanes(root)
     if outcomes is not None:
-        outcomes += after_milestones(root)
+        outcomes += after_milestones(root, early)
     records.add(root, "run", event="end")
     stops = len(records.read(root, "stop", run))
     lanes.say(last_line(outcomes or [], stops))
