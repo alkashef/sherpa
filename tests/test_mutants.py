@@ -323,6 +323,26 @@ def test_mut_001_with_no_row_wrong_result_each_failure_kills(sample: Sample) -> 
     assert sample.state() == before, "the project changed"
 
 
+def test_mut_001_mutant_that_compiles_and_makes_the_code_raise_is_killed(sample: Sample) -> None:
+    # Review of M31, MUT-001 and DEC-085: the row `wrong-result` is in the Tools table, and the
+    # unit command has `--pytest`. The mutant `if a == c:` compiles, and `LAZY` fails on it with a
+    # `NameError` and no `AssertionError`. The pattern of the row `wrong-result` does not find the
+    # failure, so only the line of `src/calc.py` that ran makes the kill (True). The project does
+    # not change.
+    project, name, tests = sample.project, "src/calc.py", ["tests/test_lazy.py"]
+    mutant, _ = lazy_mutants(sample)
+    unknown = unknown_name(sample, mutant)
+    before = sample.state()
+
+    with worktree(project.root, project.git("rev-parse", "HEAD")) as folder:
+        assert "wrong-result" in (folder / "docs" / "design.md").read_text("utf-8")
+        assert is_killed(folder, unknown, tests) is True
+        check_restored(sample, folder, name)
+        check_calls(sample, folder, name, unknown)
+
+    assert sample.state() == before, "the project changed"
+
+
 # Each line with one sign of a mutant, and the line of its one mutant. The swaps go both ways.
 ONE_SIGN = (
     ("if a == b:", "if a != b:"),
