@@ -17,7 +17,7 @@ run.
 
 import contextlib
 import os
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Final
@@ -59,6 +59,8 @@ NEEDS_TEST: Final = (BEHAVIOR, MISSING_TEST)  # the test session must write or c
 FINDINGS: Final = ("review", "use")  # the sources of a finding (DEC-140(6))
 DOCS: Final = "docs/"  # a change of these files is no change for a check or the review (DEC-139)
 LIVE: Final = "live"
+ROUND: Final = "round"  # the source of a fault of the round itself (DEC-144(1))
+ERRORS: Final = (ValueError, RuntimeError, check.CheckError)  # as in the main checks
 NO_TEST: Final = "The test session wrote no test of the faults, so the round cannot prove a repair."
 TEST_RULES: Final = (
     "Use /write-tests. This folder has no docs/plan.md: the milestone is the one above.",
@@ -430,7 +432,7 @@ def rows_again(root: Path, names: Sequence[str]) -> list[Fault]:
             else:
                 faults += [*([built] if built else []), *full_again(root, names)]
             faults += live_faults(root) if LIVE in names else []
-    except (ValueError, RuntimeError, check.CheckError) as error:  # as in the main checks
+    except ERRORS as error:
         text = f"The package or its hidden scenarios cannot run after the round of fixes: {error}"
         faults.append(Fault(TOOL_KIND, text, scenarios.SOURCE))
     return faults
@@ -456,24 +458,32 @@ def checks_after(root: Path, start: Start) -> list[Fault]:
     names = [name for name, value in hashes.items() if start.hashes.get(name) != value]
     return [
         *rows_again(root, names),
-        *round_review(root, start.commit),
-        *clean_machine_faults(root),
+        *_without_error("the review of the round", lambda: round_review(root, start.commit)),
+        *_without_error("the clean machine", lambda: clean_machine_faults(root)),
     ]
+
+
+def _without_error(what: str, work: Callable[[], list[Fault]]) -> list[Fault]:
+    """Give the faults of the work, or one fault of the kind `tool` when it raises (DEC-144(1))."""
+    try:
+        return work()
+    except ERRORS as error:
+        return [Fault(TOOL_KIND, f"The round of fixes cannot run {what}: {error}", ROUND)]
 
 
 # The faults that are left (DEC-139(5)).
 
 
-def commit_plan(root: Path, made: Sequence[Milestone]) -> None:
+def commit_plan(root: Path, made: Sequence[Milestone]) -> bool:
     """Commit the plan with the fix milestones of the next run to the version (DEC-140(4)).
 
     The commit has the trailer `Sherpa-Run` and no `Sherpa-Milestone`, so no review and no
-    `built_by` reads it. When a fast check fails, the commit hook would refuse it, so the plan
-    stays as a change that is not committed.
+    `built_by` reads it. When a fast check fails, the commit hook would refuse it, so no commit is
+    made. Give True when the commit is made.
     """
     run = os.environ.get(repository.RUN_VARIABLE, "").strip()
     if not made or not run or not on_version(root) or lanes.fast_failures(root):
-        return
+        return False
     numbers = ", ".join(f"M{milestone.id}" for milestone in made)
     message = f"Plan of the next run: {numbers}\n\n{repository.RUN}: {run}\n"
     try:
@@ -481,6 +491,26 @@ def commit_plan(root: Path, made: Sequence[Milestone]) -> None:
         check.git(root, "commit", "--quiet", "--file", "-", stdin=message.encode("utf-8"))
     except check.CheckError as error:
         lanes.say(f"The plan of the next run is not committed: {lanes.one_line(str(error))}")
+        return False
+    return True
+
+
+def _next_plan(root: Path, faults: Sequence[Fault]) -> None:
+    """Add the fix milestones of the next run to the plan, and commit it (DEC-144(2)).
+
+    When no commit is made, the plan file gets back its text from before and is not staged, so the
+    next start finds no plan that is not committed (START-001, RUN-001). The faults stay as
+    questions of the report.
+    """
+    path = root / lanes.PLAN_FILE
+    before = path.read_bytes()
+    committed = False
+    try:
+        committed = commit_plan(root, fix_milestones(root, faults))
+    finally:
+        if not committed:
+            path.write_bytes(before)
+            check.run_git(root, "reset", "--quiet", "--", lanes.PLAN_FILE, codes=(0, 1))
 
 
 def record_left(root: Path, left: Sequence[Fault]) -> None:
@@ -541,21 +571,32 @@ def run_round(root: Path, faults: Sequence[Fault]) -> list[Fault]:
     Each fix milestone of `fix_milestones` is built one time. After the round, a check runs again
     only when its input hash changed, the mutation tests run on the lines of the round, and one
     review reads its diff. A fault after the round starts no second round: it is a fix milestone of
-    the next run. Each fault that is left gets one record `fault` that stays (DEC-139).
-
-    Raises:
-        ValueError: If the Tools table or the plan cannot be read.
-        check.CheckError: If git fails.
+    the next run. Each fault that is left gets one record `fault` that stays (DEC-139). An error
+    of the round (`ValueError`, `RuntimeError`, `check.CheckError`) is one more fault of the kind
+    `tool` with the source `round`, and each fault that is left still gets its record (DEC-144).
     """
     root = Path(root)
     if not faults:
         lanes.say("The round of fixes ended: 0 faults stay.")
         return []
-    start = Start(repository.commit_of(root, "HEAD"), row_hashes(root))
-    left = left_after(root, _round_work(root, faults), faults)
-    after = checks_after(root, start)
-    commit_plan(root, fix_milestones(root, after))
-    left += after
-    record_left(root, left)
+    left = list(faults)
+    try:
+        _round(root, faults, left)
+    except ERRORS as error:  # each fault that is left is still a question (DEC-144(1))
+        left.append(Fault(TOOL_KIND, f"The round of fixes cannot end: {error}", ROUND))
+    finally:
+        record_left(root, left)
     lanes.say(f"The round of fixes ended: {len(left)} faults stay.")
     return left
+
+
+def _round(root: Path, faults: Sequence[Fault], left: list[Fault]) -> None:
+    """Build the fix milestones, run the checks after the round, and plan the next run.
+
+    `left` holds the faults that are left at each time, so an error keeps the ones found before it.
+    """
+    start = Start(repository.commit_of(root, "HEAD"), row_hashes(root))
+    left[:] = left_after(root, _round_work(root, faults), faults)
+    after = checks_after(root, start)
+    left += after
+    _next_plan(root, after)
