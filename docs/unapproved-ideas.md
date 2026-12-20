@@ -1,4 +1,4 @@
-# Unapproved ideas
+﻿# Unapproved ideas
 
 Ideas for Sherpa that nobody approved. An idea is not a requirement and not a decision: never design,
 plan, test or build from this file.
@@ -41,6 +41,13 @@ plan, test or build from this file.
   example is `**kwargs)` on a line of its own, in a call that no test runs. The last review of M35
   found it, and no case occurred. The review still gets the first line of the statement when that
   line changed. A repair must not count a line of a block comment as code.
+- 2026-12-20: give Sherpa the decider of the rig. When a review blocks a merge, a session of a
+  stronger model answers the question: repair the findings, or merge as it is and add a fix
+  milestone. Then the run continues, and the developer gets no stop. Source: point 50. On
+  December 19 and 20, 2026, the decider of the rig answered 16 blocks and one human test, and the
+  run from M11 to M35 had no stop. This is one case, from the rig only (principle 7). The spec,
+  the design and the reference do not name a decider. Only `plan.md` names it, as a tool of the
+  rig.
 
 ## Causes from the rig
 
@@ -107,3 +114,17 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
   `.gitignore` stayed. The second finding (the global excludes file of the user) is not in
   GUARD-003, and it is an idea above. The decider answered, and the run did not stop. Prevented by
   REV-001 and FIX-001.
+- 2026-12-19 and 2026-12-20, the run from M11 to M35: the last review blocked the merge 16 times
+  (the 13th to the 28th block). The decider answered each block, and the run had no stop. Prevented
+  by REV-001 and FIX-001. The blocks of each milestone:
+  - M11, M29, M15, M31, M16, M20 and M35: two blocks each. The decider repaired the first, and it
+    merged the milestone as it is with a fix milestone at the second (M29, M30, M31 and M32, M33,
+    M34, M35, M36).
+  - M12 and M18: one block each, and the repair passed the review.
+  - Three fix milestones (M29, M31 and M35) blocked again, and each one gave a new fix milestone.
+- 2026-12-20, the runs from M4 to M35: the last review found faults 28 times after the tests and
+  the check passed. In M8, M9 and the fix milestones M29, M31 and M35, the repair made a new fault
+  or left a case of the same fault. In M10, the test session did not write all the tests that the
+  approval named. The test sessions and the repair sessions do not catch these faults. Prevented
+  by none: REV-001 and FIX-001 limit the stops, but they do not prevent the faults. This cause
+  occurs more than two times, so it needs a change to Sherpa (point 40).
