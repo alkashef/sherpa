@@ -360,6 +360,37 @@ def test_mut_001_with_no_lcov_report_each_failure_kills(sample: Sample) -> None:
     assert sample.state() == before, "the project changed"
 
 
+def test_mut_001_with_a_pattern_and_no_lcov_report_broken_mutant_does_not_count(
+    sample: Sample,
+) -> None:
+    # Review of M33, MUT-001: the Tools table has the row `wrong-result`, and the Report cell of the
+    # row `coverage` names `.reports/other.lcov`, which no command writes. The unit command has
+    # `--pytest`. The mutant `!=` fails `LAZY` with an `AssertionError`, which the pattern finds:
+    # killed (True). The broken mutant (`!= =`) fails `LAZY` with a `SyntaxError`, which the pattern
+    # does not find, and the run leaves no LCOV report to tell that a line ran. A run with no LCOV
+    # report is not a run in which a line of the mutant ran: the mutant does not count (None). The
+    # project does not change.
+    project, name, tests = sample.project, "src/calc.py", ["tests/test_lazy.py"]
+    mutant, broken = lazy_mutants(sample)
+    rows = [
+        (kind, command, files, ".reports/other.lcov" if kind == "coverage" else report)
+        for kind, command, files, report in runner_rows(project, sample.log, None, ("--pytest",))
+    ]
+    project.write_tools(rows)
+    project.commit("The LCOV report of the row coverage is not written")
+    before = sample.state()
+
+    with worktree(project.root, project.git("rev-parse", "HEAD")) as folder:
+        assert "| wrong-result |" in (folder / "docs" / "design.md").read_text("utf-8")
+        assert is_killed(folder, mutant, tests) is True
+        assert is_killed(folder, broken, tests) is None, "a run with no LCOV report killed"
+        assert not (folder / ".reports" / "other.lcov").is_file(), "a command wrote the report"
+        check_restored(sample, folder, name)
+        check_calls(sample, folder, name, broken)
+
+    assert sample.state() == before, "the project changed"
+
+
 def test_mut_001_empty_failure_element_kills_by_the_output(sample: Sample) -> None:
     # Review of M31, MUT-001: the test tool writes each failed test as an empty `<failure/>`, with
     # no message and no text, and the `AssertionError` only in its line of the output (`--bare`).
