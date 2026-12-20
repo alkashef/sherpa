@@ -1183,11 +1183,13 @@ USE_REPORT = (
     "FINDING: spec gap | the screen Total | The spec does not say what an empty input gives. | "
     "Add a requirement.\n"
 )
-# The pair (kind, requirement) and the third part of each valid finding of USE_REPORT (DEC-115(5)).
+# The pair (kind, requirement) of each valid finding of USE_REPORT (DEC-115(5)), with the third
+# and the fourth part of that finding. The second part of each one is USE_PLACE.
+USE_PLACE = "the screen Total"
 USE_FAULTS = {
-    ("behavior", "CALC-001"): "The total of 2 and 2 is 5.",
-    ("quality", ""): "The app stops when the input is a letter.",
-    ("spec gap", ""): "The spec does not say what an empty input gives.",
+    ("behavior", "CALC-001"): ("The total of 2 and 2 is 5.", "Add the two numbers."),
+    ("quality", ""): ("The app stops when the input is a letter.", "Show a message."),
+    ("spec gap", ""): ("The spec does not say what an empty input gives.", "Add a requirement."),
 }
 BREAK_START = "SAMPLE_BREAK_START"  # with a value, each `start` of tests/sample_package.py fails
 
@@ -1211,7 +1213,11 @@ def test_use_001_use_session_findings_give_only_the_valid_faults(
     assert {(fault.kind, fault.requirement) for fault in used} == set(USE_FAULTS), used
     assert [fault.module for fault in used] == [""] * 3, used
     for fault in used:
-        assert USE_FAULTS[(fault.kind, fault.requirement)] in fault.text, fault
+        # The build rule of M38: the text of the fault holds the parts of its finding.
+        problem, repair = USE_FAULTS[(fault.kind, fault.requirement)]
+        assert problem in fault.text, fault
+        assert USE_PLACE in fault.text, fault
+        assert repair in fault.text, fault
     assert [fault for fault in faults if "elegant" in fault.text] == [], faults
 
 
