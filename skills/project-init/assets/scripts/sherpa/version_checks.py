@@ -285,7 +285,9 @@ def untested_lines(
 def mutant_state(folder: Path, mutant: Mutant, tests: Sequence[str], end: float) -> str:
     """Run the tests on the mutant until the end time, and give its state.
 
-    The state is "" for a mutant that does not count, such as one that does not compile.
+    The state is `not run` when the time limit of the mutants stopped the run. It is "" for a
+    mutant that does not count, such as one that does not compile, or one whose run its own time
+    limit (`mutants.TIME_LIMIT`) stopped with no case that kills it (DEC-119).
     """
     left = end - time.monotonic()
     if left <= 0:

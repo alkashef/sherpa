@@ -382,7 +382,9 @@ def run_killed(worktree: Path, run: MutantRun) -> bool | None:
     wrong = row_pattern(documents.tools(worktree), WRONG_RESULT)
     if any(kills(case, wrong, run.loaded, run.output) for case in run.cases):
         return True
+    if run.timed_out:
+        return None
     states = {case.state for case in run.cases}
-    if run.timed_out or states & {"error", "failed"} or "passed" not in states:
+    if states & {"error", "failed"} or "passed" not in states:
         return None
     return False
