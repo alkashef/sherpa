@@ -25,6 +25,7 @@ data while it works (UPD-001).
 import contextlib
 import hashlib
 import json
+import os
 import shutil
 import tempfile
 import time
@@ -301,6 +302,16 @@ def installed(root: Path, package: Package) -> Iterator[Path]:
         if started is not None:
             started.stop()
         remove(folder)
+
+
+def runner_folder() -> Path | None:
+    """Return the folder of the package that the runner installed, or None (DEC-134, DEC-135).
+
+    The runner sets SHERPA_PACKAGE to that folder while the version checks run. A value that names
+    no folder counts as no value.
+    """
+    value = os.environ.get(check.PACKAGE_VARIABLE, "")
+    return Path(value) if value and Path(value).is_dir() else None
 
 
 # The tests of a row, run with a folder and settings (M19).

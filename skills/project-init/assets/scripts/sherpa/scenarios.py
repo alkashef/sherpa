@@ -37,6 +37,7 @@ from sherpa.package import (
     Package,
     installed,
     run_batch,
+    runner_folder,
     setting,
     unproved_faults,
 )
@@ -343,15 +344,16 @@ def runnable(root: Path, rows: Mapping[str, Tool]) -> dict[str, bytes]:
 def place_of(root: Path, built: Package, rows: Mapping[str, Tool]) -> Iterator[Place]:
     """Install the package and make a worktree of HEAD with the dependency links of the root.
 
-    At the end, the worktree and the installed folder go away.
+    When SHERPA_PACKAGE names the folder of the install of the runner, the scenarios use that
+    install, and the package does not install a second time (DEC-135). At the end, the worktree and
+    the folder of an install of this call go away.
     """
     table = documents.tools(root)
     head = repository.commit_of(root, "HEAD")
-    with (
-        installed(root, built) as folder,
-        repository.worktree(root, head) as worktree,
-        new_tests.dependency_links(root, worktree, table),
-    ):
+    with contextlib.ExitStack() as stack:
+        folder = runner_folder() or stack.enter_context(installed(root, built))
+        worktree = stack.enter_context(repository.worktree(root, head))
+        stack.enter_context(new_tests.dependency_links(root, worktree, table))
         yield Place(root, worktree, folder, rows)
 
 

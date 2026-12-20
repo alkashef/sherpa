@@ -31,7 +31,6 @@ uses its fakes.
 """
 
 import contextlib
-import os
 import re
 import time
 from collections.abc import Mapping, Sequence
@@ -48,7 +47,7 @@ from sherpa.documents import Milestone, Tool
 from sherpa.faults import Fault
 from sherpa.live_checks import real_setting
 from sherpa.mutants import Mutant
-from sherpa.package import TOOL_KIND, Package, installed, selected_files, tail
+from sherpa.package import TOOL_KIND, Package, installed, runner_folder, selected_files, tail
 
 MUTANTS_TIME: float = 1800.0  # seconds for all the mutants of a version; read at each call
 SESSIONS: Final = 3  # the most sessions at one time (section 2.7 of the design)
@@ -708,16 +707,6 @@ def use_findings(root: Path, folder: Path, prompt: str) -> list[tuple[str, ...]]
     return []
 
 
-def _runner_folder() -> Path | None:
-    """Return the folder of the package that the runner installed, or None (DEC-134).
-
-    The runner sets SHERPA_PACKAGE to that folder while the version checks run. A value that names
-    no folder counts as no value.
-    """
-    value = os.environ.get(check.PACKAGE_VARIABLE, "")
-    return Path(value) if value and Path(value).is_dir() else None
-
-
 def use_faults(root: Path, package: Package) -> list[Fault]:
     """Let one session use the installed software, and give the fault of each valid finding.
 
@@ -728,7 +717,7 @@ def use_faults(root: Path, package: Package) -> list[Fault]:
     """
     with contextlib.ExitStack() as stack:
         try:
-            folder = _runner_folder() or stack.enter_context(installed(root, package))
+            folder = runner_folder() or stack.enter_context(installed(root, package))
         except (ValueError, RuntimeError) as error:
             text = f"The session {USE_ROLE} cannot use the package: {error}"
             return [Fault(TOOL_KIND, text, USE_ROLE)]
