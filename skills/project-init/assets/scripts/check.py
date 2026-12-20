@@ -307,7 +307,11 @@ def row_hash(state: State, tool: Tool) -> str:
     patterns = (*tool.files, *(item for row in locked_rows(state.table) for item in row.files))
     contents = sorted(item for item in state.files.items() if matches(item[0], patterns))
     command = tool.command.replace(FOLDER, package_folder(state.root))
-    return digest([command, list(tool.files), tool.report, contents, state.versions])
+    data: list[object] = [command, list(tool.files), tool.report, contents, state.versions]
+    package = os.environ.get(PACKAGE_VARIABLE)
+    if package:  # a pass on the files of the project is not a pass on a package (DEC-107)
+        data.append(package)
+    return digest(data)
 
 
 def input_hash(root: Path, tool: Tool, staged: bool = False) -> str:

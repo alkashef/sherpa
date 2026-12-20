@@ -188,10 +188,12 @@ def build_package(root: Path) -> Package | Fault:
     if not tool.command:
         raise ValueError("The Tools table has no command build, so the project has no package.")
     commit = head(root)
+    path = root / tool.report
+    if tool.report and path.is_file():
+        path.unlink()  # the file of an earlier build is not the package of this commit (DEC-107)
     fault = run_step(root, BUILD, tool, root)
     if fault is not None:
         return fault
-    path = root / tool.report
     if not tool.report or not path.is_file():
         named = tool.report or "no file"
         return fault_of(BUILD, "", f"wrote no package: its Report cell names {named}")

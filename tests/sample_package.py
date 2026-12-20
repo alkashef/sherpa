@@ -18,9 +18,12 @@ file starts with the time of the call. The messages go to the standard output.
   `server`: start a child process that sleeps, log the two process IDs, and sleep, as a server
   that never ends by itself. Another text, or no file: write an error and end with 1.
 - `child`: sleep, as the child process of a server. It logs nothing.
+- `nothing`: end with 0 and write nothing, as a build that writes no package.
 - `check LABEL REPORT FOLDER FILES...`: one test for each file. A file names the path that it needs
   in its line `NEEDS = "<path>"`, and the test `test_<stem of the file>` passes when FOLDER has that
-  file. Write the JUnit XML report REPORT, and end with 1 if a test fails.
+  file. Write the JUnit XML report REPORT, and end with 1 if a test fails. With FOLDER `-`, the
+  folder is the value of SHERPA_PACKAGE, or the current folder when it has none: the command then
+  has no `{folder}`.
 """
 
 import json
@@ -109,7 +112,8 @@ def case(label: str, name: str, needed: str, passed: bool) -> str:
 
 def check(logs: Path, arguments: list[str]) -> int:
     """Run one test for each file against the folder, and write the report."""
-    label, report, folder, *names = arguments
+    label, report, given, *names = arguments
+    folder = given if given != "-" else os.environ.get("SHERPA_PACKAGE") or str(Path.cwd())
     results: dict[str, str] = {}
     body = ""
     for name in names:
@@ -136,6 +140,9 @@ def main(arguments: list[str]) -> int:
     folder = Path(logs)
     if action == "child":
         time.sleep(LIFE)
+        return 0
+    if action == "nothing":
+        log(folder, {"action": "nothing"})
         return 0
     if action == "build":
         return build(folder, Path(rest[0]), Path(rest[1]))

@@ -247,11 +247,17 @@ def numbered(root: Path, milestone: Milestone) -> Milestone:
     """Give the milestone the next free number of the plan, and leave the plan file as it was.
 
     As for the fix of the start, only the clean branch of the milestone holds its block (DEC-099).
+    The number is also above each number of a record `milestone`, because a milestone that
+    finished left the plan (DEC-107).
     """
     path = root / lanes.PLAN_FILE
     before = path.read_bytes()
+    used = max((int(item["milestone"]) for item in records.read(root, "milestone")), default=0)
     try:
         number = add_milestone(root, milestone)
+        if number <= used:
+            path.write_bytes(before)
+            number = add_milestone(root, replace(milestone, id=used + 1))
         return next(item for item in milestones(root) if item.id == number)
     finally:
         path.write_bytes(before)

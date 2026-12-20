@@ -56,6 +56,9 @@ APP = {
 }
 # The build session of the fix milestone repairs the config, so the package starts (EX-058).
 FIX_BUILD: Step = {"changes": {"app/config.txt": "ok\n"}}
+# A build session of the fix milestone that changes another file: the package still fails.
+NO_REPAIR: Step = {"changes": {"app/notes.txt": "A try that does not repair the config\n"}}
+PACKAGE_STEPS = ("build", "install-package", "start")  # the rows of the package (DEC-105)
 # Each step of the package that fails, with the manifest, the config and the words of its error.
 FAILURES = {
     "build": (FULL + "app/missing.txt\n", "ok", "the manifest names a missing file"),
@@ -70,12 +73,13 @@ def tool(log: Path, *arguments: str) -> str:
     return " ".join([*(f'"{path.as_posix()}"' for path in programs), *arguments])
 
 
-def package_rows(log: Path) -> list[tuple[str, str, str, str]]:
+def package_rows(log: Path, e2e_folder: str = "{folder}") -> list[tuple[str, str, str, str]]:
     """Return the rows of the package and of its `e2e` and `ui` tests.
 
-    A row is the check, the command, the files and the report.
+    A row is the check, the command, the files and the report. With `e2e_folder` set to `-`, the
+    command `e2e` has no `{folder}`: its tests read only `SHERPA_PACKAGE`.
     """
-    e2e = tool(log, "check", "e2e", ".reports/e2e.xml", "{folder}", "{files}")
+    e2e = tool(log, "check", "e2e", ".reports/e2e.xml", e2e_folder, "{files}")
     ui = tool(log, "check", "ui", ".reports/ui.xml", "{folder}", "{files}")
     return [
         ("build", tool(log, "build", "app/MANIFEST", PACKAGE_FILE), "", PACKAGE_FILE),
@@ -106,13 +110,17 @@ def make_package_project(
     return project, log
 
 
-def calls(log: Path, action: str) -> list[dict[str, Any]]:
-    """Return each call of the package tool with this action, in order."""
+def all_calls(log: Path) -> list[dict[str, Any]]:
+    """Return each call of the package tool, in order: a file name starts with the time."""
     if not log.is_dir():
         return []
     entries = sorted(log.glob("*.json"), key=lambda path: path.name)
-    records = [json.loads(path.read_text("utf-8")) for path in entries]
-    return [record for record in records if record["action"] == action]
+    return [json.loads(path.read_text("utf-8")) for path in entries]
+
+
+def calls(log: Path, action: str) -> list[dict[str, Any]]:
+    """Return each call of the package tool with this action, in order."""
+    return [record for record in all_calls(log) if record["action"] == action]
 
 
 def below(path: str | Path, root: Path) -> bool:
@@ -137,13 +145,15 @@ class PackageRun:
         return self.done.stdout + self.done.stderr
 
 
-def package_design(project: CheckProject, runner_log: Path, log: Path) -> str:
+def package_design(
+    project: CheckProject, runner_log: Path, log: Path, e2e_folder: str = "{folder}"
+) -> str:
     """Give the design of a whole run with the rows of the package and of its tests."""
     rows = [
         (name, command, "tests/*.py" if name == "test-files" else files, report)
         for name, command, files, report in runner_rows(project, runner_log)
     ]
-    rows += package_rows(log)
+    rows += package_rows(log, e2e_folder)
     named = {row[0] for row in rows}
     absent = "not applicable: the sample has no such tool"
     rows += [(name, absent, "", "") for name in TOOL_NAMES if name not in named]
@@ -152,7 +162,12 @@ def package_design(project: CheckProject, runner_log: Path, log: Path) -> str:
 
 
 def make_package_run(
-    tmp_path: Path, patch: pytest.MonkeyPatch, app: tuple[str, str], builds: list[Step]
+    tmp_path: Path,
+    patch: pytest.MonkeyPatch,
+    app: tuple[str, str],
+    builds: list[Step],
+    *,
+    e2e_folder: str = "{folder}",
 ) -> PackageRun:
     """Make a sample project of a whole run with a package (app: the manifest and the config).
 
@@ -162,7 +177,8 @@ def make_package_run(
     project = make_run_project(tmp_path)
     use_fakes(tmp_path, project, patch, {"test": TEST_STEPS, "build": builds})
     log = tmp_path / "package.log.d"
-    project.write("docs/design.md", package_design(project, tmp_path / "runner.log.d", log))
+    design = package_design(project, tmp_path / "runner.log.d", log, e2e_folder)
+    project.write("docs/design.md", design)
     ignored = (project.root / ".gitignore").read_text(encoding="utf-8")
     project.write(".gitignore", f"{ignored.rstrip()}\ndist/\n")
     write_app(project, *app)
@@ -188,6 +204,34 @@ def broken_start(tmp_path_factory: pytest.TempPathFactory) -> PackageRun:
     builds = [TOTAL_BUILD, PRODUCT_BUILD, FIX_BUILD]
     with pytest.MonkeyPatch.context() as patch:
         return make_package_run(tmp_path, patch, (FULL, "broken"), builds)
+
+
+@pytest.fixture(scope="module")
+def still_broken(tmp_path_factory: pytest.TempPathFactory) -> PackageRun:
+    """A run whose package does not start, and whose fix milestone does not repair the config."""
+    tmp_path = tmp_path_factory.mktemp("still-broken")
+    builds = [TOTAL_BUILD, PRODUCT_BUILD, NO_REPAIR]
+    with pytest.MonkeyPatch.context() as patch:
+        return make_package_run(tmp_path, patch, (FULL, "broken"), builds)
+
+
+@pytest.fixture(scope="module")
+def env_package(tmp_path_factory: pytest.TempPathFactory) -> PackageRun:
+    """A run whose package lacks the data file, and whose `e2e` command has no `{folder}`."""
+    tmp_path = tmp_path_factory.mktemp("env-package")
+    builds = [TOTAL_BUILD, PRODUCT_BUILD]
+    with pytest.MonkeyPatch.context() as patch:
+        return make_package_run(tmp_path, patch, (SHORT, "ok"), builds, e2e_folder="-")
+
+
+def full_records(ran: PackageRun) -> list[dict[str, Any]]:
+    """Return each record `check` and `milestone` of the run, in order."""
+    return [record for record in read(ran.made.root) if record["kind"] in ("check", "milestone")]
+
+
+def last_checks(ran: PackageRun) -> list[dict[str, Any]]:
+    """Return each record `check` with the milestone 0: the checks after the last milestone."""
+    return [record for record in read(ran.made.root, "check") if int(record["milestone"]) == 0]
 
 
 def checks_on_package(ran: PackageRun, label: str) -> list[dict[str, Any]]:
@@ -231,6 +275,26 @@ def test_pkg_001_tests_run_against_the_installed_package(short_package: PackageR
     assert states[-1] == "failed"
 
 
+def test_pkg_001_tests_that_read_only_sherpa_package_run_on_the_package(
+    env_package: PackageRun,
+) -> None:
+    # EX-057 and DEC-105(5): the command `e2e` has no `{folder}`, and its tests read only
+    # SHERPA_PACKAGE. The gate of each milestone ran them on the files of the project, where they
+    # pass. That pass is not a pass on the package: the full check runs them again on the installed
+    # package, and the test of the missing data file fails.
+    ran = env_package
+    e2e_rows = [row for row in package_rows(ran.log, "-") if row[0] == "e2e"]
+    assert "{folder}" not in e2e_rows[0][1]
+    assert ran.made.ended() == [(1, "passed"), (2, "passed")], ran.output()
+    no_unexpected_stop(ran)
+    assert len(calls(ran.log, "build")) == 1
+    e2e = checks_on_package(ran, "e2e")[-1]["results"]
+    assert e2e == {"test_e2e_main": "passed", "test_e2e_greeting": "failed"}
+    last = [record for record in last_checks(ran) if record["name"] == "e2e"]
+    assert last, "the full checks gave no record `check` of `e2e`"
+    assert last[-1]["state"] == "failed", last
+
+
 def check_faults(tmp_path: Path) -> None:
     """`build_package` gives a fault for each step that fails, with its row and its error.
 
@@ -251,7 +315,9 @@ def test_pkg_002_package_that_does_not_start_comes_first(
 ) -> None:
     # EX-058: the start command ends with an error. One fix milestone, the third build session,
     # repairs the config before the other checks. Then the package starts, and each `e2e` and `ui`
-    # test on a package ran on the repaired package. No second fix milestone runs.
+    # test on a package ran on the repaired package. No second fix milestone runs. In the records,
+    # the fault of the start comes before the end of the fix milestone, and each full check after
+    # it (DEC-105(5), DEC-106(4)).
     check_faults(tmp_path)
     ran = broken_start
     ended = ran.made.ended()
@@ -265,6 +331,60 @@ def test_pkg_002_package_that_does_not_start_comes_first(
     assert starts[-1] == "ok"
     for label in ("e2e", "ui"):
         assert {call["config"] for call in checks_on_package(ran, label)} == {"ok"}
+    fault_before_fix(ran, ended[2][0])
+
+
+def fault_before_fix(ran: PackageRun, fix: int) -> None:
+    """The records `check` of milestone 0: the fault of the start comes before the record
+    `milestone` of the fix, and each `e2e` and `ui` full check after it."""
+    records = full_records(ran)
+    ends = [
+        index
+        for index, record in enumerate(records)
+        if record["kind"] == "milestone" and record["milestone"] == fix
+    ]
+    assert len(ends) == 1, records
+    last = [
+        (index, record["name"], record["state"])
+        for index, record in enumerate(records)
+        if record["kind"] == "check" and int(record["milestone"]) == 0
+    ]
+    before = [(name, state) for index, name, state in last if index < ends[0]]
+    after = {name for index, name, _ in last if index > ends[0]}
+    assert ("start", "failed") in before, last
+    assert {name for name, _ in before} <= set(PACKAGE_STEPS), last
+    assert {"e2e", "ui"} <= after, last
+
+
+def test_pkg_002_package_that_still_fails_after_its_fix_gets_no_second_fix(
+    still_broken: PackageRun,
+) -> None:
+    # EX-058, DEC-105(5) and DEC-106(4): the fix milestone does not repair the config, so the
+    # package fails again. No second fix milestone runs, and no full check runs: neither on a
+    # package nor on the files of the project. Each record `check` of milestone 0 is a fault of
+    # the start.
+    ran = still_broken
+    ended = ran.made.ended()
+    assert ended[:2] == [(1, "passed"), (2, "passed")], ran.output()
+    assert len(ended) == 3, ended
+    no_unexpected_stop(ran)
+    starts = [call["config"] for call in calls(ran.log, "start")]
+    assert len(starts) >= 2, starts
+    assert set(starts) == {"broken"}, starts
+    no_full_check(ran)
+
+
+def no_full_check(ran: PackageRun) -> None:
+    """No test ran on a package, no test ran after the last start, and each record `check` of
+    milestone 0 is a fault of a step of the package."""
+    assert [call for call in calls(ran.log, "check") if call["package"]] == []
+    logged = all_calls(ran.log)
+    last_start = max(index for index, call in enumerate(logged) if call["action"] == "start")
+    assert [call for call in logged[last_start:] if call["action"] == "check"] == []
+    last = [(record["name"], record["state"]) for record in last_checks(ran)]
+    assert last.count(("start", "failed")) >= 2, last
+    assert {name for name, _ in last} <= set(PACKAGE_STEPS), last
+    assert {state for _, state in last} == {"failed"}, last
 
 
 def built_package(project: CheckProject) -> Package:
@@ -300,6 +420,28 @@ def test_pkg_003_new_commit_ends_the_proof_of_the_package(tmp_path: Path) -> Non
     second.path.write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="proof"), installed(project.root, second):
         pass
+
+
+def test_pkg_003_old_package_file_is_not_the_package_of_a_new_build(tmp_path: Path) -> None:
+    # DEC-106(2): the package of an earlier build stays in `dist/`, which git ignores. Then the
+    # command `build` ends with 0 but writes nothing. The old file is not the package of the new
+    # commit: the build gives a fault of the row `build`, and no install or start runs.
+    project, log = make_package_project(tmp_path)
+    built_package(project)
+    assert (project.root / PACKAGE_FILE).is_file()
+    rows = [
+        (name, tool(log, "nothing") if name == "build" else command, files, report)
+        for name, command, files, report in package_rows(log)
+    ]
+    project.write_tools(rows)
+    project.commit("A build that writes nothing")
+    installs, starts = len(calls(log, "install")), len(calls(log, "start"))
+    fault = build_package(project.root)
+    assert len(calls(log, "nothing")) == 1
+    assert isinstance(fault, Fault), fault
+    assert fault.source == "build"
+    assert len(calls(log, "install")) == installs
+    assert len(calls(log, "start")) == starts
 
 
 def hold_server(log: Path, folder: Path, root: Path) -> list[Process]:
