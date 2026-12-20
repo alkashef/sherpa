@@ -23,13 +23,14 @@ python scripts/milestones-runner.py
 - A `blocked` milestone has a question in its block. `workflow.md` says how to answer it.
 - You can change a model or an effort in the table before a run.
 
-**Next milestone number: M33**
+**Next milestone number: M34**
 
 ## Milestones at a glance
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M31** Kill by a wrong result | A failed test with an error of another kind kills no mutant | opus | high | no | blocked |
+| **M31** Kill by a wrong result | A failed test with an error of another kind kills no mutant | opus | high | no | approved |
+| **M33** Kill with no pattern | With no row `wrong-result`, a mutant that ran no line of its file kills no test | opus | high | no | open |
 | **M32** File of a case | A case of the report goes to the test file with the longest path that fits | opus | high | no | open |
 | **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
@@ -141,6 +142,101 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 1. Merge it as it is: the milestone had its round of repair. The two findings are
+  real, and the fix milestone M33 repairs them. No session changes M31.
+  - The first finding: with a row `coverage` and no row `wrong-result`, a mutant that does not
+    compile kills a test that loads the code in its body, against MUT-001. The words "as before" of
+    the Build entry of this block do not agree with the spec, and the spec is right. M33 changes
+    the rule. It keeps "each failed case kills" only for a run with no LCOV report, where nothing
+    tells if the mutant compiles.
+  - The second finding: no test reads the whole output in `is_killed`. The code is right, and M33
+    adds the test.
+  - One fix milestone holds the two faults, because they are in one module (FIX-001).
+
+### M33 — Kill with no pattern
+
+- **Refs:** MUT-001, TEST-003; DEC-005
+- **Fixes:** M31
+- **Owner:** `S/sherpa/mutants.py`
+- **Tests first:** in `tests/test_mutants.py` and `tests/test_new_tests.py`. Each test uses only
+  the helpers that the two files have after M31. The comment of each test says: review of M31.
+  - `test_mut_001_with_no_row_wrong_result_mutant_that_ran_no_line_does_not_count`: with the
+    fixture `sample`. Its start: `mutant, broken = lazy_mutants(sample, wrong_result=False)`, then
+    `unknown = unknown_name(sample, mutant)`, then `sample.state()`. The `unit` command has
+    `--pytest`, and the Tools table has the row `coverage` and no row `wrong-result`. The calls
+    are in a worktree of HEAD, with the tests `["tests/test_lazy.py"]`. The text of
+    `docs/design.md` of the worktree does not hold `wrong-result`. `is_killed` gives True for
+    `mutant` (`!=`, an `AssertionError`), then True for `unknown` (`if a == c:`, a `NameError`):
+    a line of `src/calc.py` ran. Last, `is_killed` gives None for `broken` (`!= =`, a
+    `SyntaxError` in the test): the LCOV report of the run has no line of `src/calc.py`, so the
+    mutant does not compile. Then `check_restored`, and `check_calls` with `broken`. After the
+    worktree, the project did not change. This test fails with the code of M31, which gives True
+    for `broken`.
+  - `test_test_003_with_no_row_wrong_result_broken_mutant_kills_no_test`: with the fixture `calc`
+    and `check_change`. The test first commits `src/sign.py` with the bytes of `SIGN`. Then it
+    commits a Tools table: the rows of `runner_rows` with the option `--pytest` and a log folder
+    next to the project (as `use_tools` gives them), but with no row `wrong-result`.
+    `make_mutants` gives only `case +1:` for the lines of `src/sign.py`. The change is
+    `LAZY_TESTS`. Expected: one or more problems, each problem holds
+    `tests/test_calc_001_lazy_weak.py`, and no problem holds
+    `tests/test_calc_001_lazy_strong.py`. This test fails with the code of M31: the mutant that
+    does not compile kills the weak test, and the list of problems is empty.
+  - `test_mut_001_with_no_lcov_report_each_failure_kills`: with the fixture `sample`. Its start:
+    `mutant, _ = lazy_mutants(sample, wrong_result=False)`, then `unknown = unknown_name(sample,
+    mutant)`. Then the test commits the Tools table again: the rows of `runner_rows` with the
+    option `--pytest` and the log folder of the sample, with no row `wrong-result`, and the
+    Report cell of the row `coverage` is `.reports/other.lcov`. No command writes that file.
+    Then the test reads `sample.state()`. The calls are in a worktree of HEAD, with the tests
+    `["tests/test_lazy.py"]`. `is_killed` gives True for `mutant`, then True for `unknown`: the
+    run left no LCOV report, so nothing tells if a mutant compiles, and each failed case kills.
+    After the calls, `.reports/other.lcov` is not a file of the worktree. Then `check_restored`,
+    and `check_calls` with `unknown`. After the worktree, the project did not change. This test
+    passes with the code of M31, and it stays so: it fails when a run with no LCOV report counts
+    as a run in which the file of the mutant did not run.
+  - `test_mut_001_empty_failure_element_kills_by_the_output`: with the fixture `sample`. The test
+    commits a Tools table: the rows of `runner_rows` with the option `--bare` and the log folder
+    of the sample, with the row `wrong-result` and with no row `coverage`. The mutant is the one
+    of `make_mutants` for the line `if a == b:` of `src/calc.py` (`!=`). Then the test reads
+    `sample.state()`. The calls are in a worktree of HEAD, with the tests
+    `["tests/test_calc.py"]`. The text of `docs/design.md` of the worktree holds `wrong-result`.
+    The report has an empty element `<failure/>` for the test that fails, and the
+    `AssertionError` is only in the output. `is_killed` gives True: the pattern finds the whole
+    output. Then `check_restored`, and `check_calls` with the mutant. After the worktree, the
+    project did not change. This test passes with the code of M31, and it stays so: it is the
+    missing test of the last review, and it fails when `is_killed` does not give the output of the
+    run to the rule of a kill.
+- **Old tests:** in `tests/test_mutants.py`,
+  `test_mut_001_with_no_row_wrong_result_each_failure_kills` leaves: the first test above takes
+  its place. Each other test stays as it is.
+- **Build:** the rule of a kill reads the LCOV report of the run, also with no row `wrong-result`.
+  - The fault: with no row `wrong-result`, `kills` of `mutants.py` gives True for each `failed`
+    case, and it does not read `loaded`. With a test tool that gives each exception of a test as
+    a failed test, a mutant that does not compile then kills a test that loads the code in its
+    body, in `is_killed` and in `unkilled`. This is against MUT-001 and TEST-003.
+  - The rule: `loaded` of `MutantRun` has three values. It is None when the Tools table has no
+    row `coverage`, or when the run left no LCOV report at the path of the Report cell of that
+    row: nothing tells if the mutant compiles. It is True when the report has a line of the file
+    of the mutant that ran. It is False when the report is there and has no such line.
+  - `kills(case, wrong, loaded=None, output="")`: a case kills only when its state is `failed`.
+    With `loaded` True, it kills. Else, with a pattern (`wrong`), it kills when the pattern finds
+    its message or its text, or the output for a case with neither. Else, with no pattern, it
+    kills when `loaded` is None, as before, and it does not kill when `loaded` is False. An
+    `error` never kills.
+  - `is_killed` and `unkilled` keep their rules, and they give `loaded` and the output to `kills`,
+    as now. `new_tests.py` changes only when a type needs it.
+  - The docstrings of the module, of `MutantRun`, of `mutant_results`, of `kills` and of
+    `is_killed` say the new rule. `mutants.py` and its comments name no tool of a language
+    (NFR-001).
+  - In `docs/design.md`, record the rule as the next free DEC-NNN, with the Status Proposed and
+    'auto-decided for M31' in its Why. The decision starts from DEC-085, gives its changes and
+    supersedes it: set DEC-085 to Superseded. The entry `wrong-result` of section 3.1 gets one
+    sentence: with no row, a failure on a mutant does not count when the LCOV report of the run
+    has no line of the file of the mutant. In section 4, `loaded` of `MutantRun` is
+    `bool | None`, and `kills` has `loaded: bool | None = None`. `A/docs/design.md` does not
+    change.
+  - The two tests that pass with the code of M31 need no change of the code. If a new test fails
+    for another reason, the code has a fault: the build session repairs the code, not the test.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M33` pass.
 
 ### M32 — File of a case
 
