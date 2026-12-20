@@ -162,18 +162,34 @@ def remove(folder: Path) -> None:
     shutil.rmtree(folder, ignore_errors=True)
 
 
+def changed_fault(root: Path, name: str) -> Fault | None:
+    """Give the fault of a command of a row that left a tracked file changed, or None (DEC-108)."""
+    changed = changed_files(root)
+    if changed:  # the package is not the package of the commit
+        return fault_of(name, changed, "ran on tracked files that differ from HEAD")
+    return None
+
+
 def proof_fault(root: Path, table: dict[str, Tool]) -> Fault | None:
     """Install and start the package in a new folder, and give the first fault, or None.
 
-    Then stop each process of the start, and remove the folder.
+    A row `install-package` with no command, or a command that leaves a tracked file changed,
+    gives a fault of its row (DEC-109). Then stop each process of the start, and remove the folder.
     """
+    install = row(table, INSTALL)
+    if not install.command:  # the `e2e` and `ui` tests would run on an empty folder (PKG-001)
+        return fault_of(INSTALL, "", "has no command, so the package installs nowhere")
     folder = new_folder(root)
     try:
-        started = install_and_start(root, table, folder)
-        if isinstance(started, commands.Background):
+        fault = run_step(root, INSTALL, install, folder) or changed_fault(root, INSTALL)
+        if fault is not None:
+            return fault
+        started = start_package(root, row(table, START), folder)
+        if isinstance(started, Fault):
+            return started
+        if started is not None:
             started.stop()
-            return None
-        return started
+        return changed_fault(root, START)
     finally:
         remove(folder)
 
@@ -184,7 +200,8 @@ def build_package(root: Path) -> Package | Fault:
     The command `build` runs in the root, and the Report cell of its row names the package file.
     The first of the commands `build`, `install-package` and `start` that fails gives a fault with
     the name of its row and the output of the command, and no later command runs (DEC-105). A
-    tracked file that differs from HEAD after `build` gives a fault of the row `build` (DEC-108).
+    tracked file that differs from HEAD after `build`, `install-package` or `start` gives a fault
+    of that row, and a row `install-package` with no command gives a fault of its row (DEC-109).
 
     Raises:
         ValueError: If the Tools table has no command `build`, or cannot be read.
@@ -210,10 +227,7 @@ def written_fault(root: Path, tool: Tool, path: Path) -> Fault | None:
     if not tool.report or not path.is_file():
         named = tool.report or "no file"
         return fault_of(BUILD, "", f"wrote no package: its Report cell names {named}")
-    changed = changed_files(root)
-    if changed:  # the package is not the package of the commit (DEC-108)
-        return fault_of(BUILD, changed, "ran on tracked files that differ from HEAD")
-    return None
+    return changed_fault(root, BUILD)
 
 
 def proof_problem(root: Path, package: Package) -> str:
