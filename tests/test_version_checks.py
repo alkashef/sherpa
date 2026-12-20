@@ -14,10 +14,11 @@ and the line in the branch, which no test runs.
 One test starts the runner of a run of two milestones whose project has a local bare remote, which
 the fake `gh` knows. The clean machine of the release checks gives a report with a failed test.
 
-Six tests call `version_faults` of a small committed project on the branch of the version, with a
+Seven tests call `version_faults` of a small committed project on the branch of the version, with a
 package of tests/sample_package.py, so that a test can make the time limit of the mutants short.
-The commits of its milestones have the trailers of the runner (docs/design.md, section 3.6). Two
-of them are of REV-002: a milestone that stayed, and a row `unit` that selects no test file.
+The commits of its milestones have the trailers of the runner (docs/design.md, section 3.6). Three
+of them are of REV-002: a milestone that stayed, a row `unit` that selects no test file, and a
+mutant stopped by its own time limit, which is not a survivor (DEC-119).
 
 Two tests of REV-003 call `is_valid_finding` with the files of a spec and a design (level `unit`).
 """
@@ -32,6 +33,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
 
+import check
 import pytest
 from fake_gh import run_id
 from helpers import (
@@ -78,7 +80,7 @@ from test_runner import (
     use_fakes,
 )
 
-from sherpa import version_checks
+from sherpa import mutants, version_checks
 from sherpa.documents import approve
 from sherpa.package import Package, build_package
 from sherpa.records import read
@@ -679,6 +681,34 @@ def test_mut_002_time_limit_of_the_mutants_is_recorded(
     assert delay != [], records
     assert set(delay) == {"not run"}, records
     assert len(made.sessions("review")) == 2, "the reviews did not start after the time limit"
+
+
+def test_rev_002_mutant_stopped_by_its_own_time_limit_is_not_a_survivor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # REV-002, EX-064 and DEC-119: a run of a mutant that timed out never gives `survived`. With
+    # one character a command, `tests/test_calc.py` and `tests/test_slow.py` run in two commands.
+    # The command of `tests/test_calc.py` passes on the mutant of `DELAY = 0`, and the mutant makes
+    # the command of `tests/test_slow.py` wait 30 seconds, so the time limit of one mutant
+    # (`mutants.TIME_LIMIT`, made 5 seconds) stops it. Far more than that limit of `MUTANTS_TIME`
+    # is left, so the time limit of the mutants did not stop it. No case kills the mutant, so it
+    # has no record `mutant` and is in no review prompt, and the two review sessions start.
+    made, package = make_version(tmp_path, monkeypatch, [SLOW_MILESTONE], {})
+    assert version_checks.MUTANTS_TIME == 1800
+    monkeypatch.setattr(check, "COMMAND_CHARACTERS", 1)
+    monkeypatch.setattr(mutants, "TIME_LIMIT", 5.0)
+    faults = version_faults(made.root, package)
+    assert isinstance(faults, list)
+    records = read(made.root, "mutant")
+    delay = [
+        record
+        for record in records
+        if record["file"] == "src/slow.py" and int(record["line"]) == DELAY_LINE
+    ]
+    assert delay == [], f"the mutant stopped by its own time limit has a record\n{records}"
+    prompts = [review["prompt"] for review in made.sessions("review")]
+    assert len(prompts) == 2, "the two reviews did not start"
+    assert [prompt for prompt in prompts if "DELAY = 1" in prompt] == [], prompts
 
 
 # --- REV-003: the findings ------------------------------------------------------------------------

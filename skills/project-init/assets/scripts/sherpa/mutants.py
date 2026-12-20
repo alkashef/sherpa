@@ -363,8 +363,8 @@ def is_killed(
         True when a case of the report kills the mutant, False when each test that ran passed, and
         None when the mutant does not count: no case kills, and a case has an error, or a case
         failed with no kill (such as a mutant that does not compile, which a test loads in its
-        body), or the report has no test that passed (a mutant that does not compile, or the time
-        limit).
+        body), or the report has no test that passed (a mutant that does not compile), or the
+        time limit stopped the run (DEC-119).
 
     Raises:
         ValueError: If the line of the file is not the old text of the mutant, or the Tools table
@@ -374,11 +374,15 @@ def is_killed(
 
 
 def run_killed(worktree: Path, run: MutantRun) -> bool | None:
-    """Tell if the run of the tests on a mutant kills it, as `is_killed` gives it (DEC-117)."""
+    """Tell if the run of the tests on a mutant kills it, as `is_killed` gives it (DEC-117).
+
+    A run that timed out with no case that kills does not count, because not each test ran: it
+    never gives False (DEC-119).
+    """
     wrong = row_pattern(documents.tools(worktree), WRONG_RESULT)
     if any(kills(case, wrong, run.loaded, run.output) for case in run.cases):
         return True
     states = {case.state for case in run.cases}
-    if states & {"error", "failed"} or "passed" not in states:
+    if run.timed_out or states & {"error", "failed"} or "passed" not in states:
         return None
     return False
