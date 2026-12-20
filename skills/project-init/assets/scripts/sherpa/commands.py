@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,6 +30,7 @@ from typing import IO, Final
 
 KILL_WAIT_SECONDS: Final = 10.0  # the wait for the output after the tree is stopped
 KILLED: Final = 9
+KEPT_LINES: Final = 1000  # the last lines of the output of a `Background` that stay in memory
 NO_CODE: Final = -1  # the exit code when the process did not end after the stop
 PROCESS_JOIN: Final = 0x0100 | 0x0001  # PROCESS_SET_QUOTA and PROCESS_TERMINATE: what a job needs
 
@@ -131,7 +133,7 @@ def start(command: str, folder: Path, extra: Mapping[str, str] | None) -> subpro
     )
 
 
-def _collect(stream: IO[str], lines: list[str]) -> None:
+def _collect(stream: IO[str], lines: list[str] | deque[str]) -> None:
     """Add each line of the output to the list when it comes, up to the end of the output."""
     for line in stream:
         lines.append(line)
@@ -206,7 +208,7 @@ class Background:
         """
         self.process = start(command, folder, extra)
         self.job = _join_job(self.process)
-        self.lines: list[str] = []
+        self.lines: deque[str] = deque(maxlen=KEPT_LINES)  # a server can write for hours
         self.reader = threading.Thread(
             target=_collect, args=(self.process.stdout, self.lines), daemon=True
         )
@@ -221,7 +223,7 @@ class Background:
         return NO_CODE if self.process.returncode is None else self.process.returncode
 
     def output(self) -> str:
-        """Return the output of the command up to now, with its errors."""
+        """Return the last KEPT_LINES lines of the output up to now, with its errors (DEC-108)."""
         return "".join(list(self.lines))
 
     def stop(self) -> None:

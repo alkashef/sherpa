@@ -410,9 +410,13 @@ def quoted(items: Sequence[str]) -> str:
         return shlex.join(items)
 
 
-def expand(command: str, root: Path, files: Sequence[str]) -> str:
-    """Return the command with the folder of the package and the selected files in it."""
-    return command.replace(FOLDER, quoted([package_folder(root)])).replace(FILES, quoted(files))
+def expand(command: str, root: Path, files: Sequence[str], folder: Path | None = None) -> str:
+    """Return the command with the folder of the package and the selected files in it.
+
+    With `folder`, `{folder}` gets that folder in place of the folder of `package_folder`.
+    """
+    place = package_folder(root) if folder is None else str(folder)
+    return command.replace(FOLDER, quoted([place])).replace(FILES, quoted(files))
 
 
 def batches(command: str, root: Path, files: Sequence[str]) -> list[str]:

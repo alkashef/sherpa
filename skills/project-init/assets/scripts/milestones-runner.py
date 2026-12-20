@@ -284,11 +284,21 @@ def package_fix(root: Path, fault: Fault) -> Milestone:
         return numbered(root, replace(wanted, build=(first, last)))
 
 
+def _on_version(root: Path) -> bool:
+    """Tell if the root is on the branch of the version. Else say that no check runs (DEC-106)."""
+    version = f"{repository.VERSION_PREFIX}{repository.version_name(root)}"
+    if current_branch(root) == version:
+        return True
+    lanes.say("The checks after the last milestone do not run: the root is not on the version.")
+    return False
+
+
 def proved_package(root: Path) -> tuple[Package | None, list[lanes.Outcome]]:
     """Build the package. When it fails, build one fix milestone first, then the package again.
 
-    A second fault gives no second fix milestone (PKG-002). Give the package, or None, and the
-    outcome of the fix milestone, if any.
+    A second fault gives no second fix milestone (PKG-002), and a fix milestone that leaves the root
+    off the branch of the version gives no second build. Give the package, or None, and the outcome
+    of the fix milestone, if any.
     """
     built = build_package(root)
     if isinstance(built, Package):
@@ -296,6 +306,8 @@ def proved_package(root: Path) -> tuple[Package | None, list[lanes.Outcome]]:
     record_fault(root, built)
     fix = package_fix(root, built)
     outcome = lanes.build_milestone(root, fix, lanes.empty_change(fix))
+    if not _on_version(root):  # the fix milestone stopped on an error (DEC-106(4))
+        return None, [outcome]
     built = build_package(root)
     if isinstance(built, Package):
         return built, [outcome]
@@ -327,12 +339,10 @@ def after_milestones(root: Path) -> list[lanes.Outcome]:
     An error that nobody expects is a record `stop`. When the root is not on the branch of the
     version, a milestone stopped on such an error, and no check runs.
     """
-    version = f"{repository.VERSION_PREFIX}{repository.version_name(root)}"
-    if current_branch(root) != version:
-        lanes.say("The checks after the last milestone do not run: the root is not on the version.")
-        return []
     began = time.monotonic()
     try:
+        if not _on_version(root):
+            return []
         return check_versions(root)
     except Exception as error:  # noqa: BLE001 (the run ends with a stop, not a traceback alone)
         lanes.stopped(root, "the checks after the last milestone", error, began)

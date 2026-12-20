@@ -9,8 +9,9 @@ code that is not 0 within `START_WAIT` seconds. A start that still works then, s
 started.
 
 `installed` gives the folder of the installed and started package to the `e2e` and `ui` tests. It
-refuses a package that has no proof: a package of another commit, or a file that is missing or that
-changed after the build (PKG-003). At the end, it stops each process of the start and removes the
+refuses a package that has no proof: a package of another commit, a tracked file of the project
+that differs from that commit, or a file that is missing or that changed after the build (PKG-003,
+DEC-108). At the end, it stops each process of the start and removes the
 folder (CMD-001).
 """
 
@@ -68,9 +69,10 @@ def row(table: dict[str, Tool], name: str) -> Tool:
     return table.get(name) or Tool(name, "", (), "", "the Tools table has no such row")
 
 
-def with_folder(command: str, folder: Path) -> str:
-    """Return the command with the folder in place of `{folder}`, as one argument."""
-    return command.replace(check.FOLDER, check.quoted([str(folder)]))
+def changed_files(root: Path) -> str:
+    """Return the tracked files that differ from `HEAD`, as `git status` gives them, or ""."""
+    status = check.git(root, "status", "--porcelain", "--untracked-files=no")
+    return status.decode("utf-8", errors="replace").strip()
 
 
 def setting(root: Path, folder: Path) -> dict[str, str]:
@@ -90,7 +92,7 @@ def run_step(root: Path, name: str, tool: Tool, folder: Path) -> Fault | None:
     """
     if not tool.command:
         return None
-    command = with_folder(tool.command, folder)
+    command = check.expand(tool.command, root, [], folder)
     try:
         done = commands.run(command, root, check.CHECK_SECONDS, setting(root, folder))
     except OSError as error:
@@ -110,12 +112,16 @@ def start_package(root: Path, tool: Tool, folder: Path) -> commands.Background |
     """
     if not tool.command:
         return None
-    command = with_folder(tool.command, folder)
+    command = check.expand(tool.command, root, [], folder)
     try:
         started = commands.Background(command, root, setting(root, folder))
     except OSError as error:
         return fault_of(START, "", f"did not start: {error}")
-    started.ended(START_WAIT)
+    try:
+        started.ended(START_WAIT)
+    except BaseException:
+        started.stop()  # Ctrl+C stops the start with its caller
+        raise
     if started.code() in (0, commands.NO_CODE):
         return started
     started.stop()
@@ -177,7 +183,8 @@ def build_package(root: Path) -> Package | Fault:
 
     The command `build` runs in the root, and the Report cell of its row names the package file.
     The first of the commands `build`, `install-package` and `start` that fails gives a fault with
-    the name of its row and the output of the command, and no later command runs (DEC-105).
+    the name of its row and the output of the command, and no later command runs (DEC-105). A
+    tracked file that differs from HEAD after `build` gives a fault of the row `build` (DEC-108).
 
     Raises:
         ValueError: If the Tools table has no command `build`, or cannot be read.
@@ -191,14 +198,22 @@ def build_package(root: Path) -> Package | Fault:
     path = root / tool.report
     if tool.report and path.is_file():
         path.unlink()  # the file of an earlier build is not the package of this commit (DEC-107)
-    fault = run_step(root, BUILD, tool, root)
+    fault = run_step(root, BUILD, tool, root) or written_fault(root, tool, path)
     if fault is not None:
         return fault
+    built = Package(path, file_hash(path), commit)
+    return proof_fault(root, table) or built
+
+
+def written_fault(root: Path, tool: Tool, path: Path) -> Fault | None:
+    """Give the fault of a build that wrote no package, or that left a tracked file changed."""
     if not tool.report or not path.is_file():
         named = tool.report or "no file"
         return fault_of(BUILD, "", f"wrote no package: its Report cell names {named}")
-    built = Package(path, file_hash(path), commit)
-    return proof_fault(root, table) or built
+    changed = changed_files(root)
+    if changed:  # the package is not the package of the commit (DEC-108)
+        return fault_of(BUILD, changed, "ran on tracked files that differ from HEAD")
+    return None
 
 
 def proof_problem(root: Path, package: Package) -> str:
@@ -206,6 +221,8 @@ def proof_problem(root: Path, package: Package) -> str:
     now = head(root)
     if package.commit != now:
         return f"it is the package of the commit {package.commit}, and HEAD is {now}"
+    if changed_files(root):
+        return "a tracked file of the project differs from HEAD"
     if not package.path.is_file():
         return f"its file {package.path} is missing"
     if file_hash(package.path) != package.sha256:
@@ -234,7 +251,8 @@ def installed(root: Path, package: Package) -> Iterator[Path]:
 
     Raises:
         ValueError: Before it runs a command, if the package has no proof: its commit is not HEAD,
-            or its file is missing or has another SHA-256 (PKG-003).
+            a tracked file differs from HEAD, or its file is missing or has another SHA-256
+            (PKG-003, DEC-108).
         RuntimeError: If the package does not install or start.
     """
     root = Path(root)
