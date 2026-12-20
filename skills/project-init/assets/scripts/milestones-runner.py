@@ -15,10 +15,11 @@ and `ui` tests run on the package that the user gets (PKG-001). A package that d
 install or start gets one fix milestone first, which is not a part of the round of fixes (PKG-002,
 DEC-105).
 
-The version checks run at the same time as the full checks, in a second thread (M20, point 32):
-the mutation tests of the changed lines, then one review for each milestone and one for the
-version, three sessions at most at one time. Each valid finding is a record `fault` (MUT-002,
-REV-001 to REV-003, DEC-114).
+The version checks and the release checks run at the same time as the full checks, in threads
+(M20, point 32, DEC-116): the mutation tests of the changed lines, then one review for each
+milestone and one for the version, three sessions at most at one time (MUT-002, REV-001 to
+REV-003, DEC-114); the clean machine (CLEAN-001); and, after the full checks, the update and the
+`live` tests (UPD-001, LIVE-001). Each fault of these checks is a record `fault`.
 
 `--questions` is the question gate (GATE-001, DEC-067). It starts a fresh session that lists each
 probable cause of a stop, and it prints the `QUESTION` lines of that session, one for each line. A
@@ -45,7 +46,8 @@ import check
 from sherpa import guard, lanes, package, records, repository, start_checks
 from sherpa.documents import Milestone, add_milestone, milestones, read_plan, tools
 from sherpa.faults import Fault
-from sherpa.package import Package, build_package, installed
+from sherpa.live_checks import live_faults
+from sherpa.package import Package, build_package, clean_machine_faults, installed, update_faults
 from sherpa.sessions import ask_questions
 from sherpa.version_checks import version_faults
 
@@ -235,7 +237,7 @@ def full_checks(root: Path, folder: Path | None) -> None:
 
 
 def record_faults(root: Path, faults: Sequence[Fault]) -> None:
-    """Add a record `fault` for each fault of the version checks, with one line on the terminal."""
+    """Add a record `fault` for each fault of the version and release checks, with one line each."""
     for fault in faults:
         text = lanes.one_line(fault.text)
         records.add(
@@ -249,22 +251,38 @@ def record_faults(root: Path, faults: Sequence[Fault]) -> None:
             stays=False,
         )
         lanes.say(f"Fault ({fault.kind}): {text}")
-    lanes.say(f"The version checks ended: {counted(len(faults), 'fault')}.")
+    lanes.say(f"The version and release checks ended: {counted(len(faults), 'fault')}.")
 
 
-def checks_at_once(root: Path, built: Package | None, folder: Path | None) -> None:
-    """Run the full checks and the version checks at the same time, in two threads (point 32).
+def local_checks(root: Path, built: Package | None, folder: Path | None, full: bool) -> list[Fault]:
+    """Run the checks that use the files of the root, one after the other, and give their faults.
 
-    SHERPA_PACKAGE holds the folder of the installed package for the two threads, or nothing for a
-    project with no package. It is set before the threads start, so no thread changes the
-    environment while the other one starts a process. The version checks run the mutation tests,
-    then the reviews (`version_checks.version_faults`).
+    These are the full checks (when `full` is true), the update (with a package only) and the
+    `live` tests. They write the reports of their rows into the root, so no two of them run at the
+    same time (DEC-116).
     """
-    with package_setting(folder), ThreadPoolExecutor(max_workers=2) as pool:
-        full = pool.submit(full_checks, root, folder)
+    if full:
+        full_checks(root, folder)
+    faults = update_faults(root, built) if built is not None else []
+    return [*faults, *live_faults(root)]
+
+
+def checks_at_once(
+    root: Path, built: Package | None, folder: Path | None, *, full: bool = True
+) -> None:
+    """Run the full checks, the version checks and the release checks at the same time (point 32).
+
+    Three threads: the checks of the root (`local_checks`), the version checks (the mutation tests,
+    then the reviews: `version_checks.version_faults`), and the clean machine. SHERPA_PACKAGE holds
+    the folder of the installed package for the threads, or nothing for a project with no package.
+    It is set before the threads start, so no thread changes the environment while another one
+    starts a process. Each fault of the threads gives a record `fault` (DEC-116).
+    """
+    with package_setting(folder), ThreadPoolExecutor(max_workers=3) as pool:
+        local = pool.submit(local_checks, root, built, folder, full)
         found = pool.submit(version_faults, root, built)
-        full.result()
-        record_faults(root, found.result())
+        clean = pool.submit(clean_machine_faults, root)
+        record_faults(root, [*local.result(), *clean.result(), *found.result()])
 
 
 def record_fault(root: Path, fault: Fault) -> None:
@@ -375,7 +393,7 @@ def check_versions(root: Path) -> list[lanes.Outcome]:
         with installed(root, built) as folder:
             checks_at_once(root, built, folder)
     elif current_branch(root) == version_branch(root):  # a second fault of the package
-        record_faults(root, version_faults(root, None))
+        checks_at_once(root, None, None, full=False)
     return outcomes
 
 

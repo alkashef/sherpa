@@ -224,12 +224,17 @@ def add_remote(made: Run, remote: Path) -> None:
 
 @pytest.fixture(scope="module")
 def two_milestones(tmp_path_factory: pytest.TempPathFactory) -> Ended:
-    """One run of two milestones that pass, on a project whose `main` is on a local remote."""
+    """One run of two milestones that pass, on a project whose `main` is on a local remote.
+
+    The fake `gh` knows the remote, so the clean machine of the release checks (M20) finds the run
+    of the pushed version at once.
+    """
     tmp_path = tmp_path_factory.mktemp("two-milestones")
     with pytest.MonkeyPatch.context() as patch:
         made = make_run(tmp_path, patch, [TOTAL_BUILD, PRODUCT_BUILD])
         remote = tmp_path / "remote.git"
         add_remote(made, remote)
+        patch.setenv("FAKE_GH_REMOTE", str(remote))
         main, branches = made.project.git("rev-parse", "main"), remote_branches(remote)
         done = made.start()
         after = (made.project.git("rev-parse", "main"), remote_branches(remote))

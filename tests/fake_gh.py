@@ -26,6 +26,12 @@ test, a failure or an error.
 
 The fake does not know --jq and --template. Every call is appended to FAKE_GH_LOG, one JSON list of
 arguments per line.
+
+M20 adds two optional settings, so that a test can see that the release checks work at the same
+time as the reviews (the plan of M20). With FAKE_GH_MARK (a file), each call of `gh run` writes this
+empty file. With FAKE_GH_AWAIT (a file), `gh run watch` first waits for this file, at most
+FAKE_GH_AWAIT_WITHIN seconds (default AWAIT_WITHIN); when it does not come, the call ends with the
+exit code 2 and changes nothing, and `gh run download` finds no artifact while the file is missing.
 """
 
 import hashlib
@@ -35,6 +41,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +49,7 @@ WORKFLOW = "clean.yml"  # the file of the workflow of the clean machine (DEC-111
 WORKFLOW_NAME = "clean"  # the name of that workflow
 ARTIFACT = "clean-reports"  # the artifact of a run of the clean machine
 REPORT = "random.xml"  # the JUnit XML report in the artifact
+AWAIT_WITHIN = 300.0  # seconds: the longest wait of `gh run watch` for the file FAKE_GH_AWAIT (M20)
 # The options of `gh run` that take a value, by each of their names.
 VALUED = {
     "-b": "branch",
@@ -280,8 +288,32 @@ def run_view(run: dict[str, Any], values: dict[str, list[str]]) -> int:
     return 0
 
 
+def mark_call() -> None:
+    """Write the empty file FAKE_GH_MARK, when it is set."""
+    mark = os.environ.get("FAKE_GH_MARK", "")
+    if mark:
+        Path(mark).write_text("", encoding="utf-8")
+
+
+def awaited(seconds: float) -> bool:
+    """Tell if the file FAKE_GH_AWAIT is there, or comes within the seconds. True when not set."""
+    name = os.environ.get("FAKE_GH_AWAIT", "")
+    if not name:
+        return True
+    end = time.monotonic() + seconds
+    while not Path(name).is_file():
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.05)
+    return True
+
+
 def run_watch(run: dict[str, Any], values: dict[str, list[str]]) -> int:
-    """Answer `gh run watch ID`: the run is complete, so the call ends at once."""
+    """Answer `gh run watch ID`: the run is complete, so it ends when FAKE_GH_AWAIT is there."""
+    within = float(os.environ.get("FAKE_GH_AWAIT_WITHIN", "") or AWAIT_WITHIN)
+    if not awaited(within):
+        sys.stderr.write(f"fake gh: the file {os.environ['FAKE_GH_AWAIT']} did not come\n")
+        return 2
     sys.stdout.write(f"Run {WORKFLOW_NAME} ({run['databaseId']}) completed: {run['conclusion']}\n")
     failed = run["conclusion"] != "success"
     return 1 if failed and "exit-status" in values else 0
@@ -291,7 +323,7 @@ def run_download(values: dict[str, list[str]]) -> int:
     """Answer `gh run download ID`: write the report of the artifact, as gh does."""
     text = report_text()
     names = values.get("name", [])
-    if text is None or (names and ARTIFACT not in names):
+    if text is None or (names and ARTIFACT not in names) or not awaited(0):
         sys.stderr.write("no valid artifacts found to download\n")
         return 1
     folder = Path(values.get("dir", ["."])[-1])
@@ -307,6 +339,7 @@ def gh_run(args: list[str]) -> int:
     if "jq" in values or "template" in values:
         sys.stderr.write("fake gh: --jq and --template are not supported\n")
         return 1
+    mark_call()
     if args[0] == "list":
         return run_list(values)
     run = find_run(positional)

@@ -9,9 +9,10 @@ the mutants together have the time limit MUTANTS_TIME. A mutant whose run did no
 gets the record `mutant` with the state `not run`, and the run continues.
 
 Then the reviews start: one fresh session of the role `review` for each milestone of the version,
-in a worktree of its commit, and one more for the diff of the whole version. They run at the same
-time, three sessions at most. A review session that does not finish gets one more try. The prompt
-of a review gives the lines with no test and the mutants that survived on the lines of its diff.
+in a worktree of its last commit, and one more for the diff of the whole version. They run at the
+same time, three sessions at most. A review session that does not finish gets one more try. The
+prompt of a review gives the lines with no test and the mutants that survived on the lines of its
+diff.
 
 A finding counts only when its first part names what the code breaks (`is_valid_finding`). Each
 other finding is refused.
@@ -121,20 +122,26 @@ def named(number: int, subject: str, module: str) -> Milestone:
 
 
 def milestone_reviews(root: Path, base: str) -> list[Review]:
-    """Return a review for each commit of the version with the trailer `Sherpa-Milestone`."""
+    """Return one review for each milestone of the version: that of its last commit.
+
+    A milestone is a number of the trailer `Sherpa-Milestone`. A milestone that stayed has more
+    than one commit, and only its last commit gets a review (REV-001).
+    """
     keys = (repository.MILESTONE, repository.MODULE)
     trailers = PART.join(f"%(trailers:key={key},valueonly)" for key in keys)
     form = f"{RECORD}%H{PART}%s{PART}{trailers}"
-    reviews: list[Review] = []
+    last: dict[int, tuple[str, str, str]] = {}
     for entry in git_text(root, "log", "--reverse", f"--format={form}", span(base)).split(RECORD):
         parts = [part.strip() for part in entry.split(PART)]
         if len(parts) != len(keys) + 2:
             continue
         number = repository.NUMBER.fullmatch(parts[2])
         if number:
-            milestone = named(int(number[1]), parts[1], parts[3])
-            reviews.append(Review(milestone, parts[0], parent_of(root, parts[0])))
-    return reviews
+            last[int(number[1])] = (parts[0], parts[1], parts[3])
+    return [
+        Review(named(number, subject, module), commit, parent_of(root, commit))
+        for number, (commit, subject, module) in last.items()
+    ]
 
 
 # The changed lines (DEC-115).

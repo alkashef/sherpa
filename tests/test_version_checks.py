@@ -3,35 +3,42 @@
 MUT-002 (EX-047), REV-001 (EX-063), REV-002 (EX-064) and REV-003 (EX-065), points 31 and 32,
 DEC-005 and DEC-114.
 
-Three tests start the runner of a sample project of a whole run (`make_run_project`, as in
+Four tests start the runner of a sample project of a whole run (`make_run_project`, as in
 tests/test_runner.py) with a plan of three milestones and the fakes of `claude` and `gh`. The
 fake `claude` plays each session in the state `session-steps`. Each review session gathers: it
-waits until three sessions run at the same time, and it writes the most sessions that it saw. The
-code of M1 has the line `if a == b:` whose mutant `if a != b:` survives, because the two branches
-give the same total, and the line in the branch, which no test runs.
+waits until three sessions run at the same time, and it writes the most sessions that it saw. Then
+it reports a finding that names nothing ("not elegant") and a valid finding. The code of M1 has the
+line `if a == b:` whose mutant `if a != b:` survives, because the two branches give the same total,
+and the line in the branch, which no test runs.
 
-Two tests call `version_faults` of a small committed project on the branch of the version, with a
+One test starts the runner of a run of two milestones whose project has a local bare remote, which
+the fake `gh` knows. The clean machine of the release checks gives a report with a failed test.
+
+Four tests call `version_faults` of a small committed project on the branch of the version, with a
 package of tests/sample_package.py, so that a test can make the time limit of the mutants short.
 The commits of its milestones have the trailers of the runner (docs/design.md, section 3.6).
 
-The tests of REV-003 call `is_valid_finding` with the files of a spec and a design (level `unit`).
+Two tests of REV-003 call `is_valid_finding` with the files of a spec and a design (level `unit`).
 """
 
 import json
 import time
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from subprocess import CompletedProcess
 from typing import Any
 
 import pytest
+from fake_gh import run_id
 from helpers import (
     CALC,
     LANE_SPEC,
     SLOW,
     TEST_CALC,
     TEST_SLOW,
+    logged_calls,
     make_check_project,
     make_run_project,
     run_design,
@@ -47,8 +54,27 @@ from test_lanes import (
     TOTAL_FILE,
     TOTAL_TEST,
 )
-from test_package import FULL, package_design, write_app
-from test_runner import TEST_STEPS, VERSION, Run, Step, use_fakes
+from test_package import (
+    CLEAN_WORKFLOW,
+    CLEAN_YML,
+    FAILED,
+    FULL,
+    LOCAL_TEST,
+    junit,
+    package_design,
+    write_app,
+)
+from test_runner import (
+    PRODUCT_BUILD,
+    TEST_STEPS,
+    TOTAL_BUILD,
+    VERSION,
+    Run,
+    Step,
+    add_remote,
+    remote_branches,
+    use_fakes,
+)
 
 from sherpa import version_checks
 from sherpa.documents import approve
@@ -128,8 +154,17 @@ PRODUCT_EXAMPLE = "| EX-003 | CALC-003 | The numbers 2 and 3 | 6 |\n"
 DIFFERENCE_EXAMPLE = "| EX-004 | CALC-004 | The numbers 3 and 1 | 2 |\n"
 LEVELS = "| CALC-001, CALC-003 | unit | None |"  # the test levels of `run_design`
 THREE_LEVELS = "| CALC-001, CALC-003, CALC-004 | unit | None |"
-# Each review session waits until three sessions run at the same time, at most this time.
-GATHER: Step = {"gather": 3, "within": 5.0}
+# The fault text of a finding that names nothing that the code breaks (EX-065).
+ELEGANT = "The code is not elegant."
+# The report of a review: a finding that names nothing, and a valid finding of CALC-001, in the form
+# of docs/design.md, section 3.4.
+FINDINGS_REPORT = (
+    f"FINDING: not elegant | src/total.py:6 | {ELEGANT} | Write it again.\n"
+    "FINDING: CALC-001 | src/total.py:6 | The total of 2 and 2 is 5. | Add the two numbers.\n"
+)
+# Each review session waits until three sessions run at the same time, at most this time. Then it
+# reports the two findings.
+GATHER: Step = {"gather": 3, "within": 5.0, "report": FINDINGS_REPORT}
 THREE_STEPS: dict[str, list[Step]] = {
     "test": [*TEST_STEPS, {"changes": {DIFFERENCE_FILE: DIFFERENCE_TEST}, "when": "CALC-004"}],
     "build": [
@@ -267,6 +302,126 @@ def test_rev_002_review_gets_the_surviving_mutants_of_its_lines(three_milestones
     assert f"src/total.py:{UNTESTED_LINE}" in with_mutant[0]["prompt"]
 
 
+def test_rev_003_run_records_only_the_valid_finding(three_milestones: Ran) -> None:
+    # EX-065 and DEC-115(5): each review reports a finding that says only "not elegant" and a
+    # valid finding of CALC-001. The runner adds a record `fault` for each fault of the version
+    # checks. Only the valid finding is there: the source `review`, the kind `behavior`, the
+    # requirement CALC-001, `stays` false, and the module of a reviewed milestone. No record holds
+    # the finding "not elegant".
+    ran = three_milestones
+    built(ran)
+    faults = read(ran.made.root, "fault")
+    reviewed = [record for record in faults if record.get("source") == "review"]
+    assert reviewed != [], f"no fault of a review\n{faults}\n{ran.output()}"
+    found = {(record.get("fault"), record.get("requirement")) for record in reviewed}
+    assert found == {("behavior", "CALC-001")}, reviewed
+    assert [record for record in reviewed if record.get("stays") not in (False, "false")] == []
+    assert "src/total.py" in {record.get("module") for record in reviewed}, reviewed
+    text = json.dumps(faults)
+    assert ELEGANT not in text, faults
+    assert "not elegant" not in text, faults
+
+
+# --- CLEAN-001: the release checks of a run -------------------------------------------------------
+
+# The fake `claude` writes REVIEW_MARK at the start of each review session, and the fake `gh`
+# writes GH_MARK at each call of `gh run`. Each review session waits for GH_MARK, and `gh run watch`
+# waits for REVIEW_MARK. So the reviews finish and the clean machine gives its report only when the
+# release checks and the version checks work at the same time.
+REVIEW_MARK = "review.mark"
+GH_MARK = "gh-run.mark"
+CLEAN_STEPS: dict[str, list[Step]] = {
+    "test": TEST_STEPS,
+    "build": [TOTAL_BUILD, PRODUCT_BUILD],
+    "review": [{"mark": REVIEW_MARK, "after": GH_MARK, "within": 60.0}],
+}
+# The row `random` of the run project has no command. The clean machine runs this row (DEC-111), so
+# the project of the release checks gets the command of `unit`, with the reports of `random`.
+NO_RANDOM = "| random | not applicable: the sample has no such tool |  |  |\n"
+
+
+def with_random_row(design: str) -> str:
+    """Give the design with a command in the row `random`: that of `unit`, with its own reports."""
+    assert NO_RANDOM in design, design
+    unit = next(line for line in design.splitlines() if line.startswith("| unit |"))
+    random = unit.replace("| unit |", "| random |").replace(".reports/unit.", ".reports/random.")
+    return design.replace(NO_RANDOM, random + "\n")
+
+
+def clean_machine_project(tmp_path: Path, patch: pytest.MonkeyPatch) -> Run:
+    """Make the project of a whole run with the row `random` and `clean.yml`, and approve it.
+
+    Put the fakes in place with CLEAN_STEPS.
+    """
+    project = make_run_project(tmp_path)
+    design = (project.root / "docs" / "design.md").read_text(encoding="utf-8")
+    project.write("docs/design.md", with_random_row(design))
+    project.write(CLEAN_WORKFLOW, CLEAN_YML)
+    project.commit("The clean machine")
+    use_fakes(tmp_path, project, patch, CLEAN_STEPS)
+    approve(project.root, "spec")
+    approve(project.root, "design")
+    return Run(project, tmp_path / "fake")
+
+
+@pytest.fixture(scope="module")
+def released_run(tmp_path_factory: pytest.TempPathFactory) -> Ran:
+    """One run of two milestones that pass, on a project whose `main` is on a local bare remote.
+
+    The fake `gh` knows the remote, and its run of the clean machine gives a JUnit report with a
+    test that failed (LOCAL_TEST). The runner pushes the branch of the version to the remote.
+    """
+    tmp_path = tmp_path_factory.mktemp("released-run")
+    with pytest.MonkeyPatch.context() as patch:
+        made = clean_machine_project(tmp_path, patch)
+        remote = tmp_path / "remote.git"
+        add_remote(made, remote)
+        report = tmp_path / "clean.xml"
+        report.write_text(junit(FAILED), encoding="utf-8")
+        for name, value in {
+            "FAKE_GH_REMOTE": remote,
+            "FAKE_GH_JUNIT": report,
+            "FAKE_GH_MARK": made.logs / GH_MARK,
+            "FAKE_GH_AWAIT": made.logs / REVIEW_MARK,
+        }.items():
+            patch.setenv(name, str(value))
+        return Ran(made, made.start())
+
+
+def read_the_clean_run(ran: Ran) -> None:
+    """The runner pushed the branch of the version to the remote, waited with `gh run watch` for
+    the run of the clean machine of the pushed commit, and downloaded its report."""
+    head = ran.made.project.git("rev-parse", VERSION)
+    pushed = remote_branches(ran.made.logs.parent / "remote.git")
+    assert pushed.get(VERSION) == head, f"the version was not pushed: {pushed}\n{ran.output()}"
+    calls = logged_calls(ran.made.logs / "gh.log")
+    number = str(run_id(VERSION, head))
+    used = [call[:2] for call in calls if number in call]
+    assert ["run", "watch"] in used, calls
+    assert ["run", "download"] in used, calls
+
+
+def test_clean_001_run_starts_the_release_checks_with_the_version_checks(
+    released_run: Ran,
+) -> None:
+    # EX-060 and the plan of M20: after the last milestone, the version checks and the release
+    # checks start at the same time, in threads. The runner pushes the branch of the version, waits
+    # for the run of the clean machine of the pushed commit with `gh run watch`, and downloads its
+    # report. The test that failed there gives a record `fault` with the source `clean` that names
+    # it. Each review session finished: it saw a call of `gh run`, and `gh run watch` saw a review
+    # session start.
+    ran = released_run
+    assert ran.made.ended() == [(1, "passed"), (2, "passed")], ran.output()
+    read_the_clean_run(ran)
+    faults = read(ran.made.root, "fault")
+    clean = [record for record in faults if record.get("source") == "clean"]
+    assert [record for record in clean if LOCAL_TEST in str(record.get("text"))] != [], faults
+    sessions = read(ran.made.root, "session")
+    reviews = [record.get("state") for record in sessions if record.get("role") == "review"]
+    assert reviews != [], f"no review session\n{ran.output()}"
+    assert set(reviews) == {"finished"}, f"a review did not overlap the clean machine: {reviews}"
+
+
 # --- The version checks of a small project --------------------------------------------------------
 
 RUN_ID = "run-m20"  # the run of the commits of the milestones and of the records
@@ -297,12 +452,18 @@ def milestone_message(number: int, milestone: Milestone) -> str:
 
 
 def make_version(
-    tmp_path: Path, patch: pytest.MonkeyPatch, milestones: list[Milestone], steps: dict[str, Any]
+    tmp_path: Path,
+    patch: pytest.MonkeyPatch,
+    milestones: list[Milestone],
+    steps: dict[str, Any],
+    *,
+    numbers: Sequence[int] = (),
 ) -> tuple[Run, Package]:
     """Make a project whose branch of the version has a commit for each milestone after `main`.
 
-    Put the fakes in place with these steps, set the run, build the package, and give the run
-    of the project and the package. The root is on the branch of the version.
+    The commits have the numbers `numbers`, or with none 1, 2, 3 and on. Put the fakes in place
+    with these steps, set the run, build the package, and give the run of the project and the
+    package. The root is on the branch of the version.
     """
     project = make_check_project(tmp_path)
     design = package_design(project, tmp_path / "runner.log.d", tmp_path / "package.log.d")
@@ -322,7 +483,8 @@ def make_version(
     project.git("switch", "-c", VERSION)
     use_fakes(tmp_path, project, patch, steps)
     patch.setenv("SHERPA_RUN", RUN_ID)
-    for number, milestone in enumerate(milestones, start=1):
+    order = numbers or range(1, len(milestones) + 1)
+    for number, milestone in zip(order, milestones, strict=True):
         for name, text in milestone[2].items():
             project.write(name, text)
         project.commit(milestone_message(number, milestone))
@@ -346,9 +508,55 @@ SLOW_MILESTONE: Milestone = (
     "CALC-001",
     {"src/slow.py": SLOW, "tests/test_slow.py": TEST_SLOW},
 )
+# The commit of a milestone that stays (lanes.py): `M<n>: <title> (stays)`, with the trailers of the
+# runner, and code that is not finished. The next build of the milestone adds a second commit.
+STAYS_MILESTONE: Milestone = (
+    "Total (stays)",
+    "CALC-001",
+    {"src/total.py": '"""The total, which is not finished."""\n'},
+)
 DELAY_LINE = SLOW.splitlines().index("DELAY = 0") + 1  # its mutant makes the test wait 30 seconds
 # Each review session fails: exit code 1, with no usage limit and no outage.
 FAILING: dict[str, Any] = {"review": [{"code": 1, "report": "The review cannot go on."}]}
+# Each review session reports a finding that names nothing, and a valid finding (EX-065).
+FINDINGS: dict[str, Any] = {"review": [{"report": FINDINGS_REPORT}]}
+
+
+def test_rev_001_milestone_that_stayed_gets_one_review_of_its_last_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # REV-001: each milestone gets one review. M1 stayed: its commit `M1: Total (stays)` is in the
+    # version, then M2, then the build of M1 that passed. The version checks give three reviews:
+    # M1 in the worktree of its last commit, M2, and the version. Each one has the code of M1 and
+    # M2. No review works in the worktree of the commit that stayed, which has only the code of M1.
+    made, package = make_version(
+        tmp_path,
+        monkeypatch,
+        [STAYS_MILESTONE, PRODUCT_MILESTONE, TOTAL_MILESTONE],
+        {},
+        numbers=(1, 2, 1),
+    )
+    faults = version_faults(made.root, package)
+    assert isinstance(faults, list)
+    reviews = made.sessions("review")
+    assert Counter(code_of(review) for review in reviews) == {M1_M2: 3}, reviews
+
+
+def test_rev_003_version_faults_hold_only_the_valid_finding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-065 and DEC-115(5): each review session reports a finding that says only "not elegant"
+    # and a valid finding of CALC-001. `version_faults` gives only the valid one: a fault with the
+    # source `review`, the kind `behavior`, the requirement CALC-001 and the module of M1. No
+    # fault holds the finding "not elegant".
+    made, package = make_version(tmp_path, monkeypatch, [TOTAL_MILESTONE], FINDINGS)
+    faults = version_faults(made.root, package)
+    assert len(made.sessions("review")) == 2, made.sessions("review")
+    reviewed = [fault for fault in faults if fault.source == "review"]
+    assert reviewed != [], faults
+    assert {(fault.kind, fault.requirement) for fault in reviewed} == {("behavior", "CALC-001")}
+    assert "src/total.py" in {fault.module for fault in reviewed}, reviewed
+    assert [fault for fault in faults if "elegant" in fault.text] == [], faults
 
 
 def test_rev_001_failed_review_session_gets_one_more_try(
