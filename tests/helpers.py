@@ -584,3 +584,167 @@ def make_lane_project(root: Path, refs: str = "CALC-001, EX-001", plan: str = ""
         shutil.copytree(ASSETS / PLUGIN, project.root / PLUGIN, ignore=ignore)
     project.commit("Plan of v1")
     return project
+
+
+# A sample project of a whole run (M17): the project of the build lane, with documents that pass
+# the start checks (START-001, DEC-072). All the names of the Tools table (docs/design.md, section
+# 3.1) have a row, and the ten parts of the launch checklist (section 3.2) have a reason.
+TOOL_NAMES = (
+    "install",
+    "versions",
+    "test-files",
+    "locked-files",
+    "missing-part",
+    "real-services",
+    "fix",
+    "lint",
+    "complexity",
+    "format",
+    "types",
+    "boundaries",
+    "duplicates",
+    "unit",
+    "e2e",
+    "ui",
+    "live",
+    "random",
+    "coverage",
+    "dependencies",
+    "secrets",
+    "security",
+    "build",
+    "install-package",
+    "start",
+    "update",
+    "publish",
+)
+LAUNCH_PARTS = (
+    "Capacity and performance",
+    "Reliability and failover",
+    "Monitoring",
+    "Security",
+    "External dependencies",
+    "Release and rollback",
+    "Messages and failures",
+    "Input and machine of the user",
+    "Operation for years",
+    "Data after a crash and an update",
+)
+RUN_SPEC = """# Spec of Calc
+
+## 1. Version
+
+- **Name:** v1
+- **In scope:**
+  - The total and the product of two numbers.
+
+## 3. Launch checklist
+
+| Part | Requirements | Reason |
+| --- | --- | --- |
+{checklist}
+## 5. Functional requirements
+
+| ID | Requirement | Source | Example |
+| --- | --- | --- | --- |
+| CALC-001 | When the user gives two numbers, Calc shall give their total. | Point 1 | EX-001 |
+| CALC-003 | When the user gives two numbers, Calc shall give their product. | Point 1 | EX-003 |
+
+## 6. Non-functional requirements
+
+| ID | Requirement | Source | Evidence |
+| --- | --- | --- | --- |
+
+## 7. Acceptance examples
+
+| ID | Requirement IDs | Situation and input | Expected result |
+| --- | --- | --- | --- |
+| EX-001 | CALC-001 | The numbers 1 and 3 | 4 |
+| EX-003 | CALC-003 | The numbers 2 and 3 | 6 |
+
+## 8. Assumptions and open questions
+
+### 8.1 Assumptions
+
+| Assumption | Evidence | Consequence if wrong |
+| --- | --- | --- |
+| The numbers are whole numbers. | The interview | A fraction needs another type. |
+
+### 8.2 Open questions
+
+None.
+
+## 9. Review and approval
+
+- Not approved.
+"""
+RUN_DESIGN = """# Design of Calc
+
+## 1. Decisions
+
+| ID | Status | Decision | Why |
+| --- | --- | --- | --- |
+
+## 2. Architecture
+
+### 2.5 Approved parts
+
+| Part | Kind | Why | Ceiling | Check |
+| --- | --- | --- | --- | --- |
+
+### 2.6 Tools
+
+{tools}
+## 5. Test design
+
+### 5.1 Test levels
+
+| Requirement | Level | Real part or fake |
+| --- | --- | --- |
+| CALC-001, CALC-003 | unit | None |
+
+## 6. Open design questions
+
+| ID | Question | Who decides | Blocks what |
+| --- | --- | --- | --- |
+"""
+
+
+def run_spec() -> str:
+    """Give the spec of a whole run: CALC-001 and CALC-003, and a reason for each launch part."""
+    reasons = "".join(
+        f"| {part} | not applicable | The sample has no {part.lower()}. |\n"
+        for part in LAUNCH_PARTS
+    )
+    return RUN_SPEC.format(checklist=reasons)
+
+
+def run_design(project: CheckProject, log: Path) -> str:
+    """Give the design of a whole run: the rows of the build lane, and each other name of the table.
+
+    A name with no tool in the sample is `not applicable`, with its reason.
+    """
+    rows = [
+        (name, command, "tests/*.py" if name == "test-files" else files, report)
+        for name, command, files, report in runner_rows(project, log)
+    ]
+    named = {row[0] for row in rows}
+    absent = "not applicable: the sample has no such tool"
+    rows += [(name, absent, "", "") for name in TOOL_NAMES if name not in named]
+    lines = "".join(f"| {' | '.join(row)} |\n" for row in rows)
+    return RUN_DESIGN.format(tools=TOOLS_HEADER + lines)
+
+
+def make_run_project(root: Path, plan: str = "") -> CheckProject:
+    """Make a committed sample project of a whole run below root (M17), on the branch `main`.
+
+    It is the project of make_lane_project, with the plan `plan` (with no plan given, the plan of
+    `lane_plan` with CALC-001 in M1 and CALC-003 in M2), the spec of `run_spec` and the design of
+    `run_design`. The documents pass the start checks, but they have no approval: the caller
+    approves them with the variables of its git.
+    """
+    project = make_lane_project(root, plan=plan or lane_plan("CALC-001, EX-001"))
+    project.write("docs/spec.md", run_spec())
+    project.write("docs/design.md", run_design(project, root / "runner.log.d"))
+    project.commit("Documents of the run")
+    return project

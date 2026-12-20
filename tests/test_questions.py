@@ -1,8 +1,9 @@
 """Tests of the question gate: `milestones-runner.py --questions` and `ask_questions` (M12).
 
 GATE-001 (EX-036), DEC-010, DEC-046, DEC-053 and DEC-067, with the fake `claude`. No test calls the
-real `claude`: the PATH of a test has no folder with it. The runner of a project has only the option
-`--questions`. It starts one session of the role `questions` and prints its `QUESTION` lines.
+real `claude`: the PATH of a test has no folder with it. The option `--questions` of the runner of a
+project starts one session of the role `questions` and prints its `QUESTION` lines. The runner with
+no option is the run (M17, tests/test_runner.py).
 """
 
 import json
@@ -317,15 +318,6 @@ def test_dec_069_questions_with_an_unreadable_plan_gives_exit_1(
     assert done.returncode == 1, (done.stdout, done.stderr)
     assert shown(done.stdout) == []
     assert shown(done.stderr) != []
-    assert project.calls() == []
-
-
-def test_dec_069_runner_with_no_option_gives_exit_2(project: Project) -> None:
-    """DEC-069: `milestones-runner.py` with no option says that the run is not built yet."""
-    done = run([sys.executable, str(project.root / RUNNER)], project.root)
-
-    assert done.returncode == 2, (done.stdout, done.stderr)
-    assert shown(done.stdout + done.stderr) != []
     assert project.calls() == []
 
 

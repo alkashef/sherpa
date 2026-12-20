@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
 | **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
 | **M19** Clean machine, update and live checks | The proofs that need another machine, an old release or a real service | opus | high | no | open |
 | **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | open |
@@ -41,44 +40,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M17 — Two lanes and the runner
-
-- **Refs:** DASH-002, LANE-006, LANE-007, RUN-001, RUN-002, START-003; DEC-007, DEC-009
-- **Owner:** `S/sherpa/lanes.py`, `S/milestones-runner.py` and `S/dashboard.py`
-- **Tests first:** in `tests/test_lanes.py` and `tests/test_runner.py`, with the fake `claude`
-  - `test_lane_006_second_test_session_starts_before_the_first_build_ends`
-  - `test_lane_007_failed_milestone_stays_and_the_others_continue`
-  - `test_lane_007_dependent_milestone_waits_with_its_reason`
-  - `test_run_001_run_after_a_kill_keeps_the_merged_milestones`: the test kills the runner in a
-    build session.
-  - `test_lane_006_tests_that_do_not_join_go_back_one_time`
-  - `test_run_002_main_does_not_change`
-  - `test_run_002_remote_gets_no_main_and_no_milestone_branch`
-  - `test_dash_002_live_table_shows_each_milestone_from_the_records`
-  - `test_start_003_fix_of_the_start_is_built_first`
-- **Old tests:** none.
-- **Build:** `run_milestones` and `run_version`, the live table and a trial.
-  - The test lane is one thread. It runs the test sessions in the order of the plan, and it gives
-    each `ChangedTests` to the build lane. It does not touch the project.
-  - The build lane first builds the milestone of `first_fix`, then calls `build_milestone` in the
-    order of the plan. A milestone with `waits_for` waits.
-  - `run_version` does the start checks, then the two lanes. It keeps the machine awake and writes
-    the lock that the guard reads: move the two from `scripts/milestones-runner.py`.
-  - The terminal prints one line for each step, and the last line has the number of stops. The
-    dashboard shows the live table from `run.jsonl`.
-  - `trials/two_milestones.py <folder>` makes a small Python project with the installer
-    (`--no-github`). It has an approved spec with the version name `v1`, an approved design, a
-    Tools table that uses only the tools of the environment of the run and installs nothing, a
-    local bare repository as its remote, and two milestones that do not depend on each other. A
-    test runs the script with the fakes, and `start_problems` gives no problem for the folder.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M17` pass.
-- **Human test:** a real run of the new workflow, with real sessions, in a second terminal.
-  - Run `python trials/two_milestones.py C:/temp/two-milestones` with the Python of the run. Do not
-    call `conda`.
-  - In `C:/temp/two-milestones`, run `python scripts/milestones-runner.py` and wait for its end.
-  - Expected: the last line says 0 stops. `git log version/v1` has the two milestones, and `git log
-    main` has no new commit.
 
 ### M18 — Installed package
 

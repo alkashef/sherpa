@@ -95,6 +95,16 @@ the arguments, the prompt, the folder, and the values of SHERPA_ROLE and SHERPA_
                      A role with no list finishes with `Done.`. Its record also has `files`: each
                      file below the folder at the start of the session, with `/`, and no file of
                      `.git`.
+                     M17 adds four optional keys of a step. `when` (a text, such as `CALC-001`):
+                     the step is only for a session whose prompt holds this text as a whole ID.
+                     The key of a session is the `when` of the first step of its role that its
+                     prompt holds, or `""`, and the n-th session of a role with a key does the
+                     n-th step of that key. A list with no `when` acts as before. `mark` (a file
+                     name): at its start, the session writes this empty file next to the log.
+                     `after` (a file name): then the session waits for this file next to the
+                     log, at most `within` seconds (default STEP_WAIT); when it does not come,
+                     the session ends with the exit code 1 and changes nothing. The record also
+                     has `key` and `pid`, the process ID of the fake.
 
 The sign-in check of the start checks (M13, DEC-072) is `claude auth status`: it ends with 0, or
 with 1 in the state `logged-out`. `claude --version` ends with 0. The start check of a test writer
@@ -180,6 +190,7 @@ CHILD_PID = "child.pid"
 NEVER = 30  # seconds: the sleep of a session that the time limit must stop
 STEPS_STATE = "session-steps"  # M16: each session acts by the steps of its role
 COMMITS_LOG = "claude-commits.txt"  # the commits of the sessions in the state "session-steps"
+STEP_WAIT = 60.0  # seconds: the longest wait of a step with `after` for its file (M17)
 
 
 @dataclass(frozen=True)
@@ -625,21 +636,62 @@ def write_changes(changes: dict[str, str | None]) -> None:
             path.write_bytes(text.encode("utf-8"))
 
 
-def role_sessions(role: str) -> int:
-    """Return how many sessions of `run_session` with this role the log has before this call."""
+def role_sessions(role: str, key: str = "") -> int:
+    """Return how many sessions of `run_session` with this role and key the log has before now.
+
+    A record with no key (before M17) has the key `""`.
+    """
     if not sessions_path().exists():
         return 0
     records = [json.loads(line) for line in sessions_path().read_text("utf-8").splitlines()]
-    return sum(record["kind"] == "session" and record.get("role") == role for record in records)
+    return sum(
+        record["kind"] == "session" and record.get("role") == role and record.get("key", "") == key
+        for record in records
+    )
 
 
-def step_of(role: str) -> dict[str, Any]:
-    """Return the step of this session: the n-th step of its role, or the last one after the end."""
+def key_of(steps: list[dict[str, Any]], prompt: str) -> str:
+    """Return the `when` of the first step whose text the prompt holds as a whole ID, or ''."""
+    for step in steps:
+        when = str(step.get("when", ""))
+        if when and re.search(rf"(?<![\w-]){re.escape(when)}(?![\w-])", prompt):
+            return when
+    return ""
+
+
+def step_of(role: str, prompt: str) -> tuple[dict[str, Any], str]:
+    """Return the step of this session and its key.
+
+    The steps of the key are the steps of the role with this `when` (`""`: with no `when`). The
+    n-th session of the role with this key does the n-th of them, and the last one after the end.
+    """
     table: dict[str, list[dict[str, Any]]] = json.loads(os.environ.get("FAKE_CLAUDE_STEPS", "{}"))
     steps = table.get(role, [])
-    if not steps:
-        return {}
-    return steps[min(role_sessions(role), len(steps) - 1)]
+    key = key_of(steps, prompt)
+    chosen = [step for step in steps if str(step.get("when", "")) == key]
+    if not chosen:
+        return {}, key
+    return chosen[min(role_sessions(role, key), len(chosen) - 1)], key
+
+
+def wait_for(path: Path, seconds: float) -> bool:
+    """Wait until the file exists, at most the seconds, and tell if it exists."""
+    end = time.monotonic() + seconds
+    while not path.exists():
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.02)
+    return True
+
+
+def pace(step: dict[str, Any]) -> bool:
+    """Write the `mark` of the step, then wait for the file of its `after`; tell if it came."""
+    if step.get("mark"):
+        log_path().with_name(str(step["mark"])).write_text("", encoding="utf-8")
+    after = str(step.get("after", ""))
+    if not after:
+        return True
+    return wait_for(log_path().with_name(after), float(step.get("within", STEP_WAIT)))
 
 
 def files_below(folder: Path) -> list[str]:
@@ -668,7 +720,7 @@ def act_steps(args: list[str]) -> int:
     log_call(args)
     prompt = read_prompt(args)
     role = os.environ.get("SHERPA_ROLE", "")
-    step = step_of(role)
+    step, key = step_of(role, prompt)
     record = {
         "kind": "session",
         "milestone": 0,
@@ -678,9 +730,13 @@ def act_steps(args: list[str]) -> int:
         "role": role,
         "run": os.environ.get("SHERPA_RUN", ""),
         "files": files_below(Path.cwd()),
+        "key": key,
+        "pid": os.getpid(),
     }
     with sessions_path().open("a", encoding="utf-8") as log:
         log.write(json.dumps(record) + "\n")
+    if not pace(step):
+        return answer(args, f"The file {step['after']} did not come.", 1, {})
     write_changes(step.get("changes", {}))
     if step.get("commit"):
         commit_quietly(str(step["commit"]))

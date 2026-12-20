@@ -40,8 +40,9 @@ The Build page also shows the table of docs/bugs.md: the known bugs, such as a t
 failed.
 The dashboard has the pages of the spec, the design, the plan, the build and the release, and the
 older versions. It has no code map, no trace, no budget of the checks and no part with the
-principles. The live table of the milestones comes from the log of the run (DASH-002, a later
-milestone).
+principles. The Build page starts with the live table of the milestones (DASH-002, DEC-097): one
+row for each milestone of the last run in `.claude/logs/run.jsonl`, with its state and its time.
+Refresh reads the log again.
 
 Run:
     python scripts/dashboard.py [--port N] [--no-browser]   # serves the page on 127.0.0.1
@@ -70,13 +71,14 @@ import urllib.request
 import webbrowser
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
 
 import spec_coverage
 
-from sherpa import documents
+from sherpa import documents, guard, records
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
@@ -490,6 +492,60 @@ def plan_rows() -> list[list[str]]:
     return rows
 
 
+def duration(seconds: float) -> str:
+    """Return a time as `m:ss`, or as `h:mm:ss` from one hour on."""
+    hours, rest = divmod(max(int(seconds), 0), 3600)
+    minutes, part = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{part:02d}" if hours else f"{minutes}:{part:02d}"
+
+
+def seconds_since(record: dict[str, Any], now: float) -> str:
+    """Return the time from the `at` of a record to now, or "" for a time that cannot be read."""
+    try:
+        return duration(now - datetime.fromisoformat(str(record.get("at"))).timestamp())
+    except ValueError:
+        return ""
+
+
+def milestone_row(number: object, found: list[dict[str, Any]], now: float) -> list[str]:
+    """Return the row of one milestone: `M<n>`, its state and its time (DEC-097).
+
+    With a record `milestone`, the state and the time are those of the last one. Else the state is
+    the step of the last record `step`, and the time runs from the first record `step`.
+    """
+    ends = [record for record in found if record.get("kind") == "milestone"]
+    if ends:
+        try:
+            time_text = duration(float(ends[-1].get("seconds", 0)))
+        except (TypeError, ValueError):
+            time_text = ""
+        return [f"M{number}", str(ends[-1].get("state", "")), time_text]
+    steps = [record for record in found if record.get("kind") == "step"]
+    return [f"M{number}", str(steps[-1].get("step", "")), seconds_since(steps[0], now)]
+
+
+def run_rows(now: float) -> list[list[str]]:
+    """Return the live table of the last run: one row for each milestone (DASH-002, DEC-097).
+
+    The last run is the run of the last record of `.claude/logs/run.jsonl`. A milestone has a row
+    when a record `step` or `milestone` of that run names it.
+    """
+    found = records.read(ROOT)
+    if not found:
+        return []
+    last = found[-1].get("run", "")
+    mine = [
+        record
+        for record in found
+        if record.get("run") == last and record.get("kind") in ("step", "milestone")
+    ]
+    numbers = list(dict.fromkeys(record.get("milestone") for record in mine))
+    return [
+        milestone_row(number, [item for item in mine if item.get("milestone") == number], now)
+        for number in numbers
+    ]
+
+
 def known_bugs() -> tuple[list[str], list[list[str]]]:
     """Return the header and the rows of the table of docs/bugs.md (RUN-54)."""
     return first_table(read("docs/bugs.md"), "Known bugs")
@@ -851,8 +907,22 @@ def ui_parts(names: list[str]) -> list[Part]:
     ]
 
 
+def run_part() -> Part:
+    """Return the part of the live table of the milestones of the last run (DASH-002)."""
+    rows = run_rows(time.time())
+    process = guard.working_runner(ROOT)
+    note = (
+        f"A run works now (process {process}). Refresh reads the log again."
+        if process
+        else "No run works now: the table shows the last run."
+    )
+    body = quiet(f"From .claude/logs/run.jsonl. {note}")
+    body += table(["Milestone", "State", "Time"], rows, "No run has a record yet.")
+    return ("run", f"The run ({len(rows)})", body)
+
+
 def build_view(plan_table: str, plan_count: int, problems: list[str]) -> str:
-    """Return the Build page: the plan, the blocked milestones, the bugs and the logs."""
+    """Return the Build page: the run, the plan, the blocked milestones, the bugs and the logs."""
     decisions, findings = log_lines()
     blocked, bugs = blocked_milestones(), known_bugs()
     uncommitted = run(["git", "status", "--porcelain", "--", "docs"]).stdout.strip()
@@ -861,6 +931,7 @@ def build_view(plan_table: str, plan_count: int, problems: list[str]) -> str:
     )
     logs = quiet("From the runner logs of this machine.")
     parts: list[Part] = [
+        run_part(),
         ("plan", f"Milestones ({plan_count})", plan_table),
         (
             "blocked",

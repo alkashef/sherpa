@@ -1,4 +1,4 @@
-"""The build lane: one milestone from its tests to its merge, with one more try (M16).
+"""The two lanes of a run: the test lane and the build lane (M16, M17).
 
 LANE-001 to LANE-005, by points 18, 23, 24, 25 and 35, DEC-004, DEC-090, DEC-092 and DEC-095.
 `build_milestone` takes the change of a test session. Each round makes a clean branch from the
@@ -11,25 +11,38 @@ the version.
 `gate` is the fast checks of `check.py`, and then each requirement of the milestone must be in the
 name of a test that passed (DEC-004). No step raises an exception for the fault of one milestone:
 an exception that nobody expects is a record `stop` and a failed outcome of its milestone only.
+
+`run_milestones` runs the two lanes (LANE-006, LANE-007, START-003, point 20, DEC-098). The test
+lane is one thread: it runs the test sessions in the order of the plan, in folders outside the
+project, and gives each change to the build lane. The build lane first builds the fix of the start
+(`first_fix`), then each milestone in the order of the plan. A milestone that depends on a
+requirement of a milestone that stays in the plan waits (PLAN-002). Each session of a milestone
+gives a record `step` when it starts (DEC-097), and the terminal gets one line for each step.
 """
 
 import shutil
 import sys
+import tempfile
+import threading
 import time
 import traceback
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final
 
 import check
 
-from sherpa import documents, new_tests, records, reports, repository, sessions
+from sherpa import documents, new_tests, records, reports, repository, sessions, start_checks
 from sherpa.documents import Milestone, Tool
 from sherpa.new_tests import ChangedTests
 
 PASSED: Final = "passed"
 FAILED: Final = "failed"
+WAITS: Final = "waits"  # the state of a milestone that depends on a milestone that stays
+PLAN_FILE: Final = "docs/plan.md"
+WAIT_SECONDS: Final = 1.0  # a lane that waits looks again after this time, so Ctrl+C works
+UNTESTED: Final = "The test session did not finish two times, so the milestone has no tests."
 FINISHED: Final = "finished"  # the state of a session that ended well
 TRIES: Final = 2  # a failed try gets one more try in a fresh session (LANE-002)
 BUILD_ROLE: Final = "build"
@@ -82,6 +95,17 @@ class Build:
     reason: str = ""  # the reason of the last failed try
 
 
+@dataclass(frozen=True)
+class Folder:
+    """The base of the folder of a test session: a commit, and the changes on top of it."""
+
+    commit: str
+    earlier: Sequence[ChangedTests]
+
+
+_SAYING: Final = threading.Lock()  # the two lanes print whole lines
+
+
 def one_line(text: str) -> str:
     """Return the text on one line, with only its end when it is longer than REASON_CHARACTERS."""
     words = " ".join(text.split())
@@ -91,6 +115,29 @@ def one_line(text: str) -> str:
 def ids_text(ids: Sequence[str]) -> str:
     """Return the IDs or the names as one text, or `none`."""
     return ", ".join(ids) or "none"
+
+
+def say(text: str) -> None:
+    """Print one line of the run on the terminal: one step (point 20)."""
+    with _SAYING:
+        sys.stdout.write(check.printable(" ".join(text.split()), sys.stdout) + "\n")
+        sys.stdout.flush()
+
+
+def duration(seconds: float) -> str:
+    """Return a time as `m:ss`, or as `h:mm:ss` from one hour on."""
+    hours, rest = divmod(max(int(seconds), 0), 3600)
+    minutes, part = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{part:02d}" if hours else f"{minutes}:{part:02d}"
+
+
+def start_session(
+    root: Path, role: str, prompt: str, milestone: Milestone, *folder: Path
+) -> sessions.SessionReport:
+    """Start a session of a milestone: a record `step` (DEC-097), a line, and the session."""
+    records.add(root, "step", milestone=milestone.id, step=role)
+    say(f"M{milestone.id}: the {role} session starts.")
+    return sessions.run_session(root, role, prompt, milestone, *folder)
 
 
 # The gate (LANE-004, point 25).
@@ -243,21 +290,28 @@ def save_pending(root: Path, number: int, change: ChangedTests) -> None:
 # The test sessions of a build (points 23 and 24).
 
 
-def run_test_session(job: Build, prompt: str, shown: ChangedTests) -> ChangedTests | None:
-    """Run one test session in a folder of the version with the shown tests, and give its change.
+def session_change(
+    root: Path, milestone: Milestone, prompt: str, base: Folder
+) -> ChangedTests | None:
+    """Run one test session in a new folder of the base, and give its change.
 
     The folder holds the spec, the design and the tests, and no code (point 22). It goes away at
     the end. A session that did not finish gives None: no change, also when it wrote files, so no
     later session and no commit gets them (DEC-095).
     """
-    folder = new_tests.make_folder(job.root, job.base, [shown])
+    folder = new_tests.make_folder(root, base.commit, base.earlier)
     try:
-        report = sessions.run_session(job.root, TEST_ROLE, prompt, job.milestone, folder)
+        report = start_session(root, TEST_ROLE, prompt, milestone, folder)
         if report.state != FINISHED:
             return None
-        return new_tests.read_change(folder, job.milestone.id, job.base)
+        return new_tests.read_change(folder, milestone.id, base.commit)
     finally:
         new_tests.discard(folder)
+
+
+def run_test_session(job: Build, prompt: str, shown: ChangedTests) -> ChangedTests | None:
+    """Run one test session in a folder of the version with the shown tests, and give its change."""
+    return session_change(job.root, job.milestone, prompt, Folder(job.base, [shown]))
 
 
 def unfinished(job: Build, work: str) -> Outcome | None:
@@ -266,9 +320,8 @@ def unfinished(job: Build, work: str) -> Outcome | None:
     return failed_try(job, f"The test session that {work} did not finish, so it changed no test.")
 
 
-def tests_intro(job: Build) -> list[str]:
+def tests_intro(milestone: Milestone) -> list[str]:
     """Return the start of the prompt of a test session: the milestone, with no build step."""
-    milestone = remaining(job)
     return [
         f"You are a test session of the milestone M{milestone.id}: {milestone.title}.",
         f"Its requirements: {ids_text(milestone.requirements)}.",
@@ -282,7 +335,7 @@ def decide_prompt(job: Build, faults: Sequence[tuple[str, ...]]) -> str:
     """Return the prompt of the test session that decides on the TESTFAULT lines (LANE-005)."""
     return "\n".join(
         [
-            *tests_intro(job),
+            *tests_intro(remaining(job)),
             "A build session reported these faults in the tests:",
             *(f"TESTFAULT: {' | '.join(parts)}" for parts in faults),
             "Decide one time for each fault, from docs/spec.md and docs/design.md. If the test",
@@ -296,7 +349,7 @@ def repair_prompt(job: Build, problems: Sequence[str]) -> str:
     """Return the prompt of the test session that repairs the problems of the check (point 23)."""
     return "\n".join(
         [
-            *tests_intro(job),
+            *tests_intro(remaining(job)),
             "The check of the tests of this milestone found these problems:",
             *(f"- {problem}" for problem in problems),
             "Correct each problem from docs/spec.md and docs/design.md. Before the build, a new or",
@@ -402,7 +455,7 @@ def _split_prompt(job: Build, moving: Sequence[str], shared: Sequence[str]) -> s
     """Return the prompt of the test session that splits the shared test files (DEC-092)."""
     return "\n".join(
         [
-            *tests_intro(job),
+            *tests_intro(remaining(job)),
             "The build session cannot build these requirements, so each one moves alone to a new",
             f"milestone: {ids_text(moving)}.",
             "These test files hold tests of a requirement that moves and of one more requirement:",
@@ -535,9 +588,21 @@ def finish(job: Build) -> Outcome:
     return Outcome(PASSED, one_line("; ".join(notes)))
 
 
+def clean_branch(job: Build) -> None:
+    """Check out a clean branch of the milestone from the version, with the milestone in its plan.
+
+    The plan of the version can lack the milestone: the fix of the start is not in it, because the
+    commit hook refuses a commit on a version whose fast checks fail (DEC-099). Its block then goes
+    into the plan of the branch, so the build session reads it, and `finish` or `keep` finds it.
+    """
+    job.base = repository.start_milestone(job.root, job.milestone.id)
+    if all(item.id != job.milestone.id for item in documents.milestones(job.root)):
+        documents.add_milestone(job.root, job.milestone)
+
+
 def prepare_kept(job: Build, reason: str, helpers: ChangedTests) -> None:
     """Make a clean branch with the plan that keeps the milestone, and with these helpers."""
-    job.base = repository.start_milestone(job.root, job.milestone.id)
+    clean_branch(job)
     documents.keep_milestone(job.root, job.milestone.id, reason)
     new_tests.apply_change(job.root, helpers)
 
@@ -661,11 +726,11 @@ def one_round(job: Build) -> Outcome | None:
 
     Give the outcome of the milestone, or None when a new round follows.
     """
-    job.base = repository.start_milestone(job.root, job.milestone.id)
+    clean_branch(job)
     problems = apply_tests(job)
     if problems:
         return repair(job, problems)
-    report = sessions.run_session(job.root, BUILD_ROLE, build_prompt(job), job.milestone)
+    report = start_session(job.root, BUILD_ROLE, build_prompt(job), job.milestone)
     return after_session(job, report)
 
 
@@ -677,15 +742,56 @@ def run_build(job: Build) -> Outcome:
             return outcome
 
 
-def _report_error(number: int) -> None:
+def _report_error(what: str) -> None:
     """Write the exception that is handled now, with its traceback, on the error output.
 
     The text does not depend on a configuration of `logging` (DEC-089(7)).
     """
-    text = f"The build of M{number} stopped on an error that nobody expected.\n"
+    text = f"{what[:1].upper()}{what[1:]} stopped on an error that nobody expected.\n"
     text += traceback.format_exc()
     sys.stderr.write(check.printable(text, sys.stderr))
     sys.stderr.flush()
+
+
+def stopped(root: Path, what: str, error: Exception, began: float) -> str:
+    """Record an error that nobody expected as a record `stop`, and give its reason (DEC-089(7))."""
+    _report_error(what)
+    reason = one_line(f"An error that nobody expected stopped {what}: {error!r}")
+    seconds = time.monotonic() - began
+    records.add(root, "stop", cause=STOP_CAUSE, reason=reason, seconds=seconds)
+    return reason
+
+
+def end_line(job: Build, outcome: Outcome, seconds: float) -> str:
+    """Return the line of the end of a milestone: its state, its tries, its time and its reason."""
+    tries = f", {job.tries} {'try' if job.tries == 1 else 'tries'}" if job.tries else ""
+    reason = f" {outcome.reason}" if outcome.reason else ""
+    return f"M{job.milestone.id}: {outcome.state}{tries}, in {duration(seconds)}.{reason}"
+
+
+def guarded(job: Build, action: Callable[[Build], Outcome]) -> Outcome:
+    """Do the action of a milestone, and add its one record `milestone` and its line.
+
+    An exception that nobody expects gives a record `stop` and a failed outcome: the milestone does
+    not stay, and no test waits (DEC-089(7)).
+    """
+    began = time.monotonic()
+    try:
+        outcome = action(job)
+    except Exception as error:  # noqa: BLE001 (it stops only this milestone, DEC-089(7))
+        outcome = Outcome(FAILED, stopped(job.root, f"M{job.milestone.id}", error, began))
+    seconds = time.monotonic() - began
+    records.add(
+        job.root,
+        "milestone",
+        milestone=job.milestone.id,
+        state=outcome.state,
+        tries=job.tries,
+        seconds=seconds,
+        reason=outcome.reason,
+    )
+    say(end_line(job, outcome, seconds))
+    return outcome
 
 
 def build_milestone(root: Path, milestone: Milestone, change: ChangedTests) -> Outcome:
@@ -696,24 +802,172 @@ def build_milestone(root: Path, milestone: Milestone, change: ChangedTests) -> O
     a requirement of a CANNOT line moves alone. An exception that nobody expects gives a record
     `stop` and a failed outcome. Each call adds one record `milestone`.
     """
-    began = time.monotonic()
-    job = Build(Path(root), milestone, change, change)
-    try:
-        outcome = run_build(job)
-    except Exception as error:  # noqa: BLE001 (it stops only this milestone, DEC-089(7))
-        _report_error(milestone.id)
-        reason = one_line(f"An error that nobody expected stopped M{milestone.id}: {error!r}")
-        seconds = time.monotonic() - began
-        records.add(job.root, "stop", cause=STOP_CAUSE, reason=reason, seconds=seconds)
-        outcome = Outcome(FAILED, reason)
-    seconds = time.monotonic() - began
-    records.add(
-        job.root,
-        "milestone",
-        milestone=milestone.id,
-        state=outcome.state,
-        tries=job.tries,
-        seconds=seconds,
-        reason=outcome.reason,
+    return guarded(Build(Path(root), milestone, change, change), run_build)
+
+
+# The two lanes of a run (LANE-006, LANE-007, point 20, DEC-098).
+
+
+@dataclass
+class Lanes:
+    """What the two lanes share: the milestones of the run, their changes and their ends."""
+
+    root: Path
+    version: str  # the branch of the version
+    order: list[Milestone]  # the fix of the start first, then the plan in its order
+    ready: threading.Condition = field(default_factory=threading.Condition)
+    changes: dict[int, ChangedTests | None] = field(default_factory=dict)  # None: no tests
+    ended: set[int] = field(default_factory=set)  # the milestones whose build ended
+    error: str = ""  # the reason when the test lane stopped on an error
+    began: float = field(default_factory=time.monotonic)
+
+
+def empty_change(milestone: Milestone, commit: str = "") -> ChangedTests:
+    """Return a change with no file for the milestone."""
+    return ChangedTests(milestone.id, commit, {})
+
+
+def write_prompt(milestone: Milestone) -> str:
+    """Return the prompt of the test session of a milestone: its IDs, with no build step."""
+    return "\n".join(
+        [
+            *tests_intro(milestone),
+            "Use /write-tests. This folder has no docs/plan.md: the milestone is the one above.",
+            "Write the tests of each requirement and each example, from docs/spec.md and",
+            "docs/design.md. The name of a test holds the ID of its requirement in lower case,",
+            "with _ in place of -, as test_pay_001_refund for PAY-001. A new test fails now, with",
+            "a wrong result or because a part of the design does not exist yet. Keep each earlier",
+            "test as it is.",
+        ]
     )
-    return outcome
+
+
+def folder_base(lanes: Lanes, milestone: Milestone) -> Folder:
+    """Return the base of the folder of a test session: the version now, and the earlier changes.
+
+    An earlier change is the change of a milestone before this one whose build did not end, so its
+    tests are not in the version yet (TEST-001). The ended milestones are read before the commit:
+    a milestone that ended is then in the commit, or out of the version.
+    """
+    before = lanes.order[: lanes.order.index(milestone)]
+    with lanes.ready:
+        found = [lanes.changes.get(item.id) for item in before if item.id not in lanes.ended]
+    earlier = [change for change in found if change is not None]
+    return Folder(repository.commit_of(lanes.root, lanes.version), earlier)
+
+
+def tests_of(lanes: Lanes, milestone: Milestone) -> ChangedTests | None:
+    """Return the change of the test session of the milestone, with one more try (LANE-002).
+
+    A milestone with no requirement and no example, such as the fix of the start, gets no session
+    and a change with no file. After two sessions that did not finish, there is no change (None).
+    """
+    if not milestone.requirements and not milestone.examples:
+        return empty_change(milestone)
+    for _ in range(TRIES):
+        base = folder_base(lanes, milestone)
+        change = session_change(lanes.root, milestone, write_prompt(milestone), base)
+        if change is not None:
+            return change
+    return None
+
+
+def give(lanes: Lanes, number: int, change: ChangedTests | None) -> None:
+    """Give the change of a milestone to the build lane."""
+    with lanes.ready:
+        lanes.changes[number] = change
+        lanes.ready.notify_all()
+
+
+def run_tester(lanes: Lanes) -> None:
+    """Run the test sessions in the order of the plan, and give each change to the build lane.
+
+    The lane changes nothing in the project: each session works in a folder outside it. An error
+    that nobody expects is a record `stop`, and each milestone with no change then fails.
+    """
+    try:
+        for milestone in lanes.order:
+            give(lanes, milestone.id, tests_of(lanes, milestone))
+    except Exception as error:  # noqa: BLE001 (the build lane must not wait for ever)
+        reason = stopped(lanes.root, "the test lane", error, lanes.began)
+        with lanes.ready:
+            lanes.error = reason
+            lanes.ready.notify_all()
+
+
+def change_for(lanes: Lanes, milestone: Milestone) -> tuple[ChangedTests | None, str]:
+    """Wait for the change of the milestone, and give it, or the reason of the test lane."""
+    with lanes.ready:
+        while milestone.id not in lanes.changes and not lanes.error:
+            lanes.ready.wait(WAIT_SECONDS)
+        if milestone.id in lanes.changes:
+            return lanes.changes[milestone.id], ""
+        return None, lanes.error
+
+
+def planned(root: Path, version: str) -> list[Milestone]:
+    """Return the milestones of the plan of the branch of the version."""
+    text = check.git(root, "show", f"{version}:{PLAN_FILE}")
+    with tempfile.TemporaryDirectory() as folder:
+        new_tests.put(Path(folder), PLAN_FILE, text)
+        return documents.milestones(Path(folder))
+
+
+def build_next(lanes: Lanes, milestone: Milestone) -> Outcome:
+    """Build the next milestone of the build lane, or let it wait (LANE-007, PLAN-002).
+
+    A milestone waits when it depends on a requirement of another milestone of the plan of the
+    version: a milestone that stays, or one that the run did not build yet. It gets no session and
+    no commit. A milestone whose test session did not finish two times stays in the plan.
+    """
+    job = Build(lanes.root, milestone, empty_change(milestone), None)
+    held = documents.waits_for(milestone, planned(lanes.root, lanes.version))
+    if held:
+        reason = f"M{milestone.id} depends on {held}, which stays in the plan (PLAN-002)."
+        return guarded(job, lambda _: Outcome(WAITS, reason))
+    change, error = change_for(lanes, milestone)
+    if change is not None:
+        return build_milestone(lanes.root, milestone, change)
+    if error:
+        return guarded(job, lambda _: Outcome(FAILED, error))
+    job.tries = TRIES
+    return guarded(job, lambda kept: keep(kept, UNTESTED))
+
+
+def build_lane(lanes: Lanes) -> list[Outcome]:
+    """Build each milestone of the run in its order, and give the outcome of each one."""
+    outcomes = []
+    for milestone in lanes.order:
+        outcomes.append(build_next(lanes, milestone))
+        with lanes.ready:
+            lanes.ended.add(milestone.id)
+    return outcomes
+
+
+def run_order(root: Path) -> list[Milestone]:
+    """Return the milestones of the run: the fix of the start first, then the plan (START-003).
+
+    `first_fix` runs the fast checks, and adds one fix milestone to the plan when one fails.
+    """
+    fix = start_checks.first_fix(root)
+    plan = documents.milestones(root)
+    if fix is None:
+        return plan
+    return [fix, *(item for item in plan if item.id != fix.id)]
+
+
+def run_milestones(root: Path) -> list[Outcome]:
+    """Run the two lanes on the plan, and give the outcome of each milestone in its order.
+
+    LANE-006: the test lane runs the test session of a later milestone while a build session
+    works. LANE-007: a milestone that stays does not stop the others. START-003: the fix of the
+    start is built first. The root is on the branch of the version at the end.
+    """
+    root = Path(root)
+    lanes = Lanes(root, repository.start_version(root), run_order(root))
+    tester = threading.Thread(target=run_tester, args=(lanes,), name="test lane", daemon=True)
+    tester.start()
+    outcomes = build_lane(lanes)
+    while tester.is_alive():
+        tester.join(WAIT_SECONDS)
+    return outcomes

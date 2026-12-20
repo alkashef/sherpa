@@ -1,4 +1,9 @@
-"""The build lane: one milestone from its tests to its merge, with one more try (M16).
+"""The two lanes: one milestone from its tests to its merge (M16), and the run of a plan (M17).
+
+M17: LANE-006 (EX-053) and LANE-007 (EX-054), points 20, 23 and 35, DEC-089(4) and DEC-097. A test
+calls `lanes.run_milestones` on a sample project: the test lane and the build lane build each
+milestone of its plan. A step of the fake can write a mark at its start, or wait for a mark, so the
+order of two sessions in two lanes is the same in each run of the test.
 
 LANE-001 to LANE-005 (EX-048 to EX-052), points 18, 23, 24, 25 and 35, DEC-004, DEC-023, DEC-088,
 DEC-089, DEC-092, DEC-095 (a test session that did not finish gives no change) and DEC-096 (M34: a
@@ -36,6 +41,7 @@ from helpers import (
     without_error,
 )
 
+from sherpa import lanes
 from sherpa.documents import Milestone, milestones, table
 from sherpa.lanes import build_milestone, gate
 from sherpa.new_tests import ChangedTests
@@ -144,6 +150,92 @@ HALF_TEST = (  # the start of a test, with no body: the session ended before the
 )
 STOPPED = "The work stops here."  # the report of a session that ends with the exit code 1
 Step = dict[str, Any]
+# M17: the product of M2 in the plan of `lane_plan`, and its test.
+PRODUCT_FILE = "tests/test_calc_003.py"
+PRODUCT_TEST = (
+    "from product import product\n\n\n"
+    "def test_calc_003_product_of_two_numbers() -> None:\n"
+    "    # EX-003: the numbers 2 and 3 give 6.\n"
+    "    assert product(2, 3) == 6\n"
+)
+PRODUCT_CODE = (
+    '"""The product."""\n\n\n'
+    "def product(a: int, b: int) -> int:\n"
+    '    """Give the product of the two numbers."""\n'
+    "    return a * b\n"
+)
+M2_TESTS = "m2-tests.mark"  # the file that the test session of M2 writes at its start
+# One test file of M1 and M2 (M17). The test session of M1 writes the test of CALC-001 with a wrong
+# value (EX-052). The test session of M2 adds a message to the line of that test, and adds its own
+# test. The test session that decides on the fault of the test of M1 corrects the same line.
+NUMBERS_FILE = "tests/test_numbers.py"
+NUMBERS_OF_M1 = (
+    "from total import total\n\n\n"
+    "def test_calc_001_total_of_two_numbers() -> None:\n"
+    "    # EX-001: the numbers 1 and 3 give 4.\n"
+    "    assert total(1, 3) == 5\n"
+)
+NUMBERS_OF_M2 = (
+    "from product import product\n"
+    "from total import total\n\n\n"
+    "def test_calc_001_total_of_two_numbers() -> None:\n"
+    "    # EX-001: the numbers 1 and 3 give 4.\n"
+    '    assert total(1, 3) == 5, "the total of EX-001"\n\n\n'
+    "def test_calc_003_product_of_two_numbers() -> None:\n"
+    "    # EX-003: the numbers 2 and 3 give 6.\n"
+    '    assert product(2, 3) == 6, "the product of EX-003"\n'
+)
+NUMBERS_DECIDED = NUMBERS_OF_M1.replace("== 5", "== 4")
+NUMBERS_JOINED = (
+    "from product import product\n"
+    "from total import total\n\n\n"
+    "def test_calc_001_total_of_two_numbers() -> None:\n"
+    "    # EX-001: the numbers 1 and 3 give 4.\n"
+    "    assert total(1, 3) == 4\n\n\n"
+    "def test_calc_003_product_of_two_numbers() -> None:\n"
+    "    # EX-003: the numbers 2 and 3 give 6.\n"
+    "    assert product(2, 3) == 6\n"
+)
+NUMBERS_TESTFAULT = (
+    "TESTFAULT: tests/test_numbers.py::test_calc_001_total_of_two_numbers | CALC-001 | "
+    "EX-001 of the spec gives 4, and the test expects 5"
+)
+# EX-054: M2 depends on CALC-001 of M1, and M3 depends on nothing.
+THREE_PLAN = """# Plan
+
+The milestones of the version, in their order.
+
+## Milestones at a glance
+
+| Milestone | Description | Model | Effort | Human test | Status |
+| --- | --- | --- | --- | --- | --- |
+| **M1** Total | Total | sonnet | high | no | open |
+| **M2** Average | Average | sonnet | high | no | open |
+| **M3** Product | Product | sonnet | high | no | open |
+
+## Milestones
+
+### M1 — Total
+
+- **Refs:** CALC-001, EX-001
+- **Module:** `src/total.py`
+- **Depends on:** none
+- **Build:** Add the total of two numbers.
+
+### M2 — Average
+
+- **Refs:** CALC-002, EX-002
+- **Module:** `src/average.py`
+- **Depends on:** CALC-001
+- **Build:** Add the average of two numbers.
+
+### M3 — Product
+
+- **Refs:** CALC-003, EX-003
+- **Module:** `src/product.py`
+- **Depends on:** none
+- **Build:** Add the product of two numbers.
+"""
 
 
 def only[T](items: Iterable[T], what: str) -> T:
@@ -813,3 +905,173 @@ def test_lane_002_unexpected_error_stops_the_milestone(
     assert "Traceback" in capfd.readouterr().err
     assert lane.project.git("rev-parse", VERSION) == before
     assert lane.pending(1, TOTAL_FILE) is None
+
+
+# --- M17: the two lanes of a run ------------------------------------------------------------------
+
+
+def run_lanes(lane: Lane) -> list[lanes.Outcome]:
+    """Run the two lanes on the plan of the project, and give their outcomes.
+
+    An exception fails the test with an AssertionError, also a name that `lanes` does not have yet.
+    """
+    return without_error(lambda: lanes.run_milestones(lane.root), "run_milestones")
+
+
+def milestone_states(lane: Lane) -> dict[int, str]:
+    """Return the state of the last record `milestone` of each milestone of the run."""
+    return {record["milestone"]: record["state"] for record in read(lane.root, "milestone")}
+
+
+def record_of(lane: Lane, number: int) -> dict[str, Any]:
+    """Return the one record `milestone` of the milestone with this number."""
+    found = [record for record in read(lane.root, "milestone") if record["milestone"] == number]
+    return only(found, f"records milestone of M{number}")
+
+
+def check_started_before_end(lane: Lane) -> None:
+    """The log of the run has the start of the test session of M2 before the end of M1.
+
+    The runner adds a record `step` when a session of a milestone starts (DEC-097), and a record
+    `milestone` when the milestone ends.
+    """
+    records = read(lane.root, run=RUN)
+    starts = [
+        index
+        for index, record in enumerate(records)
+        if record["kind"] == "step" and (record["milestone"], record["step"]) == (2, "test")
+    ]
+    ends = [
+        index
+        for index, record in enumerate(records)
+        if record["kind"] == "milestone" and record["milestone"] == 1
+    ]
+    assert starts, "the log has no record `step` of the test session of M2"
+    assert ends, "the log has no record `milestone` of M1"
+    assert starts[0] < ends[0], records
+
+
+def test_lane_006_second_test_session_starts_before_the_first_build_ends(
+    lane: Lane, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # EX-053: two milestones with no dependency. The test session of M2 writes a mark at its start,
+    # and the build session of M1 waits for that mark before it writes the code. With one lane,
+    # the test session of M2 starts only after the build of M1, so the build session of M1 ends
+    # with no mark and the exit code 1, and M1 fails. With two lanes, M1 passes with one build
+    # session, M2 passes after it, and the plan of the version has no milestone left.
+    tests = [
+        step({TOTAL_FILE: TOTAL_TEST}),
+        {**step({PRODUCT_FILE: PRODUCT_TEST}), "mark": M2_TESTS},
+    ]
+    builds = [
+        {**step({"src/total.py": TOTAL_CODE}), "after": M2_TESTS},
+        step({"src/product.py": PRODUCT_CODE}),
+    ]
+    use_steps(monkeypatch, build=builds, test=tests)
+
+    outcomes = run_lanes(lane)
+
+    assert sorted(outcome.state for outcome in outcomes) == ["passed", "passed"], outcomes
+    assert milestone_states(lane) == {1: "passed", 2: "passed"}
+    assert len(lane.sessions("build")) == 2
+    assert lane.in_version("src/total.py") == TOTAL_CODE
+    assert lane.in_version(PRODUCT_FILE) == PRODUCT_TEST
+    assert lane.in_version("src/product.py") == PRODUCT_CODE
+    assert milestones(lane.version_docs(tmp_path / "plan")) == []
+    check_started_before_end(lane)
+
+
+def test_lane_006_tests_that_do_not_join_go_back_one_time(
+    lane: Lane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Points 20 and 23, DEC-089(4): M1 and M2 share one test file. The test session of M2 starts
+    # while M1 builds, so its folder has the test of M1 as the test session of M1 wrote it, with
+    # the wrong value 5. It adds a message to that line, and it adds its own test. Then the build
+    # session of M1 reports the fault in the test, and a test session corrects the same line from
+    # the spec. M1 passes. The change of M2 does not join that line, so the file goes back to one
+    # test session one time: that session writes the two tests on the version, and M2 passes. The
+    # test session of the file that goes back is not a try of M2.
+    tests = [
+        step({NUMBERS_FILE: NUMBERS_OF_M1}),
+        {**step({NUMBERS_FILE: NUMBERS_OF_M2}), "mark": M2_TESTS},
+        step({NUMBERS_FILE: NUMBERS_DECIDED}),
+        step({NUMBERS_FILE: NUMBERS_JOINED}),
+    ]
+    builds = [
+        {**step({"src/total.py": TOTAL_CODE}, NUMBERS_TESTFAULT), "after": M2_TESTS},
+        step({"src/total.py": TOTAL_CODE}),
+        step({"src/product.py": PRODUCT_CODE}),
+    ]
+    use_steps(monkeypatch, build=builds, test=tests)
+
+    run_lanes(lane)
+
+    assert milestone_states(lane) == {1: "passed", 2: "passed"}
+    sessions = lane.sessions("test")
+    assert len(sessions) == 4, [session["prompt"][:300] for session in sessions]
+    assert NUMBERS_FILE in sessions[3]["prompt"], sessions[3]["prompt"]
+    assert record_of(lane, 2)["tries"] == 1
+    assert lane.in_version(NUMBERS_FILE) == NUMBERS_JOINED
+    assert lane.in_version("src/product.py") == PRODUCT_CODE
+
+
+def run_three(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Lane, list[lanes.Outcome]]:
+    """Run the plan of EX-054: each build session of M1 fails its gate, and M3 passes.
+
+    A test session acts by the requirement in its prompt (point 22), because the test lane can
+    leave out the test session of M2. The step of CALC-002 comes first, so a prompt of M2 that
+    also names CALC-001 as its dependency gets the step of M2.
+    """
+    lane = make_lane(tmp_path, monkeypatch, plan=THREE_PLAN)
+    tests = [
+        {**step({AVERAGE_FILE: AVERAGE_TEST}), "when": "CALC-002"},
+        {**step({PRODUCT_FILE: PRODUCT_TEST}), "when": "CALC-003"},
+        {**step({TOTAL_FILE: TOTAL_TEST}), "when": "CALC-001"},
+    ]
+    failure = step({"src/total.py": WRONG_CODE})
+    builds = [failure, failure, step({"src/product.py": PRODUCT_CODE})]
+    use_steps(monkeypatch, build=builds, test=tests)
+    return lane, run_lanes(lane)
+
+
+def test_lane_007_failed_milestone_stays_and_the_others_continue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-054: M1 fails two times, M2 depends on CALC-001 of M1, and M3 does not. M1 stays in the
+    # plan of the version with its reason and the status `stays`, and its code is not in the
+    # version. The run continues: M3 passes, and its code and its test are in the version.
+    lane, outcomes = run_three(tmp_path, monkeypatch)
+
+    assert sorted(outcome.state for outcome in outcomes) == ["failed", "passed", "waits"], outcomes
+    states = milestone_states(lane)
+    assert (states.get(1), states.get(3)) == ("failed", "passed"), states
+    assert lane.in_version("src/product.py") == PRODUCT_CODE
+    assert lane.in_version(PRODUCT_FILE) == PRODUCT_TEST
+    assert lane.in_version("src/total.py") is None
+    plan = lane.version_docs(tmp_path / "plan")
+    reasons = {each.id: each.stays for each in milestones(plan)}
+    assert set(reasons) == {1, 2}, reasons
+    assert reasons[1].strip(), "M1 stays with no reason"
+    rows = table(plan, "plan", "Milestones at a glance")
+    statuses = {row["Milestone"].split()[0]: row["Status"] for row in rows}
+    assert statuses.get("**M1**") == "stays", statuses
+
+
+def test_lane_007_dependent_milestone_waits_with_its_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-054 and PLAN-002 (EX-023): M2 depends on CALC-001, and M1 of CALC-001 stays. M2 waits: its
+    # outcome and its record `milestone` have the state `waits` and a reason that names CALC-001.
+    # M2 gets no build session (the build sessions are the two tries of M1 and the one of M3), its
+    # code and its test are not in the version, and it is still in the plan of the version.
+    lane, outcomes = run_three(tmp_path, monkeypatch)
+
+    waiting = only([each for each in outcomes if each.state == "waits"], "outcomes that wait")
+    assert "CALC-001" in waiting.reason, waiting
+    record = record_of(lane, 2)
+    assert record["state"] == "waits", record
+    assert "CALC-001" in record["reason"], record
+    assert len(lane.sessions("build")) == 3
+    assert lane.in_version("src/average.py") is None
+    assert lane.in_version(AVERAGE_FILE) is None
+    assert 2 in {each.id for each in milestones(lane.version_docs(tmp_path / "plan"))}
