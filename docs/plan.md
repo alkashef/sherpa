@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M32** File of a case | A case of the report goes to the test file with the longest path that fits | opus | high | no | open |
 | **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
 | **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
@@ -43,49 +42,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M32 — File of a case
-
-- **Refs:** TEST-003
-- **Fixes:** M15
-- **Owner:** `S/sherpa/new_tests.py`
-- **Tests first:** in `tests/test_new_tests.py`
-  - `test_test_003_case_goes_to_the_test_file_with_the_longest_path`: with the fixture `calc`
-    and `check_change`, and the cases `strong` and `weak`. The test first commits a Tools table:
-    the rows of `runner_rows`, but the Files of the row `unit` are
-    `src/*.py, tests/**/test_*.py`, and the Files of the row `test-files` are
-    `tests/**/test_*.py`. The change has two new test files: a module, and a file in a folder
-    with the name of the module. The name of each test holds `calc_001`, the two names are
-    different, and each file holds `EX-001` in a comment. The one test of
-    `tests/test_calc_001_sum.py` asserts `add(1, 2) == 3`. The one test of
-    `tests/test_calc_001_sum/test_inner.py` asserts `same(2, 2)` (`strong`), or it only calls
-    `same(2, 2)` (`weak`). The class of the report of the second test is
-    `tests.test_calc_001_sum.test_inner`, and the dotted path of the first file starts it.
-    Expected for `strong`: no problem. Expected for `weak`: one or more problems, and each
-    problem holds `tests/test_calc_001_sum/test_inner.py`.
-- **Old tests:** none. Each test of M15 stays as it is.
-- **Build:** `_case_place` of `new_tests.py` takes the file with the longest path that fits.
-  - The fault: `_case_place` gives the first test file whose dotted path starts the class of the
-    report. With a module and a folder of the same name, a case of the file in the folder goes
-    to the module. Then the file in the folder gets the problem that it has no case, and its test
-    gets the problem that it fails on no mutant.
-  - The rule: `_case_place` looks at each test file of the run, and at each form of its path
-    (with `.` and no suffix, with `/` and no suffix, and the path itself). A form fits when it
-    is the class of the report, or the class starts with the form and a `.`, or the case has no
-    class and its name is the form. The file of the case is the file with the longest form that
-    fits. The class in the file is the part of the class of the report after this form. With no
-    form that fits, the file is the one test file whose text names the test, as before.
-  - Record the rule in `docs/design.md` as the next free DEC-NNN, with the Status Proposed and
-    'auto-decided for M15' in its Why.
-  - Add this line at the end of the list Ideas of `docs/unapproved-ideas.md`: `- 2026-12-20: the
-    check of new tests runs only the test files of the row unit (DEC-081). A new e2e or ui test
-    with an error of its own fails only at the gate, after the build. One that passes at once
-    counts with no mutant, because only the unit command writes an LCOV report. The last review
-    of M15 found it, and no case occurred. A check before the build must not refuse a test whose
-    fixture cannot start a part that does not exist yet.`
-  - If the new test fails for another reason, the code has a fault: the build session repairs
-    the code, not the test.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M32` pass.
 
 ### M16 — Build lane
 

@@ -436,15 +436,21 @@ def _case_place(case: reports.CaseResult, texts: Mapping[str, str]) -> tuple[str
     The class of the report is the path of the file with `.` or `/` (`tests.test_calc`), maybe with
     a class after it (`tests.test_calc.TestSum` gives the class `TestSum`). A case with no class
     whose name is that path is the file itself, such as a collection error of a test tool
-    (DEC-082). Else the file is the one test file whose text names the test, with no class.
+    (DEC-082). The file is the one with the longest form of its path that fits, so a case of
+    `tests/a/test_b.py` does not go to the module `tests/a.py` (DEC-087). Else the file is the one
+    test file whose text names the test, with no class.
     """
+    best: tuple[str, str, str] | None = None  # the form, the file and the class in the file
     for name in texts:
         stem = relative_path(name).with_suffix("").as_posix()
         for form in (stem.replace("/", "."), stem, name):
-            if case.classname == form or (not case.classname and case.name == form):
-                return name, ""
-            if case.classname.startswith(f"{form}."):
-                return name, case.classname.removeprefix(f"{form}.")
+            fits = case.classname == form or (not case.classname and case.name == form)
+            if (fits or case.classname.startswith(f"{form}.")) and (
+                best is None or len(form) > len(best[0])
+            ):
+                best = form, name, "" if fits else case.classname.removeprefix(f"{form}.")
+    if best is not None:
+        return best[1], best[2]
     holders = _holders(case, texts)
     return (holders[0], "") if len(holders) == 1 else ("", "")
 

@@ -1192,6 +1192,66 @@ def test_test_003_lcov_path_into_a_linked_folder_gets_no_mutant(calc: CheckProje
     assert [p for p in problems if "test_calc_001_double" not in p] == [], problems
 
 
+# A module of tests and a folder of tests with the same name (M32). The dotted path of the module,
+# `tests.test_calc_001_sum`, starts the class of the report of the file in the folder,
+# `tests.test_calc_001_sum.test_inner`.
+SUM_MODULE = "tests/test_calc_001_sum.py"
+SUM_INNER = "tests/test_calc_001_sum/test_inner.py"
+MODULE_TEST = (
+    "from calc import add\n\n\ndef test_calc_001_sum() -> None:\n"
+    "    # EX-001: the sum of 1 and 2 is 3.\n    assert add(1, 2) == 3\n"
+)
+INNER_TESTS = {
+    "strong": "from calc import same\n\n\ndef test_calc_001_inner() -> None:\n"
+    "    # EX-001: 2 and 2 are equal.\n    assert same(2, 2)\n",
+    "weak": "from calc import same\n\n\ndef test_calc_001_inner() -> None:\n"
+    "    # EX-001: 2 and 2.\n    same(2, 2)\n",
+}
+
+
+def use_nested_test_files(project: CheckProject) -> None:
+    """Commit the Tools table of `runner_rows`, whose test files are also in folders below `tests/`.
+
+    The Files of the row `unit` are `src/*.py, tests/**/test_*.py`, and those of the row
+    `test-files` are `tests/**/test_*.py`.
+    """
+    files = {"unit": "src/*.py, tests/**/test_*.py", "test-files": "tests/**/test_*.py"}
+    rows = [
+        (check_name, command, files.get(check_name, cell), report)
+        for check_name, command, cell, report in runner_rows(
+            project, project.root.parent / "nested.log.d"
+        )
+    ]
+    assert sorted(name for name, *_ in rows if name in files) == sorted(files), rows
+    project.write_tools(rows)
+    project.commit("Test files in folders below tests")
+
+
+@pytest.mark.parametrize("strength", list(INNER_TESTS))
+def test_test_003_case_goes_to_the_test_file_with_the_longest_path(
+    strength: str, calc: CheckProject
+) -> None:
+    # M32, TEST-003: the case of the file in the folder has the class
+    # `tests.test_calc_001_sum.test_inner`, which the dotted path of the module starts too. The case
+    # goes to the file with the longest path that fits: the file in the folder. `strong`: each new
+    # test kills a mutant of its lines, and each file has its case: no problem. `weak`: the test in
+    # the folder kills no mutant, and each problem names its file.
+    use_nested_test_files(calc)
+    module_class = SUM_MODULE.removesuffix(".py").replace("/", ".")
+    inner_class = SUM_INNER.removesuffix(".py").replace("/", ".")
+    assert inner_class.startswith(module_class + "."), (module_class, inner_class)
+    texts = {SUM_MODULE: MODULE_TEST, SUM_INNER: INNER_TESTS[strength]}
+    assert names_of_tests(MODULE_TEST) != names_of_tests(INNER_TESTS[strength])
+
+    problems = check_change(calc, calc_milestone(), texts)
+
+    if strength == "strong":
+        assert problems == []
+    else:
+        assert problems != [], "the test in the folder kills no mutant, and no problem names it"
+        assert [problem for problem in problems if SUM_INNER not in problem] == [], problems
+
+
 # A good test of CALC-001 and EX-003, which kills the mutant of `return a + b`.
 COVERED = (
     "from calc import add\n\n\ndef test_calc_001_sum() -> None:\n"

@@ -21,6 +21,11 @@ plan, test or build from this file.
   the worktree. The repair of the review of M15 made it, and no case occurred.
 - 2026-12-20: with rule 4 of DEC-083, a test file with no case gets no problem when the test tool
   gives case names that no file holds. The review of M15 made the rule, and no case occurred.
+- 2026-12-20: the check of new tests runs only the test files of the row unit (DEC-081). A new e2e or
+  ui test with an error of its own fails only at the gate, after the build. One that passes at once
+  counts with no mutant, because only the unit command writes an LCOV report. The last review of
+  M15 found it, and no case occurred. A check before the build must not refuse a test whose fixture
+  cannot start a part that does not exist yet.
 
 ## Causes from the rig
 
