@@ -113,6 +113,14 @@ the arguments, the prompt, the folder, and the values of SHERPA_ROLE and SHERPA_
                      When a step of any role has `gather`, each session of the fake counts: it is
                      a file of the folder `running/` next to the log from after its record to its
                      answer.
+                     M21 adds the optional key `edit` of a step: a JSON object of texts and their
+                     new texts. After its `changes`, the session replaces each text with its new
+                     text in each file below its folder that holds it (no file of `.git`), as a
+                     session that corrects a file whose path it finds itself. The record also has
+                     `package`, the value of SHERPA_PACKAGE (or `""`), `package_files`: each
+                     file below that folder at the start of the session, with `/` (or `[]`), and
+                     `watched`: the value of each variable that FAKE_CLAUDE_WATCH names (a list
+                     with commas), or null when the session does not have it.
 
 The sign-in check of the start checks (M13, DEC-072) is `claude auth status`: it ends with 0, or
 with 1 in the state `logged-out`. `claude --version` ends with 0. The start check of a test writer
@@ -770,6 +778,39 @@ def files_below(folder: Path) -> list[str]:
     return sorted(name.as_posix() for name in names if ".git" not in name.parts)
 
 
+def package_fields() -> dict[str, Any]:
+    """Return the folder of SHERPA_PACKAGE and each file below it now, for the record (M21).
+
+    Also return `watched`: the value of each variable that FAKE_CLAUDE_WATCH names (a list with
+    commas), or None for a variable that the session does not have.
+    """
+    package = os.environ.get("SHERPA_PACKAGE", "")
+    files = files_below(Path(package)) if package and Path(package).is_dir() else []
+    names = [name.strip() for name in os.environ.get("FAKE_CLAUDE_WATCH", "").split(",")]
+    watched = {name: os.environ.get(name) for name in names if name}
+    return {"package": package, "package_files": files, "watched": watched}
+
+
+def edit_files(edits: dict[str, str]) -> None:
+    """Replace each text of `edits` with its new text in each file below the folder (M21).
+
+    A file that is not UTF-8 text stays as it is. A file keeps its other bytes.
+    """
+    if not edits:
+        return
+    for name in files_below(Path.cwd()):
+        path = Path.cwd() / name
+        try:
+            text = path.read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        new = text
+        for old, replacement in edits.items():
+            new = new.replace(old, replacement)
+        if new != text:
+            path.write_bytes(new.encode("utf-8"))
+
+
 def commit_quietly(message: str) -> None:
     """Commit each change of the folder with git, and add the commit to the commits file.
 
@@ -802,6 +843,7 @@ def act_steps(args: list[str]) -> int:
         "files": files_below(Path.cwd()),
         "key": key,
         "pid": os.getpid(),
+        **package_fields(),
     }
     append_line(sessions_path(), record)
     with running():
@@ -809,6 +851,7 @@ def act_steps(args: list[str]) -> int:
             return answer(args, f"The file {step['after']} did not come.", 1, {})
         gather(step, role)
         write_changes(step.get("changes", {}))
+        edit_files(step.get("edit", {}))
         if step.get("commit"):
             commit_quietly(str(step["commit"]))
         return answer(args, str(step.get("report", "Done.")), int(step.get("code", 0)), {})

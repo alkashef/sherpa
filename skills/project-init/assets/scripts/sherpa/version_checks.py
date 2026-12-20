@@ -23,6 +23,10 @@ milestone: for a milestone that stayed, the lines of each of its commits (DEC-11
 
 A finding counts only when its first part names what the code breaks (`is_valid_finding`). Each
 other finding is refused.
+
+Then, with a package, one session of the role `use` uses the installed software as a user does
+(USE-001, point 45, DEC-130). It gets the folder of the installed package and each acceptance
+example of the spec, and the software uses its fakes.
 """
 
 import contextlib
@@ -40,8 +44,9 @@ import spec_coverage
 from sherpa import documents, mutants, new_tests, records, reports, repository, sessions
 from sherpa.documents import Milestone, Tool
 from sherpa.faults import Fault
+from sherpa.live_checks import real_setting
 from sherpa.mutants import Mutant
-from sherpa.package import TOOL_KIND, Package, selected_files, tail
+from sherpa.package import TOOL_KIND, Package, installed, selected_files, tail
 
 MUTANTS_TIME: float = 1800.0  # seconds for all the mutants of a version; read at each call
 SESSIONS: Final = 3  # the most sessions at one time (section 2.7 of the design)
@@ -66,6 +71,8 @@ OPENERS: Final = "([{"  # the brackets that keep a statement open on the next li
 CLOSERS: Final = ")]}"
 QUOTES: Final = ('"""', "'''", '"', "'")  # the quotes of a string, the longest first (DEC-122)
 LINE_COMMENTS: Final = ("//", "--")  # a line that starts with one of them is a comment (DEC-122)
+USE_ROLE: Final = "use"  # the session that uses the installed software (USE-001, DEC-130)
+USE_SKILL: Final = "/use-software"
 
 Place = tuple[str, int]  # the commit that wrote a line, and the number of the line in that commit
 
@@ -556,13 +563,17 @@ def review_session(root: Path, review: Review, folder: Path, prompt: str) -> lis
     return []
 
 
+def finding_kind(root: Path, first: str) -> str:
+    """Return the kind of the fault of a valid finding by its first part (DEC-115)."""
+    if first.lower() == SPEC_GAP:
+        return SPEC_GAP
+    return BEHAVIOR if first in requirement_ids(root) else QUALITY
+
+
 def finding_fault(root: Path, review: Review, parts: Sequence[str]) -> Fault:
     """Return the fault of a valid finding of a review (DEC-115)."""
     first = parts[0].strip()
-    if first.lower() == SPEC_GAP:
-        kind = SPEC_GAP
-    else:
-        kind = BEHAVIOR if first in requirement_ids(root) else QUALITY
+    kind = finding_kind(root, first)
     milestone = review.milestone
     label = f"M{milestone.id}" if milestone is not None else "the version"
     text = f"The review of {label}: {' | '.join(parts)}"
@@ -622,20 +633,116 @@ def is_valid_finding(root: Path, parts: Sequence[str]) -> bool:
     return bool(first) and (first in requirement_ids(root) or first in decision_ids(root))
 
 
+# The use of the installed software (USE-001, DEC-130).
+
+
+def example_lines(root: Path) -> list[str]:
+    """Return one line for each acceptance example of the spec that is not withdrawn.
+
+    A line gives the cells of its row: the ID, the requirement IDs, the situation and the expected
+    result.
+    """
+    lines = spec_coverage.read_lines(documents.path_of(root, "spec"))
+    return [
+        f"- {' | '.join(cells)}"
+        for cells in spec_coverage.id_rows(lines)
+        if spec_coverage.prefix_of(cells[0]) == spec_coverage.EXAMPLE_PREFIX
+        and not spec_coverage.is_withdrawn(cells)
+    ]
+
+
+def use_prompt(root: Path, folder: Path) -> str:
+    """Return the prompt of the session that uses the software installed in the folder."""
+    return "\n".join(
+        [
+            USE_SKILL,
+            f"Use the installed software of this version as a user does. It is installed in the "
+            f"folder {folder}, and the variable SHERPA_PACKAGE names that folder too. Use its "
+            "screens, its interfaces and its stored data, through the servers of this session.",
+            "Do each acceptance example of docs/spec.md (the ID, the requirement IDs, the "
+            "situation and the expected result):",
+            *(example_lines(root) or ["- none"]),
+            "Then try cases that the spec does not list: wrong input, an interruption in the "
+            "middle of a task, and a message that a user does not understand.",
+            "The software uses its fakes: use no live service. Change no file of the project.",
+            "Start each finding with what the software breaks: a requirement ID of docs/spec.md, a "
+            "DEC-NNN of docs/design.md, or one of the words production-level, correct, readable, "
+            "tested, maintainable or spec gap. The runner refuses each other finding.",
+            "FINDING: <what it breaks> | <the place> | <fault> | <simplest repair>",
+        ]
+    )
+
+
+def use_settings(table: Mapping[str, Tool], folder: Path) -> dict[str, str]:
+    """Return the variables of the session `use`: the installed folder, and no real service.
+
+    The setting of the row `real-services` gets an empty value, so the software uses its fakes,
+    also when the runner has the setting (DEC-111(3)).
+    """
+    extra = {check.PACKAGE_VARIABLE: str(folder)}
+    real = real_setting(dict(table))
+    if real is not None:
+        extra[real[0]] = ""
+    return extra
+
+
+def use_findings(root: Path, folder: Path, prompt: str) -> list[tuple[str, ...]]:
+    """Run the session `use` in a worktree of HEAD, with one more try, and give its findings.
+
+    The worktree holds the `.mcp.json` of the project, so the session gets its servers (DEC-053).
+    A session that does not finish two times gives no finding (point 35).
+    """
+    table = documents.tools(root)
+    head = repository.commit_of(root, "HEAD")
+    with (
+        repository.worktree(root, head) as place,
+        new_tests.dependency_links(root, place, table),
+        sessions.settings(use_settings(table, folder)),
+    ):
+        for _ in range(TRIES):
+            report = sessions.run_session(root, USE_ROLE, prompt, None, place)
+            if report.state == FINISHED:
+                return report.lines.get("FINDING", [])
+    return []
+
+
+def use_faults(root: Path, package: Package) -> list[Fault]:
+    """Let one session use the installed software, and give the fault of each valid finding.
+
+    A package that does not install or start, or that has no proof, gives one fault of the kind
+    `tool`: the session cannot use it.
+    """
+    try:
+        with installed(root, package) as folder:
+            findings = use_findings(root, folder, use_prompt(root, folder))
+    except (ValueError, RuntimeError) as error:
+        return [
+            Fault(TOOL_KIND, f"The session {USE_ROLE} cannot use the package: {error}", USE_ROLE)
+        ]
+    faults = []
+    for parts in findings:
+        if is_valid_finding(root, parts):
+            first = parts[0].strip()
+            kind = finding_kind(root, first)
+            text = f"The use of the installed software: {' | '.join(parts)}"
+            faults.append(Fault(kind, text, USE_ROLE, first if kind == BEHAVIOR else ""))
+    return faults
+
+
 def version_faults(root: Path, package: Package | None) -> list[Fault]:
-    """Run the mutation tests, then the reviews, and give the faults of the valid findings.
+    """Run the mutation tests, then the reviews, then the use, and give the faults.
 
     The milestones of the version are the commits of HEAD that `main` does not have and that have
     the trailer `Sherpa-Milestone`. Each one gets a review of its commit, and the version gets one
     review of its whole diff. The checks read the commits, not the package, so `package` can be
-    None: a project with no package, or a package that did not build (DEC-115).
+    None: a project with no package, or a package that did not build (DEC-115). With a package,
+    one session of the role `use` then uses it while it is installed (DEC-130).
 
     Raises:
         ValueError: If the Tools table cannot be read.
         check.CheckError: If git fails.
     """
     root = Path(root)
-    del package  # the mutation tests and the reviews read the commits of the version
     base = version_base(root)
     changed = mutation_tests(root, base)
     head = repository.commit_of(root, "HEAD")
@@ -643,4 +750,7 @@ def version_faults(root: Path, package: Package | None) -> list[Fault]:
     reviews = [milestone_lines(root, base, item, names) for item in milestone_reviews(root, base)]
     if head != base:
         reviews.append(Review(None, head, base or empty_tree(root)))
-    return [*changed.faults, *run_reviews(root, reviews, changed)]
+    faults = [*changed.faults, *run_reviews(root, reviews, changed)]
+    if package is not None:
+        faults += use_faults(root, package)
+    return faults

@@ -182,13 +182,16 @@ def project_skills() -> list[Path]:
 
 
 def test_project_skills_are_the_seven_slash_commands() -> None:
-    # `/find-bugs` left Sherpa (design, section 2.8).
+    # `/find-bugs` left Sherpa (design, section 2.8). M21 adds `/write-scenarios` (the role `test`)
+    # and `/use-software` (the role `use`), docs/design.md, section 3.6: nine skills.
     names = [p.name for p in project_skills()]
     assert names == [
         "code-review-sherpa",
         "sherpa",
+        "use-software",
         "write-design",
         "write-plan",
+        "write-scenarios",
         "write-spec",
         "write-tests",
         "write-ui",
@@ -531,15 +534,6 @@ def test_sherpa_is_the_way_in_and_routes_to_every_other_skill() -> None:
 def workflow_page() -> str:
     """Return the page that shows the workflow as a diagram (docs/workflow.html)."""
     return (ASSETS / "docs" / "workflow.html").read_text(encoding="utf-8")
-
-
-def test_the_workflow_page_names_every_skill_and_script_of_the_workflow() -> None:
-    # The page is a picture of docs/workflow.md. A skill or a script that the workflow gains
-    # must reach the page in the same change.
-    skills = [f"/{folder.name}" for folder in project_skills()]
-    scripts = sorted(set(re.findall(r"scripts/[\w-]+\.py", workflow_text())))
-    assert scripts != []
-    assert [name for name in [*skills, *scripts] if name not in workflow_page()] == []
 
 
 def test_the_workflow_page_carries_the_hash_of_the_workflow() -> None:

@@ -23,13 +23,18 @@ is not a line with no test (M35), and a changed continuation line of a statement
 runs, in an LCOV report that lists each statement only on its first line, as coverage.py does.
 
 Two tests of REV-003 call `is_valid_finding` with the files of a spec and a design (level `unit`).
+
+M21: USE-001 (EX-068), point 45 and DEC-130. One test calls `version_faults` of the small project
+with a spec of five acceptance examples, a `.mcp.json` and a row `real-services`, and reads the
+record of the session of the role `use` that the fake `claude` writes: its prompt, its arguments,
+its SHERPA_PACKAGE with the files below it, and the setting of the real services.
 """
 
 import json
 import re
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -45,6 +50,7 @@ from helpers import (
     SLOW,
     TEST_CALC,
     TEST_SLOW,
+    WINDOWS,
     logged_calls,
     make_check_project,
     make_run_project,
@@ -505,23 +511,27 @@ def make_version(
     *,
     numbers: Sequence[int] = (),
     edit: Callable[[str], str] | None = None,
+    spec: str = LANE_SPEC,
+    files: Mapping[str, str] | None = None,
 ) -> tuple[Run, Package]:
     """Make a project whose branch of the version has a commit for each milestone after `main`.
 
     The commits have the numbers `numbers`, or with none 1, 2, 3 and on. `edit` changes the text
-    of the design. Put the fakes in place with these steps, set the run, build the package, and
-    give the run of the project and the package. The root is on the branch of the version.
+    of the design. `spec` is the text of the spec, and `files` are more files of `main` (M21). Put
+    the fakes in place with these steps, set the run, build the package, and give the run of the
+    project and the package. The root is on the branch of the version.
     """
     project = make_check_project(tmp_path)
     design = package_design(project, tmp_path / "runner.log.d", tmp_path / "package.log.d")
     texts = {
         "docs/design.md": design if edit is None else edit(design),
-        "docs/spec.md": LANE_SPEC,
+        "docs/spec.md": spec,
         "docs/plan.md": EMPTY_PLAN,
         ".gitignore": ".claude/logs/\n.reports/\n__pycache__/\ndist/\n",
         ".claude/settings.json": "{}\n",
         "src/calc.py": CALC,
         "tests/test_calc.py": TEST_CALC,
+        **(files or {}),
     }
     for name, text in texts.items():
         project.write(name, text)
@@ -1047,6 +1057,97 @@ def test_rev_002_mutant_stopped_by_its_own_time_limit_is_not_a_survivor(
     prompts = [review["prompt"] for review in made.sessions("review")]
     assert len(prompts) == 2, "the two reviews did not start"
     assert [prompt for prompt in prompts if "DELAY = 1" in prompt] == [], prompts
+
+
+# --- USE-001: the use of the installed software (M21) ---------------------------------------------
+
+# The five acceptance examples of the version of EX-068: the ID, the requirement, the situation and
+# the expected result. Each situation is different, so a test can find each one in a prompt.
+USE_EXAMPLES = (
+    ("EX-001", "CALC-001", "The numbers 1 and 3", "4"),
+    ("EX-002", "CALC-002", "The numbers 2 and 6", "4"),
+    ("EX-003", "CALC-003", "The numbers 2 and 3", "6"),
+    ("EX-004", "CALC-004", "The numbers 9 and 1", "8"),
+    ("EX-005", "CALC-001", "The numbers 5 and 7", "12"),
+)
+EXAMPLES_HEADING = "## 7. Acceptance examples"
+USE_SPEC = (
+    LANE_SPEC.split(EXAMPLES_HEADING)[0]
+    + f"{EXAMPLES_HEADING}\n\n"
+    + "| ID | Requirement IDs | Situation and input | Expected result |\n"
+    + "| --- | --- | --- | --- |\n"
+    + "".join(f"| {' | '.join(example)} |\n" for example in USE_EXAMPLES)
+)
+# The servers of the screens (plan of M21): the session gets them from `.mcp.json`.
+MCP = '{"mcpServers": {"screens": {"command": "screens-server", "args": []}}}\n'
+REAL = "SAMPLE_REAL"  # the setting of the row `real-services`: with it, the app uses the service
+ABSENT_REAL = "| real-services | not applicable: the sample has no such tool |  |  |\n"
+INSTALLED = {"app/main.txt", "app/config.txt", "app/data/greeting.txt"}  # the files of FULL
+
+
+def with_real_services(design: str) -> str:
+    """Give the design with the setting of the real services in the row `real-services`."""
+    assert ABSENT_REAL in design
+    return design.replace(ABSENT_REAL, f"| real-services | {REAL}=1 |  |  |\n")
+
+
+def names_folder(prompt: str, folder: str) -> bool:
+    """Tell if the prompt names the folder, with `\\` or `/`, and on Windows with no case."""
+    forms = {str(Path(folder)), Path(folder).as_posix()}
+    forms |= {str(Path(folder).resolve()), Path(folder).resolve().as_posix()}
+    if WINDOWS:
+        return any(form.lower() in prompt.lower() for form in forms)
+    return any(form in prompt for form in forms)
+
+
+def test_use_001_use_session_gets_the_installed_package_and_the_examples(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-068: a version with five acceptance examples. After the last milestone, the version checks
+    # start one session of the role `use` (point 45, DEC-130). It gets the folder of the installed
+    # package: SHERPA_PACKAGE names it, its prompt names it, and the folder holds the installed
+    # files of the app when the session starts, outside the project. Its prompt has each of the five
+    # examples. It gets the settings with the fakes: no setting of the row `real-services`. It uses
+    # the servers of `.mcp.json` for the screens.
+    monkeypatch.delenv(REAL, raising=False)
+    monkeypatch.setenv("FAKE_CLAUDE_WATCH", REAL)
+    made, package = make_version(
+        tmp_path,
+        monkeypatch,
+        [TOTAL_MILESTONE],
+        {},
+        edit=with_real_services,
+        spec=USE_SPEC,
+        files={".mcp.json": MCP},
+    )
+    faults = version_faults(made.root, package)
+    assert isinstance(faults, list)
+    uses = made.sessions("use")
+    assert len(uses) == 1, uses
+    session, prompt = uses[0], uses[0]["prompt"]
+    check_installed_folder(session, made.root)
+    missing = [
+        (example, situation)
+        for example, _, situation, _ in USE_EXAMPLES
+        if example not in prompt or situation not in prompt
+    ]
+    assert missing == [], prompt
+    assert session["watched"].get(REAL) != "1", session["watched"]
+    args = list(session["args"])
+    assert "--mcp-config" in args, args
+    assert Path(args[args.index("--mcp-config") + 1]).name == ".mcp.json", args
+
+
+def check_installed_folder(session: dict[str, Any], root: Path) -> None:
+    """The session got the folder of the installed package: SHERPA_PACKAGE and its prompt name
+    it, it is outside the project, and it held the installed files when the session started."""
+    folder = str(session.get("package", ""))
+    assert folder, "the session of the role `use` has no SHERPA_PACKAGE"
+    installed, top = Path(folder).resolve(), root.resolve()
+    assert installed != top
+    assert top not in installed.parents, folder
+    assert set(session["package_files"]) >= INSTALLED, session["package_files"]
+    assert names_folder(session["prompt"], folder), session["prompt"]
 
 
 # --- REV-003: the findings ------------------------------------------------------------------------

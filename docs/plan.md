@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | approved |
 | **M38** Tests of the faults of the use session | Tests prove the faults that the session `use` gives: each valid finding, no other finding, and a package that does not start | opus | high | no | open |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
@@ -39,105 +38,6 @@ python scripts/milestones-runner.py
 | **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
 
 ## Milestones
-
-### M21 — Use and hidden scenarios
-
-- **Refs:** SCEN-001, SCEN-002, USE-001
-- **Owner:** `S/sherpa/scenarios.py`, `S/sherpa/version_checks.py` and `S/sherpa/guard.py`
-- **Tests first:** in `tests/test_scenarios.py` and `tests/test_version_checks.py`
-  - `test_scen_001_build_session_cannot_read_a_scenario`
-  - `test_scen_002_fault_does_not_hold_the_scenario`
-  - `test_scen_002_wrong_scenario_is_corrected_and_runs_again`
-  - `test_scen_001_scenario_of_a_staying_requirement_does_not_run`
-  - `test_scen_002_second_scenario_is_written_for_a_real_fault`
-  - `test_scen_001_scenario_is_not_in_a_commit`
-  - `test_use_001_use_session_gets_the_installed_package_and_the_examples`
-- **Old tests:** in `tests/test_assets.py`, `test_project_skills_are_the_seven_slash_commands` gets
-  the nine skills, and `test_the_workflow_page_names_every_skill_and_script_of_the_workflow`
-  leaves. In `tests/test_build_instance.py`, `PROJECT_SKILLS` gets the two skills.
-- **Build:** `scenarios.py`, the skills `K/write-scenarios/` and `K/use-software/`, and the use
-  session.
-  - At the start of a run, one test session writes the scenarios for the requirements of the
-    version. They go to `~/.sherpa/<project>-<8 characters of the hash of its path>/scenarios/`.
-    A test sets `USERPROFILE` and `HOME` to `tmp_path`, and the code reads the home folder at each
-    call.
-  - The guard refuses each tool call that names that folder, for the role `build`.
-  - After the last milestone, the runner copies them into a temporary worktree and runs them with
-    the `e2e` or the `ui` command. The worktree then goes away.
-  - A failure goes to one test session that compares it with the spec. The fault has the ID and the
-    symptom, and never the text of the scenario.
-  - The session `use` gets the folder of the installed package, the examples and the settings with
-    the fakes. It uses the servers of `.mcp.json` for the screens.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M21` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: medium | skills/project-init/assets/scripts/sherpa/version_checks.py:710 | USE-001 / DEC-130, DEC-111(3): only the claude session gets the empty `real-services` value. The software it uses was started with the runner's environment, by the runner or by `installed()`, so with `SAMPLE_REAL=1` in that environment the software uses the live services | Start the package for the use session with the empty `real-services` value. If the runner has already started it with that setting, report a fault of the kind `tool` instead. (requirement USE-001 in docs/spec.md)
-  - FINDING: medium | tests/test_version_checks.py:1166 | USE-001: `check_use_settings` reads only the environment of the session, so it passes when the started software has `SAMPLE_REAL=1` | Also assert from the package log that the `start` command ran with the `real-services` value empty. (requirement USE-001 in docs/spec.md)
-  - FINDING: medium | skills/project-init/assets/scripts/sherpa/scenarios.py:195 | SCEN-001, the code hides an error: a session that finishes but writes no file that an `e2e`/`ui` row selects saves zero scenarios. It also wipes the old ones and gives no fault, which is the silent case that DEC-132 was written to report | When `scenarios_of(change, rows)` is empty, return one fault of the kind `tool` with the source `scenarios`. Add a test in tests/test_scenarios.py. (requirement SCEN-001 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way: the three findings are two real faults. No later
-  milestone repairs them. Do only these repairs.
-  - Fault 1 (the two findings of USE-001): the software that the session `use` uses can start with
-    the setting of the real services. Repair it where the package starts, not in the session: the
-    command `start` always gets the setting of the row `real-services` with an empty value.
-    - Code: in `skills/project-init/assets/scripts/sherpa/package.py`, `start_package` adds the
-      name of the setting of the row `real-services` (`real_setting`) with the value `""` to the
-      settings that it gives to `commands.Background`. It does this also when the environment of
-      the runner has that setting with a value. When the row has no setting `NAME=value`, the
-      settings do not change. So each start of the package uses the fakes: the install of the
-      runner, `installed()`, the proof of the build and the update.
-    - To prevent an import cycle, move `REAL_SERVICES` and `real_setting` from `live_checks.py` to
-      `package.py`. `live_checks.py` and `version_checks.py` import them from `package.py`, so the
-      name `live_checks.real_setting` stays.
-    - Do not change `os.environ`. Do not change `use_settings`: the session `use` still gets the
-      empty value. Add no fault for a runner that has the setting. Do not change the commands
-      `install`, `update`, `e2e`, `ui` and `live`.
-    - Test: `tests/sample_package.py` writes the field `real` into each entry of its log: the value
-      of `SAMPLE_REAL` that the call saw, or null when the variable is not set. In
-      `tests/test_version_checks.py`,
-      `test_use_001_use_session_gets_the_installed_package_and_the_examples` counts the `start`
-      entries of `tmp_path / "package.log.d"` before `version_faults`. After it, the test asserts
-      that there is one or more new `start` entry, and that each new one has `real` equal to `""`.
-      The environment of the test keeps `SAMPLE_REAL=1`. Change no other assertion. Change another
-      test only when the new field makes it fail.
-  - Fault 2 (the finding of SCEN-001): a session that finishes and writes no scenario leaves the
-    version with no hidden scenario and no fault.
-    - Code: in `skills/project-init/assets/scripts/sherpa/scenarios.py`, `write_scenarios`: when
-      the session finishes and `scenarios_of(change, rows)` is empty, it gives one fault of the
-      kind `tool` with the source `scenarios`. The text says that the session wrote no scenario
-      that the row `e2e` or `ui` selects. The hidden folder of an earlier version is still removed,
-      as for a session that does not finish (DEC-132). The session gets no second try, because it
-      finished. Correct the docstring.
-    - Test: in `tests/test_scenarios.py`, add
-      `test_scen_001_write_session_that_writes_no_scenario_gives_one_tool_fault`, in the form of
-      `test_scen_001_write_session_that_fails_two_times_gives_one_tool_fault`. The steps of the
-      role `test` are `WRITE`, then one step that finishes and writes only a file that no row `e2e`
-      or `ui` selects. After `write_hidden(version)`, the hidden folder holds `TOTAL_SCENARIO`. The
-      second call of `write_scenarios` then gives exactly one fault, with the kind `tool` and the
-      source `scenarios`. `hidden_texts(version.home)` is `{}`, and the role `test` had two
-      sessions.
-  - Design: in `docs/design.md` of the branch, the session that changes the code adds two rows with
-    the Status `Proposed` and the next free numbers (DEC-136 and DEC-137 when the last row is
-    DEC-135). A row that is there already is not added again. Each Why says 'auto-decided for M21'
-    and names the finding of the last review.
-    - The first row: an addition to DEC-109 and DEC-134. `package.start_package` gives the command
-      `start` the setting of the row `real-services` with an empty value, so the started software
-      uses its fakes also when the environment of the runner has the setting. `real_setting` is in
-      `package.py`.
-    - The second row: an addition to DEC-135, for (7) of DEC-129. A session that finishes and
-      writes no scenario that a row `e2e` or `ui` selects gives one fault of the kind `tool` with
-      the source `scenarios`, and the hidden folder of an earlier version is still removed.
-  - Use no new library, no live service and no real user data.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: medium | tests/test_version_checks.py:1108 | USE-001: no test checks that a valid FINDING of the `use` session gives a fault with the source `use` (kind `behavior` with the requirement ID, or `quality`/`spec gap`). No test checks that an invalid finding is refused, or that a package that does not install gives a `tool` fault. The suite still passes if `use_faults` drops every fault. | Add a test where the fake `use` session reports one valid and one invalid FINDING, and assert on the faults that come back. Add a second test where the install fails. (requirement USE-001 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 1. Merge it as it is. The finding is real, but it is a missing test, not a fault of
-  the code: `use_faults` of the branch gives the faults that DEC-130 and DEC-134 of its design
-  name. The milestone had its round of repair, and no later milestone of the plan adds these
-  tests. The fix milestone M38 adds them, directly after this merge.
 
 ### M38 — Tests of the faults of the use session
 

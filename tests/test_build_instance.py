@@ -38,8 +38,10 @@ FIXED_FILES = (
 PROJECT_SKILLS = (
     "code-review-sherpa",
     "sherpa",
+    "use-software",
     "write-design",
     "write-plan",
+    "write-scenarios",
     "write-spec",
     "write-tests",
     "write-ui",

@@ -8,7 +8,9 @@ variable SHERPA_ROLE gives the role (section 3.6 of the design). For a role, the
 - a path outside the project and the temporary folder, also for a read, but not a read of the
   tool outputs that Claude Code saves (DEC-058);
 - a git command that changes something;
-- an install with the program of the `install` row of the Tools table.
+- an install with the program of the `install` row of the Tools table;
+- for the role `build`, each call that names the folder of the hidden scenarios (SCEN-001,
+  DEC-128).
 
 With no role, a person works, and the hook refuses only an edit while a run works. A run is the
 file `.claude/logs/runner.lock` with the process ID of a runner that is alive and that started
@@ -20,6 +22,7 @@ fault of the guard refuses the call (DEC-059). A shell command can go around the
 """
 
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -138,6 +141,13 @@ GIT_EXCLUDE: Final = ".git/info/exclude"
 # The files of ignore rules in the folders of a project, also those that git ignores (DEC-063).
 # On Windows, git reads `.GITIGNORE` as `.gitignore`, so the pattern does not compare the case.
 IGNORE_FILES: Final = f":(glob{',icase' if CASELESS else ''})**/.gitignore"
+# The hidden scenarios (SCEN-001, DEC-128): `<home>/.sherpa/<project>-<hash>/scenarios/`.
+HIDDEN_BASE: Final = ".sherpa"
+SCENARIOS: Final = "scenarios"
+HASH_DIGITS: Final = 8
+# The name of the folder of the hidden scenarios in a text, in any form of a path (DEC-128).
+HIDDEN_NAME: Final = re.compile(r"\.sherpa(?![\w.-])", re.IGNORECASE)
+HIDDEN_ROLE: Final = "build"  # the role that may not read a hidden scenario
 
 
 def fold(text: str) -> str:
@@ -555,6 +565,42 @@ def path_refusal(root: Path, role: str, tool: str, path: str) -> str:
     return ""
 
 
+def hidden_base() -> Path:
+    """Return the folder that holds the hidden scenarios of each project: `<home>/.sherpa`.
+
+    The home folder is read at each call, so a test can set it.
+    """
+    return Path.home() / HIDDEN_BASE
+
+
+def scenarios_folder(root: Path) -> Path:
+    """Return the folder of the hidden scenarios of the project (SCEN-001, DEC-128).
+
+    It is `<home>/.sherpa/<name of the root>-<hash>/scenarios`. The hash is the first 8 hexadecimal
+    digits of the SHA-256 of the full path of the root, as UTF-8.
+    """
+    top = Path(root).resolve()
+    digest = hashlib.sha256(str(top).encode("utf-8", errors="surrogateescape")).hexdigest()
+    return hidden_base() / f"{top.name}-{digest[:HASH_DIGITS]}" / SCENARIOS
+
+
+def hidden_refusal(root: Path, role: str, data: Mapping[str, Any]) -> str:
+    """Return the reason to refuse a call of the role `build` that names a hidden scenario, or "".
+
+    The call is refused when its path is in the folder `<home>/.sherpa`, or when a text of its
+    input names `.sherpa` as a folder, such as the full path in a shell command (DEC-128).
+    """
+    if role != HIDDEN_ROLE:
+        return ""
+    path = tool_path(data)
+    base = hidden_base().resolve()
+    inside = bool(path) and below(base, full_path(root.resolve(), path)) is not None
+    named = any(isinstance(text, str) and HIDDEN_NAME.search(text) for text in data.values())
+    if inside or named:
+        return "A build session does not read the hidden scenarios (SCEN-001)."
+    return ""
+
+
 def refusal(root: Path, role: str, tool: str, data: Mapping[str, Any]) -> str:
     """Return the reason to refuse one tool call, or "" to permit it (GUARD-002, GUARD-004).
 
@@ -565,6 +611,9 @@ def refusal(root: Path, role: str, tool: str, data: Mapping[str, Any]) -> str:
     """
     if not role:
         return run_refusal(root) if tool in CHANGE_TOOLS else ""
+    hidden = hidden_refusal(root, role, data)
+    if hidden:
+        return hidden
     path = tool_path(data)
     reason = path_refusal(root, role, tool, path) if path else ""
     if not reason and tool in SHELL_TOOLS:

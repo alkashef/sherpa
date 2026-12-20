@@ -10,6 +10,7 @@ is a record `refused` (GUARD-003).
 """
 
 import contextlib
+import contextvars
 import io
 import json
 import os
@@ -19,8 +20,9 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from pathlib import Path
 from typing import IO, Any, Final
 
@@ -43,6 +45,8 @@ ROLE_SKILLS: Final = {  # the project skills of each role, section 3.6 of the de
     "questions": frozenset(),
 }
 MCP_CONFIG: Final = ".mcp.json"  # the servers of the project
+# More variables for each session that this thread starts, such as SHERPA_PACKAGE (DEC-130).
+_SETTINGS: Final = contextvars.ContextVar[Mapping[str, str] | None]("sherpa_settings", default=None)
 # The signs that make cmd.exe split or change an argument that has no quotes around it.
 CMD_SIGNS: Final = frozenset("&|<>^() \t")
 # The report lines of section 3.4 of the design, with the number of parts of each one. Marks that
@@ -111,12 +115,29 @@ class SessionReport:
 
 @dataclass(frozen=True)
 class Job:
-    """What each start of one session gets: its command, its folder, its prompt and its role."""
+    """What each start of one session gets: its command, its folder, its prompt and its role.
+
+    `settings` holds the variables that the session gets in addition to those of the runner.
+    """
 
     command: tuple[str, ...]
     folder: Path
     prompt: str
     role: str
+    settings: Mapping[str, str] = dataclass_field(default_factory=dict)
+
+
+@contextlib.contextmanager
+def settings(extra: Mapping[str, str]) -> Iterator[None]:
+    """Give these variables to each session that the thread starts in the `with` block (DEC-130).
+
+    The variables of the runner do not change, so another thread does not get them.
+    """
+    token = _SETTINGS.set(dict(extra))
+    try:
+        yield
+    finally:
+        _SETTINGS.reset(token)
 
 
 @dataclass(frozen=True)
@@ -287,7 +308,7 @@ def start_once(job: Job) -> Start:
     process = subprocess.Popen(
         _command_line(job.command),
         cwd=job.folder,
-        env={**os.environ, "SHERPA_ROLE": job.role},
+        env={**os.environ, **job.settings, "SHERPA_ROLE": job.role},
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -491,7 +512,7 @@ def _run_session(
         raise ValueError(f"{role!r} is not a role of a session.")
     root, where = _full_paths(root, folder)
     command = tuple(session_command(root, role, milestone, where))
-    job = Job(command, where, full_prompt(prompt), role)
+    job = Job(command, where, full_prompt(prompt), role, _SETTINGS.get() or {})
     number = milestone.id if milestone is not None else 0
     starts, refused, seconds = guarded_starts(root, job, number)
     lines, broken = report_lines(starts[-1].text)
