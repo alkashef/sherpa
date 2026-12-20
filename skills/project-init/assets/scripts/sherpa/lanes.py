@@ -1,20 +1,22 @@
 """The build lane: one milestone from its tests to its merge, with one more try (M16).
 
-LANE-001 to LANE-005, by points 18, 23, 24, 25 and 35, DEC-004 and DEC-088. `build_milestone`
-takes the change of a test session. Each round makes a clean branch from the version, applies the
-tests, checks them one time (TEST-003), starts a fresh build session and runs the gate. When the
-gate passes, the milestone leaves the plan, and the runner commits it and merges it into the
-version. When the second try fails, the milestone stays in the plan with its reason, its tests wait
-for the next run in `.claude/pending-tests/`, and only its helpers and fakes go into the version.
+LANE-001 to LANE-005, by points 18, 23, 24, 25 and 35, DEC-004, DEC-089 and DEC-090.
+`build_milestone` takes the change of a test session. Each round makes a clean branch from the
+version, applies the tests, checks them one time (TEST-003), starts a fresh build session and runs
+the gate. When the gate passes, the milestone leaves the plan, and the runner commits it and merges
+it into the version. When the second try fails, the milestone stays in the plan with its reason,
+its tests wait for the next run in `.claude/pending-tests/`, and only its helpers and fakes go into
+the version.
 
 `gate` is the fast checks of `check.py`, and then each requirement of the milestone must be in the
 name of a test that passed (DEC-004). No step raises an exception for the fault of one milestone:
 an exception that nobody expects is a record `stop` and a failed outcome of its milestone only.
 """
 
-import logging
 import shutil
+import sys
 import time
+import traceback
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -37,7 +39,6 @@ EXAMPLES: Final = "Acceptance examples"  # the table of the spec that names the 
 STOP_CAUSE: Final = "unexpected-error"  # the cause of the record `stop` of an exception
 REASON_CHARACTERS: Final = 1000  # a reason keeps the end of a longer text
 NO_JOIN: Final = "the test file does not join the test files of the version, so it has their text."
-LOG: Final = logging.getLogger(__name__)
 BUILD_RULES: Final = (
     "Do not change a test file, a locked file, docs/ (but docs/user/), .claude/, .githooks/,",
     ".github/, scripts/ or CLAUDE.md.",
@@ -339,12 +340,17 @@ def repair(job: Build, problems: Sequence[str]) -> Outcome | None:
 
 
 def examples_of(root: Path, requirement: str, examples: Sequence[str]) -> tuple[str, ...]:
-    """Return the examples among these that the spec gives for the requirement."""
-    rows = documents.table(root, "spec", EXAMPLES)
+    """Return the examples among these that the spec gives for the requirement.
+
+    A row of the table Acceptance examples has the ID of the example in its first cell and its
+    requirement IDs in its second cell, as `spec_coverage.py` reads it, whatever the names of the
+    columns (DEC-090(5)).
+    """
+    rows = [list(row.values()) for row in documents.table(root, "spec", EXAMPLES)]
     cited = {
-        row.get("ID", "")
-        for row in rows
-        if requirement in documents.ids_in([row.get("Requirement", "")])
+        cells[0].strip()
+        for cells in rows
+        if len(cells) > 1 and requirement in documents.ids_in([cells[1]])
     }
     return tuple(example for example in examples if example in cited)
 
@@ -372,22 +378,67 @@ def restore(job: Build, names: Collection[str]) -> None:
         new_tests.put(job.root, name, data)
 
 
+def _naming(job: Build, requirements: Collection[str]) -> set[str]:
+    """Return the files of the change whose text names one of these requirements (DEC-079)."""
+    patterns = [new_tests.id_pattern(requirement) for requirement in requirements]
+    texts = {
+        name: data.decode("utf-8", errors="replace")
+        for name, data in job.change.files.items()
+        if data is not None
+    }
+    return {name for name, text in texts.items() if any(p.search(text) for p in patterns)}
+
+
+def _split_prompt(job: Build, moving: Sequence[str], shared: Sequence[str]) -> str:
+    """Return the prompt of the test session that splits the shared test files (DEC-090(4))."""
+    return "\n".join(
+        [
+            *tests_intro(job),
+            "The build session cannot build these requirements, so they move to a new milestone:",
+            f"{ids_text(moving)}.",
+            "These test files hold tests of a requirement that moves and of a requirement that",
+            f"stays: {ids_text(shared)}.",
+            "Move each test of a requirement that moves into a new test file of its own. Keep each",
+            "test of a requirement that stays in its file. Do not change what a test checks. After",
+            "the change, no test file names a requirement that moves and a requirement that stays.",
+        ]
+    )
+
+
+def _split(job: Build, moving: Sequence[str]) -> None:
+    """Let one test session split each test file that names a moving and a staying requirement.
+
+    The session puts the tests of the moving requirements into their own files, so the tests of
+    the requirements that stay stay on the branch (DEC-090(4)). It is not a try. Its change joins
+    the change and the files of the root. With no shared file, no session starts.
+    """
+    staying = [name for name in remaining(job).requirements if name not in moving]
+    shared = sorted(_naming(job, moving) & _naming(job, staying))
+    if not shared:
+        return
+    fix = run_test_session(job, _split_prompt(job, moving, shared), job.change)
+    job.change = joined_change(job.root, job.change, fix)
+    new_tests.apply_change(job.root, fix)
+
+
 def move(job: Build, lines: Sequence[tuple[str, ...]]) -> None:
     """Move each requirement of a CANNOT line, with its tests, out of the milestone (LANE-003).
 
-    The tests of a requirement are the files of the change whose text names its ID (DEC-079,
-    DEC-088). They leave the change and the branch, so the gate reads only the other requirements.
-    A line with an ID that the milestone does not build does nothing.
+    A test file that names a moving requirement and a requirement that stays first goes to one test
+    session, which puts the tests of the moving requirement into their own file (DEC-090(4)). Then
+    the tests of a requirement are the files of the change whose text names its ID (DEC-079). They
+    leave the change and the branch, so the gate reads only the other requirements. A line with an
+    ID that the milestone does not build does nothing.
     """
+    reasons: dict[str, str] = {}
     for requirement, reason in lines:
-        if requirement not in remaining(job).requirements:
-            continue
-        pattern = new_tests.id_pattern(requirement)
-        names = {
-            name
-            for name, data in job.change.files.items()
-            if data is not None and pattern.search(data.decode("utf-8", errors="replace"))
-        }
+        if requirement in remaining(job).requirements:
+            reasons.setdefault(requirement, reason)
+    if not reasons:
+        return
+    _split(job, list(reasons))
+    for requirement, reason in reasons.items():
+        names = _naming(job, [requirement])
         job.moved[requirement] = (reason, part_of(job.change, names))
         job.change = part_of(job.change, set(job.change.files) - names)
         restore(job, names)
@@ -595,6 +646,17 @@ def run_build(job: Build) -> Outcome:
             return outcome
 
 
+def _report_error(number: int) -> None:
+    """Write the exception that is handled now, with its traceback, on the error output.
+
+    The text does not depend on a configuration of `logging` (DEC-089(7)).
+    """
+    text = f"The build of M{number} stopped on an error that nobody expected.\n"
+    text += traceback.format_exc()
+    sys.stderr.write(check.printable(text, sys.stderr))
+    sys.stderr.flush()
+
+
 def build_milestone(root: Path, milestone: Milestone, change: ChangedTests) -> Outcome:
     """Build one milestone from the change of its test session, and give its outcome.
 
@@ -607,8 +669,8 @@ def build_milestone(root: Path, milestone: Milestone, change: ChangedTests) -> O
     job = Build(Path(root), milestone, change, change)
     try:
         outcome = run_build(job)
-    except Exception as error:
-        LOG.exception("The build of M%d stopped on an error that nobody expected.", milestone.id)
+    except Exception as error:  # noqa: BLE001 (it stops only this milestone, DEC-089(7))
+        _report_error(milestone.id)
         reason = one_line(f"An error that nobody expected stopped M{milestone.id}: {error!r}")
         seconds = time.monotonic() - began
         records.add(job.root, "stop", cause=STOP_CAUSE, reason=reason, seconds=seconds)

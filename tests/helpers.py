@@ -487,7 +487,8 @@ def make_runner_project(root: Path) -> tuple[CheckProject, Path]:
 
 # A sample project of the build lane (M16): the project of make_runner_project, with a spec of the
 # version `v1` and a plan of two milestones. CALC-002 is for a milestone that holds two
-# requirements.
+# requirements. The table Acceptance examples names its second column `Requirement IDs`, as the
+# spec template of a new project does (review of M16), so a code that reads another name fails.
 LANE_SPEC = """# Spec of Calc
 
 ## 1. Version
@@ -504,7 +505,7 @@ LANE_SPEC = """# Spec of Calc
 
 ## 7. Acceptance examples
 
-| ID | Requirement | Situation and input | Expected result |
+| ID | Requirement IDs | Situation and input | Expected result |
 | --- | --- | --- | --- |
 | EX-001 | CALC-001 | The numbers 1 and 3 | 4 |
 | EX-002 | CALC-002 | The numbers 1 and 3 | 2 |
@@ -543,13 +544,14 @@ The milestones of the version, in their order.
 """
 
 
-def make_lane_project(root: Path, refs: str = "CALC-001, EX-001") -> CheckProject:
+def make_lane_project(root: Path, refs: str = "CALC-001, EX-001", plan: str = "") -> CheckProject:
     """Make a committed sample project of the build lane below root (M16), on the branch `main`.
 
-    It is the project of make_runner_project with LANE_SPEC and the plan of `lane_plan(refs)`. The
-    row `test-files` selects `tests/*.py`, so a fake in `tests/` is a test file too, and the `unit`
-    command still runs only `tests/test_*.py`. It has the ignore rules of a new project (A), the
-    plugin of the role `build` and a `.claude/settings.json`.
+    It is the project of make_runner_project with LANE_SPEC and the plan `plan`, or with no plan
+    given the plan of `lane_plan(refs)`. The row `test-files` selects `tests/*.py`, so a fake in
+    `tests/` is a test file too, and the `unit` command still runs only `tests/test_*.py`. It has
+    the ignore rules of a new project (A), the plugin of the role `build` and a
+    `.claude/settings.json`.
     """
     project, log = make_runner_project(root)
     rows = [
@@ -560,7 +562,7 @@ def make_lane_project(root: Path, refs: str = "CALC-001, EX-001") -> CheckProjec
     ignored = (ASSETS / ".gitignore").read_text(encoding="utf-8").rstrip()
     project.write(".gitignore", f"{ignored}\n.claude/logs/\n.reports/\n__pycache__/\n")
     project.write("docs/spec.md", LANE_SPEC)
-    project.write("docs/plan.md", lane_plan(refs))
+    project.write("docs/plan.md", plan or lane_plan(refs))
     project.write(".claude/settings.json", "{}\n")
     if (ASSETS / PLUGIN).is_dir():
         ignore = shutil.ignore_patterns("__pycache__")

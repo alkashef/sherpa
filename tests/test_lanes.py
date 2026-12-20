@@ -1,9 +1,9 @@
 """The build lane: one milestone from its tests to its merge, with one more try (M16).
 
-LANE-001 to LANE-005 (EX-048 to EX-052), points 18, 23, 24, 25 and 35, DEC-004 and DEC-088. A
-sample project of tests/helpers.py (`make_lane_project`) is a real git repository with the shipped
-scripts, a spec of the version `v1`, a plan of two milestones, and a `unit` command that runs
-tests/sample_runner.py. Its branch `version/v1` comes from `start_version`.
+LANE-001 to LANE-005 (EX-048 to EX-052), points 18, 23, 24, 25 and 35, DEC-004, DEC-088 and
+DEC-089. A sample project of tests/helpers.py (`make_lane_project`) is a real git repository with
+the shipped scripts, a spec of the version `v1`, a plan of two milestones, and a `unit` command that
+runs tests/sample_runner.py. Its branch `version/v1` comes from `start_version`.
 
 A test gives `build_milestone` the change of a test session (`ChangedTests`), as the test lane does.
 The fake `claude` plays each session in the state `session-steps`: the n-th session of a role does
@@ -13,6 +13,7 @@ change fail before the build because their module is missing, as the check of ne
 
 import json
 import os
+import re
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from helpers import (
     CALC,
     FAKE_CLAUDE,
     CheckProject,
+    lane_plan,
     make_lane_project,
     path_without_real_tools,
     shim,
@@ -32,6 +34,7 @@ from helpers import (
 from sherpa.documents import Milestone, milestones, table
 from sherpa.lanes import build_milestone, gate
 from sherpa.new_tests import ChangedTests
+from sherpa.records import read
 from sherpa.repository import start_milestone, start_version
 
 RUN = "run-m16"
@@ -39,10 +42,12 @@ VERSION = "version/v1"  # docs/design.md, section 3.6, with the name of the spec
 PENDING = Path(".claude/pending-tests")  # the tests that wait for the next run (DEC-088)
 CLAUDE_NAMES = ("claude.exe", "claude.cmd", "claude.bat", "claude.ps1", "claude")
 FRESH = {"--resume", "-r", "--continue", "-c"}  # the options of `claude` that go on with a session
+ID = re.compile(r"\b[A-Z]+-\d{3}\b")
 ONE_REF = "CALC-001, EX-001"
 TWO_REFS = "CALC-001, CALC-002, EX-001, EX-002"
 TOTAL_FILE = "tests/test_calc_001.py"
 AVERAGE_FILE = "tests/test_calc_002.py"
+SHARED_FILE = "tests/test_total.py"  # the usual form: one test file for the module of M1
 FAKE_FILE = "tests/fake_store.py"  # a fake: a test file with no test in it
 TOTAL_TEST = (
     "from total import total\n\n\n"
@@ -53,6 +58,16 @@ TOTAL_TEST = (
 WRONG_TEST = TOTAL_TEST.replace("== 4", "== 5")  # EX-052: the test expects 5, the spec says 4
 AVERAGE_TEST = (
     "from average import average\n\n\n"
+    "def test_calc_002_average_of_two_numbers() -> None:\n"
+    "    # EX-002: the numbers 1 and 3 give 2.\n"
+    "    assert average(1, 3) == 2\n"
+)
+SHARED_TEST = (  # the tests of CALC-001 and of CALC-002 in one file
+    "from average import average\n"
+    "from total import total\n\n\n"
+    "def test_calc_001_total_of_two_numbers() -> None:\n"
+    "    # EX-001: the numbers 1 and 3 give 4.\n"
+    "    assert total(1, 3) == 4\n\n\n"
     "def test_calc_002_average_of_two_numbers() -> None:\n"
     "    # EX-002: the numbers 1 and 3 give 2.\n"
     "    assert average(1, 3) == 2\n"
@@ -174,9 +189,14 @@ def lane_variables(project: CheckProject, tmp_path: Path) -> dict[str, str]:
     }
 
 
-def make_lane(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refs: str = ONE_REF) -> Lane:
-    """Make a sample project with M1 of these refs, its branch of the version, and the fakes."""
-    project = make_lane_project(tmp_path, refs)
+def make_lane(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refs: str = ONE_REF, plan: str = ""
+) -> Lane:
+    """Make a sample project with M1 of these refs, its branch of the version, and the fakes.
+
+    `plan` is the text of the plan in place of the plan of the sample project.
+    """
+    project = make_lane_project(tmp_path, refs, plan)
     shim(tmp_path / "bin", "claude", FAKE_CLAUDE)
     (tmp_path / "fake").mkdir()
     (tmp_path / "temp").mkdir()
@@ -330,16 +350,43 @@ def test_lane_002_second_failed_try_keeps_the_milestone_with_its_reason(
     assert lane.project.git_run("check-ignore", "-q", waiting).returncode == 0, "git sees it"
 
 
+def built_refs(project: CheckProject, before: str) -> list[str]:
+    """Return the IDs of the trailers `Sherpa-Refs` of the commits of the version after `before`."""
+    commits = project.git("rev-list", "--no-merges", f"{before}..{VERSION}").split()
+    form = "--format=%(trailers:key=Sherpa-Refs,valueonly)"
+    return ID.findall(" ".join(project.git("log", "-1", form, commit) for commit in commits))
+
+
+def check_moved(lane: Lane, folder: Path, before: str) -> Milestone:
+    """CALC-002 moved alone with EX-002 to a new milestone, and M1 built only CALC-001.
+
+    The new milestone holds CALC-002 and its example EX-002, which the table Acceptance examples
+    of the spec gives (DEC-089(5)). M1 left the plan of the version, and M2 is there. The commits
+    that the version got after `before` build CALC-001, and name neither CALC-002 nor EX-002
+    (`Sherpa-Refs`, DEC-089(2)). Return the new milestone.
+    """
+    plan = milestones(lane.version_docs(folder))
+    [moved] = [each for each in plan if "CALC-002" in each.requirements]
+    assert (moved.requirements, moved.examples) == (("CALC-002",), ("EX-002",))
+    assert moved.id not in (1, 2)
+    assert sorted(each.id for each in plan) == [2, moved.id]
+    refs = built_refs(lane.project, before)
+    assert "CALC-001" in refs, refs
+    assert {"CALC-002", "EX-002"}.isdisjoint(refs), refs
+    return moved
+
+
 def test_lane_003_requirement_that_cannot_be_built_moves_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # EX-050: the library of CALC-002 does not install. The build session builds CALC-001 and
     # reports that it cannot build CALC-002. M1 passes with CALC-001, which is in the version.
-    # CALC-002 moves alone to a new milestone of the plan, and its test waits for the next run
-    # below the number of that milestone (DEC-088). That test is not in the version.
+    # CALC-002 moves alone, with its example, to a new milestone of the plan, and its test waits for
+    # the next run below the number of that milestone (DEC-088). That test is not in the version.
     lane = make_lane(tmp_path, monkeypatch, TWO_REFS)
     use_steps(monkeypatch, build=[step({"src/total.py": TOTAL_CODE}, CANNOT)])
     change = change_of(lane, {TOTAL_FILE: TOTAL_TEST, AVERAGE_FILE: AVERAGE_TEST})
+    before = lane.project.git("rev-parse", VERSION)
 
     outcome = build_milestone(lane.root, milestone(lane, 1), change)
 
@@ -347,11 +394,33 @@ def test_lane_003_requirement_that_cannot_be_built_moves_alone(
     assert lane.in_version("src/total.py") == TOTAL_CODE
     assert lane.in_version(TOTAL_FILE) == TOTAL_TEST
     assert lane.in_version(AVERAGE_FILE) is None
-    plan = milestones(lane.version_docs(tmp_path / "plan"))
-    [moved] = [each for each in plan if "CALC-002" in each.requirements]
-    assert moved.requirements == ("CALC-002",)
-    assert moved.id not in (1, 2)
-    assert sorted(each.id for each in plan) == [2, moved.id]
+    moved = check_moved(lane, tmp_path / "plan", before)
+    assert lane.pending(moved.id, AVERAGE_FILE) == AVERAGE_TEST.encode("utf-8")
+
+
+def test_lane_003_shared_test_file_keeps_the_tests_of_the_other_requirement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-050 in the usual form (review of M16): one test file for the module holds the tests of
+    # CALC-001 and of CALC-002. The build session cannot build CALC-002. The file names CALC-001,
+    # which stays, so it does not move whole: one test session gets it and puts the tests of
+    # CALC-002 in their own file. Only that file waits below the new milestone. M1 passes with the
+    # test of CALC-001, which is in the version.
+    lane = make_lane(tmp_path, monkeypatch, TWO_REFS)
+    split = step({SHARED_FILE: TOTAL_TEST, AVERAGE_FILE: AVERAGE_TEST})
+    use_steps(monkeypatch, build=[step({"src/total.py": TOTAL_CODE}, CANNOT)], test=[split])
+    change = change_of(lane, {SHARED_FILE: SHARED_TEST})
+    before = lane.project.git("rev-parse", VERSION)
+
+    outcome = build_milestone(lane.root, milestone(lane, 1), change)
+
+    assert outcome.state == "passed", outcome.reason
+    assert lane.in_version("src/total.py") == TOTAL_CODE
+    assert (lane.in_version(SHARED_FILE), lane.in_version(AVERAGE_FILE)) == (TOTAL_TEST, None)
+    [splitter] = lane.sessions("test")
+    assert SHARED_FILE in splitter["files"], splitter["files"]
+    assert "CALC-002" in splitter["prompt"]
+    moved = check_moved(lane, tmp_path / "plan", before)
     assert lane.pending(moved.id, AVERAGE_FILE) == AVERAGE_TEST.encode("utf-8")
 
 
@@ -427,3 +496,39 @@ def test_lane_005_first_test_fault_is_not_a_try(
     assert [name for name in decider["files"] if name.startswith("src/")] == []
     assert lane.in_version(TOTAL_FILE) == TOTAL_TEST
     assert lane.in_version("src/total.py") == TOTAL_CODE
+
+
+def plan_without_status() -> str:
+    """Give the plan of M1 (CALC-001) and M2 with no column Status in Milestones at a glance."""
+    lines = [
+        line.rsplit(" |", 2)[0] + " |" if line.startswith("| ") else line
+        for line in lane_plan(ONE_REF).splitlines()
+    ]
+    plan = "\n".join(lines) + "\n"
+    assert "Status" not in plan, plan
+    return plan
+
+
+def test_lane_002_unexpected_error_stops_the_milestone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    # DEC-089(7): an error that nobody expects. The plan has no column Status, so `keep_milestone`
+    # raises `ValueError` after the two failed tries of M1. The run gets a record `stop` with the
+    # cause `unexpected-error`, with the traceback on the error output, and a record `milestone`
+    # with the state `failed` and the two tries. The outcome fails. M1 does not stay: nothing
+    # reaches the version, and no test waits.
+    lane = make_lane(tmp_path, monkeypatch, plan=plan_without_status())
+    use_steps(monkeypatch, build=[step({"src/total.py": WRONG_CODE})])
+    change = change_of(lane, {TOTAL_FILE: TOTAL_TEST})
+    before = lane.project.git("rev-parse", VERSION)
+
+    outcome = build_milestone(lane.root, milestone(lane, 1), change)
+
+    assert outcome.state == "failed", outcome.reason
+    assert len(lane.sessions("build")) == 2
+    assert [stop["cause"] for stop in read(lane.root, "stop")] == ["unexpected-error"]
+    [record] = read(lane.root, "milestone")
+    assert (record["milestone"], record["state"], record["tries"]) == (1, "failed", 2), record
+    assert "Traceback" in capfd.readouterr().err
+    assert lane.project.git("rev-parse", VERSION) == before
+    assert lane.pending(1, TOTAL_FILE) is None
