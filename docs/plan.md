@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | blocked |
+| **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | approved |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
 | **M24** Release | The release refuses a package with no proof | opus | high | no | open |
@@ -75,6 +75,59 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: the three findings are two real faults. No later
+  milestone repairs them. Do only these repairs.
+  - Fault 1 (the two findings of USE-001): the software that the session `use` uses can start with
+    the setting of the real services. Repair it where the package starts, not in the session: the
+    command `start` always gets the setting of the row `real-services` with an empty value.
+    - Code: in `skills/project-init/assets/scripts/sherpa/package.py`, `start_package` adds the
+      name of the setting of the row `real-services` (`real_setting`) with the value `""` to the
+      settings that it gives to `commands.Background`. It does this also when the environment of
+      the runner has that setting with a value. When the row has no setting `NAME=value`, the
+      settings do not change. So each start of the package uses the fakes: the install of the
+      runner, `installed()`, the proof of the build and the update.
+    - To prevent an import cycle, move `REAL_SERVICES` and `real_setting` from `live_checks.py` to
+      `package.py`. `live_checks.py` and `version_checks.py` import them from `package.py`, so the
+      name `live_checks.real_setting` stays.
+    - Do not change `os.environ`. Do not change `use_settings`: the session `use` still gets the
+      empty value. Add no fault for a runner that has the setting. Do not change the commands
+      `install`, `update`, `e2e`, `ui` and `live`.
+    - Test: `tests/sample_package.py` writes the field `real` into each entry of its log: the value
+      of `SAMPLE_REAL` that the call saw, or null when the variable is not set. In
+      `tests/test_version_checks.py`,
+      `test_use_001_use_session_gets_the_installed_package_and_the_examples` counts the `start`
+      entries of `tmp_path / "package.log.d"` before `version_faults`. After it, the test asserts
+      that there is one or more new `start` entry, and that each new one has `real` equal to `""`.
+      The environment of the test keeps `SAMPLE_REAL=1`. Change no other assertion. Change another
+      test only when the new field makes it fail.
+  - Fault 2 (the finding of SCEN-001): a session that finishes and writes no scenario leaves the
+    version with no hidden scenario and no fault.
+    - Code: in `skills/project-init/assets/scripts/sherpa/scenarios.py`, `write_scenarios`: when
+      the session finishes and `scenarios_of(change, rows)` is empty, it gives one fault of the
+      kind `tool` with the source `scenarios`. The text says that the session wrote no scenario
+      that the row `e2e` or `ui` selects. The hidden folder of an earlier version is still removed,
+      as for a session that does not finish (DEC-132). The session gets no second try, because it
+      finished. Correct the docstring.
+    - Test: in `tests/test_scenarios.py`, add
+      `test_scen_001_write_session_that_writes_no_scenario_gives_one_tool_fault`, in the form of
+      `test_scen_001_write_session_that_fails_two_times_gives_one_tool_fault`. The steps of the
+      role `test` are `WRITE`, then one step that finishes and writes only a file that no row `e2e`
+      or `ui` selects. After `write_hidden(version)`, the hidden folder holds `TOTAL_SCENARIO`. The
+      second call of `write_scenarios` then gives exactly one fault, with the kind `tool` and the
+      source `scenarios`. `hidden_texts(version.home)` is `{}`, and the role `test` had two
+      sessions.
+  - Design: in `docs/design.md` of the branch, the session that changes the code adds two rows with
+    the Status `Proposed` and the next free numbers (DEC-136 and DEC-137 when the last row is
+    DEC-135). A row that is there already is not added again. Each Why says 'auto-decided for M21'
+    and names the finding of the last review.
+    - The first row: an addition to DEC-109 and DEC-134. `package.start_package` gives the command
+      `start` the setting of the row `real-services` with an empty value, so the started software
+      uses its fakes also when the environment of the runner has the setting. `real_setting` is in
+      `package.py`.
+    - The second row: an addition to DEC-135, for (7) of DEC-129. A session that finishes and
+      writes no scenario that a row `e2e` or `ui` selects gives one fault of the kind `tool` with
+      the source `scenarios`, and the hidden folder of an earlier version is still removed.
+  - Use no new library, no live service and no real user data.
 
 ### M22 — One round of fixes
 

@@ -48,6 +48,12 @@ plan, test or build from this file.
   run from M11 to M35 had no stop. This is one case, from the rig only (principle 7). The spec,
   the design and the reference do not name a decider. Only `plan.md` names it, as a tool of the
   rig.
+- 2026-12-20: each command of a check gets the environment of the runner (`commands.py`). When the
+  human starts the runner with the setting of the row `real-services` in the environment, the
+  `e2e` and `ui` tests and the hidden scenarios can use the real services, with no ceiling. The
+  last review of M21 found it for the session `use`, and no case occurred. The approval of M21
+  repairs only the command `start`. A repair must not take the setting from the second run of the
+  `live` tests.
 
 ## Causes from the rig
 
