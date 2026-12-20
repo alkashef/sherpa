@@ -302,23 +302,87 @@ def unknown_name(sample: Sample, mutant: Mutant) -> Mutant:
     return unknown
 
 
-def test_mut_001_with_no_row_wrong_result_each_failure_kills(sample: Sample) -> None:
-    # Review of M31, DEC-084: with no row `wrong-result`, each `failed` case kills, as before. The
-    # unit command has `--pytest`. The mutant `if a == c:` fails `LAZY` with a `NameError`, and the
-    # broken mutant (`!= =`) fails it with a `SyntaxError`: no `AssertionError` in either, and
-    # both kill (True). The mutant `!=` kills too. The project does not change.
+def test_mut_001_with_no_row_wrong_result_mutant_that_ran_no_line_does_not_count(
+    sample: Sample,
+) -> None:
+    # Review of M31, MUT-001 (EX-046): with no row `wrong-result`, a failed case kills only when the
+    # LCOV report of the run has a line of the file of the mutant that ran. The unit command has
+    # `--pytest`, and the row `coverage` names its LCOV report. The mutant `!=` fails `LAZY` with an
+    # `AssertionError`, and the mutant `if a == c:` with a `NameError`: a line of `src/calc.py` ran,
+    # so both kill (True). The broken mutant (`!= =`) fails `LAZY` with a `SyntaxError` of the
+    # import: no line of `src/calc.py` ran, so it does not compile, and it does not count (None).
+    # The project does not change.
     project, name, tests = sample.project, "src/calc.py", ["tests/test_lazy.py"]
     mutant, broken = lazy_mutants(sample, wrong_result=False)
     unknown = unknown_name(sample, mutant)
     before = sample.state()
 
     with worktree(project.root, project.git("rev-parse", "HEAD")) as folder:
-        assert "wrong-result" not in (folder / "docs" / "design.md").read_text("utf-8")
+        design = (folder / "docs" / "design.md").read_text("utf-8")
+        assert "wrong-result" not in design
+        assert "| coverage |" in design
         assert is_killed(folder, mutant, tests) is True
         assert is_killed(folder, unknown, tests) is True
-        assert is_killed(folder, broken, tests) is True
+        assert is_killed(folder, broken, tests) is None, "a mutant that ran no line counts"
         check_restored(sample, folder, name)
         check_calls(sample, folder, name, broken)
+
+    assert sample.state() == before, "the project changed"
+
+
+def test_mut_001_with_no_lcov_report_each_failure_kills(sample: Sample) -> None:
+    # Review of M31, MUT-001: with no row `wrong-result`, the Report cell of the row `coverage`
+    # names `.reports/other.lcov`, which no command writes. The run leaves no LCOV report, so
+    # nothing tells if a mutant compiles, and each failed case kills, as before: the mutant `!=`
+    # (an `AssertionError`) and the mutant `if a == c:` (a `NameError`) both kill (True). A run with
+    # no LCOV report is not a run in which the file of the mutant did not run. The project does not
+    # change.
+    project, name, tests = sample.project, "src/calc.py", ["tests/test_lazy.py"]
+    mutant, _ = lazy_mutants(sample, wrong_result=False)
+    unknown = unknown_name(sample, mutant)
+    rows = [
+        (kind, command, files, ".reports/other.lcov" if kind == "coverage" else report)
+        for kind, command, files, report in runner_rows(project, sample.log, None, ("--pytest",))
+        if kind != "wrong-result"
+    ]
+    project.write_tools(rows)
+    project.commit("The LCOV report of the row coverage is not written")
+    before = sample.state()
+
+    with worktree(project.root, project.git("rev-parse", "HEAD")) as folder:
+        assert "wrong-result" not in (folder / "docs" / "design.md").read_text("utf-8")
+        assert is_killed(folder, mutant, tests) is True
+        assert is_killed(folder, unknown, tests) is True, "a run with no LCOV report did not kill"
+        assert not (folder / ".reports" / "other.lcov").is_file(), "a command wrote the report"
+        check_restored(sample, folder, name)
+        check_calls(sample, folder, name, unknown)
+
+    assert sample.state() == before, "the project changed"
+
+
+def test_mut_001_empty_failure_element_kills_by_the_output(sample: Sample) -> None:
+    # Review of M31, MUT-001: the test tool writes each failed test as an empty `<failure/>`, with
+    # no message and no text, and the `AssertionError` only in its line of the output (`--bare`).
+    # The Tools table has the row `wrong-result` and no row `coverage`. The mutant `!=` of
+    # `if a == b:` fails `test_same`, and the pattern of `wrong-result` finds the whole output of
+    # the run: killed (True). The project does not change.
+    project, name, tests = sample.project, "src/calc.py", ["tests/test_calc.py"]
+    rows = [
+        row for row in runner_rows(project, sample.log, None, ("--bare",)) if row[0] != "coverage"
+    ]
+    project.write_tools(rows)
+    project.commit("Empty failure elements, and no row coverage")
+    [mutant] = make_mutants(project.root, {name: [line_of(project.root / name, "    if a == b:")]})
+    assert mutant.new == "    if a != b:", mutant
+    before = sample.state()
+
+    with worktree(project.root, project.git("rev-parse", "HEAD")) as folder:
+        design = (folder / "docs" / "design.md").read_text("utf-8")
+        assert "wrong-result" in design
+        assert "| coverage |" not in design
+        assert is_killed(folder, mutant, tests) is True, "the output of the run did not kill"
+        check_restored(sample, folder, name)
+        check_calls(sample, folder, name, mutant)
 
     assert sample.state() == before, "the project changed"
 

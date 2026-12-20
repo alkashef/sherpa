@@ -10,10 +10,12 @@ sees it. `is_killed` writes the line, runs the `unit` command of the Tools table
 and writes the old line back. A mutant that does not compile gives no report with a test, or a test
 that fails while no line of the file of the mutant ran: it does not count.
 
-`kills` is the one rule of a kill (DEC-085): a failed case kills a mutant when a line of the file of
-the mutant ran in that run (the LCOV report of the row `coverage` shows it, so the mutant compiles),
-or when the pattern of the row `wrong-result` finds the failure. `is_killed` and the check of new
-tests use it.
+`kills` is the one rule of a kill (DEC-086): a failed case kills a mutant when a line of the file of
+the mutant ran in that run (the LCOV report of the row `coverage` shows it, so the mutant compiles).
+Else, with the row `wrong-result`, it kills when the pattern of that row finds the failure. With no
+such row, it kills only when the run left no LCOV report: then nothing tells if the mutant compiles.
+When the LCOV report is there and has no line of the file that ran, the mutant does not compile,
+and its failure does not count. `is_killed` and the check of new tests use it.
 """
 
 import math
@@ -75,12 +77,14 @@ class MutantRun:
     """The run of the tests on a mutant: the cases of its report, its output, and if it loaded.
 
     `loaded` is True when the LCOV report of the run has a line of the file of the mutant that ran:
-    the mutant compiles (DEC-085).
+    the mutant compiles. It is False when the report is there and has no such line: the mutant does
+    not compile. It is None when the Tools table has no row `coverage`, or the run left no LCOV
+    report at the path of its Report cell: nothing tells if the mutant compiles (DEC-086).
     """
 
     cases: list[reports.CaseResult]
     output: str
-    loaded: bool
+    loaded: bool | None
 
 
 def split_lines(data: bytes) -> list[tuple[str, str]]:
@@ -187,20 +191,27 @@ def row_pattern(table: Mapping[str, documents.Tool], name: str) -> re.Pattern[st
 
 
 def kills(
-    case: reports.CaseResult, wrong: re.Pattern[str] | None, loaded: bool = False, output: str = ""
+    case: reports.CaseResult,
+    wrong: re.Pattern[str] | None,
+    loaded: bool | None = None,
+    output: str = "",
 ) -> bool:
-    """Tell if a case of the report of a mutant kills the mutant (DEC-085).
+    """Tell if a case of the report of a mutant kills the mutant (DEC-086).
 
     `wrong` is the pattern of the row `wrong-result`, or None when the table has no such row.
-    `loaded` tells if a line of the file of the mutant ran in the run (`MutantRun`). `output` is the
-    part of the output of the run for the file of the case. A case kills when its state is `failed`,
-    and the table has no row `wrong-result`, or the mutant loaded, or the pattern finds its message
-    or its text (with neither, its output). An `error` never kills.
+    `loaded` tells if a line of the file of the mutant ran in the run (`MutantRun`): True, False, or
+    None when no LCOV report tells it. `output` is the part of the output of the run for the file of
+    the case. A case kills only when its state is `failed`. With `loaded` True, it kills. Else, with
+    a pattern, it kills when the pattern finds its message or its text (with neither, its output).
+    Else, with no pattern, it kills when `loaded` is None, and not when `loaded` is False: the
+    mutant does not compile. An `error` never kills.
     """
     if case.state != "failed":
         return False
-    if wrong is None or loaded:
+    if loaded:
         return True
+    if wrong is None:
+        return loaded is None
     texts = (case.message, case.text) if case.message or case.text else (output,)
     return any(wrong.search(text) for text in texts)
 
@@ -294,9 +305,10 @@ def _mutated_file(worktree: Path, mutant: Mutant) -> tuple[Path, bytes, bytes]:
 def mutant_results(worktree: Path, mutant: Mutant, tests: Sequence[str]) -> MutantRun:
     """Run the tests on the mutant in the worktree, and give the cases, the output and if it loaded.
 
-    The run writes the LCOV report of the row `coverage` of the Tools table again. With no such row,
-    or no line of the file of the mutant in the report, the mutant did not load (DEC-085). The file
-    gets its old bytes back at the end, also after the time limit or an error.
+    The run writes the LCOV report of the row `coverage` of the Tools table again. `loaded` is True
+    when that report has a line of the file of the mutant that ran, and False when the report has no
+    such line. It is None with no such row, or when the run left no report (DEC-086). The file gets
+    its old bytes back at the end, also after the time limit or an error.
 
     Raises:
         ValueError: If the line of the file is not the old text of the mutant, or the Tools table
@@ -311,15 +323,18 @@ def mutant_results(worktree: Path, mutant: Mutant, tests: Sequence[str]) -> Muta
     finally:
         write_new(path, original)
     coverage = worktree.joinpath(*PurePosixPath(lcov).parts) if lcov else None
-    loaded = coverage is not None and file_ran(worktree, coverage, mutant.file)
-    return MutantRun(cases, done.output, loaded)
+    if coverage is None or not coverage.is_file():
+        return MutantRun(cases, done.output, None)  # nothing tells if the mutant compiles
+    return MutantRun(cases, done.output, file_ran(worktree, coverage, mutant.file))
 
 
 def is_killed(worktree: Path, mutant: Mutant, tests: Sequence[str]) -> bool | None:
     """Tell if a test fails on the mutant in the worktree.
 
     The rows `coverage` and `wrong-result` of the Tools table of the worktree tell which failed case
-    kills (`kills`, DEC-085). A case with no message and no text uses the whole output.
+    kills (`kills`, DEC-086). A case with no message and no text uses the whole output. With no row
+    `wrong-result`, a failed case does not kill when the LCOV report of the run has no line of the
+    file of the mutant that ran: the mutant does not compile.
 
     Returns:
         True when a case of the report kills the mutant, False when each test that ran passed, and

@@ -1072,6 +1072,37 @@ def test_test_003_mutant_that_does_not_compile_kills_no_test(calc: CheckProject)
     assert [p for p in problems if strong in p] == [], problems
 
 
+def test_test_003_with_no_row_wrong_result_broken_mutant_kills_no_test(
+    calc: CheckProject,
+) -> None:
+    # Review of M31, TEST-003 and MUT-001: as the test above, but the Tools table has no row
+    # `wrong-result`. The test tool gives each exception of a test as a failed test. The only
+    # mutant of the lines of the weak test (`case +1:`) does not compile: the LCOV report of its run
+    # has no line of `src/sign.py`, so its `SyntaxError` kills no test, also with no pattern. The
+    # weak test kills no mutant, and a problem names its file. The strong test kills one.
+    sign = calc.write("src/sign.py", "")
+    sign.write_bytes(SIGN.encode("utf-8"))  # LF bytes: `write` gives CRLF on Windows
+    calc.commit("The sign of a number")
+    rows = [
+        row
+        for row in runner_rows(calc, calc.root.parent / "options.log.d", None, ("--pytest",))
+        if row[0] != "wrong-result"
+    ]
+    calc.write_tools(rows)
+    calc.commit("The unit command with options, and no row wrong-result")
+    assert "wrong-result" not in (calc.root / "docs" / "design.md").read_text("utf-8")
+    lines = range(1, len(SIGN.splitlines()) + 1)
+    found = mutants.make_mutants(calc.root, {"src/sign.py": list(lines)})
+    assert [mutant.new for mutant in found] == ["        case +1:"], found
+
+    problems = check_change(calc, calc_milestone(), LAZY_TESTS)
+
+    assert problems != [], "with no row wrong-result, a broken mutant killed the weak test"
+    weak, strong = "tests/test_calc_001_lazy_weak.py", "tests/test_calc_001_lazy_strong.py"
+    assert [p for p in problems if weak not in p] == [], problems
+    assert [p for p in problems if strong in p] == [], problems
+
+
 # A file of the code with one line that gets a mutant: `if place < len(items):` gives
 # `if place >= len(items):`, which compiles. No docstring holds a sign of a mutant.
 ITEM = (
