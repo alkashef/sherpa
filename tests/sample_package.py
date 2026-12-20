@@ -20,7 +20,8 @@ file starts with the time of the call. The messages go to the standard output.
   package NEW, as `install` does. With no file OLD, write an error and end with 1. It logs the
   action `update`, and no action `install`.
 - `start FOLDER`: read FOLDER/app/config.txt. `ok`: end at once with 0, as a program that ran.
-  `server`: start a child process that sleeps, log the two process IDs, and sleep, as a server
+  `server`: write FOLDER/run/server.txt (M19: an `e2e` test that needs the server needs this
+  file), start a child process that sleeps, log the two process IDs, and sleep, as a server
   that never ends by itself. Another text, or no file: write an error and end with 1.
 - `install-and-write PACKAGE FOLDER FILE`: install as `install` does, then write a new text into
   FILE, a path below the current folder, and end with 0. It logs the action `install`.
@@ -31,7 +32,9 @@ file starts with the time of the call. The messages go to the standard output.
 - `check LABEL REPORT FOLDER FILES...`: one test for each file. A file names the path that it needs
   in its line `NEEDS = "<path>"`, and the test `test_<stem of the file>` passes when FOLDER has that
   file. A file with a line `HOLDS = "<text>"` also needs that text in the file (M19). Write the
-  JUnit XML report REPORT, and end with 1 if a test fails. With FOLDER `-`, the
+  JUnit XML report REPORT, and end with 1 if a test fails. When a file has the line
+  `REPORT = "none"` (M19), write no report and end with 0, as a tool that ran no test and said
+  nothing: a report that an earlier command wrote stays. With FOLDER `-`, the
   folder is the value of SHERPA_PACKAGE, or the current folder when it has none: the command then
   has no `{folder}`.
 """
@@ -49,6 +52,8 @@ from xml.sax.saxutils import quoteattr
 LIFE = 60.0  # seconds: the longest life of a server and of its child, so no process stays for good
 NEEDS = re.compile(r'^NEEDS = "(.*)"$', re.MULTILINE)
 HOLDS = re.compile(r'^HOLDS = "(.*)"$', re.MULTILINE)
+SILENT = re.compile(r'^REPORT = "none"$', re.MULTILINE)  # a check that writes no report (M19)
+SERVER_MARK = Path("run") / "server.txt"  # the server writes it in the folder of its start (M19)
 BREAK = "BREAK-INSTALL"
 RESET = "RESET-DATA"  # a package whose install removes the data of the user (M19)
 NOTE = Path("data") / "note.txt"  # the data that the app of the last release writes (EX-061)
@@ -129,6 +134,9 @@ def start(logs: Path, folder: Path) -> int:
     config = config_of(folder)
     entry: dict[str, object] = {"action": "start", "folder": str(folder), "config": config}
     if config == "server":
+        mark = folder / SERVER_MARK
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text(f"{os.getpid()}\n", encoding="utf-8")
         quiet = subprocess.DEVNULL
         arguments = [sys.executable, str(Path(__file__).resolve()), str(logs), "child"]
         child = subprocess.Popen(arguments, stdin=quiet, stdout=quiet, stderr=quiet)
@@ -181,18 +189,32 @@ def needs(folder: Path, text: str) -> tuple[str, bool]:
     return needed, holds is None or holds.group(1) in path.read_text(encoding="utf-8")
 
 
+def run_tests(label: str, folder: Path, names: list[str]) -> tuple[dict[str, str], str, bool]:
+    """Run the test of each file against the folder.
+
+    Give the result of each test, the JUnit XML elements, and whether a file asks for no report.
+    """
+    results: dict[str, str] = {}
+    body = ""
+    silent = False
+    for name in names:
+        text = Path(name).read_text(encoding="utf-8")
+        silent = silent or SILENT.search(text) is not None
+        needed, passed = needs(folder, text)
+        results[f"test_{Path(name).stem}"] = "passed" if passed else "failed"
+        body += case(label, f"test_{Path(name).stem}", needed, passed)
+    return results, body, silent
+
+
 def check(logs: Path, arguments: list[str]) -> int:
     """Run one test for each file against the folder, and write the report."""
     label, report, given, *names = arguments
     folder = given if given != "-" else os.environ.get("SHERPA_PACKAGE") or str(Path.cwd())
-    results: dict[str, str] = {}
-    body = ""
-    for name in names:
-        needed, passed = needs(Path(folder), Path(name).read_text(encoding="utf-8"))
-        results[f"test_{Path(name).stem}"] = "passed" if passed else "failed"
-        body += case(label, f"test_{Path(name).stem}", needed, passed)
+    results, body, silent = run_tests(label, Path(folder), names)
     entry = {"action": "check", "label": label, "folder": folder, "results": results}
-    log(logs, {**entry, "config": config_of(Path(folder))})
+    log(logs, {**entry, "config": config_of(Path(folder)), "silent": silent})
+    if silent:
+        return 0
     failures = list(results.values()).count("failed")
     Path(report).parent.mkdir(parents=True, exist_ok=True)
     Path(report).write_text(

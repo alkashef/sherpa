@@ -19,7 +19,9 @@ DEC-111. The clean machine is the workflow `clean.yml` on GitHub. The fake `gh` 
 plays it: it has one complete run for the head of each branch of the bare remote `origin`, and the
 artifact of the run holds the JUnit XML report that the test gives. For the update, the command
 `update` of the sample tool installs the published package of the last release, writes a note as
-the old app does, and installs the new package. The `e2e` test of the note reads it.
+the old app does, and installs the new package. The `e2e` test of the note reads it. The review of
+M19 added two tests: an update of a server project starts the package before its `e2e` tests, and
+an `e2e` command of a batch that writes no report is a fault (CHK-003).
 """
 
 import hashlib
@@ -36,6 +38,7 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import quoteattr
 
+import check
 import pytest
 from fake_gh import run_id
 from helpers import (
@@ -907,6 +910,10 @@ LOSES_DATA = {
     "app/MIGRATION.txt": "RESET-DATA\n",
     "app/MANIFEST": FULL + "app/MIGRATION.txt\n",
 }
+# An `e2e` test that needs the server: the start of a server writes run/server.txt in its folder.
+SERVER_TEST = {"tests/e2e_server.py": 'NEEDS = "run/server.txt"\n'}
+# An `e2e` test file whose command writes no report and ends with 0 (CHK-003). Its name sorts last.
+SILENT_TEST = {"tests/e2e_silent.py": 'NEEDS = "app/main.txt"\nREPORT = "none"\n'}
 
 
 @dataclass(frozen=True)
@@ -918,11 +925,14 @@ class Released:
     published: Path  # the package of the last release, outside the project
 
 
-def make_released_project(root: Path, update: bool = True) -> Released:
+def make_released_project(
+    root: Path, update: bool = True, config: str = "ok", files: dict[str, str] | None = None
+) -> Released:
     """Make a committed project with the rows of the package, the row `update` and no release.
 
     The command `update` installs the file `published`, the package of the last release. With
-    update False, the row is not applicable: the app keeps no data of the user.
+    update False, the row is not applicable: the app keeps no data of the user. `config` is the
+    config of the app, and `files` are more files of the project.
     """
     root.mkdir(parents=True, exist_ok=True)
     project = make_check_project(root)
@@ -931,8 +941,9 @@ def make_released_project(root: Path, update: bool = True) -> Released:
     command = tool(log, "update", f'"{published.as_posix()}"', PACKAGE_FILE, "{folder}")
     project.write_tools([*package_rows(log), ("update", command if update else NO_DATA, "", "")])
     project.write(".gitignore", ".claude/logs/\n.reports/\n__pycache__/\ndist/\n")
-    write_app(project, FULL, "ok")
-    project.write(*NOTE_TEST)
+    write_app(project, FULL, config)
+    for name, text in {NOTE_TEST[0]: NOTE_TEST[1], **(files or {})}.items():
+        project.write(name, text)
     project.write("docs/releases.md", RELEASES)
     project.commit("Start")
     return Released(project, log, published)
@@ -1028,3 +1039,118 @@ def test_upd_001_update_keeps_the_data_of_the_last_release(tmp_path: Path) -> No
     assert len(faults) == 1, faults
     assert "test_e2e_note" in faults[0].text, faults[0].text
     check_failed_update(tmp_path / "failed")
+
+
+def update_folder(log: Path) -> Path | None:
+    """Return the folder of the first call `update` of the package tool, or None."""
+    found = calls(log, "update")
+    return Path(found[0]["folder"]).resolve() if found else None
+
+
+def hold_update(log: Path, done: threading.Event, held: list[Process], errors: list[str]) -> None:
+    """Hold the process of the start in the folder of the update and its child, while
+    `update_faults` works. It stops when `update_faults` ends. A process that ended before the
+    hold gives an error."""
+    while not done.is_set():
+        folder = update_folder(log)
+        found = [
+            call
+            for call in calls(log, "start")
+            if folder is not None and Path(call["folder"]).resolve() == folder
+        ]
+        if found:
+            try:
+                held.append(Process(found[0]["pid"]))
+                held.append(Process(found[0]["child"]))
+            except AssertionError as error:
+                errors.append(str(error))
+            return
+        time.sleep(0.01)
+
+
+def update_holding_server(released: Released, built: Package, held: list[Process]) -> list[Fault]:
+    """Run `update_faults` while a thread puts the server of the update and its child into held."""
+    errors: list[str] = []
+    done = threading.Event()
+    holder = threading.Thread(target=hold_update, args=(released.log, done, held, errors))
+    holder.daemon = True
+    holder.start()
+    try:
+        faults = update_faults(released.project.root, built)
+    finally:
+        done.set()
+        holder.join(5.0)
+    assert errors == [], errors
+    return faults
+
+
+def test_upd_001_update_starts_the_package_before_its_e2e_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # UPD-001, DEC-105(3) and (4), and DEC-111(2): the start of the app is a server, and an `e2e`
+    # test needs the server that works in the folder. After the command `update`, the package
+    # starts in the same folder, as `installed` does, and only then the `e2e` tests run: so the
+    # test of the server passes, and a correct update gives no fault. After the tests, the server
+    # and its child have ended, and the folder is gone. The wait of a start is short (DEC-105).
+    monkeypatch.setattr(package, "START_WAIT", 2.0)
+    server = make_released_project(tmp_path, config="server", files=SERVER_TEST)
+    release(server)
+    built = new_package(server, NEW_APP)
+    server_update_passes(server, built)
+    results = update_results(server)
+    assert results["test_e2e_server"] == "passed", results
+    assert results["test_e2e_note"] == "passed", results
+    start_comes_first(server.log)
+
+
+def server_update_passes(server: Released, built: Package) -> None:
+    """The update of the server gives no fault. Its server and its child worked during the update,
+    and they have ended after it."""
+    held: list[Process] = []
+    try:
+        faults = update_holding_server(server, built, held)
+        assert faults == [], faults
+        assert len(held) == 2, "the package did not start in the folder of the update"
+        assert all(process.ended(1.0) for process in held), "a process of the update still works"
+    finally:
+        for process in held:
+            process.close()
+
+
+def start_comes_first(log: Path) -> None:
+    """In the folder of the update, the start of the package comes before each `e2e` test."""
+    folder = update_folder(log)
+    there = [
+        (index, call["action"])
+        for index, call in enumerate(all_calls(log))
+        if "folder" in call and Path(call["folder"]).resolve() == folder
+    ]
+    starts = [index for index, action in there if action == "start"]
+    tests = [index for index, action in there if action == "check"]
+    assert starts, there
+    assert tests, there
+    assert starts[0] < min(tests), there
+
+
+def test_chk_003_batch_of_e2e_tests_with_no_report_is_a_fault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # CHK-003, DEC-093 and DEC-112(1): the limit of a command is so short that the `e2e` tests of
+    # the update run in more commands, one for each file. With each report there, the update gives
+    # no fault. Then one more test file, whose name sorts last: its command ends with 0 and writes
+    # no report, while the earlier commands had cases and the report of one of them stays. That
+    # command proves nothing, so the check fails: one fault of the kind `tool`.
+    released = make_released_project(tmp_path)
+    release(released)
+    monkeypatch.setattr(check, "COMMAND_CHARACTERS", 1)
+    first = new_package(released, NEW_APP)
+    assert update_faults(released.project.root, first) == []
+    assert len(e2e_calls(released)) > 1, "the `e2e` tests ran in one command"
+    second = new_package(released, SILENT_TEST)
+    runs = len(e2e_calls(released))
+    faults = update_faults(released.project.root, second)
+    ran = e2e_calls(released)[runs:]
+    assert len(ran) > 1, "the `e2e` tests ran in one command"
+    assert [call["silent"] for call in ran].count(True) == 1, ran
+    assert len(faults) == 1, faults
+    assert faults[0].kind == "tool", faults[0]

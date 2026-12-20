@@ -18,7 +18,8 @@ The release checks (M19, point 47, DEC-111). `clean_machine_faults` pushes only 
 version to `origin` (RUN-002), waits for the run of the workflow `clean.yml` of that commit with
 `gh run watch`, and reads the JUnit reports of its artifact (CLEAN-001). `update_faults` runs the
 command `update` after the first release: it installs the last release, lets it write data and
-installs the new package. Then the `e2e` tests read the data (UPD-001).
+installs the new package. Then the package starts in that folder, and the `e2e` tests read the
+data while it works (UPD-001).
 """
 
 import contextlib
@@ -329,14 +330,22 @@ def selected_files(root: Path, tool: Tool) -> list[str]:
 
 
 def run_batch(root: Path, command: str, report: Path, extra: Mapping[str, str]) -> CasesRun:
-    """Run one command of a test row and read its report. A report from before is no result."""
+    """Run one command of a test row and read its report. A report from before is no result.
+
+    A command that writes no report, or a report with no test, failed, also with exit code 0: it
+    ran no test (CHK-003), even when the other commands of the row have cases.
+    """
     report.unlink(missing_ok=True)
     try:
         done = commands.run(command, root, check.CHECK_SECONDS, extra)
     except OSError as error:
         return CasesRun([], f"The command did not start: {error}", True)
-    failed = done.code != 0 or done.timed_out
-    return CasesRun(reports.case_results(report), done.output, failed)
+    cases = reports.case_results(report)
+    output = done.output
+    if not cases:
+        output = f"{output}\nThe command ran no test: {report.name} is missing or has no test.\n"
+    failed = done.code != 0 or done.timed_out or not cases
+    return CasesRun(cases, output, failed)
 
 
 def run_cases(
@@ -420,7 +429,11 @@ def update_faults(root: Path, package: Package) -> list[Fault]:
 
 
 def updated_faults(root: Path, table: dict[str, Tool], tool: Tool, folder: Path) -> list[Fault]:
-    """Run the command `update` into the folder, then the `e2e` tests on it, and give the faults."""
+    """Run the command `update` into the folder, then the `e2e` tests on it, and give the faults.
+
+    After the update, the package starts in the folder, as `installed` does, and the `e2e` tests
+    run while it works. At the end, each process of the start stops (CMD-001).
+    """
     fault = run_step(root, UPDATE, tool, folder) or changed_fault(root, UPDATE)
     if fault is not None:
         return [fault]
@@ -428,7 +441,14 @@ def updated_faults(root: Path, table: dict[str, Tool], tool: Tool, folder: Path)
     if not tests.command:
         text = "The row e2e has no command, so no test reads the data after the update."
         return [Fault(TOOL_KIND, text, UPDATE)]
-    ran = run_cases(root, tests, setting(root, folder), folder)
+    started = start_package(root, row(table, START), folder)
+    if isinstance(started, Fault):
+        return [started]
+    try:
+        ran = run_cases(root, tests, setting(root, folder), folder)
+    finally:
+        if started is not None:
+            started.stop()
     return case_faults(ran, UPDATE, "on the updated package")
 
 
