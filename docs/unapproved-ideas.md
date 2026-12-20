@@ -26,6 +26,11 @@ plan, test or build from this file.
   counts with no mutant, because only the unit command writes an LCOV report. The last review of
   M15 found it, and no case occurred. A check before the build must not refuse a test whose fixture
   cannot start a part that does not exist yet.
+- 2026-12-20: the fix milestone of the package can get a fault that only the Tools table can
+  repair. An example is a Report cell that names another file than the file that the command
+  `build` writes. The build session cannot edit `docs/`, so the milestone fails each try. The last
+  review of M18 found it, and no case occurred. The approval of M18 adds a start check for the two
+  cases that the table shows: no command `install-package`, and an empty Report cell.
 
 ## Causes from the rig
 
