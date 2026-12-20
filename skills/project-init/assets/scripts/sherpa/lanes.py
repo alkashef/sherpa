@@ -1,6 +1,6 @@
 """The build lane: one milestone from its tests to its merge, with one more try (M16).
 
-LANE-001 to LANE-005, by points 18, 23, 24, 25 and 35, DEC-004, DEC-089, DEC-090 and DEC-092.
+LANE-001 to LANE-005, by points 18, 23, 24, 25 and 35, DEC-004, DEC-090, DEC-092 and DEC-095.
 `build_milestone` takes the change of a test session. Each round makes a clean branch from the
 version, applies the tests, checks them one time (TEST-003), starts a fresh build session and runs
 the gate. When the gate passes, the milestone leaves the plan, and the runner commits it and merges
@@ -73,9 +73,9 @@ class Build:
     change: ChangedTests  # the tests that each round applies
     unchecked: ChangedTests | None  # the tests that the check did not run yet (TEST-003, DEC-094)
     base: str = ""  # the commit of the version that the branch of the round starts from
-    tries: int = 0  # the build sessions that count as a try (LANE-002)
-    decided: bool = False  # a test session decided on the TESTFAULT lines (LANE-005)
-    repaired: bool = False  # a test session repaired the problems of the check (point 23)
+    tries: int = 0  # the sessions that count as a try (LANE-002, DEC-095)
+    decided: bool = False  # a finished test session decided on the TESTFAULT lines (LANE-005)
+    repaired: bool = False  # a finished test session repaired the problems of the check (point 23)
     refused: list[str] = field(default_factory=list)  # the test files that did not join
     moved: dict[str, tuple[str, ChangedTests]] = field(default_factory=dict)  # reason, tests
     helpers: frozenset[str] = frozenset()  # the helpers and fakes of the last report (DEC-088)
@@ -243,18 +243,27 @@ def save_pending(root: Path, number: int, change: ChangedTests) -> None:
 # The test sessions of a build (points 23 and 24).
 
 
-def run_test_session(job: Build, prompt: str, shown: ChangedTests) -> ChangedTests:
+def run_test_session(job: Build, prompt: str, shown: ChangedTests) -> ChangedTests | None:
     """Run one test session in a folder of the version with the shown tests, and give its change.
 
     The folder holds the spec, the design and the tests, and no code (point 22). It goes away at
-    the end.
+    the end. A session that did not finish gives None: no change, also when it wrote files, so no
+    later session and no commit gets them (DEC-095).
     """
     folder = new_tests.make_folder(job.root, job.base, [shown])
     try:
-        sessions.run_session(job.root, TEST_ROLE, prompt, job.milestone, folder)
+        report = sessions.run_session(job.root, TEST_ROLE, prompt, job.milestone, folder)
+        if report.state != FINISHED:
+            return None
         return new_tests.read_change(folder, job.milestone.id, job.base)
     finally:
         new_tests.discard(folder)
+
+
+def unfinished(job: Build, work: str) -> Outcome | None:
+    """Count a test session that did not finish as a failed try: it did no work (DEC-095)."""
+    job.tries += 1
+    return failed_try(job, f"The test session that {work} did not finish, so it changed no test.")
 
 
 def tests_intro(job: Build) -> list[str]:
@@ -299,16 +308,21 @@ def repair_prompt(job: Build, problems: Sequence[str]) -> str:
     )
 
 
-def decide(job: Build, faults: Sequence[tuple[str, ...]]) -> None:
+def decide(job: Build, faults: Sequence[tuple[str, ...]]) -> Outcome | None:
     """Let a test session decide one time from the spec on the TESTFAULT lines (LANE-005).
 
-    It is not a try (point 24). The next round is fresh, and the check runs only the files that the
-    test session changed, next to each file of the change (DEC-094).
+    A decision is not a try (point 24). The next round is fresh, and the check runs only the files
+    that the test session changed, next to each file of the change (DEC-094). A test session that
+    did not finish decided nothing: the TESTFAULT is a failed try, and the next TESTFAULT goes to a
+    new test session (DEC-095). Give the outcome, or None when a new round follows.
     """
-    job.decided = True
     fix = run_test_session(job, decide_prompt(job, faults), job.change)
+    if fix is None:
+        return unfinished(job, "decides on the faults in the tests")
+    job.decided = True
     job.change = joined_change(job.root, job.change, fix)
     job.unchecked = fix if fix.files else None
+    return None
 
 
 def repair(job: Build, problems: Sequence[str]) -> Outcome | None:
@@ -316,13 +330,16 @@ def repair(job: Build, problems: Sequence[str]) -> Outcome | None:
 
     A test file that does not join leaves the change, and the session writes it again on the file
     of the version. The check then reads the whole change again. After one repair, a problem keeps
-    the milestone in the plan (point 35).
+    the milestone in the plan (point 35). A test session that did not finish repaired nothing: it
+    is a failed try, and the next round gives the problems to a new test session (DEC-095).
     """
     if job.repaired:
         return keep(job, f"The tests have problems after one repair: {'; '.join(problems)}")
-    job.repaired = True
     shown = part_of(job.change, set(job.change.files) - set(job.refused))
     fix = run_test_session(job, repair_prompt(job, problems), shown)
+    if fix is None:
+        return unfinished(job, "repairs the problems of the check")
+    job.repaired = True
     job.change = joined_change(job.root, shown, fix)
     job.unchecked = job.change
     return None
@@ -415,12 +432,15 @@ def _split(job: Build, moving: Sequence[str]) -> None:
     The session puts the tests of each moving requirement into a file of its own, so the tests of
     the requirements that stay stay on the branch, and the tests of each moving requirement wait
     alone below its new milestone (DEC-090(4), DEC-092). It is not a try. Its change joins the
-    change and the files of the root. With no shared file, no session starts.
+    change and the files of the root. With no shared file, no session starts. A session that did
+    not finish, or changed nothing, leaves each shared file whole (DEC-095).
     """
     shared = _shared(job, moving)
     if not shared:
         return
     fix = run_test_session(job, _split_prompt(job, moving, shared), job.change)
+    if fix is None or not fix.files:
+        return
     job.change = joined_change(job.root, job.change, fix)
     new_tests.apply_change(job.root, fix)
 
@@ -431,8 +451,10 @@ def move(job: Build, lines: Sequence[tuple[str, ...]]) -> None:
     A test file that names a moving requirement and one more requirement, which stays or moves too,
     first goes to one test session, which puts the tests of each moving requirement into a file of
     its own (DEC-090(4), DEC-092). Then the tests of a requirement are the files of the change whose
-    text names its ID (DEC-079). They leave the change and the branch, so the gate reads only the
-    other requirements. A line with an ID that the milestone does not build does nothing.
+    text names its ID (DEC-079). The files of each requirement are found before a file leaves the
+    change, so a file that stays whole waits below the new milestone of each requirement that it
+    names (DEC-095). They leave the change and the branch, so the gate reads only the other
+    requirements. A line with an ID that the milestone does not build does nothing.
     """
     reasons: dict[str, str] = {}
     for requirement, reason in lines:
@@ -441,11 +463,12 @@ def move(job: Build, lines: Sequence[tuple[str, ...]]) -> None:
     if not reasons:
         return
     _split(job, list(reasons))
+    found = {requirement: _naming(job, [requirement]) for requirement in reasons}
     for requirement, reason in reasons.items():
-        names = _naming(job, [requirement])
-        job.moved[requirement] = (reason, part_of(job.change, names))
-        job.change = part_of(job.change, set(job.change.files) - names)
-        restore(job, names)
+        job.moved[requirement] = (reason, part_of(job.change, found[requirement]))
+    gone = {name for names in found.values() for name in names}
+    job.change = part_of(job.change, set(job.change.files) - gone)
+    restore(job, gone)
 
 
 def moved_milestone(job: Build, requirement: str) -> Milestone:
@@ -610,13 +633,13 @@ def gate_of(job: Build) -> Outcome:
 def after_session(job: Build, report: sessions.SessionReport) -> Outcome | None:
     """Act on the end of a build session. Give the outcome, or None when a new round follows.
 
-    The first TESTFAULT of the milestone goes to a test session and is not a try (LANE-005). Else
-    the session is a try: it fails, or its CANNOT lines move requirements and the gate decides.
+    A TESTFAULT goes to a test session and is not a try until a test session that decides finishes
+    (LANE-005, DEC-095). Else the session is a try: it fails, or its CANNOT lines move requirements
+    and the gate decides.
     """
     faults = report.lines["TESTFAULT"]
     if faults and not job.decided:
-        decide(job, faults)
-        return None
+        return decide(job, faults)
     job.tries += 1
     failure = session_failure(report, faults)
     if not failure:

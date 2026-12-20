@@ -1,9 +1,10 @@
 """The build lane: one milestone from its tests to its merge, with one more try (M16).
 
-LANE-001 to LANE-005 (EX-048 to EX-052), points 18, 23, 24, 25 and 35, DEC-004, DEC-023, DEC-088
-and DEC-089. A sample project of tests/helpers.py (`make_lane_project`) is a real git repository
-with the shipped scripts, a spec of the version `v1`, a plan of two milestones, and a `unit` command
-that runs tests/sample_runner.py. Its branch `version/v1` comes from `start_version`.
+LANE-001 to LANE-005 (EX-048 to EX-052), points 18, 23, 24, 25 and 35, DEC-004, DEC-023, DEC-088,
+DEC-089, DEC-092 and DEC-095 (a test session that did not finish gives no change). A sample
+project of tests/helpers.py (`make_lane_project`) is a real git repository with the shipped
+scripts, a spec of the version `v1`, a plan of two milestones, and a `unit` command that runs
+tests/sample_runner.py. Its branch `version/v1` comes from `start_version`.
 
 A test gives `build_milestone` the change of a test session (`ChangedTests`), as the test lane does.
 The fake `claude` plays each session in the state `session-steps`: the n-th session of a role does
@@ -134,6 +135,12 @@ TESTFAULT = (
 )
 CANNOT = "CANNOT: CALC-002 | the library of the average does not install"
 TWO_CANNOT = f"{CANNOT}\nCANNOT: CALC-004 | the library of the difference does not install"
+BROKEN_TEST = TOTAL_TEST.replace("== 4", "== = 4")  # EX-044: a new test with a syntax error
+HALF_FILE = "tests/test_calc_001_half.py"  # a new file of a test session that did not finish
+HALF_TEST = (  # the start of a test, with no body: the session ended before the end of the file
+    "from total import total\n\n\ndef test_calc_001_total_of_one_and_three() -> None:\n"
+)
+STOPPED = "The work stops here."  # the report of a session that ends with the exit code 1
 Step = dict[str, Any]
 
 
@@ -159,13 +166,13 @@ class Lane:
         """Return the root of the project."""
         return self.project.root
 
-    def sessions(self, role: str) -> list[dict[str, Any]]:
-        """Return the record of each session of this role, in order."""
+    def sessions(self, role: str | None = None) -> list[dict[str, Any]]:
+        """Return the record of each session of this role, or of each role with None, in order."""
         path = self.logs / "claude-sessions.jsonl"
         if not path.is_file():
             return []
         records = [json.loads(line) for line in path.read_text("utf-8").splitlines()]
-        return [record for record in records if record.get("role") == role]
+        return [record for record in records if role is None or record.get("role") == role]
 
     def session_commits(self) -> list[str]:
         """Return each commit that a session made, in order."""
@@ -526,6 +533,44 @@ def test_lane_003_test_file_of_two_requirements_that_move_gives_each_its_own_tes
     check_two_moved(lane, tmp_path / "plan", before)
 
 
+# The split session of each case of a file that stays whole: it finishes and changes nothing, or it
+# writes the two files of a split and ends with the exit code 1.
+SPLITS = {
+    "no-change": step({}),
+    "failed": step({MOVING_FILE: AVERAGE_TEST, DIFFERENCE_FILE: DIFFERENCE_TEST}, STOPPED, 1),
+}
+
+
+@pytest.mark.parametrize("split", list(SPLITS))
+def test_lane_003_test_file_that_stays_whole_waits_below_each_requirement_that_moves(
+    split: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-050 (review of M16, DEC-092, DEC-095): M1 holds CALC-001, CALC-002 and CALC-004, and one
+    # test file holds the tests of CALC-002 and of CALC-004. The build session builds CALC-001 and
+    # cannot build the other two. `no-change`: the split session finishes and changes nothing.
+    # `failed`: it ends with the exit code 1, so its files do not count. In each case the file still
+    # names the two requirements that move, so it waits whole below the new milestone of each one:
+    # the files of each requirement are found before a file leaves the change. M1 passes with
+    # CALC-001, and no test of a requirement that moved is in the version.
+    lane = make_lane(tmp_path, monkeypatch, THREE_REFS)
+    build = step({"src/total.py": TOTAL_CODE}, TWO_CANNOT)
+    use_steps(monkeypatch, build=[build], test=[SPLITS[split]])
+    change = change_of(lane, {TOTAL_FILE: TOTAL_TEST, MOVING_FILE: MOVING_TEST})
+
+    outcome = build_milestone(lane.root, milestone(lane, 1), change)
+
+    assert outcome.state == "passed", outcome.reason
+    assert lane.in_version(TOTAL_FILE) == TOTAL_TEST
+    assert (lane.in_version(MOVING_FILE), lane.in_version(DIFFERENCE_FILE)) == (None, None)
+    plan = milestones(lane.version_docs(tmp_path / "plan"))
+    average = moved_alone(plan, "CALC-002", "EX-002")
+    difference = moved_alone(plan, "CALC-004", "EX-004")
+    assert average.id != difference.id
+    for moved in (average, difference):
+        assert lane.waiting(moved.id) == {MOVING_FILE}, f"M{moved.id}"
+        assert lane.pending(moved.id, MOVING_FILE) == MOVING_TEST.encode("utf-8"), f"M{moved.id}"
+
+
 # The test file of CALC-002 in each case of the gate, with its text.
 GATE_TESTS = {
     "passed": (AVERAGE_FILE, AVERAGE_TEST),
@@ -607,6 +652,99 @@ def test_lane_005_first_test_fault_is_not_a_try(
     assert [name for name in decider["files"] if name.startswith("src/")] == []
     assert lane.in_version(TOTAL_FILE) == TOTAL_TEST
     assert lane.in_version("src/total.py") == TOTAL_CODE
+
+
+def milestone_tries(lane: Lane) -> int:
+    """Return `tries` of the one record `milestone` of the run."""
+    record = only(read(lane.root, "milestone"), "records milestone")
+    tries: int = record["tries"]
+    return tries
+
+
+# The first test session of each case of a decision that did not finish: it changes nothing, or it
+# first writes a new file. In each case, it ends with the exit code 1.
+UNFINISHED = {
+    "no-change": step({}, STOPPED, 1),
+    "partial": step({HALF_FILE: HALF_TEST}, STOPPED, 1),
+}
+
+
+@pytest.mark.parametrize("first", list(UNFINISHED))
+def test_lane_005_test_session_that_fails_decides_nothing(
+    first: str, lane: Lane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-052 (review of M16, DEC-095): the test expects 5, and the spec says 4. The first build
+    # session reports the fault, and the test session that decides ends with the exit code 1. It
+    # gives no change, so it decided nothing, and the TESTFAULT is a failed try. The second build
+    # session reports the fault again, and a new test session decides: it corrects the test. The
+    # third build session passes. The file of `partial` joins nothing: no later session sees it,
+    # and the version does not have it.
+    builds = [
+        step({"src/total.py": TOTAL_CODE}, TESTFAULT),
+        step({"src/total.py": TOTAL_CODE}, TESTFAULT),
+        step({"src/total.py": TOTAL_CODE}),
+    ]
+    use_steps(monkeypatch, build=builds, test=[UNFINISHED[first], step({TOTAL_FILE: TOTAL_TEST})])
+    change = change_of(lane, {TOTAL_FILE: WRONG_TEST})
+
+    outcome = build_milestone(lane.root, milestone(lane, 1), change)
+
+    assert outcome.state == "passed", outcome.reason
+    assert (len(lane.sessions("build")), len(lane.sessions("test"))) == (3, 2)
+    assert lane.in_version(TOTAL_FILE) == TOTAL_TEST
+    assert lane.in_version("src/total.py") == TOTAL_CODE
+    assert milestone_tries(lane) == 2
+    sessions = lane.sessions()
+    failed = next(i for i, record in enumerate(sessions) if record["role"] == "test")
+    for later in sessions[failed + 1 :]:
+        assert HALF_FILE not in later["files"], later["role"]
+    assert lane.in_version(HALF_FILE) is None
+
+
+def test_lane_002_test_session_that_fails_two_times_keeps_the_milestone(
+    lane: Lane, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # EX-049 with a TESTFAULT (review of M16, DEC-095): each build session reports a fault in the
+    # test, and each test session that decides ends with the exit code 1. Each one is a failed try,
+    # so after the second one M1 stays in the plan, with a reason that names the test session. Its
+    # test waits as it was, and its code is not in the version.
+    use_steps(
+        monkeypatch,
+        build=[step({"src/total.py": TOTAL_CODE}, TESTFAULT)],
+        test=[step({}, STOPPED, 1)],
+    )
+    change = change_of(lane, {TOTAL_FILE: WRONG_TEST})
+
+    outcome = build_milestone(lane.root, milestone(lane, 1), change)
+
+    assert outcome.state == "failed", outcome.reason
+    assert (len(lane.sessions("build")), len(lane.sessions("test"))) == (2, 2)
+    assert "test session" in outcome.reason, outcome.reason
+    check_kept(lane, tmp_path / "plan")
+    assert lane.pending(1, TOTAL_FILE) == WRONG_TEST.encode("utf-8")
+    assert lane.in_version("src/total.py") is None
+
+
+def test_lane_002_repair_session_that_fails_is_a_failed_try(
+    lane: Lane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-089(4), DEC-095: the check of the tests refuses the change, because its test has a syntax
+    # error (EX-044). The test session of the repair ends with the exit code 1: it repaired
+    # nothing, and it is a failed try. A second test session repairs the test, and the build
+    # session passes. That is the second try.
+    use_steps(
+        monkeypatch,
+        build=[step({"src/total.py": TOTAL_CODE})],
+        test=[step({}, STOPPED, 1), step({TOTAL_FILE: TOTAL_TEST})],
+    )
+    change = change_of(lane, {TOTAL_FILE: BROKEN_TEST})
+
+    outcome = build_milestone(lane.root, milestone(lane, 1), change)
+
+    assert outcome.state == "passed", outcome.reason
+    assert (len(lane.sessions("test")), len(lane.sessions("build"))) == (2, 1)
+    assert milestone_tries(lane) == 2
+    assert lane.in_version(TOTAL_FILE) == TOTAL_TEST
 
 
 def plan_without_status() -> str:
