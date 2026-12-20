@@ -37,7 +37,7 @@ TEST_ROLE: Final = "test"
 PENDING: Final = Path(".claude") / "pending-tests"  # the tests that wait for the next run (DEC-088)
 EXAMPLES: Final = "Acceptance examples"  # the table of the spec that names the examples
 STOP_CAUSE: Final = "unexpected-error"  # the cause of the record `stop` of an exception
-REASON_CHARACTERS: Final = 1000  # a reason keeps the end of a longer text
+REASON_CHARACTERS: Final = 1000  # a tool output in a reason keeps only its end
 NO_JOIN: Final = "the test file does not join the test files of the version, so it has their text."
 BUILD_RULES: Final = (
     "Do not change a test file, a locked file, docs/ (but docs/user/), .claude/, .githooks/,",
@@ -71,7 +71,7 @@ class Build:
     root: Path
     milestone: Milestone  # the milestone as the plan has it
     change: ChangedTests  # the tests that each round applies
-    unchecked: ChangedTests | None  # the tests that the check did not read yet (TEST-003)
+    unchecked: ChangedTests | None  # the tests that the check did not run yet (TEST-003, DEC-094)
     base: str = ""  # the commit of the version that the branch of the round starts from
     tries: int = 0  # the build sessions that count as a try (LANE-002)
     decided: bool = False  # a test session decided on the TESTFAULT lines (LANE-005)
@@ -114,7 +114,7 @@ def run_gate(root: Path, milestone: Milestone) -> tuple[Outcome, list[reports.Ca
         table = documents.tools(root)
         results = check.checks_of_mode(root, check.FAST, repository.start_version(root))
     except (check.CheckError, ValueError, OSError) as error:
-        return Outcome(FAILED, one_line(f"The fast checks cannot run: {error}")), []
+        return Outcome(FAILED, f"The fast checks cannot run: {one_line(str(error))}"), []
     record_checks(root, milestone.id, results)
     cases = cases_of(root, table, results)
     failed = [result for result in results if result.state == FAILED]
@@ -302,8 +302,8 @@ def repair_prompt(job: Build, problems: Sequence[str]) -> str:
 def decide(job: Build, faults: Sequence[tuple[str, ...]]) -> None:
     """Let a test session decide one time from the spec on the TESTFAULT lines (LANE-005).
 
-    It is not a try (point 24). The next round is fresh, and the check reads the files that the
-    test session changed.
+    It is not a try (point 24). The next round is fresh, and the check runs only the files that the
+    test session changed, next to each file of the change (DEC-094).
     """
     job.decided = True
     fix = run_test_session(job, decide_prompt(job, faults), job.change)
@@ -524,9 +524,9 @@ def keep(job: Build, reason: str) -> Outcome:
 
     The commit holds the plan and each helper or fake of the change, and no code (DEC-088). When
     the fast checks fail with the helpers, the commit has only the plan. The tests then wait for
-    the next run.
+    the next run. The reason keeps its start: only a tool output in it is cut (`one_line`).
     """
-    text = one_line(reason)
+    text = " ".join(reason.split())
     helpers = part_of(job.change, job.helpers)
     prepare_kept(job, text, helpers)
     if helpers.files and fast_failures(job.root):
@@ -583,7 +583,7 @@ def apply_tests(job: Build) -> list[str]:
     job.refused = new_tests.apply_change(job.root, job.change)
     problems = [f"{name}: {NO_JOIN}" for name in job.refused]
     if job.unchecked is not None:
-        problems += new_tests.change_problems(job.root, remaining(job), job.unchecked)
+        problems += new_tests.change_problems(job.root, remaining(job), job.change, job.unchecked)
     if not problems:
         job.unchecked = None
     return problems

@@ -808,20 +808,25 @@ def _unit_files(root: Path, change: ChangedTests) -> list[str]:
     return sorted(name for name in written if check.matches(name, unit.files))
 
 
-def run_problems(root: Path, table: Mapping[str, Tool], change: ChangedTests) -> list[str]:
+def run_problems(
+    root: Path, table: Mapping[str, Tool], change: ChangedTests, checked: ChangedTests | None = None
+) -> list[str]:
     """Run the test files of the change in a worktree of HEAD, and return their problems (TEST-003).
 
-    Only the files of the change that the row `unit` selects run (DEC-020). The worktree gets a
-    link to each dependency folder of the root (DEC-081).
+    Only the files of the change that the row `unit` selects run (DEC-020). With `checked`, a part
+    of the change, only its files run, with its bases, and the worktree still gets each file of the
+    change, such as a conftest or a fake (DEC-094). The worktree gets a link to each dependency
+    folder of the root (DEC-081).
 
     Raises:
         ValueError: If the Tools table has no `unit` command with a report and `{files}`.
         check.CheckError: If git fails.
     """
-    tests = _unit_files(root, change)
+    run = change if checked is None else checked
+    tests = _unit_files(root, run)
     if not tests:
         return []
-    bases = bases_of(root, change)
+    bases = bases_of(root, run)
     head = check.git(root, "rev-parse", "HEAD").decode("ascii").strip()
     with repository.worktree(root, head) as folder:
         links: list[Path] = []
@@ -833,14 +838,17 @@ def run_problems(root: Path, table: Mapping[str, Tool], change: ChangedTests) ->
             _unlink_folders(links)
 
 
-def change_problems(root: Path, milestone: Milestone, change: ChangedTests) -> list[str]:
+def change_problems(
+    root: Path, milestone: Milestone, change: ChangedTests, checked: ChangedTests | None = None
+) -> list[str]:
     """Return the problems of the change of a test session, or [] (TEST-003, TEST-004).
 
     The root has the change applied and not committed, as the build lane gives it. Each ID of the
     milestone must be in a test file, or in its human test. Each test of the change must fail with
     a wrong result or a message that the row `missing-part` finds, or pass and fail on a mutant of
-    the lines that it runs. The tests run in a worktree, so the call changes no file, branch or
-    worktree of the root (DEC-078).
+    the lines that it runs. With `checked`, a part of the change such as the files of a decision on
+    a TESTFAULT, only the tests of that part run, next to each file of the change (DEC-094). The
+    tests run in a worktree, so the call changes no file, branch or worktree of the root (DEC-078).
 
     Raises:
         ValueError: If the Tools table is wrong, or has no `unit` command with a report.
@@ -848,4 +856,7 @@ def change_problems(root: Path, milestone: Milestone, change: ChangedTests) -> l
     """
     root = Path(root)
     table = documents.tools(root)
-    return [*missing_ids(root, milestone, table, change), *run_problems(root, table, change)]
+    return [
+        *missing_ids(root, milestone, table, change),
+        *run_problems(root, table, change, checked),
+    ]
