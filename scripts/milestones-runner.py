@@ -148,8 +148,9 @@ failed, blocked, or `-` for a step that did not start. Check & commit starts at 
 run of check.py in the build session: the runner deletes .claude/logs/check-started.txt when
 Code starts, and check.py makes it again. Under the rows, a Total row gives the total time under
 Duration, and a last row gives a progress bar over the width of the table, the percent and the
-count of the milestones done. The Decisions column counts the DECISION lines of the reports, and
-the Findings column counts the FINDING lines of the last review. It logs each
+count of the milestones done. A fix milestone that the run adds counts in the total. The
+Decisions column counts the DECISION lines of the reports, and the Findings column counts the
+FINDING lines of the last review. It logs each
 session to .claude/logs/ (M<n>-test.log, M<n>-test-fix.log, M<n>.log, M<n>-review.log,
 M<n>-review-tests.log, M<n>-rebuild.log, M<n>-repair.log and M<n>-review-last.log, with -<try>
 for a retry; a log of an earlier run of the milestone moves to .claude/logs/earlier/ as
@@ -157,7 +158,12 @@ for a retry; a log of an earlier run of the milestone moves to .claude/logs/earl
 report and its token counts in one JSON object (--output-format json): the runner puts the report
 in the log, and appends a row to .claude/logs/sessions.csv (milestone, kind, try, model, effort,
 start, seconds, and the input, cache write, cache read and output tokens). The dashboard reads
-both files for its table of the time and the tokens of each milestone.
+both files for its table of the time and the tokens of each milestone. The runner also adds the
+records of the run to .claude/logs/run.jsonl (DEC-007 of docs/design.md): the start and the end,
+each session, each result of a milestone, each decision, each human test and a stop. It writes
+them with the records.py of Sherpa, which it loads one time at the start, so that the run review
+of a released Sherpa can read the runs of the rig (design choices, point 51). A record that
+cannot be written gives one warning, and the run goes on.
 
 The runner writes no code, no test and no text of the plan except the Blocked entry of a review:
 the sessions do that. Its git work is the branch, the worktree of a review, the merge, the push
@@ -207,7 +213,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import astuple, dataclass, field, replace
 from functools import cache, partial
 from importlib import metadata
 from pathlib import Path
@@ -471,6 +477,8 @@ KILL_WAIT_SECONDS: Final = 30  # how long the runner waits for the output after 
 OUTAGE_WAITS_SECONDS: Final = (60, 5 * 60, 15 * 60, 30 * 60, 60 * 60)
 # A push that fails (the network) is tried again after each of these waits; then the run stops.
 PUSH_WAITS_SECONDS: Final = (60, 5 * 60, 15 * 60, 30 * 60, 60 * 60)
+RUN_VARIABLE: Final = "SHERPA_RUN"  # the ID of the run in run.jsonl; the sessions do not get it
+RECORDS_MODULE: Final = Path("skills/project-init/assets/scripts/sherpa/records.py")  # DEC-007
 RUNNER_VARIABLE: Final = "SHERPA_RUNNER"  # the runner's process ID, for its sessions (RUN-25)
 CALLER_VARIABLE: Final = "SHERPA_CALLER"  # the caller in .claude/logs/checks.csv (RUN-53)
 CALLER_RUNNER: Final = "runner"
@@ -2942,7 +2950,8 @@ def session_environment() -> dict[str, str]:
     folders = [str(folder) for folder in environment_folders(Path(sys.prefix))]
     path = os.pathsep.join([*folders, os.environ.get("PATH", "")])
     runner = {RUNNER_VARIABLE: str(os.getpid()), CALLER_VARIABLE: CALLER_RUNNER}
-    return {**os.environ, "PATH": path, **runner}
+    inherited = {name: value for name, value in os.environ.items() if name != RUN_VARIABLE}
+    return {**inherited, "PATH": path, **runner}
 
 
 def check_session_python(environment: dict[str, str]) -> None:
@@ -3536,12 +3545,79 @@ def append_session(path: Path, record: SessionRecord) -> None:
         writer.writerow(record.cells())
 
 
+def load_records(path: Path) -> Callable[..., None]:
+    """Return the function `add` of the records.py at path.
+
+    Raises:
+        ImportError: If the file is not a module.
+    """
+    spec = importlib.util.spec_from_file_location("sherpa_records", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"no module at {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    add: Callable[..., None] = module.add
+    return add
+
+
+class RunLog:
+    """The records of the run in .claude/logs/run.jsonl, written by the records.py of Sherpa.
+
+    start loads records.py one time, so a milestone that changes the file does not change the log
+    of this run. Without start, or when the load failed, add does nothing. A record that cannot be
+    written gives one warning, and the run goes on.
+    """
+
+    def __init__(self) -> None:
+        """Make a log that writes nothing until start."""
+        self._root: Path | None = None
+        self._add: Callable[..., None] | None = None
+        self._warned = False
+
+    def start(self, root: Path, console: Console) -> None:
+        """Load records.py of the repository, and give this run its ID in SHERPA_RUN."""
+        try:
+            add = load_records(root / RECORDS_MODULE)
+        except (ImportError, OSError, SyntaxError, AttributeError) as exc:
+            console.say(f"WARNING: this run writes no run.jsonl: {exc}", "yellow")
+            return
+        os.environ[RUN_VARIABLE] = time.strftime("%Y%m%d-%H%M%S")
+        self._root = root
+        self._add = add
+
+    def add(self, console: Console, kind: str, **fields: str | int | float) -> None:
+        """Add one record of the kind; one warning only, for the first record that fails."""
+        if self._add is None or self._root is None:
+            return
+        try:
+            self._add(self._root, kind, **fields)
+        except (OSError, ValueError, TypeError) as exc:
+            if not self._warned:
+                console.say(f"WARNING: could not add a record to run.jsonl: {exc}", "yellow")
+                self._warned = True
+
+
+RUN_LOG: Final = RunLog()
+
+
 def record_session(session: Session, record: SessionRecord) -> None:
-    """Add the row of one session to sessions.csv (only a warning if that fails)."""
+    """Add the row of one session to sessions.csv (only a warning if that fails), and its record."""
     try:
         append_session(session.paths.sessions, record)
     except OSError as exc:
         session.console.say(f"WARNING: could not write {session.paths.sessions}: {exc}", "yellow")
+    tokens = record.tokens
+    total = sum(astuple(tokens)) if tokens is not None else 0
+    RUN_LOG.add(
+        session.console,
+        "session",
+        milestone=f"M{record.row.id}",
+        role=record.kind,
+        state="ended",
+        seconds=round(record.seconds, 1),
+        tokens=total,
+        model=record.row.model,
+    )
 
 
 def log_file_name(row: Row, kind: str, number: int) -> str:
@@ -4571,6 +4647,16 @@ def commit_decision(session: Session, row: Row, message: str, report: Sequence[s
         raise RunStoppedError(f"ERROR: `git push` of '{message}' failed.", _all_output(pushed))
     lines = [f"{_now()} M{row.id} {message}: {line}" for line in report or ["(no DECIDED line)"]]
     append_log(session.paths, DECISIONS_LOG, lines)
+    for line in report or ["(no DECIDED line)"]:
+        decision, _, reason = line.partition(" | ")
+        RUN_LOG.add(
+            session.console,
+            "decision",
+            milestone=f"M{row.id}",
+            decision=decision,
+            reason=reason,
+            cost=0,
+        )
     for line in lines:
         session.console.say(line, "yellow")
 
@@ -4676,6 +4762,9 @@ def run_human_test(session: Session, running: Running, steps: Sequence[str]) -> 
     if not failure:
         session.console.say(f"The human test of M{row.id} passed ({DECIDER_MODEL}).", "green")
         append_log(session.paths, DECISIONS_LOG, [f"{_now()} M{row.id} {HUMAN_TEST_YES}"])
+        RUN_LOG.add(
+            session.console, "human", requirement=f"M{row.id}", state="passed", steps="", sha256=""
+        )
         return
     session.console.say(f"The human test of M{row.id} failed: {failure[0]}", "yellow")
     if session.state.human_fixes >= MAX_HUMAN_FIXES:
@@ -4754,8 +4843,19 @@ def append_timing(path: Path, result: Result) -> None:
 
 
 def record_result(session: Session, result: Result) -> None:
-    """Keep the result and add it to timings.csv (only a warning if that fails)."""
+    """Keep the result and add it to timings.csv (only a warning if that fails), and its record."""
     session.state.results.append(result)
+    state = {OUTCOME_DONE: "passed", OUTCOME_BLOCKED: "waits"}.get(result.outcome, "failed")
+    RUN_LOG.add(
+        session.console,
+        "milestone",
+        milestone=f"M{result.id}",
+        state=state,
+        tries=1,
+        seconds=round(result.seconds, 1),
+        reason=result.reason,
+        findings=result.findings,
+    )
     try:
         append_timing(session.paths.timings, result)
     except OSError as exc:
@@ -5528,7 +5628,15 @@ def open_session(options: Options, console: Console, paths: Paths, state: RunSta
     writer, environment = check_sessions(paths.root, options)
     state.planned = [row for row in rows_in_range(rows, first, last) if row.status != "done"]
     state.total = len(state.planned)
+    start_run_log(paths, console, state)
     return Session(paths, console, state, first, last, options, base, writer, environment)
+
+
+def start_run_log(paths: Paths, console: Console, state: RunState) -> None:
+    """Start the log of the run, and add its record `run` with the models of the range."""
+    RUN_LOG.start(paths.root, console)
+    models = sorted({row.model for row in state.planned} | {DECIDER_MODEL})
+    RUN_LOG.add(console, "run", event="start", sherpa="rig", plugin="", models=",".join(models))
 
 
 def check_sessions(root: Path, options: Options) -> tuple[Writer, dict[str, str]]:
@@ -5559,7 +5667,7 @@ def run_all(options: Options, console: Console, paths: Paths, state: RunState) -
     failures: dict[int, int] = {}
     try:
         while True:
-            row = next_open_row(_range_rows(session))
+            row = next_row(session)
             if row is None:
                 done = f"Milestones M{session.first} to M{session.last} in {PLAN_PATH} are done."
                 console.say(done, "green")
@@ -5568,6 +5676,23 @@ def run_all(options: Options, console: Console, paths: Paths, state: RunState) -
             next_step(session, row, failures)
     finally:
         release_machine(paths)
+
+
+def next_row(session: Session) -> Row | None:
+    """Return the next open row of the range, after the rows that the run added join the total."""
+    rows = _range_rows(session)
+    add_new_rows(session.state, rows)
+    return next_open_row(rows)
+
+
+def add_new_rows(state: RunState, rows: Sequence[Row]) -> None:
+    """Add each open row that the run added, such as a fix milestone, to the planned rows.
+
+    So the progress bar counts it in the total.
+    """
+    known = {row.id for row in state.planned}
+    state.planned += [row for row in rows if row.id not in known and row.status != "done"]
+    state.total = len(state.planned)
 
 
 def next_step(session: Session, row: Row, failures: dict[int, int]) -> None:
@@ -5658,10 +5783,15 @@ def run_guarded(options: Options, console: Console, paths: Paths, state: RunStat
         console.say(stop.message, stop.color)
         for line in stop.details:
             console.say(line)
+        cause = "session-failed" if isinstance(stop, MilestoneFailedError) else "other"
+        RUN_LOG.add(console, "stop", cause=cause, reason=stop.message, seconds=0)
         return 1
     except KeyboardInterrupt:
         console.say("Interrupted.", "yellow")
+        RUN_LOG.add(console, "stop", cause="interrupted", reason="Interrupted.", seconds=0)
         return 130
+    finally:
+        RUN_LOG.add(console, "run", event="end", sherpa="rig", plugin="", models="")
     return 0
 
 
