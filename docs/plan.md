@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | approved |
+| **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | blocked |
 | **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
@@ -108,6 +108,12 @@ python scripts/milestones-runner.py
     'auto-decided for M20', and that a mutant that makes a later command wait had the state
     `survived` from the cases of the first command. Set DEC-118 to `Superseded`.
   - Use no new library.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | skills/project-init/assets/scripts/sherpa/version_checks.py:277 | REV-002: `untested_lines` gives as "no test" each changed code line that has no `DA` record with a count of 1 or more. LCOV lists only executable lines, so docstring lines, `else:` and the continuation lines of a multi-line call have no `DA` record. A fully tested function then puts these lines into each review prompt as lines with no test, and the reviewers report false `tested` findings. | Count a line as untested only when the LCOV report has `DA:<line>,0` for it, or when the report does not name its file. Keep the case of DEC-118(2), where no test file is selected. (requirement REV-002 in docs/spec.md)
+  - FINDING: high | tests/test_version_checks.py:315 | REV-002 | Missing test: give M1 a function that its test runs fully and that has a multi-line docstring, an `else:` and a multi-line call. Assert that the prompt of the review of M1 does not give these lines as lines with no test, and still gives UNTESTED_LINE. (requirement REV-002 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M21 — Use and hidden scenarios
 
