@@ -97,6 +97,8 @@ CORRECT: Step = {"edit": {WRONG_HOLDS: 'HOLDS = "total 4"'}}  # it was wrong: th
 SECOND: Step = {"changes": {SECOND_FILE: SECOND_SCENARIO}}  # right, and a second scenario
 # A session that writes the scenarios and does not finish: it ends with an error (DEC-132).
 FAILED_WRITE: Step = {"changes": {}, "report": "The work stops here.", "code": 1}
+# A session that finishes and writes only a file that no row `e2e` or `ui` selects (DEC-129(7)).
+NO_SCENARIO: Step = {"changes": {"notes.md": "The scenarios of CALC-001 and CALC-003.\n"}}
 
 EMPTY_PLAN = """# Plan
 
@@ -368,6 +370,25 @@ def test_scen_001_write_session_that_fails_two_times_gives_one_tool_fault(
     assert len(version.made.sessions("test")) == 3, version.made.sessions("test")
     assert hidden_texts(version.home) == {}
     assert [(fault.kind, fault.source) for fault in faults] == [("tool", "scenarios")], faults
+
+
+def test_scen_001_write_session_that_writes_no_scenario_gives_one_tool_fault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-129(7) and DEC-132: the scenarios of an earlier version are in the hidden folder. Then
+    # the session that writes the scenarios finishes, and writes only a file that no row `e2e` or
+    # `ui` selects. It gets no second try, because it finished. The hidden folder of the earlier
+    # version is still removed, and `write_scenarios` gives one fault of the kind `tool` with the
+    # source `scenarios`, so the version does not go on with no hidden scenario and no fault.
+    version = make_version(tmp_path, monkeypatch, [WRITE, NO_SCENARIO])
+    write_hidden(version)
+    assert TOTAL_SCENARIO in hidden_texts(version.home).values()
+    root = version.root
+    planned = milestones(root)
+    faults = without_error(lambda: write_scenarios(root, planned), "write_scenarios")
+    assert [(fault.kind, fault.source) for fault in faults] == [("tool", "scenarios")], faults
+    assert hidden_texts(version.home) == {}
+    assert len(version.made.sessions("test")) == 2, version.made.sessions("test")
 
 
 def test_scen_001_scenario_of_a_staying_requirement_does_not_run(

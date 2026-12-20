@@ -23,6 +23,7 @@ data while it works (UPD-001).
 """
 
 import contextlib
+import contextvars
 import hashlib
 import json
 import os
@@ -59,6 +60,10 @@ GH_SECONDS: Final = 120.0  # the time limit of a short call of `gh`
 RUN_POLL = 10.0  # seconds between two looks for the run of the pushed commit; read at each call
 RUN_APPEAR = 900.0  # seconds: the longest wait for that run to appear; read at each call
 TAIL: Final = 2000  # the last characters of an output that a fault holds
+# The settings that `installed` gives to the install and the start in this thread (DEC-137).
+_EXTRA: contextvars.ContextVar[Mapping[str, str] | None] = contextvars.ContextVar(
+    "extra", default=None
+)
 
 
 @dataclass(frozen=True)
@@ -96,8 +101,13 @@ def changed_files(root: Path) -> str:
 
 
 def setting(root: Path, folder: Path) -> dict[str, str]:
-    """Return the variable of the installed package for a command, or none for the root."""
-    return {} if folder == root else {check.PACKAGE_VARIABLE: str(folder)}
+    """Return the variable of the installed package for a command, or none for the root.
+
+    While `installed` installs and starts the package, its settings `extra` come in addition
+    (DEC-137).
+    """
+    found = {} if folder == root else {check.PACKAGE_VARIABLE: str(folder)}
+    return {**found, **(_EXTRA.get() or {})}
 
 
 def fault_of(name: str, output: str, reason: str) -> Fault:
@@ -264,24 +274,36 @@ def proof_problem(root: Path, package: Package) -> str:
     return ""
 
 
-def started_in(root: Path, folder: Path) -> commands.Background | None:
+def started_in(
+    root: Path, folder: Path, extra: Mapping[str, str] | None = None
+) -> commands.Background | None:
     """Install the package in the folder and start it, and give the processes of the start.
+
+    The two commands also get the settings `extra` (DEC-137).
 
     Raises:
         RuntimeError: If the package does not install or start.
     """
-    started = install_and_start(root, documents.tools(root), folder)
+    token = _EXTRA.set(dict(extra or {}))  # `setting` reads them, in this thread only
+    try:
+        started = install_and_start(root, documents.tools(root), folder)
+    finally:
+        _EXTRA.reset(token)
     if not isinstance(started, Fault):
         return started
     raise RuntimeError(f"The package does not install or start: {started.text}")
 
 
 @contextlib.contextmanager
-def installed(root: Path, package: Package) -> Iterator[Path]:
+def installed(
+    root: Path, package: Package, extra: Mapping[str, str] | None = None
+) -> Iterator[Path]:
     """Install the package in a new temporary folder, start it, and give the folder.
 
-    At the end of the `with` block, also after an error, each process of the start and its child
-    processes stop, and the folder goes away (CMD-001).
+    The install and the start also get the settings `extra`, such as the setting of the row
+    `real-services` with an empty value, so that the software uses its fakes (DEC-137). At the end
+    of the `with` block, also after an error, each process of the start and its child processes
+    stop, and the folder goes away (CMD-001).
 
     Raises:
         ValueError: Before it runs a command, if the package has no proof: its commit is not HEAD,
@@ -296,7 +318,7 @@ def installed(root: Path, package: Package) -> Iterator[Path]:
     folder = new_folder(root)
     started: commands.Background | None = None
     try:
-        started = started_in(root, folder)
+        started = started_in(root, folder, extra)
         yield folder
     finally:
         if started is not None:

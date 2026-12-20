@@ -5,9 +5,11 @@ tests that run against the installed package.
 
 Usage: sample_package.py LOG ACTION [ARGUMENTS...]
 
-Each call writes one JSON file into the folder LOG, with the action, the process ID and the value
-of SHERPA_PACKAGE, so that a test knows what ran, on which folder and in which order: the name of a
-file starts with the time of the call. The messages go to the standard output.
+Each call writes one JSON file into the folder LOG, with the action, the process ID, the value
+of SHERPA_PACKAGE and, in the field `real`, the value of SAMPLE_REAL (the setting of the row
+`real-services` of a sample) that the call saw, or null when the call has no such setting, so that a
+test knows what ran, on which folder, with which services and in which order: the name of a file
+starts with the time of the call. The messages go to the standard output.
 
 - `build MANIFEST OUT`: write the package OUT, a JSON object of each file that MANIFEST names (one
   path below the current folder on each line) with its text. When a named file is not there, the
@@ -58,12 +60,14 @@ BREAK = "BREAK-INSTALL"
 RESET = "RESET-DATA"  # a package whose install removes the data of the user (M19)
 NOTE = Path("data") / "note.txt"  # the data that the app of the last release writes (EX-061)
 NOTE_TEXT = "Buy milk\n"
+REAL = "SAMPLE_REAL"  # the setting of the row `real-services` of a sample: SAMPLE_REAL=1
 
 
 def log(folder: Path, entry: dict[str, object]) -> None:
     """Write one JSON file of this call into the log folder."""
     folder.mkdir(parents=True, exist_ok=True)
     fields = {**entry, "pid": os.getpid(), "package": os.environ.get("SHERPA_PACKAGE", "")}
+    fields["real"] = os.environ.get(REAL)  # None (null) when the call has no such setting
     path = folder / f"{time.time_ns():020d}-{os.getpid()}.json"
     # A test can read the folder while a server writes: the file comes whole, with its name.
     part = path.with_suffix(".part")

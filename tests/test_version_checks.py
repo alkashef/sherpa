@@ -1114,8 +1114,9 @@ def test_use_001_use_session_gets_the_installed_package_and_the_examples(
     # files of the app when the session starts, outside the project. Its prompt has each of the five
     # examples. It gets the settings with the fakes (DEC-130, DEC-111(3), DEC-112(4)): the runner
     # has the setting of the row `real-services` (SAMPLE_REAL=1), and the session gets it with an
-    # empty value, while the environment of the runner keeps it. It uses the servers of `.mcp.json`
-    # for the screens.
+    # empty value, while the environment of the runner keeps it. The software that it uses also
+    # starts with the fakes: each start of the package gets the setting with an empty value
+    # (DEC-109, DEC-134). It uses the servers of `.mcp.json` for the screens.
     monkeypatch.setenv(REAL, "1")
     monkeypatch.setenv("FAKE_CLAUDE_WATCH", REAL)
     made, package = make_version(
@@ -1127,8 +1128,11 @@ def test_use_001_use_session_gets_the_installed_package_and_the_examples(
         spec=USE_SPEC,
         files={".mcp.json": MCP},
     )
+    log = tmp_path / "package.log.d"
+    starts = len(calls(log, "start"))
     faults = version_faults(made.root, package)
     assert isinstance(faults, list)
+    check_starts_with_fakes(log, starts)
     uses = made.sessions("use")
     assert len(uses) == 1, uses
     session, prompt = uses[0], uses[0]["prompt"]
@@ -1161,6 +1165,15 @@ def test_use_001_use_session_gets_the_install_of_the_runner(
     uses = made.sessions("use")
     assert len(uses) == 1, uses
     assert Path(str(uses[0].get("package", ""))).resolve() == folder.resolve(), uses[0]
+
+
+def check_starts_with_fakes(log: Path, before: int) -> None:
+    """The package started one or more times after the first `before` starts of the log, and each
+    new start got the setting of the row `real-services` with an empty value (DEC-109, DEC-134)."""
+    started = calls(log, "start")[before:]
+    assert started, "the version checks did not start the package"
+    real = [call.get("real", "missing") for call in started]
+    assert real == [""] * len(started), started
 
 
 def check_use_settings(session: dict[str, Any]) -> None:

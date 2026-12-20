@@ -711,13 +711,16 @@ def use_faults(root: Path, package: Package) -> list[Fault]:
     """Let one session use the installed software, and give the fault of each valid finding.
 
     When SHERPA_PACKAGE names the folder of the install of the runner, the session uses that
-    install, and the package does not install a second time (DEC-134). Else a package that does not
-    install or start, or that has no proof, gives one fault of the kind `tool`: the session cannot
-    use it.
+    install, and the package does not install a second time (DEC-134). Else the package installs
+    and starts with the setting of the row `real-services` empty, so it uses its fakes as the
+    session does (DEC-137). A package that does not install or start, or that has no proof, gives
+    one fault of the kind `tool`: the session cannot use it.
     """
     with contextlib.ExitStack() as stack:
         try:
-            folder = runner_folder() or stack.enter_context(installed(root, package))
+            real = real_setting(documents.tools(root))
+            fakes = {} if real is None else {real[0]: ""}
+            folder = runner_folder() or stack.enter_context(installed(root, package, fakes))
         except (ValueError, RuntimeError) as error:
             text = f"The session {USE_ROLE} cannot use the package: {error}"
             return [Fault(TOOL_KIND, text, USE_ROLE)]

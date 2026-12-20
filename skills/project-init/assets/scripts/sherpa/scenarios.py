@@ -170,13 +170,14 @@ def written_change(root: Path, prompt: str) -> ChangedTests | None:
 
 
 def write_scenarios(root: Path, milestones: Sequence[Milestone]) -> list[Fault]:
-    """Write the hidden scenarios of the requirements of the milestones (SCEN-001, DEC-132).
+    """Write the hidden scenarios of the requirements of the milestones (SCEN-001, DEC-136).
 
     One session of the role `test` writes them in a folder outside the root with no code. Each new
     or changed file that the row `e2e` or `ui` selects goes to the hidden folder, which first loses
     the scenarios of an earlier version. Nothing goes into the root or into a commit. With no row
-    `e2e` or `ui`, or no requirement, no session starts. A session that does not finish two times
-    gives one fault of the kind `tool` with the source `scenarios`: the version has no scenario.
+    `e2e` or `ui`, or no requirement, no session starts. A session that does not finish two times,
+    or that finishes and writes no scenario, gives one fault of the kind `tool` with the source
+    `scenarios`: the version has no scenario.
 
     Raises:
         ValueError: If the Tools table cannot be read, or it has no row `test-files` with files.
@@ -192,7 +193,11 @@ def write_scenarios(root: Path, milestones: Sequence[Milestone]) -> list[Fault]:
     if change is None:
         text = "The session that writes the hidden scenarios did not finish two times."
         return [Fault(TOOL_KIND, text, SOURCE)]
-    save(hidden, scenarios_of(change, rows))
+    written = scenarios_of(change, rows)
+    if not written:  # it finished, so it gets no second try (DEC-136)
+        text = "The session that writes the hidden scenarios wrote no scenario."
+        return [Fault(TOOL_KIND, text, SOURCE)]
+    save(hidden, written)
     return []
 
 
