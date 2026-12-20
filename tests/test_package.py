@@ -13,10 +13,19 @@ Two tests start the runner of a sample project of a whole run (`make_run_project
 tests/test_runner.py), with the fakes of `claude` and `gh`: after the last milestone, the runner
 builds the package and runs the full checks on the installed package. The other tests call
 `build_package` and `installed` of a small committed project.
+
+M19: RUN-002 (EX-056), CLEAN-001 (EX-060) and UPD-001 (EX-061), points 18 and 47, DEC-012 and
+DEC-111. The clean machine is the workflow `clean.yml` on GitHub. The fake `gh` (tests/fake_gh.py)
+plays it: it has one complete run for the head of each branch of the bare remote `origin`, and the
+artifact of the run holds the JUnit XML report that the test gives. For the update, the command
+`update` of the sample tool installs the published package of the last release, writes a note as
+the old app does, and installs the new package. The `e2e` test of the note reads it.
 """
 
 import hashlib
 import json
+import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -25,24 +34,44 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import quoteattr
 
 import pytest
+from fake_gh import run_id
 from helpers import (
+    CALC,
+    FAKE_GH,
+    LANE_SPEC,
     RUN_DESIGN,
+    TEST_CALC,
     TOOL_NAMES,
     TOOLS_HEADER,
     CheckProject,
     Process,
+    git_path,
+    logged_calls,
     make_check_project,
     make_run_project,
+    path_without_real_tools,
+    run,
     runner_rows,
+    shim,
 )
-from test_runner import PRODUCT_BUILD, TEST_STEPS, TOTAL_BUILD, Run, Step, use_fakes
+from test_runner import (
+    PRODUCT_BUILD,
+    TEST_STEPS,
+    TOTAL_BUILD,
+    VERSION,
+    Run,
+    Step,
+    remote_branches,
+    use_fakes,
+)
 
 from sherpa import package
 from sherpa.documents import approve
 from sherpa.faults import Fault
-from sherpa.package import Package, build_package, installed
+from sherpa.package import Package, build_package, clean_machine_faults, installed, update_faults
 from sherpa.records import read
 
 SAMPLE_PACKAGE = Path(__file__).resolve().with_name("sample_package.py")
@@ -673,3 +702,329 @@ def test_pkg_001_processes_of_the_package_stop_after_the_tests(
     finally:
         for process in held:
             process.close()
+
+
+# --- M19: the clean machine (RUN-002, CLEAN-001) -------------------------------------------------
+
+
+CLEAN_WORKFLOW = ".github/workflows/clean.yml"
+# The workflow of the clean machine, as the plan step writes it. The spec names no machine, so it is
+# `ubuntu-latest` (DEC-012). The fake `gh` plays its runs.
+CLEAN_YML = """name: clean
+on:
+  push:
+    branches: ["version/**"]
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python scripts/check.py --clean
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clean-reports
+          path: .reports/random.xml
+"""
+RELEASE_TAG = "v2026.12.01"  # a tag of a release: no push of the run may send it
+LOCAL_TEST = "test_reads_the_notes_of_the_developer"  # it passes only on the developer's machine
+PASSED = {"test_add": "", "test_same": ""}  # each test, with the message of its failure or ""
+FAILED = {"test_add": "", LOCAL_TEST: "FileNotFoundError: C:/Users/developer/notes.txt"}
+EMPTY_REPORT = '<?xml version="1.0" encoding="utf-8"?>\n<testsuite name="random" tests="0"/>\n'
+
+
+def junit(cases: dict[str, str]) -> str:
+    """Return a JUnit XML report of the clean machine: each test with the message of its failure.
+
+    A test with the message "" passed.
+    """
+    body = ""
+    for name, message in cases.items():
+        failure = f"<failure message={quoteattr(message)}/>" if message else ""
+        body += f'<testcase classname="tests.test_calc" name={quoteattr(name)}>{failure}</testcase>'
+    return (
+        f'<?xml version="1.0" encoding="utf-8"?>\n'
+        f'<testsuite name="random" tests="{len(cases)}">{body}</testsuite>\n'
+    )
+
+
+@dataclass(frozen=True)
+class CleanProject:
+    """A committed project on the branch of the version, with its remote and the fake `gh`."""
+
+    project: CheckProject
+    remote: Path  # the bare repository of `origin`
+    gh_log: Path  # each call of the fake `gh`
+    report: Path  # the JUnit XML report that the next run of the clean machine gives
+
+    def give(self, text: str) -> None:
+        """Let the run of the clean machine give this report."""
+        self.report.write_text(text, encoding="utf-8")
+
+    def gh_calls(self) -> list[list[str]]:
+        """Return the arguments of each call of the fake `gh`, in order."""
+        return logged_calls(self.gh_log)
+
+
+def clean_rows(project: CheckProject) -> list[Row]:
+    """Return the rows of the clean machine: `install`, then `random` (check.py --clean)."""
+    random = project.tool("test", "random", ".reports/random.xml", "write", "{files}")
+    return [
+        ("install", project.tool("make", "install", "lib.txt"), "", ""),
+        ("random", random, "tests/test_*.py", ".reports/random.xml"),
+        ("test-files", "not applicable: a list of files", "tests/test_*.py", ""),
+    ]
+
+
+def use_gh(tmp_path: Path, project: CheckProject, patch: pytest.MonkeyPatch, remote: Path) -> Path:
+    """Put the fake `gh` first on the PATH, with the remote and the report of the clean machine.
+
+    Give the log of the fake.
+    """
+    shim(tmp_path / "bin", "gh", FAKE_GH)
+    folders = [str(tmp_path / "bin"), str(Path(sys.executable).parent), *path_without_real_tools()]
+    values = {
+        "PATH": os.pathsep.join(folders),
+        "GIT_CONFIG_GLOBAL": project.env["GIT_CONFIG_GLOBAL"],
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "FAKE_GH_LOG": str(tmp_path / "gh.log"),
+        "FAKE_GH_REMOTE": str(remote),
+        "FAKE_GH_JUNIT": str(tmp_path / "clean.xml"),
+    }
+    for name, value in values.items():
+        patch.setenv(name, value)
+    return tmp_path / "gh.log"
+
+
+def add_origin(project: CheckProject, remote: Path) -> None:
+    """Make the bare repository `remote`, make it `origin`, and push `main` to it."""
+    done = run([git_path(), "init", "--bare", "-b", "main", str(remote)])
+    assert done.returncode == 0, done.stderr
+    project.git("remote", "add", "origin", str(remote))
+    project.git("push", "origin", "main")
+
+
+def commit_file(project: CheckProject, name: str, branch: str = "") -> str:
+    """Commit a new file, on a new branch when one is given, and return the commit."""
+    if branch:
+        project.git("switch", "-c", branch)
+    project.write(name, f"The file {name}\n")
+    return project.commit(f"Add {name}")
+
+
+def make_clean_project(tmp_path: Path, patch: pytest.MonkeyPatch) -> CleanProject:
+    """Make a project with `main` on its remote, a local tag, the branch of the version and a branch
+    of a milestone. The root is on the branch of the version, and the fake `gh` is in place."""
+    project = make_check_project(tmp_path)
+    project.write_tools(clean_rows(project))
+    texts = {"docs/spec.md": LANE_SPEC, CLEAN_WORKFLOW: CLEAN_YML, "src/calc.py": CALC}
+    for name, text in {**texts, "tests/test_calc.py": TEST_CALC}.items():
+        project.write(name, text)
+    project.commit("Start")
+    remote = tmp_path / "remote.git"
+    add_origin(project, remote)
+    project.git("tag", RELEASE_TAG)
+    commit_file(project, "src/total.py", VERSION)
+    commit_file(project, "src/product.py", "milestone/M3")
+    project.git("switch", VERSION)
+    gh_log = use_gh(tmp_path, project, patch, remote)
+    return CleanProject(project, remote, gh_log, tmp_path / "clean.xml")
+
+
+def remote_tags(remote: Path) -> list[str]:
+    """Return each tag of a bare repository."""
+    command = [git_path(), "--git-dir", str(remote), "for-each-ref", "--format=%(refname)"]
+    done = run([*command, "refs/tags"])
+    assert done.returncode == 0, done.stderr
+    return done.stdout.split()
+
+
+def read_the_run(clean: CleanProject) -> None:
+    """The code waited with `gh run watch` for the run of the pushed commit of the version, and
+    downloaded the report of that run. The root has no new file and no change."""
+    number = str(run_id(VERSION, clean.project.git("rev-parse", VERSION)))
+    used = [call[:2] for call in clean.gh_calls() if number in call]
+    assert ["run", "watch"] in used, clean.gh_calls()
+    assert ["run", "download"] in used, clean.gh_calls()
+    assert clean.project.git("status", "--porcelain") == ""
+
+
+def test_run_002_only_the_version_branch_is_pushed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-056 and point 18: the clean machine needs the branch of the version. The code pushes it,
+    # and nothing more: `main` stays the same commit, here and on the remote, and the branch of the
+    # milestone and the tag stay local. The remote has the version at its local commit.
+    clean = make_clean_project(tmp_path, monkeypatch)
+    clean.give(junit(PASSED))
+    project = clean.project
+    main, before = project.git("rev-parse", "main"), remote_branches(clean.remote)
+    assert set(before) == {"main"}, before
+    assert clean_machine_faults(project.root) == []
+    after = remote_branches(clean.remote)
+    assert after == {"main": before["main"], VERSION: project.git("rev-parse", VERSION)}, after
+    assert remote_tags(clean.remote) == []
+    assert project.git("rev-parse", "main") == main
+    assert project.git("branch", "--show-current") == VERSION
+    read_the_run(clean)
+
+
+def test_clean_001_failed_test_on_the_clean_machine_is_a_fault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-060: a test that passes only on the machine of the developer fails on the clean machine.
+    # The JUnit report of the run gives one fault that names this test. A report with no test is
+    # no proof (CHK-003), so it gives a fault too. A report with only passed tests gives none. Each
+    # call is on a new commit of the version, so no earlier result counts.
+    clean = make_clean_project(tmp_path, monkeypatch)
+    clean.give(junit(FAILED))
+    faults = clean_machine_faults(clean.project.root)
+    assert len(faults) == 1, faults
+    assert isinstance(faults[0], Fault)
+    assert LOCAL_TEST in faults[0].text, faults[0].text
+    read_the_run(clean)
+    commit_file(clean.project, "src/notes.txt")
+    clean.give(EMPTY_REPORT)
+    assert clean_machine_faults(clean.project.root) != []
+    commit_file(clean.project, "src/more.txt")
+    clean.give(junit(PASSED))
+    assert clean_machine_faults(clean.project.root) == []
+    read_the_run(clean)
+
+
+# --- M19: the update (UPD-001) --------------------------------------------------------------------
+
+
+RELEASES = "# Releases\n\n| Version | Name | Date | Without |\n| --- | --- | --- | --- |\n"
+RELEASE_ROW = "| 2026.12.01 | v1 | 2026-12-01 | none |\n"
+# The `e2e` test of the data of the user: the note that the app of the last release wrote.
+NOTE_TEST = ("tests/e2e_note.py", 'NEEDS = "data/note.txt"\nHOLDS = "Buy milk"\n')
+NO_DATA = "not applicable: the app keeps no data of the user"
+NEW_APP = {"app/main.txt": "Hello from the new app\n"}
+# A new app whose install removes the data of the user: the sample tool knows RESET-DATA.
+LOSES_DATA = {
+    **NEW_APP,
+    "app/MIGRATION.txt": "RESET-DATA\n",
+    "app/MANIFEST": FULL + "app/MIGRATION.txt\n",
+}
+
+
+@dataclass(frozen=True)
+class Released:
+    """A committed project with a package and the row `update`, and the log of the package tool."""
+
+    project: CheckProject
+    log: Path
+    published: Path  # the package of the last release, outside the project
+
+
+def make_released_project(root: Path, update: bool = True) -> Released:
+    """Make a committed project with the rows of the package, the row `update` and no release.
+
+    The command `update` installs the file `published`, the package of the last release. With
+    update False, the row is not applicable: the app keeps no data of the user.
+    """
+    root.mkdir(parents=True, exist_ok=True)
+    project = make_check_project(root)
+    log = root / "package.log.d"
+    published = root / "published" / "app-2026.12.01.json"
+    command = tool(log, "update", f'"{published.as_posix()}"', PACKAGE_FILE, "{folder}")
+    project.write_tools([*package_rows(log), ("update", command if update else NO_DATA, "", "")])
+    project.write(".gitignore", ".claude/logs/\n.reports/\n__pycache__/\ndist/\n")
+    write_app(project, FULL, "ok")
+    project.write(*NOTE_TEST)
+    project.write("docs/releases.md", RELEASES)
+    project.commit("Start")
+    return Released(project, log, published)
+
+
+def release(released: Released) -> None:
+    """Release the last commit as a release does: publish its package outside the project, add a
+    row to docs/releases.md, commit it and tag it."""
+    built = build_package(released.project.root)
+    assert isinstance(built, Package), built
+    released.published.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(built.path, released.published)
+    released.project.write("docs/releases.md", RELEASES + RELEASE_ROW)
+    released.project.commit("Release 2026.12.01")
+    released.project.git("tag", RELEASE_TAG)
+
+
+def new_package(released: Released, changes: dict[str, str]) -> Package:
+    """Commit these changes of the app, and give the new package."""
+    for name, text in changes.items():
+        released.project.write(name, text)
+    released.project.commit("The next version")
+    built = build_package(released.project.root)
+    assert isinstance(built, Package), built
+    return built
+
+
+def e2e_calls(released: Released) -> list[dict[str, Any]]:
+    """Return each call of the `e2e` tests of the package tool, in order."""
+    return [call for call in calls(released.log, "check") if call["label"] == "e2e"]
+
+
+def update_results(released: Released) -> dict[str, str]:
+    """Return the results of the `e2e` tests on the updated package.
+
+    The command `update` ran one time, with the published package of the last release, in a new
+    folder outside the project. The `e2e` tests ran in that folder, and the folder is gone now.
+    """
+    found = calls(released.log, "update")
+    assert len(found) == 1, found
+    assert Path(found[0]["old"]).resolve() == released.published.resolve()
+    folder = Path(found[0]["folder"]).resolve()
+    assert not below(folder, released.project.root), folder
+    assert not folder.exists(), "the folder of the update is still there"
+    ran = [call for call in e2e_calls(released) if Path(call["folder"]).resolve() == folder]
+    assert ran, "no e2e test ran on the updated package"
+    return dict(ran[-1]["results"])
+
+
+def check_failed_update(root: Path) -> None:
+    """A command `update` that fails gives a fault of the row `update`, with its output."""
+    broken = make_released_project(root)
+    release(broken)
+    broken.published.unlink()  # the package of the last release is not there
+    faults = update_faults(broken.project.root, new_package(broken, NEW_APP))
+    found = [fault for fault in faults if fault.source == "update"]
+    assert found, faults
+    assert "the last release has no package" in found[0].text, found[0].text
+
+
+def test_upd_001_first_release_has_no_update_check(tmp_path: Path) -> None:
+    # UPD-001 and point 47: the update is proved only after the first release, and only when the
+    # software keeps data of the user. A project with no release (no row in docs/releases.md and
+    # no tag) gets no update check: no command `update` and no `e2e` test runs. A project with a
+    # release whose row `update` is not applicable (no data of the user) gets none either.
+    first = make_released_project(tmp_path / "first")
+    built = build_package(first.project.root)
+    assert isinstance(built, Package), built
+    assert update_faults(first.project.root, built) == []
+    assert calls(first.log, "update") == []
+    assert e2e_calls(first) == []
+    no_data = make_released_project(tmp_path / "no-data", update=False)
+    release(no_data)
+    assert update_faults(no_data.project.root, new_package(no_data, NEW_APP)) == []
+    assert calls(no_data.log, "update") == []
+    assert e2e_calls(no_data) == []
+
+
+def test_upd_001_update_keeps_the_data_of_the_last_release(tmp_path: Path) -> None:
+    # EX-061: the last release writes a note, and the new package is installed. The `e2e` test of
+    # the note passes on the updated package, so the update gives no fault. A new package whose
+    # install removes the data gives one fault that names the test of the note. A command `update`
+    # that fails gives a fault of its row.
+    keeps = make_released_project(tmp_path / "keeps")
+    release(keeps)
+    assert update_faults(keeps.project.root, new_package(keeps, NEW_APP)) == []
+    passed = {"test_e2e_main": "passed", "test_e2e_greeting": "passed", "test_e2e_note": "passed"}
+    assert update_results(keeps) == passed
+    loses = make_released_project(tmp_path / "loses")
+    release(loses)
+    faults = update_faults(loses.project.root, new_package(loses, LOSES_DATA))
+    assert update_results(loses)["test_e2e_note"] == "failed"
+    assert len(faults) == 1, faults
+    assert "test_e2e_note" in faults[0].text, faults[0].text
+    check_failed_update(tmp_path / "failed")

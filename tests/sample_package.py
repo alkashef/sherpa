@@ -13,7 +13,12 @@ file starts with the time of the call. The messages go to the standard output.
   path below the current folder on each line) with its text. When a named file is not there, the
   build writes nothing and ends with the exit code 1.
 - `install PACKAGE FOLDER`: write each file of the package below FOLDER. When the text of a file
-  holds BREAK-INSTALL, the install writes nothing and ends with the exit code 1.
+  holds BREAK-INSTALL, the install writes nothing and ends with the exit code 1. When the text of a
+  file holds RESET-DATA, the install first removes FOLDER/data: the data of the user (M19).
+- `update OLD NEW FOLDER` (M19): install the package OLD of the last release below FOLDER, write the
+  data of the user as the old app does (FOLDER/data/note.txt with `Buy milk`), then install the new
+  package NEW, as `install` does. With no file OLD, write an error and end with 1. It logs the
+  action `update`, and no action `install`.
 - `start FOLDER`: read FOLDER/app/config.txt. `ok`: end at once with 0, as a program that ran.
   `server`: start a child process that sleeps, log the two process IDs, and sleep, as a server
   that never ends by itself. Another text, or no file: write an error and end with 1.
@@ -25,7 +30,8 @@ file starts with the time of the call. The messages go to the standard output.
 - `nothing`: end with 0 and write nothing, as a build that writes no package.
 - `check LABEL REPORT FOLDER FILES...`: one test for each file. A file names the path that it needs
   in its line `NEEDS = "<path>"`, and the test `test_<stem of the file>` passes when FOLDER has that
-  file. Write the JUnit XML report REPORT, and end with 1 if a test fails. With FOLDER `-`, the
+  file. A file with a line `HOLDS = "<text>"` also needs that text in the file (M19). Write the
+  JUnit XML report REPORT, and end with 1 if a test fails. With FOLDER `-`, the
   folder is the value of SHERPA_PACKAGE, or the current folder when it has none: the command then
   has no `{folder}`.
 """
@@ -33,6 +39,7 @@ file starts with the time of the call. The messages go to the standard output.
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -41,7 +48,11 @@ from xml.sax.saxutils import quoteattr
 
 LIFE = 60.0  # seconds: the longest life of a server and of its child, so no process stays for good
 NEEDS = re.compile(r'^NEEDS = "(.*)"$', re.MULTILINE)
+HOLDS = re.compile(r'^HOLDS = "(.*)"$', re.MULTILINE)
 BREAK = "BREAK-INSTALL"
+RESET = "RESET-DATA"  # a package whose install removes the data of the user (M19)
+NOTE = Path("data") / "note.txt"  # the data that the app of the last release writes (EX-061)
+NOTE_TEXT = "Buy milk\n"
 
 
 def log(folder: Path, entry: dict[str, object]) -> None:
@@ -76,18 +87,41 @@ def build(logs: Path, manifest: Path, out: Path) -> int:
     return 0
 
 
-def install(logs: Path, package: Path, folder: Path) -> int:
-    """Write each file of the package below the folder."""
+def unpack(package: Path, folder: Path) -> int:
+    """Write each file of the package below the folder, as an installer does."""
     files: dict[str, str] = json.loads(package.read_text(encoding="utf-8"))
-    log(logs, {"action": "install", "file": str(package), "folder": str(folder)})
     if any(BREAK in text for text in files.values()):
         sys.stdout.write("the installer stops: the package is damaged\n")
         return 1
+    if any(RESET in text for text in files.values()):
+        shutil.rmtree(folder / "data", ignore_errors=True)
     for name, text in files.items():
         path = folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
     return 0
+
+
+def install(logs: Path, package: Path, folder: Path) -> int:
+    """Write each file of the package below the folder."""
+    log(logs, {"action": "install", "file": str(package), "folder": str(folder)})
+    return unpack(package, folder)
+
+
+def update(logs: Path, old: Path, new: Path, folder: Path) -> int:
+    """Install the last release, let it write the data of the user, then install the new package."""
+    entry: dict[str, object] = {"action": "update", "old": str(old), "new": str(new)}
+    entry["folder"] = str(folder)
+    log(logs, entry)
+    if not old.is_file():
+        sys.stdout.write(f"the last release has no package: {old}\n")
+        return 1
+    if unpack(old, folder) != 0:
+        return 1
+    note = folder / NOTE
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text(NOTE_TEXT, encoding="utf-8")
+    return unpack(new, folder)
 
 
 def start(logs: Path, folder: Path) -> int:
@@ -137,6 +171,16 @@ def case(label: str, name: str, needed: str, passed: bool) -> str:
     return f"<testcase classname={quoteattr(label)} name={quoteattr(name)}>{failure}</testcase>"
 
 
+def needs(folder: Path, text: str) -> tuple[str, bool]:
+    """Return the path that a test file needs, and whether the folder has it with its text."""
+    match, holds = NEEDS.search(text), HOLDS.search(text)
+    needed = match.group(1) if match else ""
+    path = folder / needed
+    if not needed or not path.is_file():
+        return needed, False
+    return needed, holds is None or holds.group(1) in path.read_text(encoding="utf-8")
+
+
 def check(logs: Path, arguments: list[str]) -> int:
     """Run one test for each file against the folder, and write the report."""
     label, report, given, *names = arguments
@@ -144,9 +188,7 @@ def check(logs: Path, arguments: list[str]) -> int:
     results: dict[str, str] = {}
     body = ""
     for name in names:
-        match = NEEDS.search(Path(name).read_text(encoding="utf-8"))
-        needed = match.group(1) if match else ""
-        passed = bool(needed) and (Path(folder) / needed).is_file()
+        needed, passed = needs(Path(folder), Path(name).read_text(encoding="utf-8"))
         results[f"test_{Path(name).stem}"] = "passed" if passed else "failed"
         body += case(label, f"test_{Path(name).stem}", needed, passed)
     entry = {"action": "check", "label": label, "folder": folder, "results": results}
@@ -175,6 +217,8 @@ def main(arguments: list[str]) -> int:
         return build(folder, Path(rest[0]), Path(rest[1]))
     if action == "install":
         return install(folder, Path(rest[0]), Path(rest[1]))
+    if action == "update":
+        return update(folder, Path(rest[0]), Path(rest[1]), Path(rest[2]))
     return started(folder, action, rest)
 
 

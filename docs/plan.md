@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M19** Clean machine, update and live checks | The proofs that need another machine, an old release or a real service | opus | high | no | open |
 | **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | open |
 | **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
@@ -39,28 +38,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M19 — Clean machine, update and live checks
-
-- **Refs:** RUN-002, CLEAN-001, UPD-001, LIVE-001; DEC-012
-- **Owner:** `S/sherpa/package.py` and `S/sherpa/live_checks.py`
-- **Tests first:** in `tests/test_package.py` and `tests/test_live_checks.py`, with the fake `gh`
-  - `test_run_002_only_the_version_branch_is_pushed`
-  - `test_clean_001_failed_test_on_the_clean_machine_is_a_fault`
-  - `test_upd_001_first_release_has_no_update_check`
-  - `test_upd_001_update_keeps_the_data_of_the_last_release`
-  - `test_live_001_different_result_of_fake_and_service_is_a_fake_fault`
-  - `test_live_001_live_checks_do_not_run_with_no_ceiling`
-- **Old tests:** none.
-- **Build:** `clean_machine_faults`, `update_faults` and `live_faults`.
-  - The clean machine is the workflow `clean.yml` of the plan step. It runs `check.py --clean`:
-    `install`, then `random`. The runner pushes only the branch of the version, waits with `gh run
-    watch`, and reads the JUnit report of the run.
-  - For the update, `update` installs the package of the last release, writes data, and installs the
-    new one. The test that reads the data is an `e2e` test.
-  - Each `live` test runs two times: with the fake, and with the real service under the ceiling of
-    its row in Approved parts. Two different results are a fault of the fake.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M19` pass.
 
 ### M20 — Mutation tests and reviews
 

@@ -13,21 +13,28 @@ refuses a package that has no proof: a package of another commit, a tracked file
 that differs from that commit, or a file that is missing or that changed after the build (PKG-003,
 DEC-108). At the end, it stops each process of the start and removes the
 folder (CMD-001).
+
+The release checks (M19, point 47, DEC-111). `clean_machine_faults` pushes only the branch of the
+version to `origin` (RUN-002), waits for the run of the workflow `clean.yml` of that commit with
+`gh run watch`, and reads the JUnit reports of its artifact (CLEAN-001). `update_faults` runs the
+command `update` after the first release: it installs the last release, lets it write data and
+installs the new package. Then the `e2e` tests read the data (UPD-001).
 """
 
 import contextlib
 import hashlib
+import json
 import shutil
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import check
 
-from sherpa import commands, documents
+from sherpa import commands, documents, reports
 from sherpa.documents import Tool
 from sherpa.faults import Fault
 
@@ -35,10 +42,21 @@ START_WAIT = 10.0  # seconds: the wait for a start that fails; read at each call
 BUILD: Final = "build"
 INSTALL: Final = "install-package"
 START: Final = "start"
+UPDATE: Final = "update"
+E2E: Final = "e2e"
+CLEAN: Final = "clean"  # the source of a fault of the clean machine
 KIND: Final = "behavior"  # a package that does not build, install or start is a fault of the code
+TOOL_KIND: Final = "tool"  # a check that proves nothing, such as a run with no report (CHK-003)
 FOLDER_PREFIX: Final = "sherpa-package-"
 REMOVE_TRIES: Final = 10  # Windows can keep a file of an ended process open for a short time
 REMOVE_PAUSE: Final = 0.1  # seconds between two tries to remove the folder
+VERSION_BRANCH: Final = "version/"  # the branch of a version is version/<name> (section 3.6)
+WORKFLOW: Final = "clean.yml"  # the workflow of the clean machine, which the plan step writes
+RUN_FIELDS: Final = "databaseId,headSha"
+GH_SECONDS: Final = 120.0  # the time limit of a short call of `gh`
+RUN_POLL = 10.0  # seconds between two looks for the run of the pushed commit; read at each call
+RUN_APPEAR = 900.0  # seconds: the longest wait for that run to appear; read at each call
+TAIL: Final = 2000  # the last characters of an output that a fault holds
 
 
 @dataclass(frozen=True)
@@ -282,3 +300,255 @@ def installed(root: Path, package: Package) -> Iterator[Path]:
         if started is not None:
             started.stop()
         remove(folder)
+
+
+# The tests of a row, run with a folder and settings (M19).
+
+
+@dataclass(frozen=True)
+class CasesRun:
+    """The cases of the reports of a test command, its output, and if a command failed."""
+
+    cases: list[reports.CaseResult]
+    output: str
+    failed: bool  # a command ended with an exit code that is not 0, or did not end
+
+
+def tail(text: str) -> str:
+    """Return the last TAIL characters of an output, with no blank at its ends."""
+    return text.strip()[-TAIL:]
+
+
+def selected_files(root: Path, tool: Tool) -> list[str]:
+    """Return the files of the row of a test check, as check.py selects them (DEC-020)."""
+    if not tool.files:
+        return []
+    table = documents.tools(root)
+    state = check.State(root, table, check.working_files(root, tool.files), "", tool.files)
+    return check.whole_selection(state, tool.check)
+
+
+def run_batch(root: Path, command: str, report: Path, extra: Mapping[str, str]) -> CasesRun:
+    """Run one command of a test row and read its report. A report from before is no result."""
+    report.unlink(missing_ok=True)
+    try:
+        done = commands.run(command, root, check.CHECK_SECONDS, extra)
+    except OSError as error:
+        return CasesRun([], f"The command did not start: {error}", True)
+    failed = done.code != 0 or done.timed_out
+    return CasesRun(reports.case_results(report), done.output, failed)
+
+
+def run_cases(
+    root: Path, tool: Tool, extra: Mapping[str, str], folder: Path | None = None
+) -> CasesRun:
+    """Run the command of a test row on its files, with the settings, and read its reports.
+
+    With `folder`, `{folder}` gets that folder. A row with no Report cell gives no case.
+    """
+    if not tool.report:
+        return CasesRun([], f"The row {tool.check} names no report.", True)
+    command = tool.command
+    if folder is not None:
+        command = command.replace(check.FOLDER, check.quoted([str(folder)]))
+    parts = check.batches(command, root, selected_files(root, tool))
+    runs = [run_batch(root, part, root / tool.report, extra) for part in parts]
+    cases = [case for ran in runs for case in ran.cases]
+    output = "".join(ran.output for ran in runs)
+    return CasesRun(cases, output, any(ran.failed for ran in runs))
+
+
+def case_name(case: reports.CaseResult) -> str:
+    """Return the name of a test with its class, as `<class>::<name>`, or its name alone."""
+    return f"{case.classname}::{case.name}" if case.classname else case.name
+
+
+def case_faults(ran: CasesRun, source: str, where: str) -> list[Fault]:
+    """Return a fault for each test of the run that failed or has an error.
+
+    A run with no test, or with only skipped tests, proves nothing: one fault (CHK-003). So does a
+    run that failed with no failed test in its reports. `where` says where the tests ran.
+    """
+    bad = [case for case in ran.cases if case.state in check.BAD_CASES]
+    if bad:
+        texts = [f"The test {case_name(case)} failed {where}. {case.message}" for case in bad]
+        return [Fault(KIND, text.strip(), source) for text in texts]
+    if all(case.state == "skipped" for case in ran.cases):  # also no case at all
+        text = f"The tests {where} gave no report with a test that ran (CHK-003)."
+        return [Fault(TOOL_KIND, f"{text}\n{tail(ran.output)}".strip(), source)]
+    if ran.failed:
+        text = f"The tests {where} failed, and their reports have no failed test."
+        return [Fault(TOOL_KIND, f"{text}\n{tail(ran.output)}".strip(), source)]
+    return []
+
+
+# The update (UPD-001).
+
+
+def has_release(root: Path) -> bool:
+    """Tell if the project has a release: a row of docs/releases.md, or a tag `v<version>`."""
+    rows = documents.table(root, "releases", "Releases")
+    if any(any(cell.strip() for cell in found.values()) for found in rows):
+        return True
+    return bool(check.git(root, "tag", "--list", "v*").strip())
+
+
+def update_faults(root: Path, package: Package) -> list[Fault]:
+    """Prove that an update from the last release to the package keeps the data of the user.
+
+    With no release, or with no command `update` (the software keeps no data of the user), it runs
+    nothing and gives []. Else the command `update` installs the last release in a new folder
+    outside the project, lets it write data, and installs the package. Then the `e2e` tests run on
+    that folder. A failed update, or each `e2e` test that fails, gives a fault (DEC-111).
+
+    Raises:
+        ValueError: If the package has no proof for the project now (PKG-003).
+    """
+    root = Path(root)
+    table = documents.tools(root)
+    tool = row(table, UPDATE)
+    if not tool.command or not has_release(root):
+        return []
+    problem = proof_problem(root, package)
+    if problem:
+        raise ValueError(f"The package has no proof: {problem}. Build it again (PKG-003).")
+    folder = new_folder(root)
+    try:
+        return updated_faults(root, table, tool, folder)
+    finally:
+        remove(folder)
+
+
+def updated_faults(root: Path, table: dict[str, Tool], tool: Tool, folder: Path) -> list[Fault]:
+    """Run the command `update` into the folder, then the `e2e` tests on it, and give the faults."""
+    fault = run_step(root, UPDATE, tool, folder) or changed_fault(root, UPDATE)
+    if fault is not None:
+        return [fault]
+    tests = row(table, E2E)
+    if not tests.command:
+        text = "The row e2e has no command, so no test reads the data after the update."
+        return [Fault(TOOL_KIND, text, UPDATE)]
+    ran = run_cases(root, tests, setting(root, folder), folder)
+    return case_faults(ran, UPDATE, "on the updated package")
+
+
+# The clean machine (RUN-002, CLEAN-001).
+
+
+def version_branch(root: Path) -> str:
+    """Return the branch of the version that the project is on.
+
+    Raises:
+        ValueError: If the project is not on a branch `version/<name>`.
+    """
+    branch = check.git(root, "branch", "--show-current").decode("utf-8").strip()
+    if not branch.startswith(VERSION_BRANCH):
+        raise ValueError(f"The project is on the branch {branch or '(none)'}, not on a version.")
+    return branch
+
+
+def gh(root: Path, seconds: float, *args: str) -> commands.Done:
+    """Run `gh` with the arguments in the root. A `gh` that cannot start gives NO_START."""
+    program = shutil.which("gh")
+    if program is None:
+        return commands.Done(check.NO_START, "The program gh is not on the PATH.", 0.0, False)
+    try:
+        return commands.run(check.quoted([program, *args]), root, seconds)
+    except OSError as error:
+        return commands.Done(check.NO_START, f"The program gh did not start: {error}", 0.0, False)
+
+
+def push_version(root: Path, branch: str) -> str:
+    """Push only the branch of the version to `origin`: no tag, no other branch (RUN-002).
+
+    Returns:
+        "", or why the push failed.
+    """
+    ref = f"refs/heads/{branch}"
+    try:
+        check.run_git(root, "push", "--no-follow-tags", "origin", f"{ref}:{ref}")
+    except check.CheckError as error:
+        return f"The push of {branch} to origin failed: {error}"
+    return ""
+
+
+def json_list(output: str) -> list[Any]:
+    """Return the JSON list of an output of `gh`, also when other lines come with it, or []."""
+    for text in (output, *output.splitlines()):
+        try:
+            data = json.loads(text)
+        except ValueError:
+            continue
+        if isinstance(data, list):
+            return data
+    return []
+
+
+def run_of(runs: list[Any], commit: str) -> str:
+    """Return the ID of the newest run of the commit, or "". An earlier commit does not count."""
+    numbers = [
+        found.get("databaseId")
+        for found in runs
+        if isinstance(found, dict) and found.get("headSha") == commit
+    ]
+    valid = [number for number in numbers if isinstance(number, int)]
+    return str(max(valid)) if valid else ""
+
+
+def find_run(root: Path, branch: str, commit: str) -> tuple[str, str]:
+    """Wait for the run of the workflow of the clean machine for the commit.
+
+    Returns:
+        The ID of the run and "", or "" and the reason why no run is there.
+    """
+    end = time.monotonic() + RUN_APPEAR
+    listing = ("run", "list", "--workflow", WORKFLOW, "--branch", branch, "--json", RUN_FIELDS)
+    while True:
+        done = gh(root, GH_SECONDS, *listing)
+        if done.code != 0 or done.timed_out:
+            return "", f"The call gh run list failed:\n{tail(done.output)}"
+        found = run_of(json_list(done.output), commit)
+        if found:
+            return found, ""
+        if time.monotonic() >= end:
+            return "", f"No run of {WORKFLOW} for the commit {commit} came in {RUN_APPEAR:g} s."
+        time.sleep(RUN_POLL)
+
+
+def watched_cases(root: Path, number: str) -> CasesRun:
+    """Wait for the end of the run, download its artifacts, and read each JUnit XML report.
+
+    The artifacts go into a new temporary folder outside the project, which goes away at the end.
+    """
+    watch = gh(root, check.CHECK_SECONDS, "run", "watch", number, "--exit-status")
+    failed = watch.code != 0 or watch.timed_out  # exit code 1: the run failed
+    folder = new_folder(root)
+    try:
+        done = gh(root, check.CHECK_SECONDS, "run", "download", number, "--dir", str(folder))
+        found = sorted(folder.rglob("*.xml"))
+        cases = [case for report in found for case in reports.case_results(report)]
+    finally:
+        remove(folder)
+    return CasesRun(cases, f"{watch.output}\n{done.output}", failed)
+
+
+def clean_machine_faults(root: Path) -> list[Fault]:
+    """Run all tests a second time, in a random order, on the clean machine (CLEAN-001).
+
+    Push only the branch of the version to `origin` (RUN-002), wait for the run of the workflow
+    `clean.yml` of the pushed commit, and read the JUnit reports of its artifacts. Each test that
+    failed gives a fault that names it. A run with no report or no test gives one fault (DEC-111).
+
+    Raises:
+        ValueError: If the project is not on the branch of a version.
+    """
+    root = Path(root)
+    branch = version_branch(root)
+    commit = head(root)
+    problem = push_version(root, branch)
+    number = ""
+    if not problem:
+        number, problem = find_run(root, branch, commit)
+    if problem:
+        return [Fault(TOOL_KIND, f"The clean machine gave no result. {problem}", CLEAN)]
+    return case_faults(watched_cases(root, number), CLEAN, "on the clean machine")
