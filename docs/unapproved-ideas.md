@@ -54,6 +54,11 @@ plan, test or build from this file.
   last review of M21 found it for the session `use`, and no case occurred. The approval of M21
   repairs only the command `start`. A repair must not take the setting from the second run of the
   `live` tests.
+- 2026-12-21: a full check that fails after the last milestone gets no fix milestone in the round.
+  Its fault has no module, so it is only a question, in each run (DEC-139(1), DEC-143(1)). Point 33
+  says that the build session repairs a fault that a tool finds. The last review of M22 found the
+  same fault for a check after the round, and the approval of M22 repairs only that case. No case
+  occurred. A repair must not make a milestone for a fault that no session can repair.
 
 ## Causes from the rig
 

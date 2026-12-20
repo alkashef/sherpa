@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | blocked |
+| **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | approved |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
 | **M24** Release | The release refuses a package with no proof | opus | high | no | open |
 | **M25** Measures and causes | Each measure of point 41 has a value, and Sherpa has a version | sonnet | high | no | open |
@@ -71,6 +71,69 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: the two findings are one real fault. EX-071 and point 33
+  give a check that fails after the round a fix milestone of the next run, and the code gives only
+  a question. No later milestone repairs it. Do only this repair.
+  - The rule (the new DEC-145): for the plan of the next run, a fault after the round that is not
+    a `spec gap` and that has no module after `built_by` gets the module of the round. The module
+    of the round is the module of the first fix milestone of the round, in its order, that passed.
+    So the fault gets a fix milestone of the next run, together with the other faults of that
+    module (FIX-001). The fault is still a question too: the fault that `run_round` gives back and
+    its record `fault` that stays do not change, and they keep their empty module.
+    - The rule applies to each fault that `checks_after` gives: a full check that failed, a
+      finding of the review of the round with no requirement, a fault of the update, of the clean
+      machine or of the `live` tests, and the fault of an error (DEC-143(2), DEC-144(1)).
+    - When no fix milestone of the round passed, the fault is only a question, as before.
+    - The round itself does not change. A fault with no module makes no milestone in the round
+      (DEC-139(1)). This includes the fault of a full check that failed before the round
+      (DEC-143(1)).
+  - Code: in `skills/project-init/assets/scripts/sherpa/fixes.py`:
+    - `planned(root, faults, place="")`: a fault that has no module after `module_of` gets the
+      module `place`. With an empty `place`, it makes no milestone, as before.
+    - `_next_plan(root, faults, place)` makes the milestones with `planned(root, faults, place)`
+      and gives them to `commit_plan`. The rest of `_next_plan` stays (DEC-144(2)).
+    - `_round` gives `_next_plan` the module of the round: the `module` of the milestone of the
+      first item of `_round_work` for which `build_fix` gave the state `lanes.PASSED`, or `""`
+      when none passed. `left_after` can give it together with the faults that are left.
+    - `fix_milestones(root, faults)` keeps its form and its result. `_round_work`, `module_of`,
+      `fixes_of`, `full_again`, `record_left`, and `full_checks` of `milestones-runner.py` do not
+      change.
+    - Correct the docstrings of `planned`, `_next_plan` and `run_round`. Then the last sentence of
+      the docstring of the module is true.
+  - Design: in `docs/design.md` of the branch, add the row DEC-145 below DEC-144, with the Status
+    `Proposed`. Its text is the rule above, as an addition to DEC-139(1) and DEC-139(5). Its Why:
+    the last review of M22 found that a full check that failed after the round gave a fault with
+    no module, so the next run got no fix milestone, against EX-071. The round changed a file that
+    the check reads, so the module of the round is the nearest place. End the Why with
+    `auto-decided for M22`.
+  - Tests: in `tests/test_fixes.py`, change one test and add one test. Write the rule in the
+    comment of each one. `check_next_run_committed` can get a parameter that selects the
+    milestone.
+    - Change `test_fix_003_check_whose_file_changed_runs_again_and_its_failure_is_left`: keep each
+      assertion, and add these. In the plan of the version
+      (`made.version_plan(tmp_path / "version-plan")`), exactly one milestone has a build step
+      that names the check `security`. Its module is `src/total.py`, and its `fixes` hold 1. The
+      version has exactly one commit whose subject starts with `Plan of the next run`. The subject
+      is `Plan of the next run: M<n>` with the number of that milestone. The body has
+      `Sherpa-Run:` and no `Sherpa-Milestone:`. `git status --porcelain -- docs/plan.md` gives no
+      line.
+    - Add `test_fix_003_fault_with_no_module_after_the_round_gets_a_fix_milestone_of_the_next_run`,
+      in the form of `test_fix_003_run_has_one_round`. The project is
+      `make_total(tmp_path, monkeypatch, steps, WRONG_CODE)`, and the call is
+      `run_round(made.root, [WRONG_TOTAL])`. The steps are `TEST_STEP` for the role `test`,
+      `REPAIR_STEP` for the role `build`, and one step for the role `review`. The report of that
+      step is one line with four parts, in the form of the constant `FINDING` of the file: the
+      first part is `production-level`, the second is `src/total.py:6`, the third is
+      `The total stops when a number is a text.`, and the fourth is
+      `Give an error with a message.`. The test asserts these: the round started one test
+      session, one build session and one review session. The faults that `run_round` gives
+      back hold exactly one fault with the source `review`: its kind is `quality`, and it has no
+      requirement. Exactly one record `fault` of the kind `quality` with the source `review`
+      stays. In the plan of the version, exactly one milestone has a build step that holds
+      `The total stops when a number is a text.`, and its module is `src/total.py`. The commit
+      `Plan of the next run: M<n>` and `docs/plan.md` are as in the test above.
+    - Change no other test. If the rule makes an assertion of an older test wrong, correct only
+      that assertion.
 
 ### M23 — Run report
 
