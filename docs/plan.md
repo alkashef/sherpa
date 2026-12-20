@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | open |
+| **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | blocked |
 | **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
@@ -74,6 +74,12 @@ python scripts/milestones-runner.py
     list of point 32. `references/checklist.md` leaves with `git rm`. The skill names no tool and
     no file name of a language. Its entry stays in `NOT_YET` until M26.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M20` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | skills/project-init/assets/scripts/sherpa/version_checks.py:294 | REV-002: a run stopped by its own time limit still goes to `run_killed`. A mutant that makes a later batch hang, or a suite whose batches together run longer than `mutants.TIME_LIMIT`, counts only the passed cases of batch 1. It gets `survived` and goes into the review prompt. M20 caused this: `run_tests` now gives one time budget to all batches. | When `run.timed_out` is true, never return `survived`: return `not run`, or "" (no record and not in a prompt), whichever deadline stopped the run. (requirement REV-002 in docs/spec.md)
+  - FINDING: high | tests/test_version_checks.py:655 | REV-002 | Missing test: a mutant whose tests run in two batches, with the second stopped by `mutants.TIME_LIMIT` (made short) while more than that limit of `MUTANTS_TIME` is left, has no `survived` record and is in no review prompt. (requirement REV-002 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M21 — Use and hidden scenarios
 
