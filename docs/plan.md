@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | approved |
+| **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | blocked |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
 | **M24** Release | The release refuses a package with no proof | opus | high | no | open |
@@ -128,6 +128,11 @@ python scripts/milestones-runner.py
       writes no scenario that a row `e2e` or `ui` selects gives one fault of the kind `tool` with
       the source `scenarios`, and the hidden folder of an earlier version is still removed.
   - Use no new library, no live service and no real user data.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: medium | tests/test_version_checks.py:1108 | USE-001: no test checks that a valid FINDING of the `use` session gives a fault with the source `use` (kind `behavior` with the requirement ID, or `quality`/`spec gap`). No test checks that an invalid finding is refused, or that a package that does not install gives a `tool` fault. The suite still passes if `use_faults` drops every fault. | Add a test where the fake `use` session reports one valid and one invalid FINDING, and assert on the faults that come back. Add a second test where the install fails. (requirement USE-001 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M22 — One round of fixes
 
