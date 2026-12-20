@@ -239,7 +239,7 @@ def full_checks(root: Path, folder: Path | None) -> None:
 def record_faults(root: Path, faults: Sequence[Fault]) -> None:
     """Add a record `fault` for each fault of the version and release checks, with one line each."""
     for fault in faults:
-        text = lanes.one_line(fault.text)
+        text = lanes.one_line(fault.text, start=True)
         records.add(
             root,
             "fault",
@@ -276,13 +276,19 @@ def checks_at_once(
     then the reviews: `version_checks.version_faults`), and the clean machine. SHERPA_PACKAGE holds
     the folder of the installed package for the threads, or nothing for a project with no package.
     It is set before the threads start, so no thread changes the environment while another one
-    starts a process. Each fault of the threads gives a record `fault` (DEC-116).
+    starts a process. Each fault of the threads gives a record `fault` (DEC-116). When a thread
+    raises, the faults of the other threads still get their records, and then the error goes up
+    (DEC-117).
     """
     with package_setting(folder), ThreadPoolExecutor(max_workers=3) as pool:
         local = pool.submit(local_checks, root, built, folder, full)
         found = pool.submit(version_faults, root, built)
         clean = pool.submit(clean_machine_faults, root)
-        record_faults(root, [*local.result(), *clean.result(), *found.result()])
+        threads = (local, clean, found)
+        ended = [thread for thread in threads if thread.exception() is None]
+        record_faults(root, [fault for thread in ended for fault in thread.result()])
+        for thread in threads:
+            thread.result()  # the error of a thread that raised
 
 
 def record_fault(root: Path, fault: Fault) -> None:

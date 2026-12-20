@@ -4,9 +4,11 @@ MUT-002, REV-001, REV-002 and REV-003, by points 31 and 32, DEC-005, DEC-114 and
 
 The mutation tests run first, in a worktree of HEAD. The `unit` tests run one time and write the
 LCOV report of the row `coverage`. A changed line of the version that this report does not give as
-run is a line with no test. Each changed line that ran gets a mutant (`mutants.make_mutants`). All
-the mutants together have the time limit MUTANTS_TIME. A mutant whose run did not end in that time
-gets the record `mutant` with the state `not run`, and the run continues.
+run is a line with no test. A run that failed, did not end in time or wrote no LCOV report gives a
+fault of the kind `tool`, and no mutant runs (DEC-117). Each changed line that ran gets a mutant
+(`mutants.make_mutants`). All the mutants together have the time limit MUTANTS_TIME. A mutant
+whose run did not end in that time gets the record `mutant` with the state `not run`, and the run
+continues.
 
 Then the reviews start: one fresh session of the role `review` for each milestone of the version,
 in a worktree of its last commit, and one more for the diff of the whole version. They run at the
@@ -34,7 +36,7 @@ from sherpa import documents, mutants, new_tests, records, repository, sessions
 from sherpa.documents import Milestone, Tool
 from sherpa.faults import Fault
 from sherpa.mutants import Mutant
-from sherpa.package import Package, selected_files
+from sherpa.package import TOOL_KIND, Package, selected_files, tail
 
 MUTANTS_TIME: float = 1800.0  # seconds for all the mutants of a version; read at each call
 SESSIONS: Final = 3  # the most sessions at one time (section 2.7 of the design)
@@ -52,8 +54,7 @@ NAMES: Final = ("production-level", "correct", "readable", "tested", "maintainab
 BEHAVIOR: Final = "behavior"  # a finding that names a requirement
 QUALITY: Final = "quality"  # a finding that names a decision or a part of high quality
 DECISIONS: Final = "Decisions"
-RECORD: Final = "\x1e"  # separates two commits in the output of `git log`
-PART: Final = "\x1f"  # separates two fields of one commit
+MUTATION: Final = "mutation tests"  # the source of a fault of the run of the tests at HEAD
 BLAME_LINE: Final = re.compile(r"^([0-9a-f]{40,64}) (\d+) (\d+)(?: \d+)?$")
 BOUNDARY: Final = "boundary"  # git blame: the commit is outside the range
 
@@ -66,12 +67,14 @@ class Changed:
 
     `lines` gives, for each file and each changed line of HEAD, its place in the commit that wrote
     it. `untested` holds the changed lines of HEAD that no test runs. `survived` holds the mutants
-    that no test killed. A line of HEAD counts from 1.
+    that no test killed. `faults` holds the fault of a run of the tests at HEAD that proves nothing
+    (DEC-117). A line of HEAD counts from 1.
     """
 
     lines: dict[str, dict[int, Place]]
     untested: dict[str, list[int]]
     survived: tuple[Mutant, ...]
+    faults: tuple[Fault, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -127,17 +130,19 @@ def milestone_reviews(root: Path, base: str) -> list[Review]:
     A milestone is a number of the trailer `Sherpa-Milestone`. A milestone that stayed has more
     than one commit, and only its last commit gets a review (REV-001).
     """
+    record, part = repository.RECORD, repository.PART
     keys = (repository.MILESTONE, repository.MODULE)
-    trailers = PART.join(f"%(trailers:key={key},valueonly)" for key in keys)
-    form = f"{RECORD}%H{PART}%s{PART}{trailers}"
+    trailers = part.join(f"%(trailers:key={key},valueonly)" for key in keys)
+    form = f"{record}%H{part}%s{part}{trailers}"
     last: dict[int, tuple[str, str, str]] = {}
-    for entry in git_text(root, "log", "--reverse", f"--format={form}", span(base)).split(RECORD):
-        parts = [part.strip() for part in entry.split(PART)]
+    for entry in git_text(root, "log", "--reverse", f"--format={form}", span(base)).split(record):
+        parts = [text.strip() for text in entry.split(part)]
         if len(parts) != len(keys) + 2:
             continue
         number = repository.NUMBER.fullmatch(parts[2])
         if number:
-            last[int(number[1])] = (parts[0], parts[1], parts[3])
+            module = "" if parts[3] == repository.NONE else parts[3]
+            last[int(number[1])] = (parts[0], parts[1], module)
     return [
         Review(named(number, subject, module), commit, parent_of(root, commit))
         for number, (commit, subject, module) in last.items()
@@ -172,17 +177,14 @@ def changed_names(root: Path, base: str) -> list[str]:
 
 
 def code_names(table: Mapping[str, Tool], names: Sequence[str]) -> list[str]:
-    """Return the files that the row `unit` selects and that are no test file.
-
-    With no Files cell in the row `unit`, each file that is no test file.
-    """
+    """Return the files that the row `unit` selects and that are no test file."""
     unit, tests = table.get(mutants.UNIT), table.get(check.TEST_FILES)
     selected = unit.files if unit is not None else ()
     test_files = tests.files if tests is not None else ()
     return [
         name
         for name in names
-        if (not selected or check.matches(name, selected)) and not check.matches(name, test_files)
+        if check.matches(name, selected) and not check.matches(name, test_files)
     ]
 
 
@@ -200,10 +202,13 @@ def unit_row(table: Mapping[str, Tool]) -> tuple[Tool, str] | None:
     """Return the row `unit` and the LCOV report of the row `coverage`, or None.
 
     With no `unit` command with a report and `{files}`, or no LCOV report, no test tells which
-    line runs, so no mutant runs.
+    line runs, so no mutant runs. With no Files cell in the row `unit`, `check.py` selects no test
+    file for it, so no mutant runs either (DEC-117).
     """
     unit, coverage = table.get(mutants.UNIT), table.get(mutants.COVERAGE)
     if unit is None or not unit.command or not unit.report or check.FILES not in unit.command:
+        return None
+    if not unit.files:
         return None
     if coverage is None or not coverage.report:
         return None
@@ -212,14 +217,22 @@ def unit_row(table: Mapping[str, Tool]) -> tuple[Tool, str] | None:
 
 def ran_lines(
     folder: Path, table: Mapping[str, Tool], tests: Sequence[str], lcov: str
-) -> dict[str, set[int]]:
-    """Run the tests one time in the folder, and give the lines that ran, by file of the code."""
+) -> dict[str, set[int]] | Fault:
+    """Run the tests one time in the folder, and give the lines that ran, by file of the code.
+
+    A run that failed, did not end in time or wrote no LCOV report proves nothing: a mutant would
+    count as killed, or no line would run. It gives a fault of the kind `tool` (DEC-117).
+    """
     if not tests:
         return {}
-    mutants.run_tests(folder, tests, check.CHECK_SECONDS, lcov)
+    _, done = mutants.run_tests(folder, tests, check.CHECK_SECONDS, lcov)
+    report = folder.joinpath(*PurePosixPath(lcov).parts)
+    if done.code or done.timed_out or not report.is_file():
+        how = "did not end in time" if done.timed_out else "failed or wrote no LCOV report"
+        text = f"The unit tests at HEAD {how}, so no mutant ran.\n{tail(done.output)}"
+        return Fault(TOOL_KIND, text.strip(), MUTATION)
     row = table.get(check.TEST_FILES)
     patterns = (*(row.files if row is not None else ()), *tests)
-    report = folder.joinpath(*PurePosixPath(lcov).parts)
     found = new_tests.code_lines(folder, report, patterns)
     return {name: set(lines) for name, lines in found.items()}
 
@@ -256,9 +269,10 @@ def mutant_state(folder: Path, mutant: Mutant, tests: Sequence[str], end: float)
     left = end - time.monotonic()
     if left <= 0:
         return NOT_RUN
-    killed = mutants.is_killed(folder, mutant, tests, min(mutants.TIME_LIMIT, left))
-    if time.monotonic() >= end:
-        return NOT_RUN  # the time limit stopped the command of the mutant (CMD-001)
+    run = mutants.mutant_results(folder, mutant, tests, min(mutants.TIME_LIMIT, left))
+    if run.timed_out and left < mutants.TIME_LIMIT:
+        return NOT_RUN  # the time limit of the mutants stopped the command (CMD-001, DEC-117)
+    killed = mutants.run_killed(folder, run)
     if killed is None:
         return ""
     return KILLED if killed else SURVIVED
@@ -290,8 +304,8 @@ def tested_in(root: Path, folder: Path, lines: dict[str, dict[int, Place]]) -> C
         return Changed(lines, {}, ())
     tests = selected_files(folder, row[0])
     ran = ran_lines(folder, table, tests, row[1])
-    if not row[0].files:  # no Files cell: only the files of the LCOV report are code
-        lines = {name: places for name, places in lines.items() if name in ran}
+    if isinstance(ran, Fault):
+        return Changed(lines, {}, (), (ran,))
     mutated = {name: sorted(set(places) & ran.get(name, set())) for name, places in lines.items()}
     survived = run_mutants(root, folder, mutated, tests) if tests else ()
     return Changed(lines, untested_lines(folder, lines, ran) if ran else {}, survived)
@@ -396,8 +410,11 @@ def run_reviews(root: Path, reviews: Sequence[Review], changed: Changed) -> list
 
     Give the fault of each valid finding. Each other finding is refused (REV-003).
     """
+    table = documents.tools(root)
     with contextlib.ExitStack() as stack:
         folders = [stack.enter_context(repository.worktree(root, item.commit)) for item in reviews]
+        for folder in folders:  # a reviewer can run a test (DEC-081, DEC-117)
+            stack.enter_context(new_tests.dependency_links(root, folder, table))
         with ThreadPoolExecutor(max_workers=SESSIONS) as pool:
             started = [
                 pool.submit(review_session, root, item, folder, review_prompt(item, changed))
@@ -460,4 +477,4 @@ def version_faults(root: Path, package: Package | None) -> list[Fault]:
     reviews = milestone_reviews(root, base)
     if head != base:
         reviews.append(Review(None, head, base or empty_tree(root)))
-    return run_reviews(root, reviews, changed)
+    return [*changed.faults, *run_reviews(root, reviews, changed)]

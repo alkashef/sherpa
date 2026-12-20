@@ -80,11 +80,13 @@ class MutantRun:
     the mutant compiles. It is False when the report is there and has no such line: the mutant does
     not compile. It is None when the Tools table has no row `coverage`, or the run left no LCOV
     report at the path of its Report cell: nothing tells if the mutant compiles (DEC-086).
+    `timed_out` is True when the time limit stopped the run (DEC-117).
     """
 
     cases: list[reports.CaseResult]
     output: str
     loaded: bool | None
+    timed_out: bool = False
 
 
 def split_lines(data: bytes) -> list[tuple[str, str]]:
@@ -254,6 +256,8 @@ def run_tests(
 
     The test files are paths below the worktree with `/`, and they go to `{files}`. A long list
     runs as the commands that `check.batches` gives (DEC-023), and the cases of each report count.
+    `seconds` is the time limit of all the commands together: each command gets the time that is
+    left, and with no time left, no more command starts and the run timed out (DEC-117).
     A report from before a command does not count: the call deletes it first. `lcov` is the path
     below the worktree of an LCOV report that each command writes again, or "": at the end it holds
     the records of each command, one after the other (DEC-083).
@@ -267,14 +271,26 @@ def run_tests(
     cases: list[reports.CaseResult] = []
     ends: list[commands.Done] = []
     records: list[bytes] = []
+    end = time.monotonic() + seconds
     for command in check.batches(tool.command, worktree, tests):
         _delete(report, coverage)
-        ends.append(check.run_command(worktree, command, seconds))
+        ends.append(_run_until(worktree, command, end))
         cases += reports.case_results(report)
         records += _lcov_record(coverage)
     if coverage is not None and records:
         coverage.write_bytes(b"".join(records))
     return cases, _joined_end(ends)
+
+
+def _run_until(worktree: Path, command: str, end: float) -> commands.Done:
+    """Run one command with the time that is left before the end (a `time.monotonic` value).
+
+    With no time left, the command does not start, and its end is a run that timed out.
+    """
+    left = end - time.monotonic()
+    if left <= 0:
+        return commands.Done(commands.NO_CODE, "No time was left for the command.", 0.0, True)
+    return check.run_command(worktree, command, left)
 
 
 def _joined_end(ends: Sequence[commands.Done]) -> commands.Done:
@@ -327,8 +343,9 @@ def mutant_results(
         write_new(path, original)
     coverage = worktree.joinpath(*PurePosixPath(lcov).parts) if lcov else None
     if coverage is None or not coverage.is_file():
-        return MutantRun(cases, done.output, None)  # nothing tells if the mutant compiles
-    return MutantRun(cases, done.output, file_ran(worktree, coverage, mutant.file))
+        # nothing tells if the mutant compiles
+        return MutantRun(cases, done.output, None, done.timed_out)
+    return MutantRun(cases, done.output, file_ran(worktree, coverage, mutant.file), done.timed_out)
 
 
 def is_killed(
@@ -353,8 +370,12 @@ def is_killed(
         ValueError: If the line of the file is not the old text of the mutant, or the Tools table
             is wrong or has no `unit` command with a report.
     """
+    return run_killed(worktree, mutant_results(worktree, mutant, tests, seconds))
+
+
+def run_killed(worktree: Path, run: MutantRun) -> bool | None:
+    """Tell if the run of the tests on a mutant kills it, as `is_killed` gives it (DEC-117)."""
     wrong = row_pattern(documents.tools(worktree), WRONG_RESULT)
-    run = mutant_results(worktree, mutant, tests, seconds)
     if any(kills(case, wrong, run.loaded, run.output) for case in run.cases):
         return True
     states = {case.state for case in run.cases}

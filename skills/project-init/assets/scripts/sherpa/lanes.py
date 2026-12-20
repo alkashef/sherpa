@@ -107,10 +107,16 @@ class Folder:
 _SAYING: Final = threading.Lock()  # the two lanes print whole lines
 
 
-def one_line(text: str) -> str:
-    """Return the text on one line, with only its end when it is longer than REASON_CHARACTERS."""
+def one_line(text: str, *, start: bool = False) -> str:
+    """Return the text on one line, with only its end when it is longer than REASON_CHARACTERS.
+
+    With `start`, it keeps the start of the text, such as the part of a fault that says what it
+    breaks and where (DEC-117).
+    """
     words = " ".join(text.split())
-    return words if len(words) <= REASON_CHARACTERS else f"...{words[-REASON_CHARACTERS:]}"
+    if len(words) <= REASON_CHARACTERS:
+        return words
+    return f"{words[:REASON_CHARACTERS]}..." if start else f"...{words[-REASON_CHARACTERS:]}"
 
 
 def ids_text(ids: Sequence[str]) -> str:
