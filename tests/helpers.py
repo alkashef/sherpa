@@ -487,8 +487,9 @@ def make_runner_project(root: Path) -> tuple[CheckProject, Path]:
 
 # A sample project of the build lane (M16): the project of make_runner_project, with a spec of the
 # version `v1` and a plan of two milestones. CALC-002 is for a milestone that holds two
-# requirements. The table Acceptance examples names its second column `Requirement IDs`, as the
-# spec template of a new project does (review of M16), so a code that reads another name fails.
+# requirements, and CALC-004 for one that holds three. The table Acceptance examples names its
+# second column `Requirement IDs`, as the spec template of a new project does (review of M16), so a
+# code that reads another name fails.
 LANE_SPEC = """# Spec of Calc
 
 ## 1. Version
@@ -502,6 +503,7 @@ LANE_SPEC = """# Spec of Calc
 | CALC-001 | When the user gives two numbers, Calc shall give their total. | Point 1 | EX-001 |
 | CALC-002 | When the user gives two numbers, Calc shall give their average. | Point 1 | EX-002 |
 | CALC-003 | When the user gives two numbers, Calc shall give their product. | Point 1 | EX-003 |
+| CALC-004 | When the user gives two numbers, Calc shall give their difference. | Point 1 | EX-004 |
 
 ## 7. Acceptance examples
 
@@ -510,6 +512,7 @@ LANE_SPEC = """# Spec of Calc
 | EX-001 | CALC-001 | The numbers 1 and 3 | 4 |
 | EX-002 | CALC-002 | The numbers 1 and 3 | 2 |
 | EX-003 | CALC-003 | The numbers 2 and 3 | 6 |
+| EX-004 | CALC-004 | The numbers 3 and 1 | 2 |
 """
 
 

@@ -28,7 +28,8 @@ of Sherpa). The modes:
 
 The Files cell of a row holds glob patterns below the root (`src/*.py`, `src/**/*.py`), and
 `{files}` in a command gets each selected file as one argument (DEC-020). When the command line is
-too long for Windows, the command runs more times, each time on a part of the files (DEC-023).
+too long for Windows, the command runs more times, each time on a part of the files (DEC-023), and
+the report of a test command then holds the cases of each time (DEC-093).
 `{folder}` gets the folder of the installed package (`SHERPA_PACKAGE`), or the root of the project.
 """
 
@@ -42,6 +43,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -425,31 +427,55 @@ def batches(command: str, root: Path, files: Sequence[str]) -> list[str]:
     return [expand(command, root, group) for group in groups]
 
 
-def test_outcome(root: Path, tool: Tool, done: commands.Done) -> tuple[str, str]:
-    """Return the state and the detail of a test command from its exit code and its report.
+def test_outcome(
+    tool: Tool, done: commands.Done, cases: Sequence[reports.CaseResult]
+) -> tuple[str, str]:
+    """Return the state and the detail of one test command from its exit code and its cases.
 
-    A report that is missing, has no test, or in which each test is skipped is a failure, also
-    with exit code 0 (CHK-003): the command ran no test.
+    A report that is missing or has no test is a failure, also with exit code 0 (CHK-003): the
+    command ran no test. A report in which each test is skipped is a failure too, but the cases of
+    all the commands of the check decide that (`_run_batches`, DEC-093).
     """
     if not tool.report:
         return "failed", "The Tools table names no report for this test command."
-    cases = reports.case_results(root / tool.report)
-    bad = [f"{case.state}: {case.name} {case.message}" for case in cases if case.state in BAD_CASES]
-    if all(case.state == "skipped" for case in cases):
-        text = f"The command ran no test: {tool.report} is missing, has no test or skips each test."
+    if not cases:
+        text = f"The command ran no test: {tool.report} is missing or has no test."
         return "failed", f"{done.output}\n{text}"
+    bad = [f"{case.state}: {case.name} {case.message}" for case in cases if case.state in BAD_CASES]
     if done.code or bad:
         return "failed", "\n".join([done.output, *bad]).strip()
     return "passed", f"{len(cases)} tests"
 
 
-def outcome(state: State, job: Job, done: commands.Done) -> tuple[str, str]:
-    """Return the state and the detail of a command that ended."""
+def outcome(job: Job, done: commands.Done, cases: Sequence[reports.CaseResult]) -> tuple[str, str]:
+    """Return the state and the detail of a command that ended, with the cases of its report."""
     if done.timed_out:
         return "failed", f"{done.output}\nThe command did not end in {CHECK_SECONDS:.0f} seconds."
     if any(name in TESTS for name in job.names):
-        return test_outcome(state.root, job.tool, done)
+        return test_outcome(job.tool, done, cases)
     return ("failed", done.output.strip()) if done.code else ("passed", "")
+
+
+def _report_root(report: Path) -> ET.Element | None:
+    """Return the root element of a JUnit XML report, or None when it is missing or not XML."""
+    try:
+        # The report is the output of a local test command of the project, not data from outside.
+        return ET.parse(report).getroot()
+    except (OSError, ET.ParseError, LookupError, ValueError):
+        return None
+
+
+def _join_reports(report: Path, roots: Sequence[ET.Element]) -> None:
+    """Write the suites of the reports of each command of a check into one report (DEC-093).
+
+    The root is `testsuites`. A report whose root is `testsuites` gives its children. With no
+    report to join, the file stays as the last command left it.
+    """
+    joined = ET.Element("testsuites")
+    for root in roots:
+        joined.extend(list(root) if reports.local_name(root) == "testsuites" else [root])
+    if len(joined):
+        ET.ElementTree(joined).write(report, encoding="utf-8", xml_declaration=True)
 
 
 def skip_reason(job: Job, passes: dict[str, list[str]]) -> tuple[str, str] | None:
@@ -463,23 +489,62 @@ def skip_reason(job: Job, passes: dict[str, list[str]]) -> tuple[str, str] | Non
     return None
 
 
+@dataclass(frozen=True)
+class _Batch:
+    """The end of one command of a job: its state and detail, its cases, its report, its seconds."""
+
+    end: tuple[str, str]
+    cases: list[reports.CaseResult]
+    root: ET.Element | None  # the root of its report, when the job joins the reports (DEC-093)
+    seconds: float
+
+
+def _run_batch(state: State, job: Job, command: str, joins: bool) -> _Batch:
+    """Run one command of a job. A test check reads its report after it (DEC-023).
+
+    With `joins`, the batch also keeps the root of its report for the joined report (DEC-093).
+    """
+    tests = bool(job.tool.report) and any(name in TESTS for name in job.names)
+    report = state.root / job.tool.report
+    if tests:
+        report.unlink(missing_ok=True)  # an old report is no result
+    done = run_command(state.root, command)
+    cases = reports.case_results(report) if tests else []
+    root = _report_root(report) if tests and joins else None
+    return _Batch(outcome(job, done, cases), cases, root, done.seconds)
+
+
+def _run_batches(state: State, job: Job) -> tuple[list[tuple[str, str]], float]:
+    """Run each batch of a job, and give the state and the detail of each one, and the seconds.
+
+    The cases of all the batches count as one report: when each of them is skipped, the check
+    fails. After more batches, the report holds the suites of each one, so a later reader, such as
+    the gate of a milestone, finds each case (DEC-093).
+    """
+    commands_of_job = batches(job.tool.command, state.root, job.selection)
+    joins = len(commands_of_job) > 1
+    runs = [_run_batch(state, job, command, joins) for command in commands_of_job]
+    ends = [run.end for run in runs]
+    cases = [case for run in runs for case in run.cases]
+    if cases and all(case.state == "skipped" for case in cases):
+        text = f"The command ran no test: each test of {job.tool.report} is skipped."
+        ends.append(("failed", text))
+    roots = [run.root for run in runs if run.root is not None]
+    if roots:
+        _join_reports(state.root / job.tool.report, roots)
+    return ends, sum(run.seconds for run in runs)
+
+
 def run_job(state: State, job: Job, passes: dict[str, list[str]]) -> list[CheckResult]:
     """Run the command of one job, and return the result of each check of the job.
 
-    A long selection runs in batches (DEC-023). The job fails if one batch fails.
+    A long selection runs in batches (DEC-023, DEC-093). The job fails if one batch fails.
     """
     skip = skip_reason(job, passes)
     if skip is not None:
         cached = skip[0] == "passed"
         return [CheckResult(name, *skip, 0.0, cached) for name in job.names]
-    ends: list[tuple[str, str]] = []
-    seconds = 0.0
-    for command in batches(job.tool.command, state.root, job.selection):
-        if job.tool.report and any(name in TESTS for name in job.names):
-            (state.root / job.tool.report).unlink(missing_ok=True)  # an old report is no result
-        done = run_command(state.root, command)
-        ends.append(outcome(state, job, done))
-        seconds += done.seconds
+    ends, seconds = _run_batches(state, job)
     failed = [detail for found, detail in ends if found == "failed"]
     found = "failed" if failed else "passed"
     detail = "\n".join(failed or [detail for _, detail in ends])

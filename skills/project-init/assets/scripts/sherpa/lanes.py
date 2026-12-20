@@ -1,6 +1,6 @@
 """The build lane: one milestone from its tests to its merge, with one more try (M16).
 
-LANE-001 to LANE-005, by points 18, 23, 24, 25 and 35, DEC-004, DEC-089 and DEC-090.
+LANE-001 to LANE-005, by points 18, 23, 24, 25 and 35, DEC-004, DEC-089, DEC-090 and DEC-092.
 `build_milestone` takes the change of a test session. Each round makes a clean branch from the
 version, applies the tests, checks them one time (TEST-003), starts a fresh build session and runs
 the gate. When the gate passes, the milestone leaves the plan, and the runner commits it and merges
@@ -382,30 +382,42 @@ def _naming(job: Build, requirements: Collection[str]) -> set[str]:
 
 
 def _split_prompt(job: Build, moving: Sequence[str], shared: Sequence[str]) -> str:
-    """Return the prompt of the test session that splits the shared test files (DEC-090(4))."""
+    """Return the prompt of the test session that splits the shared test files (DEC-092)."""
     return "\n".join(
         [
             *tests_intro(job),
-            "The build session cannot build these requirements, so they move to a new milestone:",
-            f"{ids_text(moving)}.",
-            "These test files hold tests of a requirement that moves and of a requirement that",
-            f"stays: {ids_text(shared)}.",
-            "Move each test of a requirement that moves into a new test file of its own. Keep each",
+            "The build session cannot build these requirements, so each one moves alone to a new",
+            f"milestone: {ids_text(moving)}.",
+            "These test files hold tests of a requirement that moves and of one more requirement:",
+            f"{ids_text(shared)}.",
+            "Put the tests of each requirement that moves into a test file of its own. Keep each",
             "test of a requirement that stays in its file. Do not change what a test checks. After",
-            "the change, no test file names a requirement that moves and a requirement that stays.",
+            "the change, a test file that names a requirement that moves names no other",
+            "requirement.",
         ]
     )
 
 
-def _split(job: Build, moving: Sequence[str]) -> None:
-    """Let one test session split each test file that names a moving and a staying requirement.
+def _shared(job: Build, moving: Sequence[str]) -> list[str]:
+    """Return the files of the change that name a moving requirement and one more requirement.
 
-    The session puts the tests of the moving requirements into their own files, so the tests of
-    the requirements that stay stay on the branch (DEC-090(4)). It is not a try. Its change joins
-    the change and the files of the root. With no shared file, no session starts.
+    The other requirement stays or moves too (DEC-090(4), DEC-092).
     """
     staying = [name for name in remaining(job).requirements if name not in moving]
-    shared = sorted(_naming(job, moving) & _naming(job, staying))
+    named = [name for requirement in moving for name in _naming(job, [requirement])]
+    twice = {name for name in named if named.count(name) > 1}
+    return sorted(twice | (set(named) & _naming(job, staying)))
+
+
+def _split(job: Build, moving: Sequence[str]) -> None:
+    """Let one test session split each test file that names a moving and one more requirement.
+
+    The session puts the tests of each moving requirement into a file of its own, so the tests of
+    the requirements that stay stay on the branch, and the tests of each moving requirement wait
+    alone below its new milestone (DEC-090(4), DEC-092). It is not a try. Its change joins the
+    change and the files of the root. With no shared file, no session starts.
+    """
+    shared = _shared(job, moving)
     if not shared:
         return
     fix = run_test_session(job, _split_prompt(job, moving, shared), job.change)
@@ -416,11 +428,11 @@ def _split(job: Build, moving: Sequence[str]) -> None:
 def move(job: Build, lines: Sequence[tuple[str, ...]]) -> None:
     """Move each requirement of a CANNOT line, with its tests, out of the milestone (LANE-003).
 
-    A test file that names a moving requirement and a requirement that stays first goes to one test
-    session, which puts the tests of the moving requirement into their own file (DEC-090(4)). Then
-    the tests of a requirement are the files of the change whose text names its ID (DEC-079). They
-    leave the change and the branch, so the gate reads only the other requirements. A line with an
-    ID that the milestone does not build does nothing.
+    A test file that names a moving requirement and one more requirement, which stays or moves too,
+    first goes to one test session, which puts the tests of each moving requirement into a file of
+    its own (DEC-090(4), DEC-092). Then the tests of a requirement are the files of the change whose
+    text names its ID (DEC-079). They leave the change and the branch, so the gate reads only the
+    other requirements. A line with an ID that the milestone does not build does nothing.
     """
     reasons: dict[str, str] = {}
     for requirement, reason in lines:

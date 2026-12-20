@@ -1,9 +1,9 @@
 """The build lane: one milestone from its tests to its merge, with one more try (M16).
 
-LANE-001 to LANE-005 (EX-048 to EX-052), points 18, 23, 24, 25 and 35, DEC-004, DEC-088 and
-DEC-089. A sample project of tests/helpers.py (`make_lane_project`) is a real git repository with
-the shipped scripts, a spec of the version `v1`, a plan of two milestones, and a `unit` command that
-runs tests/sample_runner.py. Its branch `version/v1` comes from `start_version`.
+LANE-001 to LANE-005 (EX-048 to EX-052), points 18, 23, 24, 25 and 35, DEC-004, DEC-023, DEC-088
+and DEC-089. A sample project of tests/helpers.py (`make_lane_project`) is a real git repository
+with the shipped scripts, a spec of the version `v1`, a plan of two milestones, and a `unit` command
+that runs tests/sample_runner.py. Its branch `version/v1` comes from `start_version`.
 
 A test gives `build_milestone` the change of a test session (`ChangedTests`), as the test lane does.
 The fake `claude` plays each session in the state `session-steps`: the n-th session of a role does
@@ -16,10 +16,12 @@ import os
 import re
 import sys
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import check
 import pytest
 from helpers import (
     CALC,
@@ -45,9 +47,12 @@ FRESH = {"--resume", "-r", "--continue", "-c"}  # the options of `claude` that g
 ID = re.compile(r"\b[A-Z]+-\d{3}\b")
 ONE_REF = "CALC-001, EX-001"
 TWO_REFS = "CALC-001, CALC-002, EX-001, EX-002"
+THREE_REFS = "CALC-001, CALC-002, CALC-004, EX-001, EX-002, EX-004"
 TOTAL_FILE = "tests/test_calc_001.py"
 AVERAGE_FILE = "tests/test_calc_002.py"
+DIFFERENCE_FILE = "tests/test_calc_004.py"
 SHARED_FILE = "tests/test_total.py"  # the usual form: one test file for the module of M1
+MOVING_FILE = "tests/test_numbers.py"  # one test file for the two requirements that move
 FAKE_FILE = "tests/fake_store.py"  # a fake: a test file with no test in it
 TOTAL_TEST = (
     "from total import total\n\n\n"
@@ -71,6 +76,22 @@ SHARED_TEST = (  # the tests of CALC-001 and of CALC-002 in one file
     "def test_calc_002_average_of_two_numbers() -> None:\n"
     "    # EX-002: the numbers 1 and 3 give 2.\n"
     "    assert average(1, 3) == 2\n"
+)
+DIFFERENCE_TEST = (
+    "from difference import difference\n\n\n"
+    "def test_calc_004_difference_of_two_numbers() -> None:\n"
+    "    # EX-004: the numbers 3 and 1 give 2.\n"
+    "    assert difference(3, 1) == 2\n"
+)
+MOVING_TEST = (  # the tests of CALC-002 and of CALC-004 in one file
+    "from average import average\n"
+    "from difference import difference\n\n\n"
+    "def test_calc_002_average_of_two_numbers() -> None:\n"
+    "    # EX-002: the numbers 1 and 3 give 2.\n"
+    "    assert average(1, 3) == 2\n\n\n"
+    "def test_calc_004_difference_of_two_numbers() -> None:\n"
+    "    # EX-004: the numbers 3 and 1 give 2.\n"
+    "    assert difference(3, 1) == 2\n"
 )
 SKIPPED_TEST = (
     "import unittest\n\n"
@@ -112,7 +133,18 @@ TESTFAULT = (
     "EX-001 of the spec gives 4, and the test expects 5"
 )
 CANNOT = "CANNOT: CALC-002 | the library of the average does not install"
+TWO_CANNOT = f"{CANNOT}\nCANNOT: CALC-004 | the library of the difference does not install"
 Step = dict[str, Any]
+
+
+def only[T](items: Iterable[T], what: str) -> T:
+    """Return the one item, or fail with an AssertionError that says what is not there once.
+
+    A missing behavior gives a wrong count, so the test fails on an assertion, not on an unpack.
+    """
+    found = list(items)
+    assert len(found) == 1, f"{len(found)} {what}, not one: {found}"
+    return found[0]
 
 
 @dataclass
@@ -157,6 +189,15 @@ class Lane:
         """Return the bytes of a test that waits for the next run in milestone `number`, or None."""
         path = self.root / PENDING / f"M{number}" / name
         return path.read_bytes() if path.is_file() else None
+
+    def waiting(self, number: int) -> set[str]:
+        """Return the path of each test that waits for the next run in milestone `number`."""
+        folder = self.root / PENDING / f"M{number}"
+        return {path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()}
+
+    def unit_runs(self) -> int:
+        """Return how many times the `unit` command ran: tests/sample_runner.py logs each run."""
+        return len(list((self.root.parent / "runner.log.d").glob("*.json")))
 
 
 def path_without_claude() -> list[str]:
@@ -233,8 +274,8 @@ def change_of(lane: Lane, texts: dict[str, str]) -> ChangedTests:
 
 def milestone(lane: Lane, number: int) -> Milestone:
     """Give the milestone of the plan of the project with this number."""
-    [found] = [each for each in milestones(lane.root) if each.id == number]
-    return found
+    found = [each for each in milestones(lane.root) if each.id == number]
+    return only(found, f"milestones M{number} in the plan")
 
 
 def write_lf(root: Path, name: str, text: str) -> None:
@@ -280,7 +321,7 @@ def test_lane_001_session_commit_does_not_reach_the_version(
 
     build_milestone(lane.root, milestone(lane, 1), change)
 
-    [made] = lane.session_commits()
+    made = only(lane.session_commits(), "commits of a session")
     assert lane.project.git("log", "-1", "--format=%s", made) == "Work of the session"
     done = lane.project.git_run("merge-base", "--is-ancestor", made, VERSION)
     assert done.returncode == 1, done.stdout + done.stderr
@@ -306,7 +347,9 @@ def test_lane_002_second_try_starts_from_a_clean_branch(
     outcome = build_milestone(lane.root, milestone(lane, 1), change)
 
     assert outcome.state == "passed", outcome.reason
-    _, second = lane.sessions("build")
+    builds = lane.sessions("build")
+    assert len(builds) == 2, builds
+    second = builds[1]
     assert TOTAL_FILE in second["files"]
     assert {"src/total.py", "src/leftover.py"}.isdisjoint(second["files"]), second["files"]
     assert FRESH.isdisjoint(second["args"]), second["args"]
@@ -357,6 +400,18 @@ def built_refs(project: CheckProject, before: str) -> list[str]:
     return ID.findall(" ".join(project.git("log", "-1", form, commit) for commit in commits))
 
 
+def moved_alone(plan: list[Milestone], requirement: str, example: str) -> Milestone:
+    """Give the new milestone of a requirement that moved, with no other requirement or example.
+
+    The table Acceptance examples of the spec gives the example of the requirement (DEC-089(5)).
+    """
+    found = [each for each in plan if requirement in each.requirements]
+    moved = only(found, f"milestones of {requirement} in the plan")
+    assert (moved.requirements, moved.examples) == ((requirement,), (example,))
+    assert moved.id not in (1, 2)
+    return moved
+
+
 def check_moved(lane: Lane, folder: Path, before: str) -> Milestone:
     """CALC-002 moved alone with EX-002 to a new milestone, and M1 built only CALC-001.
 
@@ -366,9 +421,7 @@ def check_moved(lane: Lane, folder: Path, before: str) -> Milestone:
     (`Sherpa-Refs`, DEC-089(2)). Return the new milestone.
     """
     plan = milestones(lane.version_docs(folder))
-    [moved] = [each for each in plan if "CALC-002" in each.requirements]
-    assert (moved.requirements, moved.examples) == (("CALC-002",), ("EX-002",))
-    assert moved.id not in (1, 2)
+    moved = moved_alone(plan, "CALC-002", "EX-002")
     assert sorted(each.id for each in plan) == [2, moved.id]
     refs = built_refs(lane.project, before)
     assert "CALC-001" in refs, refs
@@ -417,11 +470,60 @@ def test_lane_003_shared_test_file_keeps_the_tests_of_the_other_requirement(
     assert outcome.state == "passed", outcome.reason
     assert lane.in_version("src/total.py") == TOTAL_CODE
     assert (lane.in_version(SHARED_FILE), lane.in_version(AVERAGE_FILE)) == (TOTAL_TEST, None)
-    [splitter] = lane.sessions("test")
+    splitter = only(lane.sessions("test"), "test sessions")
     assert SHARED_FILE in splitter["files"], splitter["files"]
     assert "CALC-002" in splitter["prompt"]
     moved = check_moved(lane, tmp_path / "plan", before)
     assert lane.pending(moved.id, AVERAGE_FILE) == AVERAGE_TEST.encode("utf-8")
+
+
+def check_two_moved(lane: Lane, folder: Path, before: str) -> None:
+    """CALC-002 and CALC-004 moved, each one alone to a new milestone with only its own tests.
+
+    M1 left the plan of the version, and M2 is there. The commits that the version got after
+    `before` build CALC-001, and name no requirement that moved and no example of one. The tests of
+    CALC-002 wait below its new milestone, and the tests of CALC-004 below its own (DEC-088).
+    """
+    plan = milestones(lane.version_docs(folder))
+    average = moved_alone(plan, "CALC-002", "EX-002")
+    difference = moved_alone(plan, "CALC-004", "EX-004")
+    assert len({2, average.id, difference.id}) == 3
+    assert sorted(each.id for each in plan) == sorted([2, average.id, difference.id])
+    refs = built_refs(lane.project, before)
+    assert "CALC-001" in refs, refs
+    assert {"CALC-002", "EX-002", "CALC-004", "EX-004"}.isdisjoint(refs), refs
+    assert lane.waiting(average.id) == {MOVING_FILE}
+    assert lane.waiting(difference.id) == {DIFFERENCE_FILE}
+    assert lane.pending(average.id, MOVING_FILE) == AVERAGE_TEST.encode("utf-8")
+    assert lane.pending(difference.id, DIFFERENCE_FILE) == DIFFERENCE_TEST.encode("utf-8")
+
+
+def test_lane_003_test_file_of_two_requirements_that_move_gives_each_its_own_tests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-050 with two requirements that move (review of M16): M1 holds CALC-001, CALC-002 and
+    # CALC-004, and one test file holds the tests of CALC-002 and of CALC-004. The build session
+    # builds CALC-001 and cannot build the other two. The file names two requirements that move, so
+    # one test session gets it (DEC-092) and puts the tests of each one in a file of its own: here
+    # the tests of CALC-002 stay in the file, and those of CALC-004 go to a new file. Each one
+    # moves alone to a new milestone of its own, and only its own tests wait below that milestone.
+    # M1 passes with CALC-001, and no test of a requirement that moved is in the version.
+    lane = make_lane(tmp_path, monkeypatch, THREE_REFS)
+    split = step({MOVING_FILE: AVERAGE_TEST, DIFFERENCE_FILE: DIFFERENCE_TEST})
+    use_steps(monkeypatch, build=[step({"src/total.py": TOTAL_CODE}, TWO_CANNOT)], test=[split])
+    change = change_of(lane, {TOTAL_FILE: TOTAL_TEST, MOVING_FILE: MOVING_TEST})
+    before = lane.project.git("rev-parse", VERSION)
+
+    outcome = build_milestone(lane.root, milestone(lane, 1), change)
+
+    assert outcome.state == "passed", outcome.reason
+    assert lane.in_version("src/total.py") == TOTAL_CODE
+    assert lane.in_version(TOTAL_FILE) == TOTAL_TEST
+    assert (lane.in_version(MOVING_FILE), lane.in_version(DIFFERENCE_FILE)) == (None, None)
+    splitter = only(lane.sessions("test"), "test sessions")
+    assert MOVING_FILE in splitter["files"], splitter["files"]
+    assert {"CALC-002", "CALC-004"} <= set(ID.findall(splitter["prompt"])), splitter["prompt"]
+    check_two_moved(lane, tmp_path / "plan", before)
 
 
 # The test file of CALC-002 in each case of the gate, with its text.
@@ -432,26 +534,35 @@ GATE_TESTS = {
 }
 
 
+@pytest.mark.parametrize("batched", [False, True], ids=["one-command", "batches"])
 @pytest.mark.parametrize("case", list(GATE_TESTS))
 def test_lane_004_gate_refuses_an_id_with_no_passed_test(
-    case: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    case: str, batched: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # EX-051 (`skipped`): the test of CALC-002 is skipped. The gate fails, and its reason names
     # CALC-002. `comment`: CALC-002 is in the text of a test that passes, and not in its name
     # (DEC-004), so the gate fails too. `passed`: the test of CALC-002 passes, and the gate passes.
-    # In each case, the code is there and the test of CALC-001 passes.
+    # In each case, the code is there and the test of CALC-001 passes. `batches` (DEC-023, review
+    # of M16): the limit of a command is so short that the `unit` command runs in more commands,
+    # each one on a part of the files, and each one writes its report again. The cases of each
+    # command count, so the tests of CALC-001 and of CALC-002 count, and the outcome is the same.
     lane = make_lane(tmp_path, monkeypatch, TWO_REFS)
     start_milestone(lane.root, 1)
     name, text = GATE_TESTS[case]
     code = {"src/total.py": TOTAL_CODE, "src/average.py": AVERAGE_CODE}
     for path, content in {**code, TOTAL_FILE: TOTAL_TEST, name: text}.items():
         write_lf(lane.root, path, content)
+    if batched:
+        monkeypatch.setattr(check, "COMMAND_CHARACTERS", 1)
+    runs = lane.unit_runs()
 
     outcome = gate(lane.root, milestone(lane, 1))
 
     assert outcome.state == ("passed" if case == "passed" else "failed"), outcome.reason
     if case != "passed":
         assert "CALC-002" in outcome.reason
+    if batched:
+        assert lane.unit_runs() - runs > 1, "the `unit` command ran in one command"
 
 
 def test_lane_002_fake_of_a_failed_milestone_stays_in_the_version(
@@ -490,7 +601,7 @@ def test_lane_005_first_test_fault_is_not_a_try(
 
     assert outcome.state == "passed", outcome.reason
     assert len(lane.sessions("build")) == 3
-    [decider] = lane.sessions("test")
+    decider = only(lane.sessions("test"), "test sessions")
     assert "test_calc_001_total_of_two_numbers" in decider["prompt"]
     assert "docs/spec.md" in decider["files"]
     assert [name for name in decider["files"] if name.startswith("src/")] == []
@@ -527,7 +638,7 @@ def test_lane_002_unexpected_error_stops_the_milestone(
     assert outcome.state == "failed", outcome.reason
     assert len(lane.sessions("build")) == 2
     assert [stop["cause"] for stop in read(lane.root, "stop")] == ["unexpected-error"]
-    [record] = read(lane.root, "milestone")
+    record = only(read(lane.root, "milestone"), "records milestone")
     assert (record["milestone"], record["state"], record["tries"]) == (1, "failed", 2), record
     assert "Traceback" in capfd.readouterr().err
     assert lane.project.git("rev-parse", VERSION) == before
