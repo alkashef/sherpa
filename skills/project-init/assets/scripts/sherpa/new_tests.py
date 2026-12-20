@@ -347,21 +347,25 @@ def id_pattern(identifier: str) -> re.Pattern[str]:
     return re.compile(rf"(?<![A-Za-z0-9]){form}(?![0-9])", re.IGNORECASE)
 
 
-def texts_of_tests(root: Path, table: Mapping[str, Tool], change: ChangedTests) -> list[str]:
-    """Return the text of each test file of the root: the row `test-files`, and the change."""
+def texts_of_tests(root: Path, table: Mapping[str, Tool], change: ChangedTests) -> dict[str, str]:
+    """Return the text of each test file by its path: the row `test-files`, and the change."""
     row = table.get(check.TEST_FILES)
     patterns = row.files if row is not None else ()
     names = {name for name in check.listed_files(root) if check.matches(name, patterns)}
     names.update(name for name, data in change.files.items() if data is not None)
-    paths = [root.joinpath(*relative_path(name).parts) for name in sorted(names)]
-    return [path.read_bytes().decode("utf-8", errors="replace") for path in paths if path.is_file()]
+    paths = {name: root.joinpath(*relative_path(name).parts) for name in sorted(names)}
+    return {
+        name: path.read_bytes().decode("utf-8", errors="replace")
+        for name, path in paths.items()
+        if path.is_file()
+    }
 
 
 def missing_ids(
     root: Path, milestone: Milestone, table: Mapping[str, Tool], change: ChangedTests
 ) -> list[str]:
     """Return a problem for each ID of the milestone that no test file and no human test holds."""
-    texts = [*texts_of_tests(root, table, change), "\n".join(milestone.human_test)]
+    texts = [*texts_of_tests(root, table, change).values(), "\n".join(milestone.human_test)]
     problems = []
     for identifier in (*milestone.requirements, *milestone.examples):
         pattern = id_pattern(identifier)

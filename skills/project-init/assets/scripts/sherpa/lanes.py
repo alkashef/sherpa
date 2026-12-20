@@ -176,32 +176,24 @@ def missing_ids(milestone: Milestone, cases: Sequence[reports.CaseResult]) -> li
 # The helpers and the fakes of a change (point 35, DEC-088).
 
 
-def texts_of_tests(root: Path, change: ChangedTests) -> dict[str, str]:
-    """Return the text of each test file of the root (the row `test-files`) and of the change."""
-    row = documents.tools(root).get(check.TEST_FILES)
-    patterns = row.files if row is not None else ()
-    names = {name for name in check.listed_files(root) if check.matches(name, patterns)}
-    names.update(name for name, data in change.files.items() if data is not None)
-    paths = {name: root.joinpath(*new_tests.relative_path(name).parts) for name in sorted(names)}
-    return {
-        name: path.read_bytes().decode("utf-8", errors="replace")
-        for name, path in paths.items()
-        if path.is_file()
-    }
-
-
 def helpers_of(
     root: Path, change: ChangedTests, cases: Sequence[reports.CaseResult]
 ) -> frozenset[str]:
     """Return the helpers and the fakes of the change: its test files with no case in the report.
 
-    With no case, no file of the change is a helper (DEC-088).
+    With no case, no file of the change is a helper (DEC-088). The fast checks do not run the files
+    of the rows `live` and `random`, so such a file is not a helper either (DEC-091).
     """
     if not cases:
         return frozenset()
-    with_cases = new_tests.files_of_cases(cases, texts_of_tests(root, change))
+    table = documents.tools(root)
+    with_cases = new_tests.files_of_cases(cases, new_tests.texts_of_tests(root, table, change))
+    rows = [table[name] for name in check.TESTS if name not in check.FAST and name in table]
+    not_run = tuple(pattern for row in rows for pattern in row.files)
     return frozenset(
-        name for name, data in change.files.items() if data is not None and name not in with_cases
+        name
+        for name, data in change.files.items()
+        if data is not None and name not in with_cases and not check.matches(name, not_run)
     )
 
 
@@ -518,8 +510,9 @@ def prepare_kept(job: Build, reason: str, helpers: ChangedTests) -> None:
 def keep(job: Build, reason: str) -> Outcome:
     """Keep the milestone in the plan of the version with its reason (LANE-002, point 35).
 
-    The commit holds the plan and each helper or fake of the change, and no code (DEC-088). A
-    helper that fails the fast checks stays out. The tests then wait for the next run.
+    The commit holds the plan and each helper or fake of the change, and no code (DEC-088). When
+    the fast checks fail with the helpers, the commit has only the plan. The tests then wait for
+    the next run.
     """
     text = one_line(reason)
     helpers = part_of(job.change, job.helpers)
