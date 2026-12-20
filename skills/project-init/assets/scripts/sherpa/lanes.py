@@ -616,13 +616,24 @@ def keep(job: Build, reason: str) -> Outcome:
 
     A milestone that stays again with the same reason and the same helpers changes no file of the
     version. Then the version gets no commit, and its tests wait as before (DEC-096).
+
+    When the fast checks fail also with only the plan, the commit hook would refuse the commit
+    (CHK-002). An example is the fix of the start while its fault is in the version. The version
+    then gets no commit and no record `stop`: the milestone gets the commit of the version, so its
+    merge adds nothing, and the plan of the version does not hold its reason (DEC-100).
     """
     text = " ".join(reason.split())
     helpers = part_of(job.change, job.helpers)
     prepare_kept(job, text, helpers)
-    if helpers.files and fast_failures(job.root):
+    failed = fast_failures(job.root)
+    if failed and helpers.files:
         prepare_kept(job, text, part_of(job.change, ()))
-    commit(job, replace(job.milestone, requirements=(), examples=(), stays=text))
+        failed = fast_failures(job.root)
+    if failed:
+        repository.start_milestone(job.root, job.milestone.id)
+        repository.merge_milestone(job.root, job.milestone.id)
+    else:
+        commit(job, replace(job.milestone, requirements=(), examples=(), stays=text))
     save_pending(job.root, job.milestone.id, all_tests(job))
     return Outcome(FAILED, text)
 
@@ -947,12 +958,19 @@ def build_lane(lanes: Lanes) -> list[Outcome]:
 def run_order(root: Path) -> list[Milestone]:
     """Return the milestones of the run: the fix of the start first, then the plan (START-003).
 
-    `first_fix` runs the fast checks, and adds one fix milestone to the plan when one fails.
+    `first_fix` runs the fast checks, and adds one fix milestone to the plan when one fails. After
+    the order is read, the plan file gets its text from before `first_fix` again. Only the clean
+    branch of the fix holds its block (DEC-099), so a crash before that branch leaves no change of
+    the plan for the next start (RUN-001, DEC-102).
     """
+    path = root / PLAN_FILE
+    before = path.read_bytes() if path.is_file() else None
     fix = start_checks.first_fix(root)
     plan = documents.milestones(root)
     if fix is None:
         return plan
+    if before is not None:
+        path.write_bytes(before)
     return [fix, *(item for item in plan if item.id != fix.id)]
 
 

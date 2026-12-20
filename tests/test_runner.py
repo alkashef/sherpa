@@ -12,6 +12,11 @@ build step.
 
 The live table is a part of the page of `dashboard.py`. Its test reads the page as text (section
 5.2 of the design), from records that the test writes.
+
+The review of M17 adds three cases. LANE-002 with START-003 (DEC-099, DEC-100): a fix of the start
+whose build sessions fail ends as `failed` with no commit and no stop. GUARD-004: a second start
+while a run works changes nothing. RUN-001: after a crash that follows `first_fix`, the next start
+continues.
 """
 
 import html
@@ -22,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -367,6 +373,175 @@ def test_run_001_run_after_a_kill_keeps_the_merged_milestones(
     check_both_built(made, tmp_path / "plan")
 
 
+# The runner of a project, run in this process until the first clean branch of a milestone. There
+# the process ends at once with the exit code 3, as a machine that stops: no `finally` and no
+# thread runs after it. The arguments are the runner and a mark, which first gets the number of
+# that milestone. The build lane calls `build_milestone` or `start_milestone` (docs/design.md,
+# section 4) for a milestone before its clean branch, so the process ends after `first_fix`.
+CRASH = """import os
+import runpy
+import sys
+from pathlib import Path
+
+RUNNER, MARK = Path(sys.argv[1]), Path(sys.argv[2])
+sys.path.insert(0, str(RUNNER.parent))
+sys.argv = [str(RUNNER)]
+
+from sherpa import lanes, repository
+
+ORIGINALS = [repository.start_milestone, lanes.build_milestone]
+
+
+def crash(*args, **named):
+    values = [*args[1:], *(value for key, value in named.items() if key != "root")]
+    number = getattr(values[0], "id", values[0]) if values else 0
+    MARK.write_text(str(number), encoding="utf-8")
+    os._exit(3)
+
+
+for name, module in list(sys.modules.items()):
+    if name == "sherpa" or name.startswith("sherpa."):
+        for key, value in list(vars(module).items()):
+            if any(value is original for original in ORIGINALS):
+                setattr(module, key, crash)
+runpy.run_path(str(RUNNER), run_name="__main__")
+"""
+CRASHED = 3  # the exit code of CRASH at the first clean branch
+
+
+def run_to_the_end(command: list[str], cwd: Path, output: Path) -> subprocess.Popen[bytes]:
+    """Run the command with its output in a file, wait until it ends, and give the process."""
+    with output.open("wb") as sink:
+        process = subprocess.Popen(command, cwd=cwd, stdout=sink, stderr=subprocess.STDOUT)
+    try:
+        process.wait(timeout=RUN_LIMIT)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=60)
+    return process
+
+
+def crash_at_the_first_clean_branch(made: Run, folder: Path) -> subprocess.Popen[bytes]:
+    """Run the runner with CRASH until the first clean branch, and give the process that ended.
+
+    Fail if the process did not end there, or if that milestone is M1 or M2: then the first
+    milestone of the run is not a fix of the start. The caller keeps the process until the test
+    ends, so Windows does not give its ID, which the lock still names, to a new process.
+    """
+    driver, mark, output = folder / "crash_runner.py", folder / "crash.mark", folder / "crash.txt"
+    driver.write_text(CRASH, encoding="utf-8")
+    command = [sys.executable, str(driver), str(made.script()), str(mark)]
+    process = run_to_the_end(command, made.root, output)
+    text = output.read_text("utf-8", errors="replace")
+    assert process.returncode == CRASHED, f"the run did not stop at a clean branch: {text}"
+    assert mark.is_file(), text
+    assert mark.read_text("utf-8").strip() not in ("1", "2"), "the first milestone is no fix"
+    return process
+
+
+def test_run_001_start_after_a_crash_after_the_fix_of_the_start_continues(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review of M17 (DEC-009, DEC-099): one `unit` test fails before the run, so `first_fix` adds
+    # the fix of the start to the plan. The machine stops after `first_fix`, at the clean branch of
+    # the fix, before its build session: HEAD is on the branch of the version, which recover does
+    # not touch. The next start continues, as in EX-041: no start problem names `docs/plan.md`, and
+    # the fix, M1 and M2 pass in this order, each with one build session.
+    repair: Step = {"changes": {"src/calc.py": CALC}}
+    made = make_run(tmp_path, monkeypatch, [repair, TOTAL_BUILD, PRODUCT_BUILD], bug=True)
+    crashed = crash_at_the_first_clean_branch(made, tmp_path)
+
+    done = made.start()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    ended = made.ended()
+    assert len(ended) == 3, ended
+    fix = ended[0][0]
+    assert fix not in (1, 2), ended
+    assert ended == [(fix, "passed"), (1, "passed"), (2, "passed")]
+    assert len(made.sessions("build")) == 3
+    assert made.in_version("src/calc.py") == CALC
+    check_both_built(made, tmp_path / "plan")
+    assert crashed.returncode == CRASHED
+
+
+# --- GUARD-004: a second start while a run works --------------------------------------------------
+
+
+def in_the_build_of_m1(made: Run) -> None:
+    """Leave the project as a run leaves it while the build session of M1 works.
+
+    The branch of the version is there, HEAD is on `milestone/M1`, and the session has written the
+    code of M1, which git does not track yet.
+    """
+    made.project.git("branch", VERSION)
+    made.project.git("checkout", "-b", "milestone/M1")
+    made.project.write("src/total.py", TOTAL_CODE)
+
+
+def write_lock(root: Path, pid: int) -> Path:
+    """Write the lock of the runner with this process ID, as a run that works does, and give it."""
+    lock = root / ".claude" / "logs" / "runner.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text(f"{pid}\n", encoding="utf-8")
+    return lock
+
+
+def project_files(root: Path) -> dict[str, bytes]:
+    """Return the bytes of each file of the project, with no file of `.git`."""
+    paths = [path for path in root.rglob("*") if path.is_file()]
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in paths
+        if ".git" not in path.relative_to(root).parts
+    }
+
+
+def changed_files(before: dict[str, bytes], after: dict[str, bytes]) -> list[str]:
+    """Return each file that is new, gone or different, in order."""
+    names = before.keys() | after.keys()
+    return sorted(name for name in names if before.get(name) != after.get(name))
+
+
+def head_and_branches(made: Run) -> tuple[str, str, str]:
+    """Return the branch of HEAD, the commit of HEAD, and each branch with its commit."""
+    git = made.project.git
+    branches = git("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")
+    return git("symbolic-ref", "-q", "HEAD"), git("rev-parse", "HEAD"), branches
+
+
+@pytest.fixture
+def live_pid() -> Iterator[int]:
+    """The process ID of a process that works: it stands in for the runner of a run."""
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+    yield child.pid
+    child.kill()
+    child.wait(timeout=60)
+
+
+def test_guard_004_second_start_while_a_run_works_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, live_pid: int
+) -> None:
+    # Review of M17: a run works in the build session of M1, and its lock names a process that
+    # works. A second start of the runner refuses to start, with the exit code 1, before it writes
+    # the lock. It does not check out the version over the work of the build, the lock still names
+    # the first run (so the guard still refuses an edit in a chat), and no session starts: the
+    # lock, HEAD, the branches and the files stay as they were.
+    made = make_run(tmp_path, monkeypatch, [TOTAL_BUILD, PRODUCT_BUILD])
+    in_the_build_of_m1(made)
+    lock = write_lock(made.root, live_pid)
+    files, state = project_files(made.root), head_and_branches(made)
+
+    done = made.start()
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert lock.read_text("utf-8") == f"{live_pid}\n"
+    assert head_and_branches(made) == state
+    assert changed_files(files, project_files(made.root)) == []
+    assert made.sessions() == []
+
+
 # --- START-003: the fix of the start --------------------------------------------------------------
 
 
@@ -390,6 +565,54 @@ def test_start_003_fix_of_the_start_is_built_first(
     assert ended == [(fix, "passed"), (1, "passed"), (2, "passed")]
     assert made.in_version("src/calc.py") == CALC
     check_both_built(made, tmp_path / "plan")
+
+
+def version_milestones(made: Run) -> list[str]:
+    """Return the trailer `Sherpa-Milestone` of each commit of the version that `main` lacks."""
+    text = made.project.git("log", "--format=%B", f"main..{VERSION}")
+    return re.findall(r"^Sherpa-Milestone:\s*(\S+)", text, flags=re.MULTILINE)
+
+
+def check_failed_fix(made: Run) -> int:
+    """The first record `milestone` is a fix that failed with its reason, then M1 and M2 passed.
+
+    Give the number of the fix.
+    """
+    records = read(made.root, "milestone")
+    assert len(records) == 3, records
+    fix = int(records[0]["milestone"])
+    assert fix not in (1, 2), records
+    assert made.ended() == [(fix, "failed"), (1, "passed"), (2, "passed")]
+    assert str(records[0].get("reason", "")).strip(), records[0]
+    return fix
+
+
+def test_lane_002_fix_of_the_start_that_fails_two_times_gives_no_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-041 and EX-049 (review of M17, DEC-099, DEC-100): one `unit` test fails before the run,
+    # and each build session of the fix of the start ends with an error. After its two tries, the
+    # fix ends as `failed` with its reason, and the version gets no commit of it: the fast checks
+    # of the version still fail, so the commit hook would refuse it (CHK-002), and `first_fix` adds
+    # the fix again at the next start. The run has no stop. The build session of M1 repairs the sum
+    # with the total, so M1 and M2 pass, and the run ends with the exit code 0. A stop shows only
+    # its cause here: its reason can hold the error text of the runner.
+    failure: Step = {"changes": {}, "report": "The work stops here.", "code": 1}
+    total: Step = {"changes": {"src/calc.py": CALC, "src/total.py": TOTAL_CODE}}
+    made = make_run(tmp_path, monkeypatch, [failure, failure, total, PRODUCT_BUILD], bug=True)
+
+    done = made.start()
+
+    causes = [str(record.get("cause", "")) for record in read(made.root, "stop")]
+    assert causes == [], f"the run has a stop with the cause {causes}"
+    assert done.returncode == 0, done.stdout + done.stderr
+    fix = check_failed_fix(made)
+    assert f"M{fix}" not in version_milestones(made)
+    assert len(made.sessions("build")) == 4
+    built = {"src/calc.py": CALC, "src/total.py": TOTAL_CODE, "src/product.py": PRODUCT_CODE}
+    for name, text in built.items():
+        assert made.in_version(name) == text, name
+    assert made.version_plan(tmp_path / "plan") == []
 
 
 # --- DASH-002: the live table ---------------------------------------------------------------------

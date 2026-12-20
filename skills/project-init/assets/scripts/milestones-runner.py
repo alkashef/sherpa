@@ -3,10 +3,11 @@
 With no option, the runner is the run (`run_version`, M17): the start checks, then the two lanes of
 `sherpa.lanes`. It works in the root of the project: the folder where the command runs. It makes
 the ID of the run (`SHERPA_RUN`), keeps the machine awake, and writes its process ID to
-`.claude/logs/runner.lock`, which the guard reads (GUARD-004). It continues from the branch of the
-version after a crash (RUN-001, DEC-009), and it changes no branch but the version and the branches
-of the milestones (RUN-002). The terminal gets one line for each step, and the last line has the
-number of stops.
+`.claude/logs/runner.lock`, which the guard reads (GUARD-004). While that lock names another
+runner that works, a start changes nothing and ends with exit code 1 (DEC-101). It continues from
+the branch of the version after a crash (RUN-001, DEC-009), and it changes no branch but the
+version and the branches of the milestones (RUN-002). The terminal gets one line for each step,
+and the last line has the number of stops.
 
 `--questions` is the question gate (GATE-001, DEC-067). It starts a fresh session that lists each
 probable cause of a stop, and it prints the `QUESTION` lines of that session, one for each line. A
@@ -27,7 +28,7 @@ from pathlib import Path
 
 import check
 
-from sherpa import lanes, records, repository, start_checks
+from sherpa import guard, lanes, records, repository, start_checks
 from sherpa.documents import Milestone, milestones, read_plan
 from sherpa.sessions import ask_questions
 
@@ -195,25 +196,36 @@ def run_started(root: Path) -> int:
     return EXIT_OK if stops == 0 else EXIT_FAILED
 
 
+def _run_locked(root: Path) -> int:
+    """Run the start checks, then the milestones, while the lock names this runner."""
+    lanes.say(AWAKE)
+    problems = start_lines(root)
+    for problem in problems:
+        lanes.say(f"Problem: {problem}")
+    if problems:
+        lanes.say(f"The run does not start: {counted(len(problems), 'problem')}, 0 stops.")
+        return EXIT_FAILED
+    return run_started(root)
+
+
 def run_version(root: Path) -> int:
     """Run the version: the start checks, then the two lanes, and give the exit code.
 
     The exit code is 0 for a run with no stop, and 1 for a run with a stop or a start problem. A
-    start problem stops the start, and the run then changes nothing (START-001).
+    start problem stops the start, and the run then changes nothing (START-001). When the lock
+    names another runner that works, the start changes no file, no branch and no lock, so the
+    guard still refuses an edit in a chat (GUARD-004, DEC-101).
     """
     root = Path(root)
+    other = guard.working_runner(root)
+    if other is not None and other != os.getpid():
+        lanes.say(f"Another run works in this project (process {other}). This run does not start.")
+        return EXIT_FAILED
     os.environ[RUN_VARIABLE] = new_run_id()
     write_lock(root)
     keep_awake(on=True)
     try:
-        lanes.say(AWAKE)
-        problems = start_lines(root)
-        for problem in problems:
-            lanes.say(f"Problem: {problem}")
-        if problems:
-            lanes.say(f"The run does not start: {counted(len(problems), 'problem')}, 0 stops.")
-            return EXIT_FAILED
-        return run_started(root)
+        return _run_locked(root)
     finally:
         keep_awake(on=False)
         remove_lock(root)
