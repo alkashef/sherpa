@@ -19,6 +19,7 @@ import hashlib
 import json
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -422,6 +423,34 @@ def test_pkg_003_new_commit_ends_the_proof_of_the_package(tmp_path: Path) -> Non
         pass
 
 
+def test_pkg_003_tracked_file_that_differs_from_head_has_no_proof(tmp_path: Path) -> None:
+    # DEC-108(1): a tracked file that differs from HEAD and is not committed. The build gives a
+    # fault of the row `build` and no install runs; `installed` refuses a package of the clean
+    # commit with ValueError before an install. With the file as in HEAD again, both work.
+    project, log = make_package_project(tmp_path)
+    first = built_package(project)
+    original = (project.root / "app" / "main.txt").read_text(encoding="utf-8")
+    project.write("app/main.txt", "A change that is not committed\n")
+    assert project.git("status", "--porcelain", "--untracked-files=no") != ""
+    refused_while_changed(project, log, first)
+    project.write("app/main.txt", original)
+    assert project.git("status", "--porcelain", "--untracked-files=no") == ""
+    built_package(project)
+
+
+def refused_while_changed(project: CheckProject, log: Path, clean: Package) -> None:
+    """While a tracked file differs from HEAD, `installed` refuses the package of the clean commit
+    and the build gives a fault of the row `build`. Neither runs an install."""
+    installs = len(calls(log, "install"))
+    with pytest.raises(ValueError, match="proof"), installed(project.root, clean):
+        pass
+    assert len(calls(log, "install")) == installs
+    fault = build_package(project.root)
+    assert isinstance(fault, Fault), fault
+    assert fault.source == "build"
+    assert len(calls(log, "install")) == installs
+
+
 def test_pkg_003_old_package_file_is_not_the_package_of_a_new_build(tmp_path: Path) -> None:
     # DEC-106(2): the package of an earlier build stays in `dist/`, which git ignores. Then the
     # command `build` ends with 0 but writes nothing. The old file is not the package of the new
@@ -460,16 +489,70 @@ def hold_server(log: Path, folder: Path, root: Path) -> list[Process]:
     return [Process(found[-1]["pid"]), Process(found[-1]["child"])]
 
 
+def hold_proof(log: Path, done: threading.Event, held: list[Process], errors: list[str]) -> None:
+    """Hold the process of the first start and its child, while `build_package` proves the package.
+
+    It stops when the build ends. A process that ended before the hold gives an error.
+    """
+    while not done.is_set():
+        found = calls(log, "start")
+        if found:
+            try:
+                held.append(Process(found[0]["pid"]))
+                held.append(Process(found[0]["child"]))
+            except AssertionError as error:
+                errors.append(str(error))
+            return
+        time.sleep(0.01)
+
+
+def build_holding_proof(project: CheckProject, log: Path, held: list[Process]) -> Package:
+    """Build the package while a thread puts the server of the proof and its child into held."""
+    errors: list[str] = []
+    done = threading.Event()
+    holder = threading.Thread(target=hold_proof, args=(log, done, held, errors), daemon=True)
+    holder.start()
+    try:
+        built = build_package(project.root)
+    finally:
+        done.set()
+        holder.join(5.0)
+    assert isinstance(built, Package), built
+    assert errors == [], errors
+    assert len(held) == 2, "the proof did not start the server and its child"
+    return built
+
+
+def proof_stops_its_processes(project: CheckProject, log: Path) -> Package:
+    """Build the package while a thread holds the server of the proof and its child.
+
+    After the build, both have ended and the folder of the proof is gone. Give the package.
+    """
+    held: list[Process] = []
+    try:
+        built = build_holding_proof(project, log, held)
+        assert all(process.ended(1.0) for process in held), "a process of the proof still works"
+        proof = Path(calls(log, "start")[0]["folder"])
+        assert not below(proof, project.root)
+        assert not proof.exists(), "the folder of the proof is still there"
+        return built
+    finally:
+        for process in held:
+            process.close()
+
+
 def test_pkg_001_processes_of_the_package_stop_after_the_tests(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The start of the package is a server with a child process. They work while the tests run in
-    # the folder of `installed`. After the tests, no process of the package works, and the folder
-    # is gone. The wait of a start is short (DEC-105).
-    monkeypatch.setattr(package, "START_WAIT", 0.3)
+    # The start of the package is a server with a child process. The proof of `build_package`
+    # starts it: after the build, the server, its child and the folder of the proof are gone
+    # (DEC-105(2)). Then they work while the tests run in the folder of `installed`. After the
+    # tests, no process of the package works, and the folder is gone. The wait of a start is short
+    # (DEC-105): one second for the proof, so the test holds its processes while they work.
+    monkeypatch.setattr(package, "START_WAIT", 1.0)
     project, log = make_package_project(tmp_path, config="server")
-    built = build_package(project.root)
-    assert isinstance(built, Package), built
+    built = proof_stops_its_processes(project, log)
+    monkeypatch.setattr(package, "START_WAIT", 0.3)
     held: list[Process] = []
     try:
         with installed(project.root, built) as folder:
