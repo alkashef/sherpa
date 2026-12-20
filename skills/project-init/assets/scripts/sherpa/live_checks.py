@@ -17,26 +17,24 @@ from typing import Final
 import check
 
 from sherpa import documents
-from sherpa.documents import Tool
 from sherpa.faults import Fault
-from sherpa.package import KIND, CasesRun, case_name, row, run_cases, unproved_faults
+from sherpa.package import (
+    KIND,
+    REAL_SERVICES,
+    CasesRun,
+    case_name,
+    real_setting,
+    row,
+    run_cases,
+    unproved_faults,
+)
 
 LIVE: Final = "live"
-REAL_SERVICES: Final = "real-services"
 PARTS: Final = "Approved parts"
 SERVICE: Final = "service"
 WRONG_FAKE: Final = "wrong fake"
 GAP: Final = "spec gap"  # a fault of the documents that only the human can repair
 MISSING: Final = "missing"  # the state of a test that one of the two runs does not have
-
-
-def real_setting(table: dict[str, Tool]) -> tuple[str, str] | None:
-    """Return the name and the value of the setting of the row `real-services`, or None."""
-    name, equals, value = row(table, REAL_SERVICES).command.partition("=")
-    name = name.strip()
-    if not equals or not name.isidentifier():
-        return None
-    return name, value.strip()
 
 
 def ceiling_faults(root: Path) -> list[Fault]:

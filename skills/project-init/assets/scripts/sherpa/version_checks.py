@@ -45,9 +45,16 @@ import spec_coverage
 from sherpa import documents, mutants, new_tests, records, reports, repository, sessions
 from sherpa.documents import Milestone, Tool
 from sherpa.faults import Fault
-from sherpa.live_checks import real_setting
 from sherpa.mutants import Mutant
-from sherpa.package import TOOL_KIND, Package, installed, runner_folder, selected_files, tail
+from sherpa.package import (
+    TOOL_KIND,
+    Package,
+    installed,
+    real_setting,
+    runner_folder,
+    selected_files,
+    tail,
+)
 
 MUTANTS_TIME: float = 1800.0  # seconds for all the mutants of a version; read at each call
 SESSIONS: Final = 3  # the most sessions at one time (section 2.7 of the design)
@@ -711,16 +718,13 @@ def use_faults(root: Path, package: Package) -> list[Fault]:
     """Let one session use the installed software, and give the fault of each valid finding.
 
     When SHERPA_PACKAGE names the folder of the install of the runner, the session uses that
-    install, and the package does not install a second time (DEC-134). Else the package installs
-    and starts with the setting of the row `real-services` empty, so it uses its fakes as the
-    session does (DEC-137). A package that does not install or start, or that has no proof, gives
-    one fault of the kind `tool`: the session cannot use it.
+    install, and the package does not install a second time (DEC-134). Each start of the package
+    uses the fakes, as the session does (DEC-138). A package that does not install or start, or
+    that has no proof, gives one fault of the kind `tool`: the session cannot use it.
     """
     with contextlib.ExitStack() as stack:
         try:
-            real = real_setting(documents.tools(root))
-            fakes = {} if real is None else {real[0]: ""}
-            folder = runner_folder() or stack.enter_context(installed(root, package, fakes))
+            folder = runner_folder() or stack.enter_context(installed(root, package))
         except (ValueError, RuntimeError) as error:
             text = f"The session {USE_ROLE} cannot use the package: {error}"
             return [Fault(TOOL_KIND, text, USE_ROLE)]

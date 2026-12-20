@@ -23,7 +23,6 @@ data while it works (UPD-001).
 """
 
 import contextlib
-import contextvars
 import hashlib
 import json
 import os
@@ -60,10 +59,7 @@ GH_SECONDS: Final = 120.0  # the time limit of a short call of `gh`
 RUN_POLL = 10.0  # seconds between two looks for the run of the pushed commit; read at each call
 RUN_APPEAR = 900.0  # seconds: the longest wait for that run to appear; read at each call
 TAIL: Final = 2000  # the last characters of an output that a fault holds
-# The settings that `installed` gives to the install and the start in this thread (DEC-137).
-_EXTRA: contextvars.ContextVar[Mapping[str, str] | None] = contextvars.ContextVar(
-    "extra", default=None
-)
+REAL_SERVICES: Final = "real-services"
 
 
 @dataclass(frozen=True)
@@ -94,6 +90,15 @@ def row(table: dict[str, Tool], name: str) -> Tool:
     return table.get(name) or Tool(name, "", (), "", "the Tools table has no such row")
 
 
+def real_setting(table: dict[str, Tool]) -> tuple[str, str] | None:
+    """Return the name and the value of the setting of the row `real-services`, or None."""
+    name, equals, value = row(table, REAL_SERVICES).command.partition("=")
+    name = name.strip()
+    if not equals or not name.isidentifier():
+        return None
+    return name, value.strip()
+
+
 def changed_files(root: Path) -> str:
     """Return the tracked files that differ from `HEAD`, as `git status` gives them, or ""."""
     status = check.git(root, "status", "--porcelain", "--untracked-files=no")
@@ -101,13 +106,8 @@ def changed_files(root: Path) -> str:
 
 
 def setting(root: Path, folder: Path) -> dict[str, str]:
-    """Return the variable of the installed package for a command, or none for the root.
-
-    While `installed` installs and starts the package, its settings `extra` come in addition
-    (DEC-137).
-    """
-    found = {} if folder == root else {check.PACKAGE_VARIABLE: str(folder)}
-    return {**found, **(_EXTRA.get() or {})}
+    """Return the variable of the installed package for a command, or none for the root."""
+    return {} if folder == root else {check.PACKAGE_VARIABLE: str(folder)}
 
 
 def fault_of(name: str, output: str, reason: str) -> Fault:
@@ -134,17 +134,35 @@ def run_step(root: Path, name: str, tool: Tool, folder: Path) -> Fault | None:
     return None
 
 
-def start_package(root: Path, tool: Tool, folder: Path) -> commands.Background | Fault | None:
+def _start_setting(root: Path, table: dict[str, Tool], folder: Path) -> dict[str, str]:
+    """Return the variables of the command `start`: those of `setting`, and no real service.
+
+    The setting of the row `real-services` gets an empty value, also when the runner has it
+    (DEC-138). A row with no setting `NAME=value` adds nothing.
+    """
+    extra = setting(root, folder)
+    real = real_setting(table)
+    if real is not None:
+        extra[real[0]] = ""
+    return extra
+
+
+def start_package(
+    root: Path, table: dict[str, Tool], folder: Path
+) -> commands.Background | Fault | None:
     """Start the package that is installed in the folder, and give its processes or its fault.
 
-    A start that ends with an exit code that is not 0 within START_WAIT seconds fails. A start that
-    ends with 0, or that still works then, started (DEC-105). A row with no command gives None.
+    The command `start` gets the setting of the row `real-services` with an empty value, also when
+    the runner has that setting, so the started software uses its fakes (DEC-138). A start that
+    ends with an exit code that is not 0 within START_WAIT seconds fails. A start that ends with 0,
+    or that still works then, started (DEC-105). A row `start` with no command gives None.
     """
+    tool = row(table, START)
     if not tool.command:
         return None
     command = check.expand(tool.command, root, [], folder)
     try:
-        started = commands.Background(command, root, setting(root, folder))
+        started = commands.Background(command, root, _start_setting(root, table, folder))
     except OSError as error:
         return fault_of(START, "", f"did not start: {error}")
     try:
@@ -166,7 +184,7 @@ def install_and_start(
     fault = run_step(root, INSTALL, row(table, INSTALL), folder)
     if fault is not None:
         return fault
-    return start_package(root, row(table, START), folder)
+    return start_package(root, table, folder)
 
 
 def new_folder(root: Path) -> Path:
@@ -214,7 +232,7 @@ def proof_fault(root: Path, table: dict[str, Tool]) -> Fault | None:
         fault = run_step(root, INSTALL, install, folder) or changed_fault(root, INSTALL)
         if fault is not None:
             return fault
-        started = start_package(root, row(table, START), folder)
+        started = start_package(root, table, folder)
         if isinstance(started, Fault):
             return started
         if started is not None:
@@ -274,36 +292,24 @@ def proof_problem(root: Path, package: Package) -> str:
     return ""
 
 
-def started_in(
-    root: Path, folder: Path, extra: Mapping[str, str] | None = None
-) -> commands.Background | None:
+def started_in(root: Path, folder: Path) -> commands.Background | None:
     """Install the package in the folder and start it, and give the processes of the start.
-
-    The two commands also get the settings `extra` (DEC-137).
 
     Raises:
         RuntimeError: If the package does not install or start.
     """
-    token = _EXTRA.set(dict(extra or {}))  # `setting` reads them, in this thread only
-    try:
-        started = install_and_start(root, documents.tools(root), folder)
-    finally:
-        _EXTRA.reset(token)
+    started = install_and_start(root, documents.tools(root), folder)
     if not isinstance(started, Fault):
         return started
     raise RuntimeError(f"The package does not install or start: {started.text}")
 
 
 @contextlib.contextmanager
-def installed(
-    root: Path, package: Package, extra: Mapping[str, str] | None = None
-) -> Iterator[Path]:
+def installed(root: Path, package: Package) -> Iterator[Path]:
     """Install the package in a new temporary folder, start it, and give the folder.
 
-    The install and the start also get the settings `extra`, such as the setting of the row
-    `real-services` with an empty value, so that the software uses its fakes (DEC-137). At the end
-    of the `with` block, also after an error, each process of the start and its child processes
-    stop, and the folder goes away (CMD-001).
+    The start uses the fakes (DEC-138). At the end of the `with` block, also after an error, each
+    process of the start and its child processes stop, and the folder goes away (CMD-001).
 
     Raises:
         ValueError: Before it runs a command, if the package has no proof: its commit is not HEAD,
@@ -318,7 +324,7 @@ def installed(
     folder = new_folder(root)
     started: commands.Background | None = None
     try:
-        started = started_in(root, folder, extra)
+        started = started_in(root, folder)
         yield folder
     finally:
         if started is not None:
@@ -488,7 +494,7 @@ def updated_faults(root: Path, table: dict[str, Tool], tool: Tool, folder: Path)
     if not tests.command:
         text = "The row e2e has no command, so no test reads the data after the update."
         return [Fault(TOOL_KIND, text, UPDATE)]
-    started = start_package(root, row(table, START), folder)
+    started = start_package(root, table, folder)
     if isinstance(started, Fault):
         return [started]
     try:

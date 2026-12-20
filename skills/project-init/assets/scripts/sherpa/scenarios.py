@@ -195,7 +195,10 @@ def write_scenarios(root: Path, milestones: Sequence[Milestone]) -> list[Fault]:
         return [Fault(TOOL_KIND, text, SOURCE)]
     written = scenarios_of(change, rows)
     if not written:  # it finished, so it gets no second try (DEC-136)
-        text = "The session that writes the hidden scenarios wrote no scenario."
+        text = (
+            "The session that writes the hidden scenarios wrote no scenario that the row e2e or ui"
+            " selects."
+        )
         return [Fault(TOOL_KIND, text, SOURCE)]
     save(hidden, written)
     return []
