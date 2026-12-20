@@ -889,6 +889,49 @@ def test_rev_002_backslash_at_the_end_of_a_comment_joins_no_line(tmp_path: Path)
     assert lines_with_no_test(tmp_path, code, {1: 1, 2: 1, 3: 0, 6: 1, 7: 1}) == [3, 4]
 
 
+def test_rev_002_bracket_after_a_quote_with_no_closing_quote_counts(tmp_path: Path) -> None:
+    # REV-002, EX-064 and the plan of M36 (last review of M35): a `"` or a `'` with no closing quote
+    # on its line, on a line that does not end with `\`, opens no string. It is a usual character,
+    # and the brackets after it count. Nothing compiles the texts: in the code of texts 1 and 2, a
+    # `'` is not always a string sign.
+    # Text 1: the `(` after the quote opens the call, so `y,` and `);` are a part of line 3.
+    opens = [
+        "fn pick(x: i32, y: i32) -> i32 {",
+        "    if x > 0 {",
+        "        return g::<'a>(",
+        "            y,",
+        "        );",
+        "    }",
+        "    0",
+        "}",
+    ]
+    assert lines_with_no_test(tmp_path, opens, {1: 1, 2: 1, 3: 0, 7: 1}) == [3, 4, 5]
+    # Text 2: the `)` after the quote closes the call, so `} else {` is not a part of line 3.
+    closes = [
+        "fn pick(x: i32) -> i32 {",
+        "    if x > 0 {",
+        "        y = keep(g::<'a>(x));",
+        "    } else {",
+        "        y = 0;",
+        "    }",
+        "    y",
+        "}",
+    ]
+    assert lines_with_no_test(tmp_path, closes, {1: 1, 2: 1, 3: 0, 5: 1, 7: 1}) == [3]
+    # Text 3: the case of DEC-122(1), which stays. The line ends with `\`, so the string stays open
+    # on the next line, and its `(` opens no bracket: `c"` is a part of line 3, and `else:` is not.
+    joined = [
+        "def text(x):",
+        "    if x:",
+        '        y = "a (b \\',
+        'c"',
+        "    else:",
+        '        y = ""',
+        "    return y",
+    ]
+    assert lines_with_no_test(tmp_path, joined, {1: 1, 2: 1, 3: 0, 6: 1, 7: 1}) == [3, 4]
+
+
 def test_rev_003_version_faults_hold_only_the_valid_finding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
