@@ -23,13 +23,14 @@ python scripts/milestones-runner.py
 - A `blocked` milestone has a question in its block. `workflow.md` says how to answer it.
 - You can change a model or an effort in the table before a run.
 
-**Next milestone number: M35**
+**Next milestone number: M36**
 
 ## Milestones at a glance
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | blocked |
+| **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | approved |
+| **M35** Lines that cannot run | A review prompt gives only a line that can run as a line with no test | opus | high | no | open |
 | **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
@@ -114,6 +115,79 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 1. Merge it as it is. The two findings are one real fault (REV-002), but M20 had
+  its round of repair, and the fault can wait: it adds lines that cannot run to the lines with no
+  test of a review prompt, and no check of the rig reads that list. The fix milestone M35 repairs
+  it. M35 runs next, before M21.
+
+### M35 — Lines that cannot run
+
+- **Refs:** REV-002
+- **Fixes:** M20
+- **Owner:** `skills/project-init/assets/scripts/sherpa/version_checks.py`,
+  `skills/project-init/assets/scripts/sherpa/reports.py` and
+  `skills/project-init/assets/scripts/sherpa/new_tests.py`
+- **Tests first:** in `tests/test_version_checks.py`, after a change of `tests/sample_runner.py`
+  - `test_rev_002_line_that_cannot_run_is_not_a_line_with_no_test`. It calls
+    `make_version(tmp_path, monkeypatch, [<the milestone>], {})` and then `version_faults`. The
+    milestone has the title `Total`, the requirement `CALC-001` and three files: `src/total.py`,
+    `TOTAL_FILE` with `TOTAL_TEST`, and `src/spare.py`.
+  - The text of `src/total.py` is a new constant. It has the function `total(a, b)` with these
+    parts, in this order: a docstring of four lines (a sentence, an empty line, a sentence, and the
+    closing quotes on a line of their own), the line `if a == b:`, the line `return b + a`, the
+    line `else:`, and one `return max(` call on four lines: `return max(`, then `a + b,` two
+    times, then `)`. `TOTAL_TEST` gives 1 and 3, so the test runs the `else` branch, and no test
+    runs `return b + a`.
+  - The text of `src/spare.py` is a new constant: one function with one `return` line. No test
+    file imports it, so the LCOV report has no record of this file.
+  - The test finds each line number from the texts of the two constants, not from a fixed number.
+  - Expected: two review sessions start (M1 and the version). In each of the two prompts,
+    `has_untested_line` is true for the line `return b + a` of `src/total.py`, and false for each
+    other line of that file. The message of the assertion names the lines that are wrong: a line of
+    the docstring of the function, the `else:` line, an `a + b,` line or the `)` line. In each of
+    the two prompts, `has_untested_line` is also true for the `return` line of `src/spare.py`.
+  - `tests/sample_runner.py` changes first, in the same test session. A real tool lists in its LCOV
+    report each line that can run, with the count 0 when no test ran it. The sample tool lists only
+    the lines that ran. After the change, for each file that the tracer counted, `lcov` also writes
+    `DA:<line>,0` for each line that can run and that did not run. The lines that can run are the
+    line numbers of `co_lines()` of the code object of the file (`compile` of its text) and of each
+    code object in its `co_consts`, at each depth. A line number that is None or below 1 does not
+    count. `LF` is the count of the `DA` records of the file, and `LH` is the count of those with a
+    count of 1 or more. A file with no counted line gets no record, as before. Each call does
+    this: there is no new option. The docstring of the tool says so.
+- **Old tests:** none leaves or changes. With the changed sample tool, each older test passes
+  before the build, because the code of M20 does not read a count of 0. After the build, the older
+  tests of REV-002 still get their line with no test, because the report now has it with the
+  count 0.
+- **Build:** `listed_lines` in `reports.py`, then `ran_lines` and `untested_lines` in
+  `version_checks.py`, then DEC-120.
+  - `reports.py`: add `listed_lines(report: Path) -> dict[str, dict[int, int]]`. It gives each
+    line that the LCOV report lists in a `DA` record, by file and line number, with the sum of its
+    counts. A count of 0 stays. The other rules are those of `covered_lines`: a repeated file adds
+    its counts, and a `DA` line after `end_of_record` and before the next `SF` belongs to no file.
+    `covered_lines` gives the same result as before: the lines of `listed_lines` with a count of 1
+    or more, and each file of the report.
+  - `version_checks.py`: a changed line of code (not blank and no comment, as before) is a line
+    with no test in two cases only. Case 1: the LCOV report of the run at `HEAD` lists the line,
+    and the sum of its counts is 0. Case 2: the report has no record of the file of the line. Case
+    2 holds the case of DEC-118(2): with no test file, no test runs, so no file has a record, and
+    each changed line of code is a line with no test. A line of a file that has a record, with no
+    `DA` record of its own, cannot run: it is not a line with no test.
+  - The lines that get a mutant do not change: the changed lines with a count of 1 or more.
+  - The names of the files of the report map to paths below the folder by the rule of
+    `new_tests.code_lines`: a file of the tests, or a file outside the folder, does not count. Use
+    one helper for this rule, and do not copy it. `code_lines` gives the same result as before.
+  - Correct the docstring of the module `version_checks.py` and the docstrings of `Changed`,
+    `ran_lines` and `untested_lines`. The shipped code names no language and no tool (NFR-001).
+  - Add DEC-120 to `docs/design.md`, with the Status `Proposed` and `auto-decided for M20` in its
+    Why. It is an addition to DEC-119, which stays. It replaces this sentence of DEC-114(3): "A
+    line with no test is a changed line that the LCOV report of the `unit` command does not give as
+    run." Its text is the two cases above, and the line that cannot run. Its Why says: an LCOV
+    report lists only the lines that can run, so each line of a tested function that cannot run
+    was a line with no test in each review prompt, and a reviewer reports a finding that is wrong.
+    Add `listed_lines` to the list of `sherpa/reports.py` in the same file.
+  - Add no library and no service.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M35` pass.
 
 ### M21 — Use and hidden scenarios
 
