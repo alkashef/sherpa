@@ -70,10 +70,12 @@ The table Tools of `design.md` names the command of each check. Write what these
 2. The dependency files of the language, with each library of the table Approved parts and each
    tool of the table Tools, at exact versions.
 3. The workflow of the clean machine, `.github/workflows/clean.yml`: at each push of a branch
-   `version/**`, a new machine of the type that the spec names (`ubuntu-latest` when the spec names
+   `version/**`, a new machine of each type that the spec names (`ubuntu-latest` when the spec names
    none) gets the project, installs it, and runs `python scripts/check.py --clean`. Then it
-   uploads the Report of the row `random` as an artifact, also when the checks fail. The runner
-   reads the JUnit XML report of that artifact.
+   uploads the Report of the row `random` as an artifact, also when the checks fail. Each machine
+   gives its artifact a name of its own (for example with the OS of the matrix), because two
+   artifacts with the same name make the upload fail. The runner reads the JUnit XML report of each
+   artifact.
 
 Do not change a row of the design. If a command of the table cannot work, stop and propose the
 design change.
