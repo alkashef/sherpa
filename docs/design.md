@@ -132,6 +132,10 @@ The user approved these decisions on December 15, 2026.
 | DEC-120 | Superseded | An addition to DEC-119, which stays. It replaces this sentence of DEC-114(3): "A line with no test is a changed line that the LCOV report of the `unit` command does not give as run." A changed line of code (not blank and no comment) is a line with no test in two cases only. Case 1: the LCOV report of the run at `HEAD` lists the line, and the sum of its counts is 0. Case 2: the report has no record of the file of the line. Case 2 holds the case of DEC-118(2): with no test file, no test runs, so no file has a record, and each changed line of code is a line with no test. A line of a file that has a record, with no `DA` record of its own, cannot run: it is not a line with no test. The lines that get a mutant are the changed lines with a count of 1 or more. `reports.listed_lines` gives each line of a `DA` record with the sum of its counts, 0 too, and `covered_lines` gives the lines of `listed_lines` with a count of 1 or more, and each file of the report. The names of the files of the report map to paths below the folder by one helper, `new_tests.code_name`, which `new_tests.code_lines` uses too. | An LCOV report lists only the lines that can run, so each line of a tested function that cannot run (a line of a docstring, an `else:`, the closing bracket of a call) was a line with no test in each review prompt, and a reviewer reports a finding that is wrong. auto-decided for M20 |
 | DEC-121 | Superseded | DEC-120, with this change. A tool such as coverage.py lists a statement of more than one line only on its first line. So a changed line of code with no `DA` record of its own, in a file that has a record, is a continuation line of the statement of the listed line before it when a bracket (`(`, `[` or `{`, out of a string on one line) of that statement is still open at the line, or when the line before it ends with `\`. Such a line counts as that listed line: it is a line with no test when that line has the count 0. Each other line of a file with a record and with no `DA` record of its own cannot run, as in DEC-120. A continuation line gets no mutant. The rest of DEC-120 stays. Supersedes DEC-120. | The review of M35: with an LCOV report of coverage.py, a changed continuation line of a statement that no test runs (an argument on its own line) has no `DA` record, so DEC-120 counted it as a line that cannot run, and the review of the milestone that changed only that line gave no line with no test (REV-002, EX-064). auto-decided in M35, review |
 | DEC-122 | Proposed | DEC-121, with these changes. The scan that finds a continuation line reads the code of each line from the listed line, sign by sign. (1) A bracket, a `#` or a `\` in a string does not count. A string between three quotes (`"""` or `'''`) can be on more than one line: while it is open, the statement of the listed line stays open, so each line of the string counts as that listed line. A string between one quote ends with its line, unless a `\` joins the next line. (2) A trailing comment after `#` is not code: a bracket or a `\` in it does not count. A line that starts with `//` or `--` is a comment. A line that starts with `*` (such as `**kwargs)`) is code, and its brackets count. (3) Only a `\` at the end of the code of a line joins the next line. The rest of DEC-121 stays. Supersedes DEC-121. | The review of the tests of M35: a bracket in a trailing comment opened or closed a bracket of the statement, a `\` at the end of a comment joined the next line, the scan skipped `**kwargs)` as a comment, so its `)` did not close the call, and the lines of a string on more than one line counted as lines that cannot run. Each case gave a wrong line with no test or hid one (REV-002, EX-064). auto-decided in M35, review |
+| DEC-123 | Decided | The run review (LEARN-001). After the run report, `sherpa/run_review.py` gives the records of the run in `run.jsonl`, with their numbers, and the list of cause keys (DEC-124) to one session of the role `run-review`. The session changes no file. It answers one report line for each cause: `CAUSE | <key> | <record numbers> | <the cause in one sentence> | <the requirement that should prevent it, or none>`. The script, not the model, reads these lines, finds the line of each key in the cause list (DEC-125), raises its count or adds a line, and writes the file. A key that is not in the list counts as `other`. | Point 51, approved by the user on December 20, 2026. A script counts, so the count is deterministic (point 51) |
+| DEC-124 | Decided | The cause keys are one list in `sherpa/measures.py`, which MEAS-002 also reads: the keys of a stop that M25 gives (such as `usage-limit` and `session-failed`), then three keys of a block by the last review: `review-block` (the review found a fault after the gate passed), `repair-made-fault` (the review found a fault that a repair of the same milestone made) and `missing-test` (a test that an approval named is missing), then `other`. | Point 51, approved by the user on December 20, 2026. One list of keys for the measures and the run review |
+| DEC-125 | Decided | The cause list is the section "Causes from the runs" of `docs/unapproved-ideas.md`. A line has this form: `- <key> (count <n>): last case <YYYY-MM-DD>, runs <run IDs>. <the cause>. Prevented by: <requirement IDs, or none>. Change: <one requirement or one check, or none yet>.` The script reads the key and the count from the start of the line, and it keeps the rest of the file as it is. When the human approves the change of a line and a release has it, the line leaves the file, so a new case starts at the count 1. | Point 51, approved by the user on December 20, 2026. Git keeps the file, so the counts stay across runs and clones |
+| DEC-126 | Decided | The runner starts the run review after the run report, at the end of each run. `milestones-runner.py --review-run RUN` starts it for the run `RUN` only. A failed session, or a report with no valid `CAUSE` line, gives the record `fault` with `source` `run-review`, and the run ends as it would with no run review (LEARN-005). | Point 51, approved by the user on December 20, 2026. The review gives no stop, and the rig can review a run that it did not run |
 
 ## 2. Architecture
 
@@ -185,7 +189,7 @@ flowchart LR
 | `dashboard.py` | The pages for the human | M3, M9, M17, M23, M25 |
 | `sherpa/sessions.py` | Start one session with its role, its prompt and its skills | M10, M12 |
 | `sherpa/guard.py` | The hook that refuses a tool call outside the role, and the repair of locked files | M11 |
-| `milestones-runner.py` | The command line, and the order of the run | M12, M17 |
+| `milestones-runner.py` | The command line, and the order of the run | M12, M17, M37 |
 | `sherpa/start_checks.py` | The start checks (point 17) | M13 |
 | `sherpa/new_tests.py` | The folder of a test session, and the check of its tests | M14, M15 |
 | `sherpa/mutants.py` | Make a mutant, run it, and say if a test kills it | M15 |
@@ -199,7 +203,8 @@ flowchart LR
 | `sherpa/fixes.py` | Fix milestones and the one round | M22 |
 | `sherpa/run_report.py` | The content of the run report | M23 |
 | `release.py` | The proofs and the steps of a release | M24 |
-| `sherpa/measures.py` | The measures of point 41 and the cause list | M25 |
+| `sherpa/measures.py` | The measures of point 41, and the keys of the cause list | M25, M37 |
+| `sherpa/run_review.py` | The run review: its session, and the lines of the cause list | M37 |
 | `sherpa/VERSION` | The version of Sherpa (point 49): one line, the date of its last release (`YYYY.MM.DD`), or `unreleased` before the first release. A project gets it with the scripts | M25 |
 
 ### 2.3 Settings
@@ -365,6 +370,7 @@ value of the variable `SHERPA_RUN`, which the runner sets.
 | `review` | None | `/code-review-sherpa` |
 | `use` | None | `/use-software` |
 | `questions` | None | None |
+| `run-review` | None | None |
 
 - The runner gives the role in `SHERPA_ROLE`.
 - A version has the branch `version/<name>`, and a milestone has `milestone/M<n>`.
@@ -513,7 +519,7 @@ def gate(root: Path, milestone: Milestone) -> Outcome
 def build_milestone(root: Path, milestone: Milestone, change: ChangedTests) -> Outcome
 def run_milestones(root: Path) -> list[Outcome]           # the two lanes
 
-# milestones-runner.py: (no option: the run) | --questions
+# milestones-runner.py: (no option: the run) | --questions | --review-run RUN (DEC-126)
 def run_version(root: Path) -> int           # the exit code
 
 # sherpa/faults.py
@@ -561,6 +567,14 @@ def release_problems(root: Path, without: Sequence[str]) -> list[str]
 
 # sherpa/measures.py
 def values(root: Path) -> dict[str, list[float | None]]          # one value for each run
+CAUSE_KEYS: tuple[str, ...]                                       # DEC-124, `other` last
+
+# sherpa/run_review.py
+@dataclass(frozen=True)
+class Cause: key: str; records: tuple[int, ...]; text: str; prevented_by: str
+def causes_of(report: str) -> list[Cause]                         # the CAUSE lines (DEC-123)
+def add_causes(root: Path, found: Sequence[Cause], run: str, day: str) -> None  # DEC-125
+def run_review(root: Path, run: str) -> bool                      # False: the session failed
 ```
 
 ## 5. Test design
@@ -684,6 +698,11 @@ text, and the human test of M17 uses the real service.
 | MEAS-001 | `e2e` | Real git, a log of a fake run |
 | MEAS-002 | `unit` | Logs of two fake runs |
 | MEAS-003 | `unit` | A log of a fake run |
+| LEARN-001 | `e2e` | Real git, a log of a fake run, the fake `claude` |
+| LEARN-002 | `unit` | Real files |
+| LEARN-003 | `unit` | Real files |
+| LEARN-004 | `e2e` | Real git, the fake `claude` |
+| LEARN-005 | `e2e` | Real git, the fake `claude` that fails |
 | NFR-001 | `unit` | Real files |
 | NFR-002 | `unit` | Real files |
 | NFR-003 | `unit` | Real files |
@@ -704,7 +723,7 @@ None.
 - The built `CLAUDE.md` of a new project has fewer than 200 lines.
 - All prose is in ASD-STE100: short sentences, active voice, and one name for one thing.
 - **One exception to `CLAUDE.md`:** before M26, no milestone changes `A/docs/workflow.md` and its
-  page. M26 writes the two one time.
+  page. M26 writes the two one time. After M26, M37 adds the step run review to the two.
 - The files in `scripts/` at the root of this repository run the rebuild. No milestone changes them.
   `scripts/milestones-runner.py` is also the source of the code that the new runner keeps: move a
   function from it where it fits, and change it only where a requirement asks for it.

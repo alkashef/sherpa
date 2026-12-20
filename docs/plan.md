@@ -23,7 +23,7 @@ python scripts/milestones-runner.py
 - A `blocked` milestone has a question in its block. `workflow.md` says how to answer it.
 - You can change a model or an effort in the table before a run.
 
-**Next milestone number: M37**
+**Next milestone number: M38**
 
 ## Milestones at a glance
 
@@ -36,6 +36,7 @@ python scripts/milestones-runner.py
 | **M24** Release | The release refuses a package with no proof | opus | high | no | open |
 | **M25** Measures and causes | Each measure of point 41 has a value, and Sherpa has a version | sonnet | high | no | open |
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
+| **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
 
 ## Milestones
 
@@ -262,6 +263,39 @@ python scripts/milestones-runner.py
   - `S/dashboard.py` loses the table of `docs/bugs.md`.
   - `CLAUDE.md` loses the paragraph "Redesign", because the target and the code agree.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M26` pass.
+
+### M37 — Run review
+
+- **Refs:** LEARN-001, LEARN-002, LEARN-003, LEARN-004, LEARN-005; DEC-123, DEC-124, DEC-125,
+  DEC-126
+- **Owner:** `S/sherpa/run_review.py`, `S/sherpa/measures.py`, `S/milestones-runner.py`,
+  `A/docs/unapproved-ideas.md`, `A/docs/workflow.md` and `A/docs/workflow.html`
+- **Tests first:** in `tests/test_run_review.py`
+  - `test_learn_001_stop_and_block_give_two_lines_with_the_count_1`: EX-082.
+  - `test_learn_001_known_key_raises_its_count_and_adds_no_line`
+  - `test_learn_001_key_that_is_not_in_the_list_counts_as_other`
+  - `test_learn_001_review_run_option_reviews_only_the_named_run`
+  - `test_learn_002_line_with_the_count_1_proposes_no_change`: EX-083.
+  - `test_learn_003_line_with_the_count_2_proposes_one_change`: EX-084.
+  - `test_learn_004_run_review_changes_no_spec_design_or_plan`: EX-085.
+  - `test_learn_005_failed_session_gives_a_fault_record_and_no_stop`: EX-086.
+  - In `tests/test_assets.py`, `test_learn_001_ideas_file_has_the_cause_list`:
+    `A/docs/unapproved-ideas.md` has the section "Causes from the runs".
+- **Old tests:** `test_way_001_workflow_names_each_step_of_the_design` gets the step run review
+  between run report and release. The test of the hash of `A/docs/workflow.html` stays.
+- **Build:**
+  - `CAUSE_KEYS` in `S/sherpa/measures.py` (DEC-124). MEAS-002 reads the same keys.
+  - `S/sherpa/run_review.py` with `causes_of`, `add_causes` and `run_review` (DEC-123,
+    DEC-125). The prompt of the session gives the records with their numbers, the keys, and the
+    form of a `CAUSE` line.
+  - The runner calls `run_review` after the run report, and it has the option `--review-run RUN`
+    (DEC-126).
+  - `A/docs/unapproved-ideas.md` gets the empty section "Causes from the runs", with the form of a
+    line.
+  - `A/docs/workflow.md` gets the step run review after the run report, and the gate of the
+    release: the human approves or rejects each proposed change. `A/docs/workflow.html` shows the
+    step, and its stamp gets the new hash last.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M37` pass.
 
 ## Trial projects
 

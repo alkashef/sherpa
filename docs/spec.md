@@ -14,7 +14,7 @@ Source gives the number of the point. If a requirement and its point disagree, t
 - **UI design:** no new screens. The dashboard keeps its look.
 - **In scope:**
   - The skill that starts a project, and all the files that a project gets.
-  - The steps spec, design, plan, run, run report and release.
+  - The steps spec, design, plan, run, run report, run review and release.
   - The dashboard with the pages of these steps, and the table of measures.
 - **Out of scope:**
   - An AI coding assistant other than Claude Code. The test writer is the one exception.
@@ -53,6 +53,7 @@ The Definitions and the Units of the principles hold the other terms. The spec a
 | Fake | A local part that takes the place of an external service in a test | Mock, stub |
 | Ceiling | The largest amount of money that one run can spend on a service | Budget, cap |
 | Clean machine | A machine with nothing of the developer on it | Fresh box |
+| Cause | The reason of a stop or of a block by the last review, with a key from a fixed list | Root cause |
 
 ## 4. User scenarios
 
@@ -82,8 +83,8 @@ The Definitions and the Units of the principles hold the other terms. The spec a
 ### Read the result and release
 
 - **Start:** the run ends.
-- **Main path:** the human reads one page, does the human tests, answers the questions and gives the
-  go.
+- **Main path:** the human reads one page, does the human tests, answers the questions, approves or
+  rejects each change that the run review proposes, and gives the go.
 - **Failure:** a proof is missing. The release refuses, with a list.
 
 ## 5. Functional requirements
@@ -256,6 +257,16 @@ Each one is in EARS syntax, and this version must have each one. An ID never cha
 | MEAS-002 | If a cause of a stop occurs two times, then the dashboard shall mark it as a change to Sherpa. | Points 40, 41 | EX-079 |
 | MEAS-003 | When a run starts, Sherpa shall record the versions of Sherpa, of the plugin and of the models. | Points 41, 49 | EX-081 |
 
+### 5.18 Run review
+
+| ID | Requirement | Source | Example |
+| --- | --- | --- | --- |
+| LEARN-001 | After the run report, Sherpa shall add each cause of a stop or of a block by the last review in the run to the cause list in `docs/unapproved-ideas.md`, with one line for each key. | Point 51 | EX-082 |
+| LEARN-002 | If a cause has the count 1, then its line shall propose no change. | Points 40, 51 | EX-083 |
+| LEARN-003 | If a cause has the count 2 or more, then its line shall propose one change: a requirement for the spec or a check for a tool. | Points 40, 51 | EX-084 |
+| LEARN-004 | Sherpa shall change no spec, no design and no plan from a line of the run review. | Point 51 | EX-085 |
+| LEARN-005 | If the session of the run review fails, then Sherpa shall record the failure in the log of the run and end the run with no stop. | Point 51 | EX-086 |
+
 ## 6. Non-functional requirements
 
 | ID | Requirement | Source | Evidence |
@@ -351,6 +362,11 @@ Each example is one case of a test of its requirement.
 | EX-079 | MEAS-002 | Two runs stop at the usage limit | The cause has the count 2 and the mark |
 | EX-080 | INIT-003 | Sherpa of the version 2027.01.15 sets up a project | The project holds the version 2027.01.15 |
 | EX-081 | MEAS-003 | A run with Sherpa of the version 2027.01.15 | The record `run` has the version 2027.01.15 |
+| EX-082 | LEARN-001 | A run with one stop at the usage limit and one block by the last review | Two lines, each with its key, the numbers of its records and the count 1 |
+| EX-083 | LEARN-002 | The first run that stops at the usage limit | The line of `usage-limit` has the count 1 and the change "none yet" |
+| EX-084 | LEARN-003 | The cause list has `review-block` with the count 1, and the run has one more block | The same line has the count 2 and one proposed requirement |
+| EX-085 | LEARN-004 | A run review that proposes a change | `docs/spec.md`, `docs/design.md` and `docs/plan.md` do not change |
+| EX-086 | LEARN-005 | The session of the run review ends with an error | The log has a record of the failure, and the run ends with no stop |
 
 ## 8. Assumptions and open questions
 
@@ -369,3 +385,4 @@ None.
 
 - The user approved the reference, with the 13 decisions of `design.md`, on December 15, 2026.
 - A change of a requirement needs the approval of the user. Write it here, with its ID and its date.
+- The user approved the run review (point 51, LEARN-001 to LEARN-005) on December 20, 2026.

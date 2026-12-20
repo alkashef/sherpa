@@ -543,6 +543,21 @@ during a run.
 
 _Aims: none directly · Principles: Measurement, Simplicity._
 
+**51. Run review.** After the run report (point 39), one fresh session reads the log of the run
+(point 41) and finds each cause of a stop and of a block by the last review. It is the session of
+point 50, and each project has it. Each cause gets a key from a fixed list: the model picks the key,
+and a script counts it and writes one line for each key into the cause list of the project (point
+40). A cause with the count 1 gets a line and no change. At the count 2, the line proposes one
+change: a requirement for the spec, or a check for a tool. A fault in the code is not a cause, and
+it goes into a fix milestone (point 15). The run review changes no spec, no design and no plan. The
+human approves or rejects each proposed change in the same sitting as the go of the release (point
+43), and the next version builds the approved ones. A run review that fails is a record in the log,
+not a stop. In the repository of Sherpa, the released version becomes the rig after its release
+(point 49), so each version of Sherpa reviews the run that built it. Other projects give the second
+case that a change needs (point 48).
+
+_Aims: none directly · Principles: Measurement, Autonomy, Simplicity._
+
 <p align="right"><a href="#contents">↑ Up</a></p>
 
 ## Retired points

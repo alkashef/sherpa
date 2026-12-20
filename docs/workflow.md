@@ -107,10 +107,22 @@ Each run of the rig is a trial of Sherpa (design choices, point 50). When the ru
 4. Do not record a fault that is only in the code of the rig, for example a crash of the runner.
    Repair it in `scripts/`.
 
+These steps are manual until the rig is a released Sherpa with the run review (design choices,
+point 51, and M37). Then the run review does steps 1 to 3, and the user approves its lines at the
+release. Before the first run review, give each line of "Causes from the rig" a cause key and a
+count in the form of DEC-125, and rename the section "Causes from the runs".
+
 ## Release of Sherpa
 
 1. Write the date (`YYYY.MM.DD`) into `skills/project-init/assets/scripts/sherpa/VERSION`.
 2. Commit, tag the commit `v<date>`, and push the commit and the tag.
+3. Give the user the lines of the cause list that propose a change, with the go of the release.
+   Each change that the user approves goes into the reference and the spec of the next version.
+4. The switch (design choices, points 49 and 51): the released Sherpa becomes the rig. Set up this
+   repository to use its runner (step 6 of "Trial projects" in `docs/plan.md`). Then its run review
+   reviews the last run of the old rig, and a trial run builds the next milestone with it. If the
+   trial fails, the old rig builds that milestone from the tag, and each fault of the trial is a
+   cause.
 
 ## Templates
 
