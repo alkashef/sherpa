@@ -14,11 +14,12 @@ and the line in the branch, which no test runs.
 One test starts the runner of a run of two milestones whose project has a local bare remote, which
 the fake `gh` knows. The clean machine of the release checks gives a report with a failed test.
 
-Seven tests call `version_faults` of a small committed project on the branch of the version, with a
+Eight tests call `version_faults` of a small committed project on the branch of the version, with a
 package of tests/sample_package.py, so that a test can make the time limit of the mutants short.
-The commits of its milestones have the trailers of the runner (docs/design.md, section 3.6). Three
-of them are of REV-002: a milestone that stayed, a row `unit` that selects no test file, and a
-mutant stopped by its own time limit, which is not a survivor (DEC-119).
+The commits of its milestones have the trailers of the runner (docs/design.md, section 3.6). Four
+of them are of REV-002: a milestone that stayed, a row `unit` that selects no test file, a mutant
+stopped by its own time limit, which is not a survivor (DEC-119), and a line that cannot run, which
+is not a line with no test (M35).
 
 Two tests of REV-003 call `is_valid_finding` with the files of a spec and a design (level `unit`).
 """
@@ -618,6 +619,72 @@ def test_rev_002_review_gets_each_line_when_no_test_file_is_selected(
     for prompt in prompts:
         missing = [n for n in body if not has_untested_line(prompt, "src/total.py", n)]
         assert missing == [], f"the lines {missing} are not given as lines with no test\n{prompt}"
+
+
+# The code of the milestone of M35. The function `total` has a docstring of four lines, an `else:`
+# line and one call on four lines. An LCOV report lists only the lines that can run: the docstring
+# of the function, `else:` and `)` cannot run, so the report has no `DA` record of them. TOTAL_TEST
+# gives 1 and 3, so the test runs the `else` branch, and no test runs `return b + a`.
+CANNOT_RUN_CODE = (
+    '"""The total."""\n\n\n'
+    "def total(a: int, b: int) -> int:\n"
+    '    """Give the total of the two numbers.\n'
+    "\n"
+    "    Two equal numbers give the same total.\n"
+    '    """\n'
+    "    if a == b:\n"
+    "        return b + a\n"
+    "    else:\n"
+    "        return max(\n"
+    "            a + b,\n"
+    "            a + b,\n"
+    "        )\n"
+)
+NO_TEST_RUNS = "        return b + a"  # the line of CANNOT_RUN_CODE that no test runs
+# A file that no test file imports, so the LCOV report has no record of it.
+SPARE_CODE = "def spare() -> int:\n    return 1\n"
+SPARE_RETURN = "    return 1"  # the line of SPARE_CODE that no test runs
+
+
+def line_number(text: str, line: str) -> int:
+    """Give the number of the one line of the text that is equal to `line`."""
+    lines = text.splitlines()
+    assert lines.count(line) == 1, f"{line!r} is not one line of the text"
+    return lines.index(line) + 1
+
+
+def test_rev_002_line_that_cannot_run_is_not_a_line_with_no_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # REV-002, EX-064 and point 32: a review gets the lines that no test runs. A line with no test
+    # is a changed line of code that the LCOV report lists with the count 0, or a line of a file
+    # that the report has no record of. A line of a file that has a record, with no `DA` record of
+    # its own, cannot run: it is not a line with no test (plan of M35). tests/sample_runner.py
+    # lists each line that can run, with the count 0 when no test ran it, as a real tool does.
+    # The two review sessions (M1 and the version) give only `return b + a` of `src/total.py` as a
+    # line with no test, and the `return` line of `src/spare.py`, which no test file imports.
+    milestone: Milestone = (
+        "Total",
+        "CALC-001",
+        {"src/total.py": CANNOT_RUN_CODE, TOTAL_FILE: TOTAL_TEST, "src/spare.py": SPARE_CODE},
+    )
+    made, package = make_version(tmp_path, monkeypatch, [milestone], {})
+    version_faults(made.root, package)
+    prompts = [review["prompt"] for review in made.sessions("review")]
+    assert len(prompts) == 2, prompts
+    untested = line_number(CANNOT_RUN_CODE, NO_TEST_RUNS)
+    spare = line_number(SPARE_CODE, SPARE_RETURN)
+    numbered = list(enumerate(CANNOT_RUN_CODE.splitlines(), start=1))
+    for prompt in prompts:
+        wrong = [
+            f"{number}: {line.strip()!r} (expected {number == untested})"
+            for number, line in numbered
+            if has_untested_line(prompt, "src/total.py", number) != (number == untested)
+        ]
+        assert wrong == [], (
+            f"these lines of src/total.py are wrong as lines with no test: {wrong}\n{prompt}"
+        )
+        assert has_untested_line(prompt, "src/spare.py", spare), prompt
 
 
 def test_rev_003_version_faults_hold_only_the_valid_finding(

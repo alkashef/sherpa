@@ -3,9 +3,12 @@
 MUT-002, REV-001, REV-002 and REV-003, by points 31 and 32, DEC-005, DEC-114 and DEC-115.
 
 The mutation tests run first, in a worktree of HEAD. The `unit` tests run one time and write the
-LCOV report of the row `coverage`. A changed line of the version that this report does not give as
-run is a line with no test. A run that failed, did not end in time or wrote no LCOV report gives a
-fault of the kind `tool`, and no mutant runs (DEC-117). Each changed line that ran gets a mutant
+LCOV report of the row `coverage`. Such a report lists each line that can run, with the count 0
+when no test ran it. A changed line of code of the version is a line with no test in two cases only
+(DEC-120): the report lists the line with the count 0, or the report has no record of its file. A
+line of a file with a record and with no `DA` record of its own cannot run, so it is not a line
+with no test. A run that failed, did not end in time or wrote no LCOV report gives a fault of the
+kind `tool`, and no mutant runs (DEC-117). Each changed line with a count of 1 or more gets a mutant
 (`mutants.make_mutants`). All the mutants together have the time limit MUTANTS_TIME. A mutant
 whose run did not end in that time gets the record `mutant` with the state `not run`, and the run
 continues.
@@ -32,7 +35,7 @@ from typing import Final
 import check
 import spec_coverage
 
-from sherpa import documents, mutants, new_tests, records, repository, sessions
+from sherpa import documents, mutants, new_tests, records, reports, repository, sessions
 from sherpa.documents import Milestone, Tool
 from sherpa.faults import Fault
 from sherpa.mutants import Mutant
@@ -66,7 +69,9 @@ class Changed:
     """The lines of HEAD that the version changed, and what the mutation tests found on them.
 
     `lines` gives, for each file and each changed line of HEAD, its place in the commit that wrote
-    it. `untested` holds the changed lines of HEAD that no test runs. `survived` holds the mutants
+    it. `untested` holds the changed lines of code of HEAD that can run and that no test runs: the
+    LCOV report lists them with the count 0, or it has no record of their file (DEC-120). A line
+    that cannot run is not in it. `survived` holds the mutants
     that no test killed. `faults` holds the fault of a run of the tests at HEAD that proves nothing
     (DEC-117). A line of HEAD counts from 1.
     """
@@ -238,11 +243,15 @@ def unit_row(table: Mapping[str, Tool]) -> tuple[Tool, str] | None:
 
 def ran_lines(
     folder: Path, table: Mapping[str, Tool], tests: Sequence[str], lcov: str
-) -> dict[str, set[int]] | Fault:
-    """Run the tests one time in the folder, and give the lines that ran, by file of the code.
+) -> dict[str, dict[int, int]] | Fault:
+    """Run the tests one time in the folder, and give the lines that the LCOV report lists.
 
-    A run that failed, did not end in time or wrote no LCOV report proves nothing: a mutant would
-    count as killed, or no line would run. It gives a fault of the kind `tool` (DEC-117).
+    The result has each file of the code that the report has a record of, with each line of its
+    `DA` records and the sum of the counts of the line: 0 when no test ran it (DEC-120). A file of
+    the tests, or a file outside the folder, is not in it (`new_tests.code_name`). With no test, it
+    is empty. A run that failed, did not end in time or wrote no LCOV report proves nothing: a
+    mutant would count as killed, or no line would run. It gives a fault of the kind `tool`
+    (DEC-117).
     """
     if not tests:
         return {}
@@ -254,8 +263,14 @@ def ran_lines(
         return Fault(TOOL_KIND, text.strip(), MUTATION)
     row = table.get(check.TEST_FILES)
     patterns = (*(row.files if row is not None else ()), *tests)
-    found = new_tests.code_lines(folder, report, patterns)
-    return {name: set(lines) for name, lines in found.items()}
+    found: dict[str, dict[int, int]] = {}
+    for name, counts in reports.listed_lines(report).items():
+        relative = new_tests.code_name(folder, name, patterns)
+        if relative is not None:
+            lines = found.setdefault(relative, {})
+            for line, count in counts.items():
+                lines[line] = lines.get(line, 0) + count
+    return found
 
 
 def is_code_line(text: str) -> bool:
@@ -263,10 +278,24 @@ def is_code_line(text: str) -> bool:
     return bool(text.strip()) and not text.lstrip().startswith(mutants.COMMENTS)
 
 
+def has_no_test(listed: Mapping[str, Mapping[int, int]], name: str, line: int) -> bool:
+    """Tell if no test ran a line that can run, by the lines that the LCOV report lists (DEC-120).
+
+    Case 1: the report lists the line with the count 0. Case 2: the report has no record of the
+    file. A line of a file with a record and with no `DA` record of its own cannot run.
+    """
+    counts = listed.get(name)
+    return counts is None or counts.get(line) == 0
+
+
 def untested_lines(
-    folder: Path, lines: Mapping[str, Mapping[int, Place]], ran: Mapping[str, set[int]]
+    folder: Path, lines: Mapping[str, Mapping[int, Place]], listed: Mapping[str, Mapping[int, int]]
 ) -> dict[str, list[int]]:
-    """Return the changed lines of code that no test ran, by file."""
+    """Return the changed lines of code that no test ran, by file (`has_no_test`, DEC-120).
+
+    `listed` holds the lines that the LCOV report lists, by file of the code, with their counts.
+    A line of code is not blank and is no comment.
+    """
     found: dict[str, list[int]] = {}
     for name, places in lines.items():
         path = mutants.file_of(folder, name)
@@ -274,7 +303,7 @@ def untested_lines(
         numbers = [
             line
             for line in sorted(places)
-            if line not in ran.get(name, set()) and line <= len(texts)
+            if has_no_test(listed, name, line) and line <= len(texts)
             if is_code_line(texts[line - 1])
         ]
         if numbers:
@@ -329,7 +358,10 @@ def tested_in(root: Path, folder: Path, lines: dict[str, dict[int, Place]]) -> C
     ran = ran_lines(folder, table, tests, row[1])
     if isinstance(ran, Fault):
         return Changed(lines, {}, (), (ran,))
-    mutated = {name: sorted(set(places) & ran.get(name, set())) for name, places in lines.items()}
+    mutated = {
+        name: sorted(line for line in places if ran.get(name, {}).get(line, 0) >= 1)
+        for name, places in lines.items()
+    }
     survived = run_mutants(root, folder, mutated, tests) if tests else ()
     return Changed(lines, untested_lines(folder, lines, ran), survived)
 

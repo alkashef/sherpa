@@ -19,8 +19,15 @@ Usage: sample_runner.py [--pytest] [--titles] [--bare] [--lib FOLDER] LOG WATCH 
   exception is an `error`. A test file that does not import gives one `error` case with the message
   of the exception. A test that raises `unittest.SkipTest` is `skipped` (M16), in each form: it is
   not a failure.
-- It writes the results as a JUnit XML report (REPORT), and the lines that ran in the files below
-  `src/` as an LCOV report (LCOV), with paths relative to the folder of the call.
+- It writes the results as a JUnit XML report (REPORT), and the lines of the files below `src/` as
+  an LCOV report (LCOV), with paths relative to the folder of the call. As a real tool does, the
+  LCOV report lists each line that can run, with the count 0 when no test ran it (M35): for each
+  file that the tracer counted, `DA:<line>,0` for each line that can run and that did not run. The
+  lines that can run are the line numbers of `co_lines()` of the code object of the file (`compile`
+  of its text) and of each code object in its `co_consts`, at each depth; a line number that is
+  None or below 1 does not count. `LF` is the count of the `DA` records of the file, and `LH` the
+  count of those with a count of 1 or more. A file with no counted line gets no record. Each call
+  does this: there is no option.
 - It ends with exit code 1 if a test fails, else 0.
 
 `--lib FOLDER` (relative to the folder of the call, such as a dependency folder that the project
@@ -57,7 +64,7 @@ import unittest
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from types import FrameType, ModuleType
+from types import CodeType, FrameType, ModuleType
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
@@ -305,14 +312,38 @@ def junit(cases: list[Case], pytest: bool = False, bare: bool = False) -> str:
     return f'<?xml version="1.0" encoding="utf-8"?>\n{suite}\n'
 
 
+def code_lines(code: CodeType) -> set[int]:
+    """Give the line numbers of a code object and of each code object in it, at each depth."""
+    found = {number for _, _, number in code.co_lines() if number is not None and number >= 1}
+    for value in code.co_consts:
+        if isinstance(value, CodeType):
+            found |= code_lines(value)
+    return found
+
+
+def runnable_lines(name: str) -> set[int]:
+    """Give the lines of a file that can run, or none when the file does not compile."""
+    path = Path(name)
+    try:
+        return code_lines(compile(path.read_text(encoding="utf-8"), str(path), "exec"))
+    except (OSError, SyntaxError, ValueError):
+        return set()
+
+
 def lcov(lines: dict[str, dict[int, int]], cwd: Path) -> str:
-    """Give the text of an LCOV report of the counted lines, with paths relative to cwd."""
+    """Give the text of an LCOV report of the counted files, with paths relative to cwd.
+
+    Each line of a counted file that can run is in the report, with the count 0 when it did not
+    run. A file with no counted line has no record.
+    """
     records = []
     for name in sorted(lines):
-        counts = lines[name]
+        counts = {number: 0 for number in runnable_lines(name)}
+        counts.update(lines[name])
+        ran = sum(count >= 1 for count in counts.values())
         relative = Path(name).relative_to(cwd).as_posix()
         rows = "".join(f"DA:{number},{counts[number]}\n" for number in sorted(counts))
-        records.append(f"SF:{relative}\n{rows}LF:{len(counts)}\nLH:{len(counts)}\nend_of_record\n")
+        records.append(f"SF:{relative}\n{rows}LF:{len(counts)}\nLH:{ran}\nend_of_record\n")
     return "TN:\n" + "".join(records)
 
 

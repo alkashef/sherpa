@@ -86,26 +86,39 @@ def to_int(text: str) -> int | None:
     return int(digits) if digits.isascii() and digits.isdigit() else None
 
 
-def covered_lines(report: Path) -> dict[str, dict[int, int]]:
-    """Return the lines that a test ran, by file and line number, with their counts.
+def listed_lines(report: Path) -> dict[str, dict[int, int]]:
+    """Return each line that the LCOV report lists in a `DA` record, by file and line number.
 
-    A line with a count of 0 is not a covered line. The file name is as the LCOV file writes it.
-    A file that the report gives in more than one record gets the sum of the counts of each line.
-    A `DA` line after `end_of_record` and before the next `SF` belongs to no file.
+    A line has the sum of its counts, also when the sum is 0: the report lists each line that can
+    run, and a line with the count 0 did not run. The file name is as the LCOV file writes it. A
+    file that the report gives in more than one record adds the counts of each line. A `DA` line
+    after `end_of_record` and before the next `SF` belongs to no file (DEC-120).
     """
-    covered: dict[str, dict[int, int]] = {}
+    listed: dict[str, dict[int, int]] = {}
     current: dict[int, int] | None = None
     for line in lcov_lines(report):
         if line.startswith(FILE):
-            current = covered.setdefault(line.removeprefix(FILE).strip(), {})
+            current = listed.setdefault(line.removeprefix(FILE).strip(), {})
         elif line.strip() == RECORD_END:
             current = None
         elif line.startswith(LINE) and current is not None:
             number, _, rest = line.removeprefix(LINE).partition(",")
             count = to_int(rest.split(",")[0])  # a third value is a checksum
-            if (at := to_int(number)) is not None and count is not None and count >= 1:
+            if (at := to_int(number)) is not None and count is not None:
                 current[at] = current.get(at, 0) + count  # a repeated file adds its counts
-    return covered
+    return listed
+
+
+def covered_lines(report: Path) -> dict[str, dict[int, int]]:
+    """Return the lines that a test ran, by file and line number, with their counts.
+
+    These are the lines of `listed_lines` with a count of 1 or more. Each file of the report is in
+    the result, also a file with no line that ran.
+    """
+    return {
+        name: {line: count for line, count in counts.items() if count >= 1}
+        for name, counts in listed_lines(report).items()
+    }
 
 
 def branch_records(report: Path) -> list[dict[str, list[int | None]]]:

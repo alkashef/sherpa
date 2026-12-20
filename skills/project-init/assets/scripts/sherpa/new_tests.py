@@ -536,19 +536,28 @@ def _older_tests(
     }
 
 
+def code_name(folder: Path, name: str, tests: tuple[str, ...]) -> str | None:
+    """Return the path below the folder, with `/`, of a file name of an LCOV report, or None.
+
+    A file of the tests, or a file outside the folder, gives None: it is not a file of the code.
+    """
+    inside = folder.resolve()
+    path = Path(name).resolve() if Path(name).is_absolute() else None
+    if path is not None and not path.is_relative_to(inside):
+        return None
+    relative = name.replace("\\", "/") if path is None else path.relative_to(inside).as_posix()
+    return None if check.matches(relative, tests) else relative
+
+
 def code_lines(folder: Path, report: Path, tests: tuple[str, ...]) -> dict[str, list[int]]:
     """Return the lines that the tests ran by the LCOV report, by file below the folder.
 
-    A file of the tests, or a file outside the folder, is not in the result.
+    A file of the tests, or a file outside the folder, is not in the result (`code_name`).
     """
     lines: dict[str, list[int]] = {}
-    inside = folder.resolve()
     for name, counts in reports.covered_lines(report).items():
-        path = Path(name).resolve() if Path(name).is_absolute() else None
-        if path is not None and not path.is_relative_to(inside):
-            continue
-        relative = name.replace("\\", "/") if path is None else path.relative_to(inside).as_posix()
-        if not check.matches(relative, tests):
+        relative = code_name(folder, name, tests)
+        if relative is not None:
             lines[relative] = sorted(counts)
     return lines
 
