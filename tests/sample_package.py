@@ -24,7 +24,9 @@ starts with the time of the call. The messages go to the standard output.
 - `start FOLDER`: read FOLDER/app/config.txt. `ok`: end at once with 0, as a program that ran.
   `server`: write FOLDER/run/server.txt (M19: an `e2e` test that needs the server needs this
   file), start a child process that sleeps, log the two process IDs, and sleep, as a server
-  that never ends by itself. Another text, or no file: write an error and end with 1.
+  that never ends by itself. Another text, or no file: write an error and end with 1. When
+  SAMPLE_BREAK_START has a value that is not empty (M38), `start` writes its log entry, writes
+  `the app cannot start: SAMPLE_BREAK_START has a value` and ends with 1, for each config.
 - `install-and-write PACKAGE FOLDER FILE`: install as `install` does, then write a new text into
   FILE, a path below the current folder, and end with 0. It logs the action `install`.
 - `start-and-write FOLDER FILE`: write a new text into FILE, a path below the current folder, and
@@ -61,6 +63,7 @@ RESET = "RESET-DATA"  # a package whose install removes the data of the user (M1
 NOTE = Path("data") / "note.txt"  # the data that the app of the last release writes (EX-061)
 NOTE_TEXT = "Buy milk\n"
 REAL = "SAMPLE_REAL"  # the setting of the row `real-services` of a sample: SAMPLE_REAL=1
+BREAK_START = "SAMPLE_BREAK_START"  # with a value, each `start` fails (M38)
 
 
 def log(folder: Path, entry: dict[str, object]) -> None:
@@ -137,21 +140,30 @@ def start(logs: Path, folder: Path) -> int:
     """Start the installed app, by the text of its config."""
     config = config_of(folder)
     entry: dict[str, object] = {"action": "start", "folder": str(folder), "config": config}
+    if os.environ.get(BREAK_START):
+        log(logs, {**entry, "child": 0})
+        sys.stdout.write(f"the app cannot start: {BREAK_START} has a value\n")
+        return 1
     if config == "server":
-        mark = folder / SERVER_MARK
-        mark.parent.mkdir(parents=True, exist_ok=True)
-        mark.write_text(f"{os.getpid()}\n", encoding="utf-8")
-        quiet = subprocess.DEVNULL
-        arguments = [sys.executable, str(Path(__file__).resolve()), str(logs), "child"]
-        child = subprocess.Popen(arguments, stdin=quiet, stdout=quiet, stderr=quiet)
-        log(logs, {**entry, "child": child.pid})
-        time.sleep(LIFE)
-        return 0
+        return serve(logs, folder, entry)
     log(logs, {**entry, "child": 0})
     if config == "ok":
         return 0
     sys.stdout.write(f"the app cannot start: the config says {config or 'nothing'}\n")
     return 1
+
+
+def serve(logs: Path, folder: Path, entry: dict[str, object]) -> int:
+    """Start as a server: write the mark, start a child that sleeps, log the two IDs, and sleep."""
+    mark = folder / SERVER_MARK
+    mark.parent.mkdir(parents=True, exist_ok=True)
+    mark.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    quiet = subprocess.DEVNULL
+    arguments = [sys.executable, str(Path(__file__).resolve()), str(logs), "child"]
+    child = subprocess.Popen(arguments, stdin=quiet, stdout=quiet, stderr=quiet)
+    log(logs, {**entry, "child": child.pid})
+    time.sleep(LIFE)
+    return 0
 
 
 def write_new_text(name: str) -> None:

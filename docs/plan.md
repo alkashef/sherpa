@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M38** Tests of the faults of the use session | Tests prove the faults that the session `use` gives: each valid finding, no other finding, and a package that does not start | opus | high | no | open |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
 | **M24** Release | The release refuses a package with no proof | opus | high | no | open |
@@ -38,57 +37,6 @@ python scripts/milestones-runner.py
 | **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
 
 ## Milestones
-
-### M38 — Tests of the faults of the use session
-
-- **Refs:** USE-001
-- **Fixes:** M21
-- **Owner:** `skills/project-init/assets/scripts/sherpa/version_checks.py`
-- **Tests first:** in `tests/test_version_checks.py`, in its part of USE-001, after the two tests
-  of M21 that are there. Change none of those two. Each new test uses `make_version` with
-  `[TOTAL_MILESTONE]` and `spec=USE_SPEC`, calls `version_faults(made.root, package)`, and reads
-  only the faults whose `source` is `use`. Before the call, each test removes `SHERPA_PACKAGE`
-  from the environment (`monkeypatch.delenv("SHERPA_PACKAGE", raising=False)`).
-  - `test_use_001_use_session_findings_give_only_the_valid_faults`: the steps are
-    `{"use": [{"report": USE_REPORT}]}`. `USE_REPORT` is a new constant with four lines, in this
-    order:
-    - `FINDING: not elegant | the screen Total | The screen is not elegant. | Draw it again.`
-    - `FINDING: CALC-001 | the screen Total | The total of 2 and 2 is 5. | Add the two numbers.`
-    - `FINDING: production-level | the screen Total | The app stops when the input is a letter. |
-      Show a message.` (one line in the constant)
-    - `FINDING: spec gap | the screen Total | The spec does not say what an empty input gives. |
-      Add a requirement.` (one line in the constant)
-  - The test asserts: one session of the role `use` started. There are exactly three faults with
-    the source `use`. Their pairs `(kind, requirement)` are `("behavior", "CALC-001")`,
-    `("quality", "")` and `("spec gap", "")`. The `module` of each one is `""`. The text of each
-    one holds the third part of its finding (for example `The total of 2 and 2 is 5.`). No fault
-    of any source holds the word `elegant` in its text.
-  - `test_use_001_package_that_does_not_start_gives_one_tool_fault`: the steps are `{}`. After
-    `make_version` (the package builds and starts for its proof), the test sets
-    `SAMPLE_BREAK_START` to `1` with `monkeypatch.setenv`, and then calls `version_faults`.
-  - The test asserts: there is exactly one fault with the source `use`. Its kind is `tool`, its
-    requirement is `""`, and its text holds `the app cannot start`. No session of the role `use`
-    started: `made.sessions("use")` is `[]`.
-  - In `tests/sample_package.py`, the action `start` reads the variable `SAMPLE_BREAK_START`.
-    When it has a value that is not empty, `start` writes its log entry, writes
-    `the app cannot start: SAMPLE_BREAK_START has a value` to the standard output and ends with
-    the exit code 1, for each config. The docstring of the module says so. The action
-    `start-and-write` does not change.
-  - Each of the two tests must fail when `use_faults` gives `[]`. They can pass with the code of
-    M21: a new test that passes is not a problem of this milestone.
-- **Old tests:** none leaves or changes. No older test sets `SAMPLE_BREAK_START`.
-- **Build:** no change of the code is expected.
-  - `use_faults` in `version_checks.py` has this behavior after M21. When the two new tests and
-    the gate pass, change no file below `skills/`, delete the row and the block, and commit.
-  - When a new test fails, repair only `use_faults`: each finding that `is_valid_finding` accepts
-    gives one fault with the source `use`, the kind of `finding_kind`, the requirement only for
-    the kind `behavior`, and a text that holds the parts of the finding. Each other finding gives
-    no fault. A package that does not install or start, or that has no proof, gives one fault of
-    the kind `tool` with the source `use`, and no session `use` starts.
-  - Change no other function, and add no decision: DEC-130 and DEC-134 of `docs/design.md` say
-    this already.
-  - Use no new library, no live service and no real user data.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M38` pass.
 
 ### M22 — One round of fixes
 

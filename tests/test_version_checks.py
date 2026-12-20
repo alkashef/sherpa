@@ -31,6 +31,11 @@ its SHERPA_PACKAGE with the files below it, and the setting of the real services
 calls `version_faults` as the runner does (DEC-115(6), DEC-116(1)): in the block of
 `installed(root, package)`, with SHERPA_PACKAGE set to its folder, and counts the installs and the
 starts of the package tool.
+
+M38: the faults of the session `use` (DEC-130, DEC-134). One test gives the session four findings
+and reads the faults with the source `use`: one for each valid finding, and none for the finding
+that names nothing. One test makes each start of the package fail (SAMPLE_BREAK_START) after the
+proof of the package: one fault of the kind `tool`, and no session `use`.
 """
 
 import json
@@ -1165,6 +1170,66 @@ def test_use_001_use_session_gets_the_install_of_the_runner(
     uses = made.sessions("use")
     assert len(uses) == 1, uses
     assert Path(str(uses[0].get("package", ""))).resolve() == folder.resolve(), uses[0]
+
+
+# M38: the report of the session `use`, in the form of docs/design.md, section 3.4. A finding that
+# names nothing ("not elegant"), a finding of CALC-001, a finding of production-level and a gap of
+# the spec. Each third part is different, so a test can find it in the text of its fault.
+USE_REPORT = (
+    "FINDING: not elegant | the screen Total | The screen is not elegant. | Draw it again.\n"
+    "FINDING: CALC-001 | the screen Total | The total of 2 and 2 is 5. | Add the two numbers.\n"
+    "FINDING: production-level | the screen Total | The app stops when the input is a letter. | "
+    "Show a message.\n"
+    "FINDING: spec gap | the screen Total | The spec does not say what an empty input gives. | "
+    "Add a requirement.\n"
+)
+# The pair (kind, requirement) and the third part of each valid finding of USE_REPORT (DEC-115(5)).
+USE_FAULTS = {
+    ("behavior", "CALC-001"): "The total of 2 and 2 is 5.",
+    ("quality", ""): "The app stops when the input is a letter.",
+    ("spec gap", ""): "The spec does not say what an empty input gives.",
+}
+BREAK_START = "SAMPLE_BREAK_START"  # with a value, each `start` of tests/sample_package.py fails
+
+
+def test_use_001_use_session_findings_give_only_the_valid_faults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Point 45, DEC-130 and DEC-115(5): the session `use` reports four findings. Each valid finding
+    # (`is_valid_finding`) gives one fault with the source `use`: the kind `behavior` with the
+    # requirement for a requirement ID, `spec gap` for `spec gap`, and else `quality`. The module
+    # of each one is "", because the session read no code. The finding that names nothing ("not
+    # elegant", EX-065) gives no fault.
+    made, package = make_version(
+        tmp_path, monkeypatch, [TOTAL_MILESTONE], {"use": [{"report": USE_REPORT}]}, spec=USE_SPEC
+    )
+    monkeypatch.delenv("SHERPA_PACKAGE", raising=False)
+    faults = version_faults(made.root, package)
+    assert len(made.sessions("use")) == 1, made.sessions("use")
+    used = [fault for fault in faults if fault.source == "use"]
+    assert len(used) == 3, faults
+    assert {(fault.kind, fault.requirement) for fault in used} == set(USE_FAULTS), used
+    assert [fault.module for fault in used] == [""] * 3, used
+    for fault in used:
+        assert USE_FAULTS[(fault.kind, fault.requirement)] in fault.text, fault
+    assert [fault for fault in faults if "elegant" in fault.text] == [], faults
+
+
+def test_use_001_package_that_does_not_start_gives_one_tool_fault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-130 and DEC-134: the package built and started for its proof, and then it does not start
+    # for the session `use`: each `start` fails. The version checks give one fault of the kind
+    # `tool` with the source `use` and no requirement, and no session `use` starts.
+    made, package = make_version(tmp_path, monkeypatch, [TOTAL_MILESTONE], {}, spec=USE_SPEC)
+    monkeypatch.setenv(BREAK_START, "1")
+    monkeypatch.delenv("SHERPA_PACKAGE", raising=False)
+    faults = version_faults(made.root, package)
+    used = [fault for fault in faults if fault.source == "use"]
+    assert len(used) == 1, faults
+    assert (used[0].kind, used[0].requirement) == ("tool", ""), used[0]
+    assert "the app cannot start" in used[0].text, used[0]
+    assert made.sessions("use") == []
 
 
 def check_starts_with_fakes(log: Path, before: int) -> None:
