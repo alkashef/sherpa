@@ -113,6 +113,9 @@ python scripts/milestones-runner.py
     the lines of the round, and one review reads its diff.
   - A fault that is left becomes a milestone of the next run and a question. A `spec gap` is only a
     question. A finding that stays gets a decision record.
+  - The runner calls `write_scenarios` with the milestones of the run before the first session, and
+    `scenario_faults` with the package after the last milestone, with the other version checks
+    (DEC-131). Their faults go into the round.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M22` pass.
 
 ### M23 — Run report

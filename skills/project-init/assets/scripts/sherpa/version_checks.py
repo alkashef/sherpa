@@ -712,13 +712,13 @@ def use_faults(root: Path, package: Package) -> list[Fault]:
     A package that does not install or start, or that has no proof, gives one fault of the kind
     `tool`: the session cannot use it.
     """
-    try:
-        with installed(root, package) as folder:
-            findings = use_findings(root, folder, use_prompt(root, folder))
-    except (ValueError, RuntimeError) as error:
-        return [
-            Fault(TOOL_KIND, f"The session {USE_ROLE} cannot use the package: {error}", USE_ROLE)
-        ]
+    with contextlib.ExitStack() as stack:
+        try:
+            folder = stack.enter_context(installed(root, package))
+        except (ValueError, RuntimeError) as error:
+            text = f"The session {USE_ROLE} cannot use the package: {error}"
+            return [Fault(TOOL_KIND, text, USE_ROLE)]
+        findings = use_findings(root, folder, use_prompt(root, folder))
     faults = []
     for parts in findings:
         if is_valid_finding(root, parts):

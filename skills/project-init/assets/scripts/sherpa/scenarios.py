@@ -1,10 +1,10 @@
 """The hidden scenarios of a version: their folder, their run and their faults (M21).
 
-SCEN-001 and SCEN-002, by point 37, DEC-128 and DEC-129. At the start of a run, one session of the
-role `test` writes end-to-end scenarios from the spec, in a folder with no code (`write_scenarios`).
-A scenario is a file that the row `e2e` or `ui` of the Tools table selects. The scenarios go to
-`<home>/.sherpa/<project>-<hash>/scenarios/` (`guard.scenarios_folder`), outside the project, and
-the guard refuses each tool call of the role `build` that names that folder.
+SCEN-001 and SCEN-002, by point 37, DEC-128, DEC-129 and DEC-132. At the start of a run, one session
+of the role `test` writes end-to-end scenarios from the spec, in a folder with no code
+(`write_scenarios`). A scenario is a file that the row `e2e` or `ui` of the Tools table selects. The
+scenarios go to `<home>/.sherpa/<project>-<hash>/scenarios/` (`guard.scenarios_folder`), outside
+the project, and the guard refuses each tool call of the role `build` that names that folder.
 
 After the last milestone, `scenario_faults` copies the scenarios into a temporary worktree of HEAD,
 and runs each one alone against the installed package. A scenario of a requirement that stays in
@@ -31,7 +31,15 @@ from sherpa import documents, guard, new_tests, repository, sessions
 from sherpa.documents import Milestone, Tool
 from sherpa.faults import Fault
 from sherpa.new_tests import ChangedTests
-from sherpa.package import CasesRun, Package, installed, run_batch, setting, unproved_faults
+from sherpa.package import (
+    TOOL_KIND,
+    CasesRun,
+    Package,
+    installed,
+    run_batch,
+    setting,
+    unproved_faults,
+)
 
 ROLE: Final = "test"
 SKILL: Final = "/write-scenarios"
@@ -160,13 +168,14 @@ def written_change(root: Path, prompt: str) -> ChangedTests | None:
     return None
 
 
-def write_scenarios(root: Path, milestones: Sequence[Milestone]) -> None:
-    """Write the hidden scenarios of the requirements of the milestones (SCEN-001, DEC-129).
+def write_scenarios(root: Path, milestones: Sequence[Milestone]) -> list[Fault]:
+    """Write the hidden scenarios of the requirements of the milestones (SCEN-001, DEC-132).
 
     One session of the role `test` writes them in a folder outside the root with no code. Each new
     or changed file that the row `e2e` or `ui` selects goes to the hidden folder, which first loses
     the scenarios of an earlier version. Nothing goes into the root or into a commit. With no row
-    `e2e` or `ui`, or no requirement, no session starts.
+    `e2e` or `ui`, or no requirement, no session starts. A session that does not finish two times
+    gives one fault of the kind `tool` with the source `scenarios`: the version has no scenario.
 
     Raises:
         ValueError: If the Tools table cannot be read, or it has no row `test-files` with files.
@@ -175,12 +184,15 @@ def write_scenarios(root: Path, milestones: Sequence[Milestone]) -> None:
     root = Path(root)
     rows = scenario_rows(documents.tools(root))
     if not rows or not any(milestone.requirements for milestone in milestones):
-        return
+        return []
     change = written_change(root, write_prompt(milestones, rows))
     hidden = guard.scenarios_folder(root)
     shutil.rmtree(hidden, ignore_errors=True)
-    if change is not None:
-        save(hidden, scenarios_of(change, rows))
+    if change is None:
+        text = "The session that writes the hidden scenarios did not finish two times."
+        return [Fault(TOOL_KIND, text, SOURCE)]
+    save(hidden, scenarios_of(change, rows))
+    return []
 
 
 # The run of the scenarios (SCEN-002).
@@ -281,12 +293,14 @@ def compared_change(root: Path, name: str, data: bytes, prompt: str) -> ChangedT
 def compare(place: Place, name: str, data: bytes, ran: CasesRun) -> list[Fault]:
     """Compare a failed scenario with the spec one time, and give its fault, or none.
 
-    A changed scenario was wrong: it goes to the hidden folder and runs again one time. A scenario
-    that the session left as it was, deleted, or did not compare is right: its failure is a fault.
-    A new scenario of the session goes to the hidden folder.
+    A changed scenario was wrong: it goes to the hidden folder and runs again one time, with the
+    requirements that its new text names. A scenario that the session left as it was, deleted, or
+    did not compare is right: its failure is a fault. A new scenario of the session goes to the
+    hidden folder.
     """
     root = place.root
-    requirements = requirements_of(name, data, requirement_ids(root))
+    ids = requirement_ids(root)
+    requirements = requirements_of(name, data, ids)
     change = compared_change(root, name, data, compare_prompt(name, requirements, ran))
     hidden = guard.scenarios_folder(root)
     if change is not None:
@@ -299,6 +313,7 @@ def compare(place: Place, name: str, data: bytes, ran: CasesRun) -> list[Fault]:
         save(hidden, {name: corrected})
         new_tests.put(place.worktree, name, corrected)
         data, ran = corrected, run_one(place, name)
+        requirements = requirements_of(name, data, ids)
     if failed(ran):
         return [symptom_fault(ran, data, requirements)]
     return unproved_fault(ran, data, requirements)

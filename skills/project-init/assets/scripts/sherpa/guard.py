@@ -147,6 +147,8 @@ SCENARIOS: Final = "scenarios"
 HASH_DIGITS: Final = 8
 # The name of the folder of the hidden scenarios in a text, in any form of a path (DEC-128).
 HIDDEN_NAME: Final = re.compile(r"\.sherpa(?![\w.-])", re.IGNORECASE)
+# The fields of a tool input that can name a folder to read: a command and a search (DEC-133).
+HIDDEN_KEYS: Final = ("command", "pattern", "glob")
 HIDDEN_ROLE: Final = "build"  # the role that may not read a hidden scenario
 
 
@@ -587,15 +589,17 @@ def scenarios_folder(root: Path) -> Path:
 def hidden_refusal(root: Path, role: str, data: Mapping[str, Any]) -> str:
     """Return the reason to refuse a call of the role `build` that names a hidden scenario, or "".
 
-    The call is refused when its path is in the folder `<home>/.sherpa`, or when a text of its
-    input names `.sherpa` as a folder, such as the full path in a shell command (DEC-128).
+    The call is refused when its path is in the folder `<home>/.sherpa`, or when its command or
+    the pattern of its search names `.sherpa` as a folder, such as the full path in a shell
+    command (DEC-133). The content of a Write or an Edit is not read.
     """
     if role != HIDDEN_ROLE:
         return ""
     path = tool_path(data)
     base = hidden_base().resolve()
     inside = bool(path) and below(base, full_path(root.resolve(), path)) is not None
-    named = any(isinstance(text, str) and HIDDEN_NAME.search(text) for text in data.values())
+    texts = [data.get(key) for key in HIDDEN_KEYS]
+    named = any(isinstance(text, str) and HIDDEN_NAME.search(text) for text in texts)
     if inside or named:
         return "A build session does not read the hidden scenarios (SCEN-001)."
     return ""
