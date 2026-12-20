@@ -27,7 +27,10 @@ Two tests of REV-003 call `is_valid_finding` with the files of a spec and a desi
 M21: USE-001 (EX-068), point 45 and DEC-130. One test calls `version_faults` of the small project
 with a spec of five acceptance examples, a `.mcp.json` and a row `real-services`, and reads the
 record of the session of the role `use` that the fake `claude` writes: its prompt, its arguments,
-its SHERPA_PACKAGE with the files below it, and the setting of the real services.
+its SHERPA_PACKAGE with the files below it, and the setting of the real services. A second test
+calls `version_faults` as the runner does (DEC-115(6), DEC-116(1)): in the block of
+`installed(root, package)`, with SHERPA_PACKAGE set to its folder, and counts the installs and the
+starts of the package tool.
 """
 
 import json
@@ -74,6 +77,7 @@ from test_package import (
     FAILED,
     FULL,
     LOCAL_TEST,
+    calls,
     junit,
     package_design,
     write_app,
@@ -92,7 +96,7 @@ from test_runner import (
 
 from sherpa import mutants, version_checks
 from sherpa.documents import approve
-from sherpa.package import Package, build_package
+from sherpa.package import Package, build_package, installed
 from sherpa.records import read
 from sherpa.version_checks import is_valid_finding, version_faults
 
@@ -1136,6 +1140,27 @@ def test_use_001_use_session_gets_the_installed_package_and_the_examples(
     ]
     assert missing == [], prompt
     check_use_settings(session)
+
+
+def test_use_001_use_session_gets_the_install_of_the_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-115(6), DEC-116(1) and DEC-130: the runner installs the package one time with
+    # `installed(root, package)`, sets SHERPA_PACKAGE to its folder, and calls `version_faults` in
+    # that block. The session `use` gets that install: the package does not install or start a
+    # second time, and SHERPA_PACKAGE of the session names the folder of the runner.
+    made, package = make_version(tmp_path, monkeypatch, [TOTAL_MILESTONE], {}, spec=USE_SPEC)
+    log = tmp_path / "package.log.d"
+    installs, starts = len(calls(log, "install")), len(calls(log, "start"))
+    with installed(made.root, package) as folder:
+        monkeypatch.setenv("SHERPA_PACKAGE", str(folder))
+        faults = version_faults(made.root, package)
+    assert isinstance(faults, list)
+    assert len(calls(log, "install")) - installs == 1, calls(log, "install")
+    assert len(calls(log, "start")) - starts == 1, calls(log, "start")
+    uses = made.sessions("use")
+    assert len(uses) == 1, uses
+    assert Path(str(uses[0].get("package", ""))).resolve() == folder.resolve(), uses[0]
 
 
 def check_use_settings(session: dict[str, Any]) -> None:

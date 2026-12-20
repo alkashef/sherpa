@@ -25,11 +25,13 @@ A finding counts only when its first part names what the code breaks (`is_valid_
 other finding is refused.
 
 Then, with a package, one session of the role `use` uses the installed software as a user does
-(USE-001, point 45, DEC-130). It gets the folder of the installed package and each acceptance
-example of the spec, and the software uses its fakes.
+(USE-001, point 45, DEC-134). It gets the folder of the installed package (the install of the
+runner, when SHERPA_PACKAGE names it) and each acceptance example of the spec, and the software
+uses its fakes.
 """
 
 import contextlib
+import os
 import re
 import time
 from collections.abc import Mapping, Sequence
@@ -71,7 +73,7 @@ OPENERS: Final = "([{"  # the brackets that keep a statement open on the next li
 CLOSERS: Final = ")]}"
 QUOTES: Final = ('"""', "'''", '"', "'")  # the quotes of a string, the longest first (DEC-122)
 LINE_COMMENTS: Final = ("//", "--")  # a line that starts with one of them is a comment (DEC-122)
-USE_ROLE: Final = "use"  # the session that uses the installed software (USE-001, DEC-130)
+USE_ROLE: Final = "use"  # the session that uses the installed software (USE-001, DEC-134)
 USE_SKILL: Final = "/use-software"
 
 Place = tuple[str, int]  # the commit that wrote a line, and the number of the line in that commit
@@ -633,7 +635,7 @@ def is_valid_finding(root: Path, parts: Sequence[str]) -> bool:
     return bool(first) and (first in requirement_ids(root) or first in decision_ids(root))
 
 
-# The use of the installed software (USE-001, DEC-130).
+# The use of the installed software (USE-001, DEC-134).
 
 
 def example_lines(root: Path) -> list[str]:
@@ -706,15 +708,27 @@ def use_findings(root: Path, folder: Path, prompt: str) -> list[tuple[str, ...]]
     return []
 
 
+def _runner_folder() -> Path | None:
+    """Return the folder of the package that the runner installed, or None (DEC-134).
+
+    The runner sets SHERPA_PACKAGE to that folder while the version checks run. A value that names
+    no folder counts as no value.
+    """
+    value = os.environ.get(check.PACKAGE_VARIABLE, "")
+    return Path(value) if value and Path(value).is_dir() else None
+
+
 def use_faults(root: Path, package: Package) -> list[Fault]:
     """Let one session use the installed software, and give the fault of each valid finding.
 
-    A package that does not install or start, or that has no proof, gives one fault of the kind
-    `tool`: the session cannot use it.
+    When SHERPA_PACKAGE names the folder of the install of the runner, the session uses that
+    install, and the package does not install a second time (DEC-134). Else a package that does not
+    install or start, or that has no proof, gives one fault of the kind `tool`: the session cannot
+    use it.
     """
     with contextlib.ExitStack() as stack:
         try:
-            folder = stack.enter_context(installed(root, package))
+            folder = _runner_folder() or stack.enter_context(installed(root, package))
         except (ValueError, RuntimeError) as error:
             text = f"The session {USE_ROLE} cannot use the package: {error}"
             return [Fault(TOOL_KIND, text, USE_ROLE)]
@@ -736,7 +750,7 @@ def version_faults(root: Path, package: Package | None) -> list[Fault]:
     the trailer `Sherpa-Milestone`. Each one gets a review of its commit, and the version gets one
     review of its whole diff. The checks read the commits, not the package, so `package` can be
     None: a project with no package, or a package that did not build (DEC-115). With a package,
-    one session of the role `use` then uses it while it is installed (DEC-130).
+    one session of the role `use` then uses it while it is installed (DEC-134).
 
     Raises:
         ValueError: If the Tools table cannot be read.

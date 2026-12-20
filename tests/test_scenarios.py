@@ -1,7 +1,7 @@
 """The hidden scenarios of a version (M21).
 
-SCEN-001 (EX-066) and SCEN-002 (EX-067), point 37, DEC-128 and DEC-129. The level is `e2e`, with
-real git and the fake `claude` (docs/design.md, section 5.2).
+SCEN-001 (EX-066) and SCEN-002 (EX-067), point 37, DEC-128, DEC-129 and DEC-132. The level is
+`e2e`, with real git and the fake `claude` (docs/design.md, section 5.2).
 
 A sample project is a real git repository on the branch of the version, with the shipped scripts,
 the spec of the build lane (CALC-001 to CALC-004), a plan of two milestones (M1: CALC-001, M2:
@@ -95,6 +95,8 @@ WRITE_WRONG: Step = {"changes": {TOTAL_FILE: WRONG_TOTAL_SCENARIO, PRODUCT_FILE:
 KEEP: Step = {"report": "The scenario follows CALC-001 and EX-001 of the spec."}  # it is right
 CORRECT: Step = {"edit": {WRONG_HOLDS: 'HOLDS = "total 4"'}}  # it was wrong: the spec says 4
 SECOND: Step = {"changes": {SECOND_FILE: SECOND_SCENARIO}}  # right, and a second scenario
+# A session that writes the scenarios and does not finish: it ends with an error (DEC-132).
+FAILED_WRITE: Step = {"changes": {}, "report": "The work stops here.", "code": 1}
 
 EMPTY_PLAN = """# Plan
 
@@ -348,6 +350,24 @@ def test_scen_001_build_session_cannot_read_a_scenario(
         if (reason := ask_guard(version, "build", tool, data))
     ]
     assert refused == []
+
+
+def test_scen_001_write_session_that_fails_two_times_gives_one_tool_fault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-132: the scenarios of an earlier version are in the hidden folder. Then the session that
+    # writes the scenarios ends with an error, and its one more try too (point 35). The hidden
+    # folder of the earlier version is still removed, so no old scenario runs on the new version,
+    # and `write_scenarios` gives one fault of the kind `tool` with the source `scenarios`.
+    version = make_version(tmp_path, monkeypatch, [WRITE, FAILED_WRITE, FAILED_WRITE])
+    write_hidden(version)
+    assert TOTAL_SCENARIO in hidden_texts(version.home).values()
+    root = version.root
+    planned = milestones(root)
+    faults = without_error(lambda: write_scenarios(root, planned), "write_scenarios")
+    assert len(version.made.sessions("test")) == 3, version.made.sessions("test")
+    assert hidden_texts(version.home) == {}
+    assert [(fault.kind, fault.source) for fault in faults] == [("tool", "scenarios")], faults
 
 
 def test_scen_001_scenario_of_a_staying_requirement_does_not_run(
