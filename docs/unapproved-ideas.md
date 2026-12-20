@@ -31,6 +31,11 @@ plan, test or build from this file.
   `build` writes. The build session cannot edit `docs/`, so the milestone fails each try. The last
   review of M18 found it, and no case occurred. The approval of M18 adds a start check for the two
   cases that the table shows: no command `install-package`, and an empty Report cell.
+- 2026-12-20: the scan that finds a continuation line of a statement (lines with no test, DEC-122)
+  knows only `#` as the start of a trailing comment, and only `"""` and `'''` as a string on more
+  than one line. A `//` comment with a bracket, or a string between backticks on more than one
+  line, can give a wrong line with no test or hide one. The approval of M35 left them out, and no
+  case occurred. A repair must not read the `//` of a division as a comment.
 
 ## Causes from the rig
 

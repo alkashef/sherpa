@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M35** Lines that cannot run | A review prompt gives only a line that can run as a line with no test | opus | high | no | blocked |
+| **M35** Lines that cannot run | A review prompt gives only a line that can run as a line with no test | opus | high | no | approved |
 | **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
@@ -115,6 +115,80 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: the four findings are real faults of REV-002 in the code
+  of DEC-121, and one scan of the statement repairs them. The design of DEC-121 stays: a
+  continuation line counts as the listed line before it.
+  - Tests: in `tests/test_version_checks.py`, add the four tests below. Change no other test and
+    not `tests/sample_runner.py`. Each test writes a text to `src/code.py` below `tmp_path` and
+    calls `version_checks.untested_lines(tmp_path, lines, listed)`. `lines` is
+    `{"src/code.py": {n: ("0" * 40, n)}}` with each line number `n` of the text. `listed` is
+    `{"src/code.py": <the counts>}`: the `DA` records of a report that lists a statement only on
+    its first line. The result of a test is the list of `src/code.py`, or `[]` when the file is
+    not in the result. The texts are valid Python, with an indent of four spaces for each level.
+  - `test_rev_002_bracket_in_a_trailing_comment_does_not_count`, with two texts. Text 1 has the
+    lines `def pick(x):`, `if x:`, `y = g(x)  # see (note`, `else:`, `y = 0` and `return y`. The
+    lines 1, 2, 5 and 6 have the count 1, line 3 has the count 0, and line 4 has no record.
+    Expected: `[3]`. Text 2 has the lines `def pick(x):`, `if x:`, `return foo(  # )`, `x,`, `)`
+    and `return 0`. The lines 1, 2 and 6 have the count 1, line 3 has the count 0, and the lines 4
+    and 5 have no record. Expected: `[3, 4, 5]`.
+  - `test_rev_002_line_that_starts_with_a_star_closes_its_bracket`. The text has the lines
+    `def pick(a, kwargs):`, `if a:`, `return call(a,`, `**kwargs)`, `else:` and `return 0`. The
+    lines 1, 2 and 6 have the count 1, line 3 has the count 0, and the lines 4 and 5 have no
+    record. Expected: 3 is in the result, and 5 is not. The test does not look at line 4.
+  - `test_rev_002_changed_line_of_a_string_on_more_than_one_line_has_no_test`. The text has the
+    lines `def query(x):`, `if x:`, `text = """`, `select (a`, `from b`, `"""`, `else:`,
+    `text = ""` and `return text`. The lines 1, 2, 8 and 9 have the count 1, line 3 has the count
+    0, and the lines 4 to 7 have no record. Expected: `[3, 4, 5, 6]`. The same text with `'''` in
+    place of `"""` on the lines 3 and 6 gives the same result. With the count 1 for line 3, each of
+    the two texts gives `[]`.
+  - `test_rev_002_backslash_at_the_end_of_a_comment_joins_no_line`, with two texts. Text 1 has the
+    lines `def load_all(x):`, `if x:`, `y = load()  # C:\data\`, `else:`, `y = 0` and `return y`.
+    The lines 1, 2, 5 and 6 have the count 1, line 3 has the count 0, and line 4 has no record.
+    Expected: `[3]`. Text 2 has the lines `def load_all(x):`, `if x:`, `y = load() + \`, `load()`,
+    `else:`, `y = 0` and `return y`. The lines 1, 2, 6 and 7 have the count 1, line 3 has the
+    count 0, and the lines 4 and 5 have no record. Expected: `[3, 4]`.
+  - Code: in `skills/project-init/assets/scripts/sherpa/version_checks.py`, `_counted_line` reads
+    the lines from the listed line to the line before the changed line with one scan. The scan
+    replaces `_depth` and the check of the `\` on the raw text. It keeps three values from one
+    line to the next: the count of the open brackets, the open string on more than one line (none,
+    `"""` or `'''`), and if the code of the last line ends with `\`. It reads each line from left
+    to right, by these rules:
+    1. While a string on more than one line is open, the text up to its closing sign is text of
+       the string. When the line does not have the closing sign, the full line is text of the
+       string.
+    2. Out of such a string, a blank line and a line that starts with `#`, `//` or `--` change no
+       count of brackets, and they do not end with `\`. A line that starts with `*` is code
+       (`*args,` or `**kwargs)`).
+    3. `"""` or `'''` opens a string on more than one line. It closes at the next same sign, on
+       this line or on a later line.
+    4. A `"` or a `'` with its closing quote on the same line is a string on one line, by the rule
+       of `QUOTED`: its text does not count. A quote with no closing quote on the line is a usual
+       character.
+    5. The first `#` out of a string starts the trailing comment. The rest of the line does not
+       count, for the brackets and for the `\`.
+    6. Out of a string and out of a comment, each `(`, `[` and `{` adds 1 to the count, and each
+       `)`, `]` and `}` subtracts 1.
+    7. The code of a line ends with `\` when `\` is its last character after the trailing comment
+       and the spaces at the end are removed.
+  - The statement of the listed line is open at the changed line when a bracket is open, when a
+    string on more than one line is open, or when the code of the line before ends with `\`. Then
+    the changed line counts as the listed line. In each other case it counts as itself, as before.
+    Change no other rule of `_counted_line`, `has_no_test`, `untested_lines` and `is_code_line`:
+    `untested_lines` still drops a changed line that `is_code_line` rejects, and the lines that
+    get a mutant do not change.
+  - The scan does not read `//` as the start of a trailing comment, because `//` is also a sign of
+    the code (a division). It reads no string between backticks. Do not add these two cases.
+  - Docstrings: correct the docstring of the module, of `Changed`, of `_counted_line` and of
+    `untested_lines`. In this file, write "a test tool that lists a statement only on its first
+    line" in place of each `coverage.py`: the shipped code names no tool (NFR-001).
+  - Design: in `docs/design.md` of the branch, add DEC-122 with the Status `Proposed`, and set
+    DEC-121 to `Superseded`. Its text: DEC-121, with this change: one scan finds if the statement
+    of the listed line is still open at the changed line, by the seven rules above and the two
+    cases that it leaves out; the rest of DEC-121 stays; supersedes DEC-121. Its Why: the last
+    review of M35 found that a bracket or a `\` in a trailing comment, a line that starts with
+    `*`, and a string on more than one line gave a wrong line with no test or hid a line with no
+    test (REV-002, EX-064); auto-decided for M35.
+  - Use no new library: `re` and the methods of `str` are sufficient.
 
 ### M21 — Use and hidden scenarios
 
