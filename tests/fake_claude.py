@@ -85,6 +85,16 @@ the arguments, the prompt, the folder, and the values of SHERPA_ROLE and SHERPA_
                      delete the file (M11)
     "session-changes-usage-limit" as "session-changes", but then each start ends at the usage
                      limit, as "session-usage-limit" (M11)
+    "session-steps"  each session acts by the steps of its role (SHERPA_ROLE) in FAKE_CLAUDE_STEPS,
+                     a JSON object that gives each role a list of steps (M16). The n-th session of
+                     a role does the n-th step, and the last step again after the end of the list.
+                     A step is a JSON object: `changes` (as FAKE_CLAUDE_CHANGES), `report`
+                     (default `Done.`), `code` (the exit code, default 0) and `commit` (a message:
+                     the session commits each change of its folder with git, as a session that no
+                     guard stopped, and the commit goes to `claude-commits.txt` next to the log).
+                     A role with no list finishes with `Done.`. Its record also has `files`: each
+                     file below the folder at the start of the session, with `/`, and no file of
+                     `.git`.
 
 The sign-in check of the start checks (M13, DEC-072) is `claude auth status`: it ends with 0, or
 with 1 in the state `logged-out`. `claude --version` ends with 0. The start check of a test writer
@@ -108,6 +118,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 PLAN = Path("docs/plan.md")
 SPEC = Path("docs/spec.md")
@@ -167,6 +178,8 @@ USAGE_LIMIT_FIELDS = {  # docs/design.md, section 2.7
 }
 CHILD_PID = "child.pid"
 NEVER = 30  # seconds: the sleep of a session that the time limit must stop
+STEPS_STATE = "session-steps"  # M16: each session acts by the steps of its role
+COMMITS_LOG = "claude-commits.txt"  # the commits of the sessions in the state "session-steps"
 
 
 @dataclass(frozen=True)
@@ -598,7 +611,11 @@ def hang() -> int:
 
 def change_files() -> None:
     """Change the files of FAKE_CLAUDE_CHANGES in the folder: new text as bytes, or a deletion."""
-    changes: dict[str, str | None] = json.loads(os.environ.get("FAKE_CLAUDE_CHANGES", "{}"))
+    write_changes(json.loads(os.environ.get("FAKE_CLAUDE_CHANGES", "{}")))
+
+
+def write_changes(changes: dict[str, str | None]) -> None:
+    """Change the files of the folder: each path gets its new text as UTF-8 bytes, or goes."""
     for name, text in changes.items():
         path = Path.cwd() / name
         if text is None:
@@ -606,6 +623,68 @@ def change_files() -> None:
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(text.encode("utf-8"))
+
+
+def role_sessions(role: str) -> int:
+    """Return how many sessions of `run_session` with this role the log has before this call."""
+    if not sessions_path().exists():
+        return 0
+    records = [json.loads(line) for line in sessions_path().read_text("utf-8").splitlines()]
+    return sum(record["kind"] == "session" and record.get("role") == role for record in records)
+
+
+def step_of(role: str) -> dict[str, Any]:
+    """Return the step of this session: the n-th step of its role, or the last one after the end."""
+    table: dict[str, list[dict[str, Any]]] = json.loads(os.environ.get("FAKE_CLAUDE_STEPS", "{}"))
+    steps = table.get(role, [])
+    if not steps:
+        return {}
+    return steps[min(role_sessions(role), len(steps) - 1)]
+
+
+def files_below(folder: Path) -> list[str]:
+    """Return each file below the folder, as a relative path with `/`, and no file of `.git`."""
+    names = [path.relative_to(folder) for path in folder.rglob("*") if path.is_file()]
+    return sorted(name.as_posix() for name in names if ".git" not in name.parts)
+
+
+def commit_quietly(message: str) -> None:
+    """Commit each change of the folder with git, and add the commit to the commits file.
+
+    The output of git does not go into the report of the session.
+    """
+    program = shutil.which("git") or "git"
+    for args in (["add", "-A"], ["commit", "-m", message]):
+        subprocess.run([program, *args], capture_output=True, check=False)
+    head = subprocess.run(
+        [program, "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+    )
+    with log_path().with_name(COMMITS_LOG).open("a", encoding="utf-8") as log:
+        log.write(head.stdout.strip() + "\n")
+
+
+def act_steps(args: list[str]) -> int:
+    """Act as one session of `run_session` by the step of its role (the state "session-steps")."""
+    log_call(args)
+    prompt = read_prompt(args)
+    role = os.environ.get("SHERPA_ROLE", "")
+    step = step_of(role)
+    record = {
+        "kind": "session",
+        "milestone": 0,
+        "args": args,
+        "prompt": prompt,
+        "folder": str(Path.cwd()),
+        "role": role,
+        "run": os.environ.get("SHERPA_RUN", ""),
+        "files": files_below(Path.cwd()),
+    }
+    with sessions_path().open("a", encoding="utf-8") as log:
+        log.write(json.dumps(record) + "\n")
+    write_changes(step.get("changes", {}))
+    if step.get("commit"):
+        commit_quietly(str(step["commit"]))
+    return answer(args, str(step.get("report", "Done.")), int(step.get("code", 0)), {})
 
 
 def act_session(args: list[str], state: str) -> int:
@@ -625,6 +704,13 @@ def act_session(args: list[str], state: str) -> int:
     if state == "session-outage-once" and earlier == 0:
         return answer(args, OUTAGE, 1, OUTAGE_FIELDS)
     return answer(args, os.environ.get("FAKE_CLAUDE_REPORT", "Done."), 0, {})
+
+
+def act_session_state(args: list[str], state: str) -> int:
+    """Act as one session of `run_session`: by the steps of its role, or by the state."""
+    if state == STEPS_STATE:
+        return act_steps(args)
+    return act_session(args, state)
 
 
 def sign_in(args: list[str], state: str) -> int | None:
@@ -652,8 +738,8 @@ def main() -> int:
     signed = sign_in(sys.argv[1:], state)
     if signed is not None:
         return signed
-    if state in SESSION_STATES:
-        return act_session(sys.argv[1:], state)
+    if state in (*SESSION_STATES, STEPS_STATE):
+        return act_session_state(sys.argv[1:], state)
     if "--output-format" not in sys.argv[1:]:
         return act()
     real, sys.stdout = sys.stdout, io.StringIO()

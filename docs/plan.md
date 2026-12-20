@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | approved |
 | **M34** Kept milestone with no change | A milestone that stays again with the same reason gets no stop | opus | xhigh | no | open |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
 | **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
@@ -43,106 +42,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M16 — Build lane
-
-- **Refs:** LANE-001, LANE-002, LANE-003, LANE-004, LANE-005; DEC-004
-- **Owner:** `S/sherpa/repository.py` and `S/sherpa/lanes.py`
-- **Tests first:** in `tests/test_repository.py` and `tests/test_lanes.py`, with the fake `claude`
-  - `test_lane_001_passed_milestone_is_in_the_version_and_not_in_the_plan`
-  - `test_lane_001_commit_has_the_four_trailers`
-  - `test_lane_002_second_try_starts_from_a_clean_branch`
-  - `test_lane_002_second_failed_try_keeps_the_milestone_with_its_reason`
-  - `test_lane_003_requirement_that_cannot_be_built_moves_alone`
-  - `test_lane_001_session_commit_does_not_reach_the_version`
-  - `test_lane_004_gate_refuses_an_id_with_no_passed_test`
-  - `test_lane_002_fake_of_a_failed_milestone_stays_in_the_version`
-  - `test_lane_005_first_test_fault_is_not_a_try`
-- **Old tests:** none.
-- **Build:** `repository.py`, then `gate` and `build_milestone` in `lanes.py`.
-  - `build_milestone` makes a clean branch from the version, applies the tests, checks them, runs
-    the build session and runs the gate. If the gate passes, it removes the milestone from the plan,
-    commits and merges into the version.
-  - The gate is `check.py --fast`, and each ID of the milestone is in the name of a test that
-    passed.
-  - A `TESTFAULT` goes to a test session that decides from the spec. The first one in a milestone is
-    not a try.
-  - The second try is a fresh session on a clean branch. If it fails, `keep_milestone` writes the
-    reason, and the tests stay for the next run in `.claude/pending-tests/`, which `A/.gitignore`
-    names. A changed test file
-    with no test in the JUnit report is a helper or a fake, and it goes into the version.
-  - For `CANNOT`, the requirement and its tests move to a new milestone, and the others continue.
-  - No step raises an exception for the fault of one milestone. An exception that nobody expects is
-    a `stop` record and a failed `Outcome` for its milestone only.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M16` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | tests/test_lanes.py:501 | LANE-003 | Add a test where the split session changes nothing and one file names CALC-002 and CALC-004. Today `move` (lanes.py:445) removes that file from `job.change` for the first requirement, so the second requirement gets no tests and its tests wait under the wrong milestone. Find the files of each moving requirement before any file leaves the change (DEC-090(4), DEC-092). (requirement LANE-003 in docs/spec.md)
-  - FINDING: high | tests/test_lanes.py:585 | LANE-005 | Add a test where the test session that decides ends with exit code 1. `run_test_session` (lanes.py:254) ignores `report.state`. A session that failed or timed out still sets `decided`, its partial files join the change, and the next build is told "The tests are right as they are now." Use no change from a session that did not finish. Set `decided` only after a finished decision, else count the TESTFAULT as a failed try. A split session that fails then leaves the files whole. (requirement LANE-005 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way: the two findings are real faults. Change only
-  `tests/test_lanes.py`, `S/sherpa/lanes.py` and `docs/design.md`. Add no library and no service.
-  - Tests, in `tests/test_lanes.py`, with the fake `claude`. A session that fails is a `step` with
-    the exit code 1.
-    - `test_lane_003_test_file_that_stays_whole_waits_below_each_requirement_that_moves`, with two
-      cases. M1 has `THREE_REFS`, and the change holds `TOTAL_FILE` and `MOVING_FILE` with
-      `MOVING_TEST`. The build session writes `TOTAL_CODE` and reports `TWO_CANNOT`. Case
-      `no-change`: the split session finishes and changes nothing. Case `failed`: the split session
-      writes `AVERAGE_TEST` to `MOVING_FILE` and `DIFFERENCE_TEST` to `DIFFERENCE_FILE`, and ends
-      with the exit code 1. Expected in each case: the outcome is `passed`. CALC-002 and CALC-004
-      each have a new milestone of their own. `lane.waiting` of each of the two milestones is
-      `{MOVING_FILE}`, and `lane.pending` gives the bytes of `MOVING_TEST` there. The version has
-      `TOTAL_FILE`, and it has no `MOVING_FILE` and no `DIFFERENCE_FILE`.
-    - `test_lane_005_test_session_that_fails_decides_nothing`, with two cases. The change holds
-      `TOTAL_FILE` with `WRONG_TEST`. The first and the second build session report `TESTFAULT`,
-      and the third one writes `TOTAL_CODE`. The first test session ends with the exit code 1, and
-      the second one writes `TOTAL_TEST`. Case `no-change`: the first test session changes nothing.
-      Case `partial`: it first writes a new file `tests/test_calc_001_half.py`. Expected in each
-      case: the outcome is `passed`, with three build sessions and two test sessions. The version
-      has `TOTAL_TEST` and `TOTAL_CODE`. The record `milestone` has `tries` 2. The file
-      `tests/test_calc_001_half.py` is not in the `files` of a later session and not in the version.
-    - `test_lane_002_test_session_that_fails_two_times_keeps_the_milestone`. The change holds
-      `TOTAL_FILE` with `WRONG_TEST`. Each build session reports `TESTFAULT`, and each test session
-      ends with the exit code 1. Expected: the outcome is `failed`, with two build sessions and two
-      test sessions. Its reason has the words `test session`. `check_kept` passes.
-      `lane.pending(1, TOTAL_FILE)` gives the bytes of `WRONG_TEST`, and the version has no
-      `src/total.py`.
-    - `test_lane_002_repair_session_that_fails_is_a_failed_try`. The change holds a test file that
-      the check of the tests refuses, such as the syntax error of EX-044. The first test session
-      ends with the exit code 1, and the second one writes `TOTAL_TEST` to `TOTAL_FILE`. The build
-      session writes `TOTAL_CODE`. Expected: the outcome is `passed`, with two test sessions and
-      one build session. The record `milestone` has `tries` 2, and the version has `TOTAL_TEST`.
-  - Code, in `S/sherpa/lanes.py`.
-    - `run_test_session` reads the report of `sessions.run_session`. When its state is not
-      `finished`, the function gives no change, and no file of the folder of the session is used.
-    - `decide`: after a session that did not finish, `job.change`, `job.unchecked` and
-      `job.decided` stay as they were. The TESTFAULT is then a failed try: `job.tries` goes up by
-      one, and `failed_try` gets a reason that has the words `test session` and the state of the
-      session. `job.decided` becomes True only after a session that finished. Thus the next
-      TESTFAULT goes to a new test session, and the second failure keeps the milestone (LANE-002).
-    - `repair`: the same rule. After a session that did not finish, `job.change`, `job.unchecked`
-      and `job.repaired` stay as they were, and the session is a failed try with such a reason.
-    - `_split`: after a session that did not finish, nothing changes. The files stay whole, and
-      this is not a try.
-    - `move`: find the files of each requirement that moves (`_naming`) before a file leaves the
-      change. Then each requirement gets the part with its files. Only after that, all these files
-      leave `job.change` and the branch (`restore`). Thus a file that still names two requirements
-      that move waits below the new milestone of each one.
-  - Design: add DEC-095 to `docs/design.md` in the branch, with the Status `Proposed` and
-    `auto-decided for M16` in its Why. It is an addition to DEC-089(4), DEC-089(7) and DEC-092. It
-    says: a test session of the build lane that did not finish gives no change. For a TESTFAULT
-    and for the repair of the tests, it is a failed try, so `tries` of the record `milestone`
-    counts it too. For a split, the files stay whole. A file that names two requirements that move
-    after the split session waits whole below the new milestone of each one.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | tests/test_lanes.py:380 | LANE-002 | Add a test where M1 already stays with the same reason that the run gives again, for example each build session ends with exit code 1 in two runs. Today `keep()` (lanes.py:557) writes the same plan and stages nothing, so `git commit` fails with "nothing to commit". The run then gets a `stop` record (`unexpected-error`), and `save_pending` does not run. Repair in `repository.commit_milestone`: when the staged tree is the tree of the version, do no commit and no merge (or use `--allow-empty`). (requirement LANE-002 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 1. Merge it as it is. The finding is a real fault, but M16 had its round of
-  repair, and the fault can wait: it occurs only in a second run of a milestone that already
-  stays. The fix milestone M34 repairs it. M34 runs next, before M17.
 
 ### M34 — Kept milestone with no change
 

@@ -483,3 +483,87 @@ def make_runner_project(root: Path) -> tuple[CheckProject, Path]:
         project.write(name, text)
     project.commit("Start")
     return project, log
+
+
+# A sample project of the build lane (M16): the project of make_runner_project, with a spec of the
+# version `v1` and a plan of two milestones. CALC-002 is for a milestone that holds two
+# requirements.
+LANE_SPEC = """# Spec of Calc
+
+## 1. Version
+
+- **Name:** v1
+
+## 5. Functional requirements
+
+| ID | Requirement | Source | Example |
+| --- | --- | --- | --- |
+| CALC-001 | When the user gives two numbers, Calc shall give their total. | Point 1 | EX-001 |
+| CALC-002 | When the user gives two numbers, Calc shall give their average. | Point 1 | EX-002 |
+| CALC-003 | When the user gives two numbers, Calc shall give their product. | Point 1 | EX-003 |
+
+## 7. Acceptance examples
+
+| ID | Requirement | Situation and input | Expected result |
+| --- | --- | --- | --- |
+| EX-001 | CALC-001 | The numbers 1 and 3 | 4 |
+| EX-002 | CALC-002 | The numbers 1 and 3 | 2 |
+| EX-003 | CALC-003 | The numbers 2 and 3 | 6 |
+"""
+
+
+def lane_plan(refs: str) -> str:
+    """Give the plan of the build lane: M1 (the total) with these refs, and M2 (the product)."""
+    return f"""# Plan
+
+The milestones of the version, in their order.
+
+## Milestones at a glance
+
+| Milestone | Description | Model | Effort | Human test | Status |
+| --- | --- | --- | --- | --- | --- |
+| **M1** Total | Total | sonnet | high | no | open |
+| **M2** Product | Product | sonnet | high | no | open |
+
+## Milestones
+
+### M1 — Total
+
+- **Refs:** {refs}
+- **Module:** `src/total.py`
+- **Depends on:** none
+- **Build:** Add the total of two numbers.
+
+### M2 — Product
+
+- **Refs:** CALC-003, EX-003
+- **Module:** `src/product.py`
+- **Depends on:** none
+- **Build:** Add the product of two numbers.
+"""
+
+
+def make_lane_project(root: Path, refs: str = "CALC-001, EX-001") -> CheckProject:
+    """Make a committed sample project of the build lane below root (M16), on the branch `main`.
+
+    It is the project of make_runner_project with LANE_SPEC and the plan of `lane_plan(refs)`. The
+    row `test-files` selects `tests/*.py`, so a fake in `tests/` is a test file too, and the `unit`
+    command still runs only `tests/test_*.py`. It has the ignore rules of a new project (A), the
+    plugin of the role `build` and a `.claude/settings.json`.
+    """
+    project, log = make_runner_project(root)
+    rows = [
+        (name, command, "tests/*.py" if name == "test-files" else files, report)
+        for name, command, files, report in runner_rows(project, log)
+    ]
+    project.write_tools(rows)
+    ignored = (ASSETS / ".gitignore").read_text(encoding="utf-8").rstrip()
+    project.write(".gitignore", f"{ignored}\n.claude/logs/\n.reports/\n__pycache__/\n")
+    project.write("docs/spec.md", LANE_SPEC)
+    project.write("docs/plan.md", lane_plan(refs))
+    project.write(".claude/settings.json", "{}\n")
+    if (ASSETS / PLUGIN).is_dir():
+        ignore = shutil.ignore_patterns("__pycache__")
+        shutil.copytree(ASSETS / PLUGIN, project.root / PLUGIN, ignore=ignore)
+    project.commit("Plan of v1")
+    return project

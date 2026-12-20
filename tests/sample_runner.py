@@ -17,7 +17,8 @@ Usage: sample_runner.py [--pytest] [--titles] [--bare] [--lib FOLDER] LOG WATCH 
   file (`tests.test_calc`) for a function, and `<dotted path>.<name of the class>` for a method; the
   name is the name of the function or the method. An `AssertionError` is a `failure`, and another
   exception is an `error`. A test file that does not import gives one `error` case with the message
-  of the exception.
+  of the exception. A test that raises `unittest.SkipTest` is `skipped` (M16), in each form: it is
+  not a failure.
 - It writes the results as a JUnit XML report (REPORT), and the lines that ran in the files below
   `src/` as an LCOV report (LCOV), with paths relative to the folder of the call.
 - It ends with exit code 1 if a test fails, else 0.
@@ -52,6 +53,7 @@ import os
 import sys
 import time
 import traceback
+import unittest
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -79,7 +81,7 @@ class Case:
 
     classname: str
     name: str
-    state: str  # passed, failure or error
+    state: str  # passed, failure, error or skipped
     message: str = ""
     text: str = ""  # the text of the element of the state (the form of pytest only)
 
@@ -201,6 +203,8 @@ def run_test(classname: str, name: str, test: Callable[[], object]) -> Case:
     """Run one test function and give its result."""
     try:
         test()
+    except unittest.SkipTest as skip:
+        return Case(classname, name, "skipped", f"SkipTest: {skip}")
     except AssertionError as error:
         return Case(classname, name, "failure", f"AssertionError: {error}")
     except ERRORS as error:
@@ -237,6 +241,8 @@ def run_pytest_test(classname: str, name: str, test: Callable[[], object]) -> Ca
     """
     try:
         test()
+    except unittest.SkipTest as skip:
+        return Case(classname, name, "skipped", str(skip))
     except (AssertionError, SyntaxError, *ERRORS) as error:
         return pytest_failure(classname, name, error)
     return Case(classname, name, "passed")
@@ -366,7 +372,7 @@ def bare_output(cases: list[Case], files: list[Path], cwd: Path) -> str:
     }
     lines = []
     for case in cases:
-        if case.state == "passed":
+        if case.state in ("passed", "skipped"):
             continue
         dotted = case.classname
         while dotted not in paths and "." in dotted:
@@ -386,13 +392,14 @@ def titled(cases: list[Case]) -> list[Case]:
 
 
 def exit_code(cases: list[Case], options: Options) -> int:
-    """Give 2 for a collection error of pytest, 1 if a test did not pass, else 0."""
+    """Give 2 for a collection error of pytest, 1 if a test failed or had an error, else 0."""
     if options.pytest and any(case.message == "collection failure" for case in cases):
         sys.stdout.write(f"{len(cases)} error during collection\n")
         return 2
+    failed = sum(case.state in ("failure", "error") for case in cases)
     if options.pytest:
-        sys.stdout.write(f"{sum(case.state != 'passed' for case in cases)} failed\n")
-    return 1 if any(case.state != "passed" for case in cases) else 0
+        sys.stdout.write(f"{failed} failed\n")
+    return 1 if failed else 0
 
 
 def main(arguments: list[str]) -> int:

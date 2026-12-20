@@ -4,6 +4,9 @@ config/.env
 .claude/settings.local.json
 .claude/logs/
 
+# The tests of a milestone that stays, which wait for the next run (the runner writes them)
+.claude/pending-tests/
+
 # User data, generated data, models, logs
 data/*
 !data/.gitkeep

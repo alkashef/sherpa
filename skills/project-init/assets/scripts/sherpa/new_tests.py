@@ -672,13 +672,13 @@ def copy_change(root: Path, folder: Path, change: ChangedTests) -> None:
         put(folder, name, source.read_bytes() if source.is_file() else None)
 
 
-def _files_of_cases(cases: Sequence[reports.CaseResult], texts: Mapping[str, str]) -> set[str]:
+def files_of_cases(cases: Sequence[reports.CaseResult], texts: Mapping[str, str]) -> set[str]:
     """Return the test files that have a case in the report.
 
-    A case whose file is not clear counts for each test file whose text names its test. When a case
-    is in no test file (no file by its class or its name, and no file whose text holds the name),
-    such as a title of a test tool, each test file counts: none gets a problem for no case
-    (DEC-083).
+    `texts` holds the text of each test file, by its path. A case whose file is not clear counts
+    for each test file whose text names its test. When a case is in no test file (no file by its
+    class or its name, and no file whose text holds the name), such as a title of a test tool, each
+    test file counts: none gets a problem for no case (DEC-083), and none is a helper (DEC-088).
     """
     found: set[str] = set()
     for case in cases:
@@ -741,7 +741,7 @@ def checked_tests(
     counted = [case for case in cases if case.state == "error" or _key(case, texts) not in older]
     patterns = (pattern, mutants.row_pattern(table, mutants.WRONG_RESULT))
     problems, passing = case_problems(counted, patterns, done.output, texts)
-    problems += _no_report_problems(pattern, done, tests, _files_of_cases(cases, texts))
+    problems += _no_report_problems(pattern, done, tests, files_of_cases(cases, texts))
     left = unkilled(folder, table, texts, passing) if passing else set()
     reason = "the test passes, and it fails on no mutant of the lines that it runs."
     return [*problems, *(f"{_label(key)}: {reason}" for key in sorted(left))]
