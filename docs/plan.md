@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
+| **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | blocked |
 | **M19** Clean machine, update and live checks | The proofs that need another machine, an old release or a real service | opus | high | no | open |
 | **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | open |
 | **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
@@ -58,6 +58,12 @@ python scripts/milestones-runner.py
   - If the package does not build, install or start, one fix milestone comes first. It is not a part
     of the round.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M18` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: medium | tests/test_package.py:426 | PKG-001, PKG-002 (DEC-109(2)): no test checks that a row `install-package` with no command gives a `Fault`, or that a command `install-package` or `start` that changes a tracked file gives a `Fault`. Remove `or changed_fault(root, INSTALL)`, or the check for no command in `proof_fault`, and the suite still passes | Add one test for each rule: a project with `install-package` `not applicable` gives `Fault(source="install-package")`, and an install or a start that writes a tracked file gives a `Fault` with the source of its row (requirement PKG-001 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/scripts/milestones-runner.py:266 | PKG-002: some faults can only be repaired in the Tools table of `docs/design.md`. Examples: no command `install-package`, or a Report cell that names the wrong file. The build session cannot edit `docs/` (`guard.BUILD_CLOSED`), so the fix milestone fails each try and stays in the plan, run after run | Do not give a build fix milestone for a fault of the Tools table. Record it as a stop with its cause, so it goes to the design step (requirement PKG-002 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M19 — Clean machine, update and live checks
 
