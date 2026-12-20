@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M31** Kill by a wrong result | A failed test with an error of another kind kills no mutant | opus | high | no | blocked |
+| **M31** Kill by a wrong result | A failed test with an error of another kind kills no mutant | opus | high | no | approved |
 | **M32** File of a case | A case of the report goes to the test file with the longest path that fits | opus | high | no | open |
 | **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
@@ -113,6 +113,28 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: the finding is real. The code of the branch is right, and
+  one test is missing. The test session adds one test to `tests/test_mutants.py`. It changes no
+  other test, no helper and no other file. No session changes `docs/spec.md` or adds a library.
+  - The test: `test_mut_001_mutant_that_compiles_and_makes_the_code_raise_is_killed`, with the
+    fixture `sample`, directly below `test_mut_001_with_no_row_wrong_result_each_failure_kills`.
+    It uses only the helpers that the file has.
+  - Its start: `mutant, _ = lazy_mutants(sample)`. The `unit` command has `--pytest`, and the Tools
+    table has the rows `coverage` and `wrong-result`. Then `unknown = unknown_name(sample,
+    mutant)`: the mutant `if a == c:` of `src/calc.py` compiles, and the test `LAZY` fails on it
+    with a `NameError` and no `AssertionError`. Then the test reads `sample.state()`.
+  - In a worktree of HEAD (`worktree(project.root, project.git("rev-parse", "HEAD"))`), with the
+    tests `["tests/test_lazy.py"]`: the text of `docs/design.md` of the worktree holds
+    `wrong-result`. `is_killed(folder, unknown, tests)` is True, because a line of `src/calc.py`
+    ran, so the mutant compiles (DEC-085). Then `check_restored(sample, folder, "src/calc.py")`
+    and `check_calls(sample, folder, "src/calc.py", unknown)`. After the worktree,
+    `sample.state()` is equal to its value from before.
+  - The comment of the test says: review of M31, MUT-001 and DEC-085. The pattern of the row
+    `wrong-result` does not find the failure, so only the line that ran makes the kill.
+  - Expected: the test passes with the code of the branch, and the build session changes no code.
+    The test fails when `is_killed` does not give `run.loaded` to `kills`: the result is then
+    None. If the test fails with the code of the branch, the code has a fault: the build session
+    repairs `is_killed` in `skills/project-init/assets/scripts/sherpa/mutants.py`, not the test.
 
 ### M32 — File of a case
 
