@@ -39,7 +39,7 @@ SKILLS: Final = ".claude/skills"
 FOLDER_PREFIX: Final = "sherpa-tests-"
 FILE_MODES: Final = ("100644", "100755")  # a file of git: no link and no submodule
 MISSING_PART: Final = "missing-part"
-COVERAGE: Final = "coverage"
+COVERAGE: Final = mutants.COVERAGE
 OUTPUT_CHARACTERS: Final = 1000  # the end of the output of a command that a problem holds
 
 
@@ -549,9 +549,10 @@ def unkilled(
 
     `texts` holds the text of each test file of the run, by its path. The lines come from the LCOV
     report of the row `coverage`, which the first run wrote. A test kills a mutant when one of its
-    cases kills it (`mutants.kills`, DEC-084): a failure with no wrong result, such as a mutant that
-    does not compile, kills nothing. A mutant runs only the files of the tests that did not kill a
-    mutant yet, and the mutants stop when each passing test killed one (DEC-081).
+    cases kills it (`mutants.kills`, DEC-085), with the part of the output of its file: a failure
+    while no line of the file of the mutant ran, such as a mutant that does not compile, kills only
+    with a wrong result. A mutant runs only the files of the tests that did not kill a mutant yet,
+    and the mutants stop when each passing test killed one (DEC-081).
     """
     row, test_row = table.get(COVERAGE), table.get(check.TEST_FILES)
     if row is None or not row.report:
@@ -565,9 +566,27 @@ def unkilled(
             break
         files = sorted({key[0] for key in left})  # only the files of the tests that are left
         run = files if set(files) <= texts.keys() else tests
-        results = mutants.mutant_results(folder, mutant, run)
-        left -= {_key(case, texts) for case in results if mutants.kills(case, wrong)}
+        left -= _killers(mutants.mutant_results(folder, mutant, run), wrong, texts, run)
     return left
+
+
+def _killers(
+    result: mutants.MutantRun,
+    wrong: re.Pattern[str] | None,
+    texts: Mapping[str, str],
+    run: Sequence[str],
+) -> set[TestKey]:
+    """Return the tests that kill the mutant of a run, with the part of the output of each file.
+
+    `run` holds the test files of the run (DEC-085).
+    """
+    parts = _file_outputs(result.output, run)
+    killers: set[TestKey] = set()
+    for case in result.cases:
+        key = _key(case, texts)
+        if mutants.kills(case, wrong, result.loaded, _own_output(parts, result.output, key[0])):
+            killers.add(key)
+    return killers
 
 
 def _own_output(parts: Mapping[str, str | None], output: str, file: str) -> str:

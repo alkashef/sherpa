@@ -8,11 +8,12 @@ comment and gets no mutant.
 A mutant runs only in a worktree (`repository.worktree`), never in the project, so no other check
 sees it. `is_killed` writes the line, runs the `unit` command of the Tools table on some test files,
 and writes the old line back. A mutant that does not compile gives no report with a test, or a test
-that fails with no wrong result: it does not count.
+that fails while no line of the file of the mutant ran: it does not count.
 
-`kills` is the one rule of a kill (DEC-084): a case kills a mutant when it failed with a wrong
-result, which the pattern of the row `wrong-result` finds. `is_killed` and the check of new tests
-use it.
+`kills` is the one rule of a kill (DEC-085): a failed case kills a mutant when a line of the file of
+the mutant ran in that run (the LCOV report of the row `coverage` shows it, so the mutant compiles),
+or when the pattern of the row `wrong-result` finds the failure. `is_killed` and the check of new
+tests use it.
 """
 
 import math
@@ -30,6 +31,7 @@ from sherpa import commands, documents, reports
 
 TIME_LIMIT: float = 600.0  # seconds for the tests of one mutant; read at each call (DEC-078)
 UNIT: Final = "unit"
+COVERAGE: Final = "coverage"  # the row with the LCOV report that the `unit` command writes
 WRONG_RESULT: Final = "wrong-result"  # the row with the pattern of a wrong result (DEC-082)
 COMMENTS: Final = ("#", "//", "*", "--")
 # The signs, the longest first at one place. A sign of the first line has no swap: it is a part of
@@ -66,6 +68,19 @@ class Mutant:
     line: int
     old: str
     new: str
+
+
+@dataclass(frozen=True)
+class MutantRun:
+    """The run of the tests on a mutant: the cases of its report, its output, and if it loaded.
+
+    `loaded` is True when the LCOV report of the run has a line of the file of the mutant that ran:
+    the mutant compiles (DEC-085).
+    """
+
+    cases: list[reports.CaseResult]
+    output: str
+    loaded: bool
 
 
 def split_lines(data: bytes) -> list[tuple[str, str]]:
@@ -171,16 +186,40 @@ def row_pattern(table: Mapping[str, documents.Tool], name: str) -> re.Pattern[st
         return re.compile(re.escape(row.command))
 
 
-def kills(case: reports.CaseResult, wrong: re.Pattern[str] | None) -> bool:
-    """Tell if a case of the report of a mutant kills the mutant (DEC-084).
+def kills(
+    case: reports.CaseResult, wrong: re.Pattern[str] | None, loaded: bool = False, output: str = ""
+) -> bool:
+    """Tell if a case of the report of a mutant kills the mutant (DEC-085).
 
-    `wrong` is the pattern of the row `wrong-result`, or None when the table has no such row. A
-    case kills when its state is `failed` and the pattern finds its message or its text. With no
-    pattern, each `failed` case kills. An `error` never kills.
+    `wrong` is the pattern of the row `wrong-result`, or None when the table has no such row.
+    `loaded` tells if a line of the file of the mutant ran in the run (`MutantRun`). `output` is the
+    part of the output of the run for the file of the case. A case kills when its state is `failed`,
+    and the table has no row `wrong-result`, or the mutant loaded, or the pattern finds its message
+    or its text (with neither, its output). An `error` never kills.
     """
     if case.state != "failed":
         return False
-    return wrong is None or any(wrong.search(text) for text in (case.message, case.text))
+    if wrong is None or loaded:
+        return True
+    texts = (case.message, case.text) if case.message or case.text else (output,)
+    return any(wrong.search(text) for text in texts)
+
+
+def file_ran(worktree: Path, coverage: Path, name: str) -> bool:
+    """Tell if the LCOV report has a line of the file that ran. `name` is below the worktree."""
+    inside = worktree.resolve()
+    for found, counts in reports.covered_lines(coverage).items():
+        path = Path(found).resolve() if Path(found).is_absolute() else None
+        if not counts or (path is not None and not path.is_relative_to(inside)):
+            continue
+        relative = (
+            PurePosixPath(found.replace("\\", "/")).as_posix()
+            if path is None
+            else path.relative_to(inside).as_posix()
+        )
+        if relative == name:
+            return True
+    return False
 
 
 def _delete(*paths: Path | None) -> None:
@@ -235,16 +274,11 @@ def _joined_end(ends: Sequence[commands.Done]) -> commands.Done:
     return commands.Done(code, output, seconds_used, any(d.timed_out for d in ends))
 
 
-def mutant_results(
-    worktree: Path, mutant: Mutant, tests: Sequence[str]
-) -> list[reports.CaseResult]:
-    """Run the tests on the mutant in the worktree, and give the cases of the report.
-
-    The file gets its old bytes back at the end, also after the time limit or an error.
+def _mutated_file(worktree: Path, mutant: Mutant) -> tuple[Path, bytes, bytes]:
+    """Return the path of the file of the mutant, its old bytes, and its bytes with the mutant.
 
     Raises:
-        ValueError: If the line of the file is not the old text of the mutant, or the Tools table
-            has no `unit` command with a report.
+        ValueError: If the line of the file is not the old text of the mutant.
     """
     path = file_of(worktree, mutant.file)
     original = path.read_bytes() if path is not None else b""
@@ -254,36 +288,55 @@ def mutant_results(
         raise ValueError(f"Line {mutant.line} of {mutant.file} is not {mutant.old!r}.")
     changed = list(lines)
     changed[index] = (mutant.new, lines[index][1])
-    write_new(path, join_lines(changed))
+    return path, original, join_lines(changed)
+
+
+def mutant_results(worktree: Path, mutant: Mutant, tests: Sequence[str]) -> MutantRun:
+    """Run the tests on the mutant in the worktree, and give the cases, the output and if it loaded.
+
+    The run writes the LCOV report of the row `coverage` of the Tools table again. With no such row,
+    or no line of the file of the mutant in the report, the mutant did not load (DEC-085). The file
+    gets its old bytes back at the end, also after the time limit or an error.
+
+    Raises:
+        ValueError: If the line of the file is not the old text of the mutant, or the Tools table
+            is wrong or has no `unit` command with a report.
+    """
+    row = documents.tools(worktree).get(COVERAGE)
+    lcov = row.report if row is not None else ""
+    path, original, changed = _mutated_file(worktree, mutant)
+    write_new(path, changed)
     try:
-        cases, _ = run_tests(worktree, tests, TIME_LIMIT)
+        cases, done = run_tests(worktree, tests, TIME_LIMIT, lcov)
     finally:
         write_new(path, original)
-    return cases
+    coverage = worktree.joinpath(*PurePosixPath(lcov).parts) if lcov else None
+    loaded = coverage is not None and file_ran(worktree, coverage, mutant.file)
+    return MutantRun(cases, done.output, loaded)
 
 
 def is_killed(worktree: Path, mutant: Mutant, tests: Sequence[str]) -> bool | None:
     """Tell if a test fails on the mutant in the worktree.
 
-    The row `wrong-result` of the Tools table of the worktree tells which failed case kills
-    (`kills`, DEC-084).
+    The rows `coverage` and `wrong-result` of the Tools table of the worktree tell which failed case
+    kills (`kills`, DEC-085). A case with no message and no text uses the whole output.
 
     Returns:
         True when a case of the report kills the mutant, False when each test that ran passed, and
         None when the mutant does not count: no case kills, and a case has an error, or a case
-        failed with no wrong result (such as a mutant that does not compile, which a test loads in
-        its body), or the report has no test that passed (a mutant that does not compile, or the
-        time limit).
+        failed with no kill (such as a mutant that does not compile, which a test loads in its
+        body), or the report has no test that passed (a mutant that does not compile, or the time
+        limit).
 
     Raises:
         ValueError: If the line of the file is not the old text of the mutant, or the Tools table
             is wrong or has no `unit` command with a report.
     """
     wrong = row_pattern(documents.tools(worktree), WRONG_RESULT)
-    cases = mutant_results(worktree, mutant, tests)
-    if any(kills(case, wrong) for case in cases):
+    run = mutant_results(worktree, mutant, tests)
+    if any(kills(case, wrong, run.loaded, run.output) for case in run.cases):
         return True
-    states = {case.state for case in cases}
+    states = {case.state for case in run.cases}
     if states & {"error", "failed"} or "passed" not in states:
         return None
     return False

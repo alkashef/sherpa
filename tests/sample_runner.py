@@ -1,6 +1,6 @@
 """A small test tool for a sample project of the mutants (M15): it stands in for a test tool.
 
-Usage: sample_runner.py [--pytest] [--titles] [--lib FOLDER] LOG WATCH REPORT LCOV FILES...
+Usage: sample_runner.py [--pytest] [--titles] [--bare] [--lib FOLDER] LOG WATCH REPORT LCOV FILES...
 
 - LOG: a folder outside the project. Each call first writes one JSON file there: the folder of the
   call (`cwd`), the text of `src/` below that folder (`code`, by name), and the text of the file
@@ -28,6 +28,10 @@ ignores) is one more folder like `src/`: on the path, a place of modules, and in
 `--titles` (not with `--pytest`) gives each case the class `suite`, and as its name the name of the
 test with a space in place of each `_` (`test calc 001 strong`), as a tool that reports titles does:
 no test file holds the name of a case.
+
+`--bare` (not with `--pytest`) writes each case that did not pass as an empty element, `<failure/>`
+or `<error/>`, with no message and no text (review of M31). The output then has one line for each
+such case, `FAILED <path of the test file>::<name> - <message>`, so the message is only there.
 
 `--pytest` writes the report in the form of pytest (`--junitxml`), and the output has no detail:
 - It compiles nothing first. A test file that does not import is a collection error: one case with
@@ -82,11 +86,12 @@ class Case:
 
 @dataclass(frozen=True)
 class Options:
-    """The options of a call: the form of pytest, the folders of the code, and titles."""
+    """The options of a call: the form of pytest, the folders of the code, titles, bare cases."""
 
     pytest: bool = False
     folders: tuple[str, ...] = ("src",)
     titles: bool = False
+    bare: bool = False
 
 
 @dataclass
@@ -264,14 +269,24 @@ def run_pytest_file(path: Path, cwd: Path) -> list[Case]:
     return [run_pytest_test(kind, name, test) for kind, name, test in tests_of(module, dotted)]
 
 
-def junit(cases: list[Case], pytest: bool = False) -> str:
-    """Give the text of a JUnit XML report of the cases: the sample form, or the form of pytest."""
+def element(case: Case, pytest: bool, bare: bool) -> str:
+    """Give the element of the state of a case in a JUnit XML report, or '' when it passed."""
+    if case.state == "passed":
+        return ""
+    if bare:
+        return f"<{case.state}/>"
+    state = f"{case.state} message={quoteattr(case.message)}"
+    return f"<{state}>{escape(case.text)}</{case.state}>" if pytest else f"<{state}/>"
+
+
+def junit(cases: list[Case], pytest: bool = False, bare: bool = False) -> str:
+    """Give the text of a JUnit XML report of the cases: the sample form, or the form of pytest.
+
+    With `bare`, the element of a case that did not pass has no message and no text.
+    """
     body = []
     for case in cases:
-        inner = ""
-        if case.state != "passed":
-            state = f"{case.state} message={quoteattr(case.message)}"
-            inner = f"<{state}>{escape(case.text)}</{case.state}>" if pytest else f"<{state}/>"
+        inner = element(case, pytest, bare)
         names = f"classname={quoteattr(case.classname)} name={quoteattr(case.name)}"
         body.append(f"<testcase {names}>{inner}</testcase>")
     failed = sum(case.state == "failure" for case in cases)
@@ -327,20 +342,39 @@ def pytest_cases(files: list[Path], cwd: Path) -> list[Case]:
 
 def read_options(arguments: list[str]) -> tuple[Options, list[str]]:
     """Give the options at the start of the arguments, and the arguments after them."""
-    pytest, titles, folders, rest = False, False, ["src"], list(arguments)
+    flags, folders, rest = set[str](), ["src"], list(arguments)
     while rest and rest[0].startswith("--"):
         flag = rest.pop(0)
-        if flag == "--pytest":
-            pytest = True
-        elif flag == "--titles":
-            titles = True
+        if flag in ("--pytest", "--titles", "--bare"):
+            flags.add(flag)
         elif flag == "--lib" and rest:
             folders.append(rest.pop(0))
         else:
             raise SystemExit(f"sample_runner.py: unknown option {flag}")
-    if pytest and titles:
-        raise SystemExit("sample_runner.py: --titles is not for the form of pytest")
-    return Options(pytest, tuple(folders), titles), rest
+    pytest = "--pytest" in flags
+    for flag in ("--titles", "--bare"):
+        if pytest and flag in flags:
+            raise SystemExit(f"sample_runner.py: {flag} is not for the form of pytest")
+    options = Options(pytest, tuple(folders), "--titles" in flags, "--bare" in flags)
+    return options, rest
+
+
+def bare_output(cases: list[Case], files: list[Path], cwd: Path) -> str:
+    """Give a line for each case that did not pass: its test file, its name and its message."""
+    paths = {
+        path.relative_to(cwd).with_suffix("").as_posix().replace("/", "."): path for path in files
+    }
+    lines = []
+    for case in cases:
+        if case.state == "passed":
+            continue
+        dotted = case.classname
+        while dotted not in paths and "." in dotted:
+            dotted = dotted.rsplit(".", 1)[0]
+        path = paths.get(dotted)
+        name = path.relative_to(cwd).as_posix() if path is not None else case.classname
+        lines.append(f"FAILED {name}::{case.name} - {case.message}\n")
+    return "".join(lines)
 
 
 def titled(cases: list[Case]) -> list[Case]:
@@ -374,7 +408,8 @@ def main(arguments: list[str]) -> int:
             sys.stdout.write(error)
             return 1
     cases, lines = run_files(files, cwd, options)
-    texts = ((report, junit(cases, options.pytest)), (coverage, lcov(lines, cwd)))
+    sys.stdout.write(bare_output(cases, files, cwd) if options.bare else "")
+    texts = ((report, junit(cases, options.pytest, options.bare)), (coverage, lcov(lines, cwd)))
     for path, text in texts:
         (cwd / path).parent.mkdir(parents=True, exist_ok=True)
         (cwd / path).write_text(text, encoding="utf-8")

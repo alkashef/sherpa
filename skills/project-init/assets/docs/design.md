@@ -91,14 +91,15 @@ the file in Report, and `unit` also writes an LCOV report and runs only the test
 - Security: `dependencies`, `secrets`, `security`.
 - Package: `build`, `install-package`, `start`, `update`, `publish`.
 
-The row `wrong-result` can be left out. It holds a pattern of a wrong result. With it, a new test that fails is valid only when this pattern or that of
-`missing-part` finds its message. Write this row when the test tool gives each exception of a test
-as a failed test. The pattern finds each message of the test tool for a wrong result: a failed
-assertion, and an expected error that did not occur. A test that passes at once counts only when it
-fails on a mutant with a message that this pattern finds. The text of a failed test can hold the
-source of the test, so the pattern finds only the line where the test tool names the type of the
-failure, not a word of the source, such as the name of an error that the test expects. With no row, an error of the test itself,
-such as a misspelled name, is a valid failure.
+The row `wrong-result` can be left out. It holds a pattern of a wrong result. With it, a new test
+that fails is valid only when this pattern or that of `missing-part` finds its message. Write this
+row when the test tool gives each exception of a test as a failed test. The pattern finds each
+message of the test tool for a wrong result: a failed assertion, and an expected error that did not
+occur. A test that passes at once counts when it fails on a mutant whose file ran (the mutant
+compiles), or with a message that this pattern finds. The text of a failed test can hold the source
+of the test, so the pattern finds only the line where the test tool names the type of the failure,
+not a word of the source, such as the name of an error that the test expects. With no row, an error
+of the test itself, such as a misspelled name, is a valid failure.
 
 | Check | Command | Files | Report |
 | --- | --- | --- | --- |

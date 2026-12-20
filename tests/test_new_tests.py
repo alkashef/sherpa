@@ -1072,6 +1072,65 @@ def test_test_003_mutant_that_does_not_compile_kills_no_test(calc: CheckProject)
     assert [p for p in problems if strong in p] == [], problems
 
 
+# A file of the code with one line that gets a mutant: `if place < len(items):` gives
+# `if place >= len(items):`, which compiles. No docstring holds a sign of a mutant.
+ITEM = (
+    '"""The item of a list at a place."""\n\n\n'
+    "def item(items: list[str], place: int) -> str:\n"
+    '    """Give the item at the place, else the empty text."""\n'
+    "    if place < len(items):\n"
+    "        return items[place]\n"
+    '    return ""\n'
+)
+# A new test that passes at once. On the mutant, the code raises an `IndexError`: no assertion.
+RAISES = {
+    "tests/test_calc_001_item.py": "from item import item\n\n\ndef test_calc_001_item() -> None:\n"
+    '    # EX-001: a list with no item gives the empty text.\n    assert item([], 0) == ""\n',
+}
+
+
+def test_test_003_mutant_that_makes_the_code_raise_kills_the_test(calc: CheckProject) -> None:
+    # Review of M31, TEST-003: a test is refused only when it passes on each mutant. The test tool
+    # gives each exception of a test as a failed test, and the row `wrong-result` finds
+    # `AssertionError`. The only mutant of the lines of the new test compiles, and it makes the code
+    # raise an `IndexError`, with no `AssertionError` in the message or the text. The test fails on
+    # that mutant, so it counts: no problem. A mutant that does not compile still kills no test
+    # (`test_test_003_mutant_that_does_not_compile_kills_no_test`).
+    calc.write("src/item.py", "").write_bytes(ITEM.encode("utf-8"))  # LF bytes, not CRLF
+    calc.commit("The item of a list")
+    use_tools(calc, None, ("--pytest",))
+    lines = range(1, len(ITEM.splitlines()) + 1)
+    found = mutants.make_mutants(calc.root, {"src/item.py": list(lines)})
+    assert [mutant.new for mutant in found] == ["    if place >= len(items):"], found
+
+    assert check_change(calc, calc_milestone(), RAISES) == []
+
+
+@pytest.mark.parametrize("strength", list(PASSING))
+def test_test_003_empty_failure_element_kills_by_the_output_of_its_file(
+    strength: str, calc: CheckProject
+) -> None:
+    # Review of M31, TEST-003 and DEC-082 (2): the test tool writes each failed test as an empty
+    # `<failure/>`, with no message and no text, and the message only in its line of the output.
+    # A new test with a wrong result is valid by the part of the output of its file, so the
+    # `strong` test that fails on the mutant `return a - b` with an `AssertionError` in that part
+    # kills it too: no problem. `weak` kills no mutant: a problem names it.
+    use_tools(calc, None, ("--bare",))
+    name = f"test_calc_001_{strength}"
+    texts = {
+        f"tests/{name}.py": PASSING[strength],
+        "tests/test_calc_001_same.py": VALID_FAILURES["wrong result"],
+    }
+
+    problems = check_change(calc, calc_milestone(), texts)
+
+    if strength == "strong":
+        assert problems == []
+    else:
+        assert problems != [], "a test that kills no mutant counts"
+        assert [problem for problem in problems if name not in problem] == [], problems
+
+
 # A dependency of the project in a top folder that the ignore rules exclude (DEC-081, (4)).
 DEPENDENCY = "def double(a: int) -> int:\n    return a + a\n"
 DOUBLE = (

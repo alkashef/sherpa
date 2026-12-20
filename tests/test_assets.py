@@ -799,20 +799,18 @@ def test_test_003_design_template_says_when_the_row_wrong_result_is_necessary() 
 
 
 def test_test_003_design_template_says_what_the_pattern_of_wrong_result_finds() -> None:
-    # M31: the pattern of the row `wrong-result` finds each message of a wrong result, and a test
-    # that passes at once counts only by a mutant that fails it with such a message. A mutant that
-    # does not compile kills no test.
+    # M31: the pattern of the row `wrong-result` finds each message of a wrong result. Review of
+    # M31: the template does not have to say that a passing test counts only by a mutant that fails
+    # it with such a message. TEST-003 refuses a test only when it passes on each mutant, so a
+    # compiling mutant that makes the code raise kills it
+    # (test_new_tests.py::test_test_003_mutant_that_makes_the_code_raise_kills_the_test).
     path = ASSETS / "docs" / "design.md"
     assert path.is_file(), path
-    first = (
+    sentence = (
         "The pattern finds each message of the test tool for a wrong result: a failed assertion, "
         "and an expected error that did not occur."
     )
-    second = (
-        "A test that passes at once counts only when it fails on a mutant with a message that this "
-        "pattern finds."
-    )
-    assert f"{first} {second}" in " ".join(path.read_text(encoding="utf-8").split())
+    assert sentence in " ".join(path.read_text(encoding="utf-8").split())
 
 
 def test_unapproved_ideas_are_never_built_from() -> None:
