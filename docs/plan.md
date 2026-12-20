@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | blocked |
+| **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | approved |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
 | **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
 | **M19** Clean machine, update and live checks | The proofs that need another machine, an old release or a real service | opus | high | no | open |
@@ -80,6 +80,60 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: the two findings are real faults. Change only
+  `tests/test_lanes.py`, `S/sherpa/lanes.py` and `docs/design.md`. Add no library and no service.
+  - Tests, in `tests/test_lanes.py`, with the fake `claude`. A session that fails is a `step` with
+    the exit code 1.
+    - `test_lane_003_test_file_that_stays_whole_waits_below_each_requirement_that_moves`, with two
+      cases. M1 has `THREE_REFS`, and the change holds `TOTAL_FILE` and `MOVING_FILE` with
+      `MOVING_TEST`. The build session writes `TOTAL_CODE` and reports `TWO_CANNOT`. Case
+      `no-change`: the split session finishes and changes nothing. Case `failed`: the split session
+      writes `AVERAGE_TEST` to `MOVING_FILE` and `DIFFERENCE_TEST` to `DIFFERENCE_FILE`, and ends
+      with the exit code 1. Expected in each case: the outcome is `passed`. CALC-002 and CALC-004
+      each have a new milestone of their own. `lane.waiting` of each of the two milestones is
+      `{MOVING_FILE}`, and `lane.pending` gives the bytes of `MOVING_TEST` there. The version has
+      `TOTAL_FILE`, and it has no `MOVING_FILE` and no `DIFFERENCE_FILE`.
+    - `test_lane_005_test_session_that_fails_decides_nothing`, with two cases. The change holds
+      `TOTAL_FILE` with `WRONG_TEST`. The first and the second build session report `TESTFAULT`,
+      and the third one writes `TOTAL_CODE`. The first test session ends with the exit code 1, and
+      the second one writes `TOTAL_TEST`. Case `no-change`: the first test session changes nothing.
+      Case `partial`: it first writes a new file `tests/test_calc_001_half.py`. Expected in each
+      case: the outcome is `passed`, with three build sessions and two test sessions. The version
+      has `TOTAL_TEST` and `TOTAL_CODE`. The record `milestone` has `tries` 2. The file
+      `tests/test_calc_001_half.py` is not in the `files` of a later session and not in the version.
+    - `test_lane_002_test_session_that_fails_two_times_keeps_the_milestone`. The change holds
+      `TOTAL_FILE` with `WRONG_TEST`. Each build session reports `TESTFAULT`, and each test session
+      ends with the exit code 1. Expected: the outcome is `failed`, with two build sessions and two
+      test sessions. Its reason has the words `test session`. `check_kept` passes.
+      `lane.pending(1, TOTAL_FILE)` gives the bytes of `WRONG_TEST`, and the version has no
+      `src/total.py`.
+    - `test_lane_002_repair_session_that_fails_is_a_failed_try`. The change holds a test file that
+      the check of the tests refuses, such as the syntax error of EX-044. The first test session
+      ends with the exit code 1, and the second one writes `TOTAL_TEST` to `TOTAL_FILE`. The build
+      session writes `TOTAL_CODE`. Expected: the outcome is `passed`, with two test sessions and
+      one build session. The record `milestone` has `tries` 2, and the version has `TOTAL_TEST`.
+  - Code, in `S/sherpa/lanes.py`.
+    - `run_test_session` reads the report of `sessions.run_session`. When its state is not
+      `finished`, the function gives no change, and no file of the folder of the session is used.
+    - `decide`: after a session that did not finish, `job.change`, `job.unchecked` and
+      `job.decided` stay as they were. The TESTFAULT is then a failed try: `job.tries` goes up by
+      one, and `failed_try` gets a reason that has the words `test session` and the state of the
+      session. `job.decided` becomes True only after a session that finished. Thus the next
+      TESTFAULT goes to a new test session, and the second failure keeps the milestone (LANE-002).
+    - `repair`: the same rule. After a session that did not finish, `job.change`, `job.unchecked`
+      and `job.repaired` stay as they were, and the session is a failed try with such a reason.
+    - `_split`: after a session that did not finish, nothing changes. The files stay whole, and
+      this is not a try.
+    - `move`: find the files of each requirement that moves (`_naming`) before a file leaves the
+      change. Then each requirement gets the part with its files. Only after that, all these files
+      leave `job.change` and the branch (`restore`). Thus a file that still names two requirements
+      that move waits below the new milestone of each one.
+  - Design: add DEC-095 to `docs/design.md` in the branch, with the Status `Proposed` and
+    `auto-decided for M16` in its Why. It is an addition to DEC-089(4), DEC-089(7) and DEC-092. It
+    says: a test session of the build lane that did not finish gives no change. For a TESTFAULT
+    and for the repair of the tests, it is a failed try, so `tries` of the record `milestone`
+    counts it too. For a split, the files stay whole. A file that names two requirements that move
+    after the split session waits whole below the new milestone of each one.
 
 ### M17 — Two lanes and the runner
 
