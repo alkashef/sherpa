@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M31** Kill by a wrong result | A failed test with an error of another kind kills no mutant | opus | high | no | open |
+| **M31** Kill by a wrong result | A failed test with an error of another kind kills no mutant | opus | high | no | blocked |
 | **M32** File of a case | A case of the report goes to the test file with the longest path that fits | opus | high | no | open |
 | **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
@@ -108,6 +108,11 @@ python scripts/milestones-runner.py
   - If a new test fails for another reason, the code has a fault: the build session repairs the
     code, not the test.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M31` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: medium | tests/test_mutants.py:305 | MUT-001: a test passes when the code is wrong. No test calls `is_killed` with the row `wrong-result` and a mutant that compiles but fails the test with no `AssertionError`. If `is_killed` ignored `run.loaded`, each test of `test_mutants.py` would still pass. | Add a test: use `lazy_mutants(sample)` (row present) and `unknown_name` (`if a == c:` gives a `NameError`), and assert that `is_killed` gives True. (requirement MUT-001 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M32 — File of a case
 
