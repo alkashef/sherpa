@@ -1,4 +1,4 @@
-﻿# Unapproved ideas
+# Unapproved ideas
 
 Ideas for Sherpa that nobody approved. An idea is not a requirement and not a decision: never design,
 plan, test or build from this file.
