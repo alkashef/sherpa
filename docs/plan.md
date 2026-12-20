@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M31** Kill by a wrong result | A failed test with an error of another kind kills no mutant | opus | high | no | approved |
+| **M31** Kill by a wrong result | A failed test with an error of another kind kills no mutant | opus | high | no | blocked |
 | **M32** File of a case | A case of the report goes to the test file with the longest path that fits | opus | high | no | open |
 | **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
@@ -135,6 +135,12 @@ python scripts/milestones-runner.py
     The test fails when `is_killed` does not give `run.loaded` to `kills`: the result is then
     None. If the test fails with the code of the branch, the code has a fault: the build session
     repairs `is_killed` in `skills/project-init/assets/scripts/sherpa/mutants.py`, not the test.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | skills/project-init/assets/scripts/sherpa/mutants.py:202 | MUT-001: `kills` returns True when `wrong is None` before it reads `loaded`. In `unkilled` a `coverage` row always exists, so `loaded=False` proves the mutant did not compile. Yet with no `wrong-result` row, that broken mutant still kills a weak test that loads the code in its body. This goes against MUT-001 ("not count a mutant that does not compile") and TEST-003. The spec overrides the plan entry "as before". | Make `loaded` three-valued (None when there is no `coverage` row). When `loaded is False`, a failed case kills only when the `wrong-result` pattern finds it, and never when there is no pattern. Change `tests/test_mut_001_with_no_row_wrong_result_each_failure_kills` so it expects None for `broken`. (requirement MUT-001 in docs/spec.md)
+  - FINDING: medium | tests/test_mutants.py:305 | MUT-001 (DEC-085 (2)): no test covers the whole-output path of `is_killed`. With `--bare`, a `wrong-result` row and no `coverage` row, a mutant that fails with `AssertionError` only in the output must give True. If `is_killed` passed `""` as the output, it would give None for every real kill and no test would fail. | Add `test_mut_001_empty_failure_element_kills_by_the_output`: `runner_rows` with `--bare` and no `coverage` row. Assert `is_killed` is True for the `!=` mutant, and that the project does not change. (requirement MUT-001 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M32 — File of a case
 
