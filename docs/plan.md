@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
+| **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | blocked |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
 | **M24** Release | The release refuses a package with no proof | opus | high | no | open |
@@ -68,6 +68,13 @@ python scripts/milestones-runner.py
   - The session `use` gets the folder of the installed package, the examples and the settings with
     the fakes. It uses the servers of `.mcp.json` for the screens.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M21` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: medium | skills/project-init/assets/scripts/sherpa/version_checks.py:710 | USE-001 / DEC-130, DEC-111(3): only the claude session gets the empty `real-services` value. The software it uses was started with the runner's environment, by the runner or by `installed()`, so with `SAMPLE_REAL=1` in that environment the software uses the live services | Start the package for the use session with the empty `real-services` value. If the runner has already started it with that setting, report a fault of the kind `tool` instead. (requirement USE-001 in docs/spec.md)
+  - FINDING: medium | tests/test_version_checks.py:1166 | USE-001: `check_use_settings` reads only the environment of the session, so it passes when the started software has `SAMPLE_REAL=1` | Also assert from the package log that the `start` command ran with the `real-services` value empty. (requirement USE-001 in docs/spec.md)
+  - FINDING: medium | skills/project-init/assets/scripts/sherpa/scenarios.py:195 | SCEN-001, the code hides an error: a session that finishes but writes no file that an `e2e`/`ui` row selects saves zero scenarios. It also wipes the old ones and gives no fault, which is the silent case that DEC-132 was written to report | When `scenarios_of(change, rows)` is empty, return one fault of the kind `tool` with the source `scenarios`. Add a test in tests/test_scenarios.py. (requirement SCEN-001 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M22 — One round of fixes
 
