@@ -175,17 +175,18 @@ def add(root: Path, milestone: Milestone) -> Milestone:
     return replace(milestone, id=number)
 
 
-def planned(root: Path, faults: Sequence[Fault]) -> list[Planned]:
+def planned(root: Path, faults: Sequence[Fault], place: str = "") -> list[Planned]:
     """Put the faults of each module into one fix milestone of the plan, and give the milestones.
 
-    A `spec gap`, and a fault with no module, make no milestone.
+    A `spec gap` makes no milestone. A fault with no module after `module_of` gets the module
+    `place` (DEC-145). With an empty `place`, it makes no milestone. The faults do not change.
     """
     kept = [fault for fault in faults if fault.kind != SPEC_GAP]
     requirements = dict.fromkeys(fault.requirement for fault in kept if fault.requirement)
     built = {item: repository.built_by(root, item) for item in requirements}
     groups: dict[str, list[Fault]] = {}
     for fault in kept:
-        module = module_of(fault, built)
+        module = module_of(fault, built) or place
         if module:
             groups.setdefault(module, []).append(fault)
     grouped = [fault for group in groups.values() for fault in group]
@@ -495,8 +496,11 @@ def commit_plan(root: Path, made: Sequence[Milestone]) -> bool:
     return True
 
 
-def _next_plan(root: Path, faults: Sequence[Fault]) -> None:
+def _next_plan(root: Path, faults: Sequence[Fault], place: str) -> None:
     """Add the fix milestones of the next run to the plan, and commit it (DEC-144(2)).
+
+    A fault with no module gets the module of the round, `place`, so it gets a fix milestone of
+    the next run (DEC-145). With an empty `place`, it gets no milestone.
 
     When no commit is made, the plan file gets back its text from before and is not staged, so the
     next start finds no plan that is not committed (START-001, RUN-001). The faults stay as
@@ -506,7 +510,8 @@ def _next_plan(root: Path, faults: Sequence[Fault]) -> None:
     before = path.read_bytes()
     committed = False
     try:
-        committed = commit_plan(root, fix_milestones(root, faults))
+        made = [item.milestone for item in planned(root, faults, place)]
+        committed = commit_plan(root, made)
     finally:
         if not committed:
             path.write_bytes(before)
@@ -571,30 +576,15 @@ def left_after(
     return left, module
 
 
-def _with_round_module(root: Path, faults: Sequence[Fault], module: str) -> list[Fault]:
-    """Give the module of the round to each fault after the round that has no module (DEC-145).
-
-    A fault that is not a `spec gap` and that has no module after `built_by` gets it, so it gets a
-    fix milestone of the next run.
-    """
-    if not module:
-        return list(faults)
-    given: list[Fault] = []
-    for fault in faults:
-        found = fault.module or (
-            repository.built_by(root, fault.requirement)[1] if fault.requirement else ""
-        )
-        given.append(fault if found or fault.kind == SPEC_GAP else replace(fault, module=module))
-    return given
-
-
 def run_round(root: Path, faults: Sequence[Fault]) -> list[Fault]:
     """Run the one round of fixes, and give the faults that are left (FIX-001 to FIX-004).
 
     Each fix milestone of `fix_milestones` is built one time. After the round, a check runs again
     only when its input hash changed, the mutation tests run on the lines of the round, and one
     review reads its diff. A fault after the round starts no second round: it is a fix milestone of
-    the next run. Each fault that is left gets one record `fault` that stays (DEC-139). An error
+    the next run. In that plan, a fault with no module gets the module of the first fix milestone
+    of the round that passed, but the fault that this function gives back keeps no module
+    (DEC-145). Each fault that is left gets one record `fault` that stays (DEC-139). An error
     of the round (`ValueError`, `RuntimeError`, `check.CheckError`) is one more fault of the kind
     `tool` with the source `round`, and each fault that is left still gets its record (DEC-144).
     """
@@ -621,6 +611,6 @@ def _round(root: Path, faults: Sequence[Fault], left: list[Fault]) -> None:
     start = Start(repository.commit_of(root, "HEAD"), row_hashes(root))
     built, module = left_after(root, _round_work(root, faults), faults)
     left[:] = built
-    after = _with_round_module(root, checks_after(root, start), module)
+    after = checks_after(root, start)
     left += after
-    _next_plan(root, after)
+    _next_plan(root, after, module)
