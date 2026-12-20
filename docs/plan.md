@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | approved |
+| **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | blocked |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
 | **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
 | **M19** Clean machine, update and live checks | The proofs that need another machine, an old release or a real service | opus | high | no | open |
@@ -134,6 +134,11 @@ python scripts/milestones-runner.py
     and for the repair of the tests, it is a failed try, so `tries` of the record `milestone`
     counts it too. For a split, the files stay whole. A file that names two requirements that move
     after the split session waits whole below the new milestone of each one.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_lanes.py:380 | LANE-002 | Add a test where M1 already stays with the same reason that the run gives again, for example each build session ends with exit code 1 in two runs. Today `keep()` (lanes.py:557) writes the same plan and stages nothing, so `git commit` fails with "nothing to commit". The run then gets a `stop` record (`unexpected-error`), and `save_pending` does not run. Repair in `repository.commit_milestone`: when the staged tree is the tree of the version, do no commit and no merge (or use `--allow-empty`). (requirement LANE-002 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M17 — Two lanes and the runner
 
