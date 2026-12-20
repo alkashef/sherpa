@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M35** Lines that cannot run | A review prompt gives only a line that can run as a line with no test | opus | high | no | approved |
+| **M35** Lines that cannot run | A review prompt gives only a line that can run as a line with no test | opus | high | no | blocked |
 | **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
@@ -189,6 +189,12 @@ python scripts/milestones-runner.py
     `*`, and a string on more than one line gave a wrong line with no test or hid a line with no
     test (REV-002, EX-064); auto-decided for M35.
   - Use no new library: `re` and the methods of `str` are sufficient.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_version_checks.py:827 | REV-002 (DEC-122(2): "a line that starts with `*` is code") | The `untested_lines` function still drops a changed `**kwargs)` line, because `is_code_line` reads `*` as a comment sign (`mutants.COMMENTS`). Thus a changed `**kwargs)` line that no test runs is not in the review. The test does not look at line 4. The approval kept this rule, but DEC-122 and REV-002 say this line is code. Add a test that line 4 is a line with no test. Then let `is_code_line` keep a line that starts with `*` when the scan finds it inside an open statement. (requirement REV-002 in docs/spec.md)
+  - FINDING: high | tests/test_version_checks.py:803 | REV-002 (approval rule 4: "a quote with no closing quote on the line is a usual character") | In `_scan_line` (version_checks.py:336), a `'` or `"` with no closing quote makes the rest of the line string text. So in `g::<'a>(` the `(` does not count, and the changed line `y,` after it becomes a line that cannot run. This hides a line with no test. Add a test with such a line, and count the brackets after an unclosed quote. Keep the `\` case of DEC-122(1). (requirement REV-002 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M21 — Use and hidden scenarios
 
