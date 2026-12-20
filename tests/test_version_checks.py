@@ -14,17 +14,19 @@ and the line in the branch, which no test runs.
 One test starts the runner of a run of two milestones whose project has a local bare remote, which
 the fake `gh` knows. The clean machine of the release checks gives a report with a failed test.
 
-Four tests call `version_faults` of a small committed project on the branch of the version, with a
+Six tests call `version_faults` of a small committed project on the branch of the version, with a
 package of tests/sample_package.py, so that a test can make the time limit of the mutants short.
-The commits of its milestones have the trailers of the runner (docs/design.md, section 3.6).
+The commits of its milestones have the trailers of the runner (docs/design.md, section 3.6). Two
+of them are of REV-002: a milestone that stayed, and a row `unit` that selects no test file.
 
 Two tests of REV-003 call `is_valid_finding` with the files of a spec and a design (level `unit`).
 """
 
 import json
+import re
 import time
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from subprocess import CompletedProcess
@@ -218,6 +220,14 @@ def three_milestones(tmp_path_factory: pytest.TempPathFactory) -> Ran:
         return Ran(made, made.start())
 
 
+def has_untested_line(prompt: str, file: str, line: int) -> bool:
+    """Tell if the prompt gives the line as a line with no test: `<file>:<line>` (DEC-114(3)).
+
+    A mutant `<file>:<line>: <text>` of the same line does not count.
+    """
+    return re.search(rf"{re.escape(file)}:{line}(?![\d:])", prompt) is not None
+
+
 def built(ran: Ran) -> None:
     """The three milestones passed, so the run reached the version checks."""
     assert ran.made.ended() == [(1, "passed"), (2, "passed"), (3, "passed")], ran.output()
@@ -293,13 +303,14 @@ def test_rev_002_review_gets_the_surviving_mutants_of_its_lines(three_milestones
     by_code = reviews_by_code(ran)
     assert [len(by_code.get(code, [])) for code in (ONLY_M1, M1_M2, ALL_THREE)] == [1, 1, 2]
     [first] = by_code[ONLY_M1]
-    for text in (MUTANT_TEXT, f"src/total.py:{IF_LINE}", f"src/total.py:{UNTESTED_LINE}"):
+    for text in (MUTANT_TEXT, f"src/total.py:{IF_LINE}"):
         assert text in first["prompt"], text
+    assert has_untested_line(first["prompt"], "src/total.py", UNTESTED_LINE), first["prompt"]
     [second] = by_code[M1_M2]
     assert MUTANT_TEXT not in second["prompt"]
     with_mutant = [review for review in by_code[ALL_THREE] if MUTANT_TEXT in review["prompt"]]
     assert len(with_mutant) == 1, "the mutant is not only in the review of the version"
-    assert f"src/total.py:{UNTESTED_LINE}" in with_mutant[0]["prompt"]
+    assert has_untested_line(with_mutant[0]["prompt"], "src/total.py", UNTESTED_LINE)
 
 
 def test_rev_003_run_records_only_the_valid_finding(three_milestones: Ran) -> None:
@@ -458,17 +469,18 @@ def make_version(
     steps: dict[str, Any],
     *,
     numbers: Sequence[int] = (),
+    edit: Callable[[str], str] | None = None,
 ) -> tuple[Run, Package]:
     """Make a project whose branch of the version has a commit for each milestone after `main`.
 
-    The commits have the numbers `numbers`, or with none 1, 2, 3 and on. Put the fakes in place
-    with these steps, set the run, build the package, and give the run of the project and the
-    package. The root is on the branch of the version.
+    The commits have the numbers `numbers`, or with none 1, 2, 3 and on. `edit` changes the text
+    of the design. Put the fakes in place with these steps, set the run, build the package, and
+    give the run of the project and the package. The root is on the branch of the version.
     """
     project = make_check_project(tmp_path)
     design = package_design(project, tmp_path / "runner.log.d", tmp_path / "package.log.d")
     texts = {
-        "docs/design.md": design,
+        "docs/design.md": design if edit is None else edit(design),
         "docs/spec.md": LANE_SPEC,
         "docs/plan.md": EMPTY_PLAN,
         ".gitignore": ".claude/logs/\n.reports/\n__pycache__/\ndist/\n",
@@ -509,12 +521,20 @@ SLOW_MILESTONE: Milestone = (
     {"src/slow.py": SLOW, "tests/test_slow.py": TEST_SLOW},
 )
 # The commit of a milestone that stays (lanes.py): `M<n>: <title> (stays)`, with the trailers of the
-# runner, and code that is not finished. The next build of the milestone adds a second commit.
-STAYS_MILESTONE: Milestone = (
-    "Total (stays)",
+# runner, and code that is not finished: SURVIVOR_CODE with a wrong last line. The next build of the
+# milestone adds a second commit, which corrects only that line. So lines 1 to 7 of `src/total.py`
+# in HEAD come from the commit that stayed, also IF_LINE, whose mutant survives, and UNTESTED_LINE.
+LAST_LINE = "    return a + b\n"
+STAYS_CODE = SURVIVOR_CODE.replace(LAST_LINE, "    return a - b\n")
+STAYS_MILESTONE: Milestone = ("Total (stays)", "CALC-001", {"src/total.py": STAYS_CODE})
+SURVIVOR_MILESTONE: Milestone = (
+    "Total",
     "CALC-001",
-    {"src/total.py": '"""The total, which is not finished."""\n'},
+    {"src/total.py": SURVIVOR_CODE, TOTAL_FILE: TOTAL_TEST},
 )
+# The Files cell of the row `unit` of `package_design`, and one that selects no test file.
+UNIT_FILES = "| src/*.py, tests/test_*.py |"
+CODE_ONLY = "| src/*.py |"
 DELAY_LINE = SLOW.splitlines().index("DELAY = 0") + 1  # its mutant makes the test wait 30 seconds
 # Each review session fails: exit code 1, with no usage limit and no outage.
 FAILING: dict[str, Any] = {"review": [{"code": 1, "report": "The review cannot go on."}]}
@@ -532,7 +552,7 @@ def test_rev_001_milestone_that_stayed_gets_one_review_of_its_last_commit(
     made, package = make_version(
         tmp_path,
         monkeypatch,
-        [STAYS_MILESTONE, PRODUCT_MILESTONE, TOTAL_MILESTONE],
+        [STAYS_MILESTONE, PRODUCT_MILESTONE, SURVIVOR_MILESTONE],
         {},
         numbers=(1, 2, 1),
     )
@@ -540,6 +560,62 @@ def test_rev_001_milestone_that_stayed_gets_one_review_of_its_last_commit(
     assert isinstance(faults, list)
     reviews = made.sessions("review")
     assert Counter(code_of(review) for review in reviews) == {M1_M2: 3}, reviews
+
+
+def test_rev_002_milestone_that_stayed_gets_the_lines_of_all_its_commits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-064 and REV-002: M1 stayed. Its commit `M1: Total (stays)` wrote IF_LINE and
+    # UNTESTED_LINE, and these lines are still in HEAD: the last commit of M1 changed only the last
+    # line. The mutant `a != b` of IF_LINE survives, and no test runs UNTESTED_LINE. The review of
+    # M1 maps the lines of all the commits of M1, so its prompt has the mutant and the line. The
+    # review of the version has them too. The review of M2 does not: they are not in its diff.
+    assert STAYS_CODE != SURVIVOR_CODE
+    made, package = make_version(
+        tmp_path,
+        monkeypatch,
+        [STAYS_MILESTONE, PRODUCT_MILESTONE, SURVIVOR_MILESTONE],
+        {},
+        numbers=(1, 2, 1),
+    )
+    version_faults(made.root, package)
+    states = [
+        record["state"]
+        for record in read(made.root, "mutant")
+        if record["file"] == "src/total.py" and int(record["line"]) == IF_LINE
+    ]
+    assert "survived" in states, states
+    prompts = [review["prompt"] for review in made.sessions("review")]
+    assert len(prompts) == 3, prompts
+    with_mutant = [prompt for prompt in prompts if MUTANT_TEXT in prompt]
+    assert len(with_mutant) == 2, "the review of M1 or of the version has no mutant of its commits"
+    for prompt in with_mutant:
+        assert has_untested_line(prompt, "src/total.py", UNTESTED_LINE), prompt
+    [other] = [prompt for prompt in prompts if MUTANT_TEXT not in prompt]
+    assert "M2" in other, other
+    assert not has_untested_line(other, "src/total.py", UNTESTED_LINE), other
+
+
+def test_rev_002_review_gets_each_line_when_no_test_file_is_selected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # REV-002 and DEC-114(3): the Files cell of the row `unit` selects the code and no test file, so
+    # no test runs a changed line. A line with no test is a changed line that the LCOV report does
+    # not give as run, so each review gives each changed line of the code as a line with no test:
+    # the review of M1 and the review of the version. These are the lines in the body of `total`;
+    # an import of the file, by a tool that gets it as a test file, runs only its top lines.
+    def code_only(design: str) -> str:
+        assert UNIT_FILES in design, design
+        return design.replace(UNIT_FILES, CODE_ONLY, 1)
+
+    made, package = make_version(tmp_path, monkeypatch, [SURVIVOR_MILESTONE], {}, edit=code_only)
+    version_faults(made.root, package)
+    prompts = [review["prompt"] for review in made.sessions("review")]
+    assert len(prompts) == 2, prompts
+    body = range(IF_LINE, len(SURVIVOR_CODE.splitlines()) + 1)  # lines 6, 7 and 8
+    for prompt in prompts:
+        missing = [n for n in body if not has_untested_line(prompt, "src/total.py", n)]
+        assert missing == [], f"the lines {missing} are not given as lines with no test\n{prompt}"
 
 
 def test_rev_003_version_faults_hold_only_the_valid_finding(

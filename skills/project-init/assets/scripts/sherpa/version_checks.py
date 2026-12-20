@@ -14,7 +14,7 @@ Then the reviews start: one fresh session of the role `review` for each mileston
 in a worktree of its last commit, and one more for the diff of the whole version. They run at the
 same time, three sessions at most. A review session that does not finish gets one more try. The
 prompt of a review gives the lines with no test and the mutants that survived on the lines of its
-diff.
+milestone: for a milestone that stayed, the lines of each of its commits (DEC-118).
 
 A finding counts only when its first part names what the code breaks (`is_valid_finding`). Each
 other finding is refused.
@@ -25,7 +25,7 @@ import re
 import time
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import Final
 
@@ -79,11 +79,18 @@ class Changed:
 
 @dataclass(frozen=True)
 class Review:
-    """One review: its milestone (None for the review of the version), its commit and its base."""
+    """One review: its milestone (None for the review of the version), its commit and its base.
+
+    `commits` holds each commit of the milestone, the last one too: a milestone that stayed has more
+    than one. `lines` gives, for each file, the number in `commit` of each place that one of these
+    commits wrote and that is still in `commit` (DEC-118).
+    """
 
     milestone: Milestone | None
     commit: str
     base: str
+    commits: tuple[str, ...] = ()
+    lines: dict[str, dict[Place, int]] = field(default_factory=dict)
 
 
 # The commits of the version (DEC-114(2)).
@@ -128,13 +135,15 @@ def milestone_reviews(root: Path, base: str) -> list[Review]:
     """Return one review for each milestone of the version: that of its last commit.
 
     A milestone is a number of the trailer `Sherpa-Milestone`. A milestone that stayed has more
-    than one commit, and only its last commit gets a review (REV-001).
+    than one commit, and only its last commit gets a review (REV-001). The review keeps each commit
+    of the milestone, so that it gets the lines of all of them (REV-002, DEC-118).
     """
     record, part = repository.RECORD, repository.PART
     keys = (repository.MILESTONE, repository.MODULE)
     trailers = part.join(f"%(trailers:key={key},valueonly)" for key in keys)
     form = f"{record}%H{part}%s{part}{trailers}"
     last: dict[int, tuple[str, str, str]] = {}
+    commits: dict[int, list[str]] = {}
     for entry in git_text(root, "log", "--reverse", f"--format={form}", span(base)).split(record):
         parts = [text.strip() for text in entry.split(part)]
         if len(parts) != len(keys) + 2:
@@ -143,8 +152,14 @@ def milestone_reviews(root: Path, base: str) -> list[Review]:
         if number:
             module = "" if parts[3] == repository.NONE else parts[3]
             last[int(number[1])] = (parts[0], parts[1], module)
+            commits.setdefault(int(number[1]), []).append(parts[0])
     return [
-        Review(named(number, subject, module), commit, parent_of(root, commit))
+        Review(
+            named(number, subject, module),
+            commit,
+            parent_of(root, commit),
+            tuple(commits[number]),
+        )
         for number, (commit, subject, module) in last.items()
     ]
 
@@ -152,9 +167,15 @@ def milestone_reviews(root: Path, base: str) -> list[Review]:
 # The changed lines (DEC-115).
 
 
-def blamed(root: Path, base: str, name: str) -> dict[int, Place]:
-    """Return each line of the file in HEAD that a commit of the version wrote, with its place."""
-    output = git_text(root, "blame", "--porcelain", "--root", span(base), "--", name)
+def blamed(root: Path, base: str, name: str, tip: str = "HEAD") -> dict[int, Place]:
+    """Return each line of the file in the tip that a commit of the version wrote, with its place.
+
+    A file that the tip does not have gives no line.
+    """
+    if check.run_git(root, "cat-file", "-e", f"{tip}:{name}", codes=(0, 128)).returncode:
+        return {}
+    args = ("blame", "--porcelain", "--root", f"{base}..{tip}" if base else tip, "--", name)
+    output = git_text(root, *args)
     places: dict[int, Place] = {}
     outside: set[str] = set()
     last = ""
@@ -308,7 +329,7 @@ def tested_in(root: Path, folder: Path, lines: dict[str, dict[int, Place]]) -> C
         return Changed(lines, {}, (), (ran,))
     mutated = {name: sorted(set(places) & ran.get(name, set())) for name, places in lines.items()}
     survived = run_mutants(root, folder, mutated, tests) if tests else ()
-    return Changed(lines, untested_lines(folder, lines, ran) if ran else {}, survived)
+    return Changed(lines, untested_lines(folder, lines, ran), survived)
 
 
 def mutation_tests(root: Path, base: str) -> Changed:
@@ -325,14 +346,35 @@ def mutation_tests(root: Path, base: str) -> Changed:
 # The reviews (REV-001, REV-002, DEC-114(2) to (4)).
 
 
-def shown_line(review: Review, places: Mapping[int, Place], line: int) -> int:
-    """Return the number of a line of HEAD in the diff of the review, or 0 when it is not there."""
-    place = places.get(line)
+def milestone_lines(root: Path, base: str, review: Review, names: Sequence[str]) -> Review:
+    """Return the review with the number in its commit of each place that its milestone wrote.
+
+    The commits of a milestone that stayed all count, and the lines that an earlier commit wrote
+    keep their places in the last commit (DEC-118).
+    """
+    found: dict[str, dict[Place, int]] = {}
+    for name in names:
+        places = {
+            place: line
+            for line, place in blamed(root, base, name, review.commit).items()
+            if place[0] in review.commits
+        }
+        if places:
+            found[name] = places
+    return replace(review, lines=found)
+
+
+def shown_line(review: Review, changed: Changed, name: str, line: int) -> int:
+    """Return the number of a line of HEAD in the commit of the review, or 0 when it is not there.
+
+    The review of a milestone gets only the lines that a commit of the milestone wrote.
+    """
+    place = changed.lines.get(name, {}).get(line)
     if place is None:
         return 0
     if review.milestone is None:
         return line
-    return place[1] if place[0] == review.commit else 0
+    return review.lines.get(name, {}).get(place, 0)
 
 
 def review_facts(review: Review, changed: Changed) -> tuple[list[str], list[str]]:
@@ -341,12 +383,12 @@ def review_facts(review: Review, changed: Changed) -> tuple[list[str], list[str]
         f"{name}:{shown}"
         for name, numbers in changed.untested.items()
         for line in numbers
-        if (shown := shown_line(review, changed.lines.get(name, {}), line))
+        if (shown := shown_line(review, changed, name, line))
     ]
     survived = [
         f"{mutant.file}:{shown}: {mutant.new.strip()}"
         for mutant in changed.survived
-        if (shown := shown_line(review, changed.lines.get(mutant.file, {}), mutant.line))
+        if (shown := shown_line(review, changed, mutant.file, mutant.line))
     ]
     return untested, survived
 
@@ -363,12 +405,15 @@ def review_prompt(review: Review, changed: Changed) -> str:
     else:
         what = f"milestone M{review.milestone.id} ({review.milestone.title})"
     untested, survived = review_facts(review, changed)
+    earlier = ", ".join(review.commits[:-1])
+    stayed = [f"The milestone stayed before, so its commits {earlier} wrote lines too."]
     return "\n".join(
         [
             f"{SKILL}",
             f"Review the change of {what}.",
             f"The diff is `git diff {review.base} {review.commit}`. The folder holds the commit "
             f"{review.commit}. Do not change a file.",
+            *(stayed if earlier else []),
             *listed("The lines with no test (<file>:<line>)", untested),
             *listed("The mutants that survived (<file>:<line>: <the changed line>)", survived),
             "Start each finding with what the code breaks: a requirement ID of docs/spec.md, a "
@@ -474,7 +519,8 @@ def version_faults(root: Path, package: Package | None) -> list[Fault]:
     base = version_base(root)
     changed = mutation_tests(root, base)
     head = repository.commit_of(root, "HEAD")
-    reviews = milestone_reviews(root, base)
+    names = list(changed.lines)
+    reviews = [milestone_lines(root, base, item, names) for item in milestone_reviews(root, base)]
     if head != base:
         reviews.append(Review(None, head, base or empty_tree(root)))
     return [*changed.faults, *run_reviews(root, reviews, changed)]
