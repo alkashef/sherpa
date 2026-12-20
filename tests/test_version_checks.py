@@ -14,12 +14,13 @@ and the line in the branch, which no test runs.
 One test starts the runner of a run of two milestones whose project has a local bare remote, which
 the fake `gh` knows. The clean machine of the release checks gives a report with a failed test.
 
-Eight tests call `version_faults` of a small committed project on the branch of the version, with a
+Nine tests call `version_faults` of a small committed project on the branch of the version, with a
 package of tests/sample_package.py, so that a test can make the time limit of the mutants short.
-The commits of its milestones have the trailers of the runner (docs/design.md, section 3.6). Four
+The commits of its milestones have the trailers of the runner (docs/design.md, section 3.6). Five
 of them are of REV-002: a milestone that stayed, a row `unit` that selects no test file, a mutant
-stopped by its own time limit, which is not a survivor (DEC-119), and a line that cannot run, which
-is not a line with no test (M35).
+stopped by its own time limit, which is not a survivor (DEC-119), a line that cannot run, which
+is not a line with no test (M35), and a changed continuation line of a statement that no test
+runs, in an LCOV report that lists each statement only on its first line, as coverage.py does.
 
 Two tests of REV-003 call `is_valid_finding` with the files of a spec and a design (level `unit`).
 """
@@ -40,6 +41,7 @@ from fake_gh import run_id
 from helpers import (
     CALC,
     LANE_SPEC,
+    SAMPLE_RUNNER,
     SLOW,
     TEST_CALC,
     TEST_SLOW,
@@ -719,6 +721,70 @@ def test_rev_002_line_that_cannot_run_is_not_a_line_with_no_test(
     # count 0, and the report has no record of `src/spare.py`, so neither line gets a mutant.
     no_mutant_on(made.root, prompts, "src/total.py", untested)
     no_mutant_on(made.root, prompts, "src/spare.py", spare)
+
+
+# The code of M1 of the continuation line (review of M35). The call `max(...)` is one statement on
+# four lines, in the branch of two equal numbers. TOTAL_TEST gives 1 and 3, so no test runs it.
+EQUAL_CODE = (
+    '"""The total."""\n\n\n'
+    "def total(a: int, b: int) -> int:\n"
+    '    """Give the total of the two numbers."""\n'
+    "    if a == b:\n"
+    "        return max(\n"
+    "            a + b,\n"
+    "            b + a,\n"
+    "        )\n"
+    "    return a + b\n"
+)
+CALL_LINE = "        return max("  # the first line of the statement that no test runs
+OLD_ARGUMENT = "            b + a,"
+NEW_ARGUMENT = "            2 * a,"  # M2 changes only this continuation line of the call
+CHANGED_CODE = EQUAL_CODE.replace(OLD_ARGUMENT, NEW_ARGUMENT)
+RAN_LINES = ("    if a == b:", "    return a + b")  # the lines in the body that TOTAL_TEST runs
+
+
+def statements_only(design: str) -> str:
+    """Give the design whose unit command lists each statement only on its first line in the LCOV
+    report (`--statements` of tests/sample_runner.py), as coverage.py does."""
+    tool = f'"{SAMPLE_RUNNER.as_posix()}"'
+    assert design.count(tool) == 1, design
+    return design.replace(tool, f"{tool} --statements")
+
+
+def test_rev_002_changed_continuation_line_of_a_statement_that_never_runs_has_no_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # REV-002, EX-064, DEC-114(3) and DEC-120 (review of M35): coverage.py lists a statement of
+    # more than one line only on its first line, so a continuation line has no `DA` record of its
+    # own, in a file that has a record. The unit command lists the lines as coverage.py does. M1
+    # writes the call `max(...)` on four lines, which no test runs: its first line has the count 0.
+    # M2 changes only its continuation line `b + a,`. The change has no test, so each of the three
+    # reviews (M1, M2 and the version) gives the statement as a line with no test: the changed
+    # line or the first line of its statement. Before M35 was reviewed, the review of M2 counted the
+    # changed line as a line that cannot run and gave nothing. No review gives a line that ran.
+    assert CHANGED_CODE != EQUAL_CODE
+    milestones: list[Milestone] = [
+        ("Total", "CALC-001", {"src/total.py": EQUAL_CODE, TOTAL_FILE: TOTAL_TEST}),
+        ("Equal numbers", "CALC-001", {"src/total.py": CHANGED_CODE}),
+    ]
+    made, package = make_version(tmp_path, monkeypatch, milestones, {}, edit=statements_only)
+    version_faults(made.root, package)
+    prompts = [review["prompt"] for review in made.sessions("review")]
+    assert len(prompts) == 3, prompts
+    call = line_number(CHANGED_CODE, CALL_LINE)
+    changed = line_number(CHANGED_CODE, NEW_ARGUMENT)
+    ran = [line_number(CHANGED_CODE, line) for line in RAN_LINES]
+    for prompt in prompts:
+        given = [n for n in (call, changed) if has_untested_line(prompt, "src/total.py", n)]
+        assert given != [], (
+            f"src/total.py:{changed} (changed, in the statement of line {call}, which no test "
+            f"runs) is not given as a line with no test\n{prompt}"
+        )
+        wrong = [n for n in ran if has_untested_line(prompt, "src/total.py", n)]
+        assert wrong == [], f"the lines {wrong} ran, but are given as lines with no test\n{prompt}"
+    # DEC-120: the statement has the count 0, so neither line gets a mutant.
+    no_mutant_on(made.root, prompts, "src/total.py", call)
+    no_mutant_on(made.root, prompts, "src/total.py", changed)
 
 
 def test_rev_003_version_faults_hold_only_the_valid_finding(

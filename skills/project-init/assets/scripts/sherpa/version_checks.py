@@ -6,6 +6,8 @@ The mutation tests run first, in a worktree of HEAD. The `unit` tests run one ti
 LCOV report of the row `coverage`. Such a report lists each line that can run, with the count 0
 when no test ran it. A changed line of code of the version is a line with no test in two cases only
 (DEC-120): the report lists the line with the count 0, or the report has no record of its file. A
+tool such as coverage.py lists a statement of more than one line only on its first line, so a
+continuation line of a statement counts as the first line of the statement (DEC-121). Each other
 line of a file with a record and with no `DA` record of its own cannot run, so it is not a line
 with no test. A run that failed, did not end in time or wrote no LCOV report gives a fault of the
 kind `tool`, and no mutant runs (DEC-117). Each changed line with a count of 1 or more gets a mutant
@@ -60,6 +62,9 @@ DECISIONS: Final = "Decisions"
 MUTATION: Final = "mutation tests"  # the source of a fault of the run of the tests at HEAD
 BLAME_LINE: Final = re.compile(r"^([0-9a-f]{40,64}) (\d+) (\d+)(?: \d+)?$")
 BOUNDARY: Final = "boundary"  # git blame: the commit is outside the range
+OPENERS: Final = "([{"  # the brackets that keep a statement open on the next line (DEC-121)
+CLOSERS: Final = ")]}"
+QUOTED: Final = re.compile(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'")  # a string on one line
 
 Place = tuple[str, int]  # the commit that wrote a line, and the number of the line in that commit
 
@@ -70,10 +75,11 @@ class Changed:
 
     `lines` gives, for each file and each changed line of HEAD, its place in the commit that wrote
     it. `untested` holds the changed lines of code of HEAD that can run and that no test runs: the
-    LCOV report lists them with the count 0, or it has no record of their file (DEC-120). A line
-    that cannot run is not in it. `survived` holds the mutants
-    that no test killed. `faults` holds the fault of a run of the tests at HEAD that proves nothing
-    (DEC-117). A line of HEAD counts from 1.
+    LCOV report lists them with the count 0, or it has no record of their file (DEC-120). A
+    continuation line of a statement counts as the first line of the statement (DEC-121). A line
+    that cannot run is not in it. `survived` holds the mutants that no test killed. `faults` holds
+    the fault of a run of the tests at HEAD that proves nothing (DEC-117). A line of HEAD counts
+    from 1.
     """
 
     lines: dict[str, dict[int, Place]]
@@ -288,23 +294,51 @@ def has_no_test(listed: Mapping[str, Mapping[int, int]], name: str, line: int) -
     return counts is None or counts.get(line) == 0
 
 
+def _depth(text: str) -> int:
+    """Give the brackets that a line opens less the brackets that it closes, out of its strings."""
+    bare = QUOTED.sub("", text) if is_code_line(text) else ""
+    return sum(bare.count(sign) for sign in OPENERS) - sum(bare.count(sign) for sign in CLOSERS)
+
+
+def _counted_line(texts: Sequence[str], counts: Mapping[int, int], line: int) -> int:
+    """Give the line whose `DA` record counts for a line (DEC-121).
+
+    A tool such as coverage.py lists a statement of more than one line only on its first line. A
+    line with no `DA` record of its own is a continuation line of the statement of the listed line
+    before it when a bracket of that statement is still open, or when the line before it ends with
+    a backslash: it counts as that listed line. Each other line counts as itself.
+    """
+    start = max((number for number in counts if number < line), default=None)
+    if line in counts or start is None:
+        return line
+    depth, joined = 0, True
+    for text in texts[start - 1 : line - 1]:
+        if depth <= 0 and not joined:
+            return line  # the statement of the listed line ended before this line
+        depth += _depth(text)
+        joined = text.rstrip().endswith("\\")
+    return start if depth > 0 or joined else line
+
+
 def untested_lines(
     folder: Path, lines: Mapping[str, Mapping[int, Place]], listed: Mapping[str, Mapping[int, int]]
 ) -> dict[str, list[int]]:
     """Return the changed lines of code that no test ran, by file (`has_no_test`, DEC-120).
 
     `listed` holds the lines that the LCOV report lists, by file of the code, with their counts.
-    A line of code is not blank and is no comment.
+    A line of code is not blank and is no comment. A continuation line of a statement counts as
+    the first line of the statement (`_counted_line`, DEC-121).
     """
     found: dict[str, list[int]] = {}
     for name, places in lines.items():
         path = mutants.file_of(folder, name)
         texts = [text for text, _ in mutants.split_lines(path.read_bytes())] if path else []
+        counts = listed.get(name, {})
         numbers = [
             line
             for line in sorted(places)
-            if has_no_test(listed, name, line) and line <= len(texts)
-            if is_code_line(texts[line - 1])
+            if line <= len(texts) and is_code_line(texts[line - 1])
+            if has_no_test(listed, name, _counted_line(texts, counts, line))
         ]
         if numbers:
             found[name] = numbers

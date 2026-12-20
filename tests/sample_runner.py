@@ -1,6 +1,7 @@
 """A small test tool for a sample project of the mutants (M15): it stands in for a test tool.
 
-Usage: sample_runner.py [--pytest] [--titles] [--bare] [--lib FOLDER] LOG WATCH REPORT LCOV FILES...
+Usage: sample_runner.py [--pytest] [--titles] [--bare] [--statements] [--lib FOLDER]
+    LOG WATCH REPORT LCOV FILES...
 
 - LOG: a folder outside the project. Each call first writes one JSON file there: the folder of the
   call (`cwd`), the text of `src/` below that folder (`code`, by name), and the text of the file
@@ -26,9 +27,14 @@ Usage: sample_runner.py [--pytest] [--titles] [--bare] [--lib FOLDER] LOG WATCH 
   lines that can run are the line numbers of `co_lines()` of the code object of the file (`compile`
   of its text) and of each code object in its `co_consts`, at each depth; a line number that is
   None or below 1 does not count. `LF` is the count of the `DA` records of the file, and `LH` the
-  count of those with a count of 1 or more. A file with no counted line gets no record. Each call
-  does this: there is no option.
+  count of those with a count of 1 or more. A file with no counted line gets no record.
 - It ends with exit code 1 if a test fails, else 0.
+
+`--statements` lists each statement only on its first line, as coverage.py does (review of M35):
+each line that can run and each line that ran counts for the first line of the innermost statement
+(`ast.stmt`) whose lines hold it. So a statement of more than one line has one `DA` record, on its
+first line, and its other lines (a continuation line, such as an argument on its own line) have
+none.
 
 `--lib FOLDER` (relative to the folder of the call, such as a dependency folder that the project
 ignores) is one more folder like `src/`: on the path, a place of modules, and in the LCOV report.
@@ -95,12 +101,14 @@ class Case:
 
 @dataclass(frozen=True)
 class Options:
-    """The options of a call: the form of pytest, the folders of the code, titles, bare cases."""
+    """The options of a call: the form of pytest, the folders of the code, titles, bare cases, and
+    the lines of the LCOV report only on the first line of each statement."""
 
     pytest: bool = False
     folders: tuple[str, ...] = ("src",)
     titles: bool = False
     bare: bool = False
+    statements: bool = False
 
 
 @dataclass
@@ -330,16 +338,52 @@ def runnable_lines(name: str) -> set[int]:
         return set()
 
 
-def lcov(lines: dict[str, dict[int, int]], cwd: Path) -> str:
+def first_lines(name: str) -> dict[int, int]:
+    """Give the first line of the innermost statement of each line of a file, as coverage.py does.
+
+    `ast.walk` gives a statement before the statements in it, so an inner statement writes last.
+    """
+    path = Path(name)
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
+    except (OSError, SyntaxError, ValueError):
+        return {}
+    first: dict[int, int] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.stmt):
+            end = node.end_lineno if node.end_lineno is not None else node.lineno
+            for number in range(node.lineno, end + 1):
+                first[number] = node.lineno
+    return first
+
+
+def file_counts(name: str, ran: dict[int, int], statements: bool) -> dict[int, int]:
+    """Give the count of each line of a file that can run: 0 when it did not run.
+
+    With `statements`, each line counts for the first line of its statement.
+    """
+    if not statements:
+        counts = {number: 0 for number in runnable_lines(name)}
+        counts.update(ran)
+        return counts
+    first = first_lines(name)
+    counts = {first.get(number, number): 0 for number in runnable_lines(name)}
+    for number, count in ran.items():
+        line = first.get(number, number)
+        counts[line] = counts.get(line, 0) + count
+    return counts
+
+
+def lcov(lines: dict[str, dict[int, int]], cwd: Path, statements: bool = False) -> str:
     """Give the text of an LCOV report of the counted files, with paths relative to cwd.
 
     Each line of a counted file that can run is in the report, with the count 0 when it did not
-    run. A file with no counted line has no record.
+    run. With `statements`, only the first line of each statement is. A file with no counted line
+    has no record.
     """
     records = []
     for name in sorted(lines):
-        counts = {number: 0 for number in runnable_lines(name)}
-        counts.update(lines[name])
+        counts = file_counts(name, lines[name], statements)
         ran = sum(count >= 1 for count in counts.values())
         relative = Path(name).relative_to(cwd).as_posix()
         rows = "".join(f"DA:{number},{counts[number]}\n" for number in sorted(counts))
@@ -382,7 +426,7 @@ def read_options(arguments: list[str]) -> tuple[Options, list[str]]:
     flags, folders, rest = set[str](), ["src"], list(arguments)
     while rest and rest[0].startswith("--"):
         flag = rest.pop(0)
-        if flag in ("--pytest", "--titles", "--bare"):
+        if flag in ("--pytest", "--titles", "--bare", "--statements"):
             flags.add(flag)
         elif flag == "--lib" and rest:
             folders.append(rest.pop(0))
@@ -392,7 +436,9 @@ def read_options(arguments: list[str]) -> tuple[Options, list[str]]:
     for flag in ("--titles", "--bare"):
         if pytest and flag in flags:
             raise SystemExit(f"sample_runner.py: {flag} is not for the form of pytest")
-    options = Options(pytest, tuple(folders), "--titles" in flags, "--bare" in flags)
+    options = Options(
+        pytest, tuple(folders), "--titles" in flags, "--bare" in flags, "--statements" in flags
+    )
     return options, rest
 
 
@@ -447,7 +493,10 @@ def main(arguments: list[str]) -> int:
             return 1
     cases, lines = run_files(files, cwd, options)
     sys.stdout.write(bare_output(cases, files, cwd) if options.bare else "")
-    texts = ((report, junit(cases, options.pytest, options.bare)), (coverage, lcov(lines, cwd)))
+    texts = (
+        (report, junit(cases, options.pytest, options.bare)),
+        (coverage, lcov(lines, cwd, options.statements)),
+    )
     for path, text in texts:
         (cwd / path).parent.mkdir(parents=True, exist_ok=True)
         (cwd / path).write_text(text, encoding="utf-8")
