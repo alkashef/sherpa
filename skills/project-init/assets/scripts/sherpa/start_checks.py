@@ -116,6 +116,29 @@ def program_problems(root: Path, table: dict[str, Tool]) -> list[str]:
     ]
 
 
+def package_problems(table: dict[str, Tool]) -> list[str]:
+    """Return a line for each row that a package needs, when the row `build` has a command.
+
+    With no command `install-package`, the package installs nowhere. With an empty Report cell of
+    `build`, the build names no package file. A build session cannot repair either (DEC-110).
+    """
+    build = table.get("build")
+    if build is None or not build.command:
+        return []
+    install = table.get("install-package")
+    problems = []
+    if install is None or not install.command:
+        problems.append(
+            "The check build has a command, but the check install-package has none: the package "
+            "installs nowhere, so the e2e and ui tests would run on an empty folder."
+        )
+    if not build.report:
+        problems.append(
+            "The check build has a command, but its Report cell is empty: it names no package file."
+        )
+    return problems
+
+
 def part_problems(root: Path) -> list[str]:
     """Return a line for each row of Approved parts whose Check does not end with 0 (DEC-072)."""
     problems = []
@@ -210,6 +233,7 @@ def start_problems(root: Path) -> list[str]:
         spec_coverage.consistency_problems, root, "docs/spec.md, docs/design.md or docs/plan.md"
     )
     problems += approval_problems(root) + table_lines + program_problems(root, table)
+    problems += package_problems(table)
     problems += _readable(part_problems, root, "docs/design.md")
     problems += python_problems(root) + sign_in_problems(root)
     problems += commit_problems(root)  # last: the command `install` can change a file

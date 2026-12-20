@@ -21,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -66,6 +67,11 @@ FAILURES = {
     "install-package": (FULL, "BREAK-INSTALL", "the installer stops"),
     "start": (FULL, "broken", "the app cannot start: the config says broken"),
 }
+
+
+Row = tuple[str, str, str, str]  # a row of the Tools table: check, command, files, report
+NO_INSTALL = "not applicable: the app needs no install"
+TRACKED = "app/main.txt"  # a tracked file of the root that an install or a start rewrites
 
 
 def tool(log: Path, *arguments: str) -> str:
@@ -147,14 +153,23 @@ class PackageRun:
 
 
 def package_design(
-    project: CheckProject, runner_log: Path, log: Path, e2e_folder: str = "{folder}"
+    project: CheckProject,
+    runner_log: Path,
+    log: Path,
+    *,
+    e2e_folder: str = "{folder}",
+    edit: Callable[[list[Row]], list[Row]] | None = None,
 ) -> str:
-    """Give the design of a whole run with the rows of the package and of its tests."""
+    """Give the design of a whole run with the rows of the package and of its tests.
+
+    `edit` changes the rows of the package and of its tests.
+    """
     rows = [
         (name, command, "tests/*.py" if name == "test-files" else files, report)
         for name, command, files, report in runner_rows(project, runner_log)
     ]
-    rows += package_rows(log, e2e_folder)
+    ours = package_rows(log, e2e_folder)
+    rows += ours if edit is None else edit(ours)
     named = {row[0] for row in rows}
     absent = "not applicable: the sample has no such tool"
     rows += [(name, absent, "", "") for name in TOOL_NAMES if name not in named]
@@ -169,16 +184,18 @@ def make_package_run(
     builds: list[Step],
     *,
     e2e_folder: str = "{folder}",
+    edit: Callable[[list[Row]], list[Row]] | None = None,
 ) -> PackageRun:
     """Make a sample project of a whole run with a package (app: the manifest and the config).
 
     Approve its documents, start its runner until it ends, and give the run. The n-th build
-    session of the fake `claude` does the n-th build step.
+    session of the fake `claude` does the n-th build step. `edit` changes the rows of the package.
     """
     project = make_run_project(tmp_path)
     use_fakes(tmp_path, project, patch, {"test": TEST_STEPS, "build": builds})
     log = tmp_path / "package.log.d"
-    design = package_design(project, tmp_path / "runner.log.d", log, e2e_folder)
+    runner_log = tmp_path / "runner.log.d"
+    design = package_design(project, runner_log, log, e2e_folder=e2e_folder, edit=edit)
     project.write("docs/design.md", design)
     ignored = (project.root / ".gitignore").read_text(encoding="utf-8")
     project.write(".gitignore", f"{ignored.rstrip()}\ndist/\n")
@@ -386,6 +403,99 @@ def no_full_check(ran: PackageRun) -> None:
     assert last.count(("start", "failed")) >= 2, last
     assert {name for name, _ in last} <= set(PACKAGE_STEPS), last
     assert {state for _, state in last} == {"failed"}, last
+
+
+def with_command(rows: list[Row], name: str, command: str | None, report: str = "-") -> list[Row]:
+    """Give the rows with a new command of the row `name`, or with no such row (command None).
+
+    A report other than `-` is the new Report cell of the row.
+    """
+    if command is None:
+        return [row for row in rows if row[0] != name]
+    return [
+        (check, command, files, report if report != "-" else cell)
+        if check == name
+        else (check, old, files, cell)
+        for check, old, files, cell in rows
+    ]
+
+
+def rewrite_rows(project: CheckProject, log: Path, name: str, command: str | None) -> None:
+    """Write the Tools table with a new command of the row `name`, or with no row, and commit."""
+    project.write_tools(with_command(package_rows(log), name, command))
+    project.commit(f"A new row {name}")
+
+
+@pytest.mark.parametrize("command", [NO_INSTALL, None], ids=["not-applicable", "no-row"])
+def test_pkg_001_build_with_no_install_command_gives_a_fault(
+    tmp_path: Path, command: str | None
+) -> None:
+    # PKG-001 and DEC-109(2): with a command `build`, a row `install-package` with no command
+    # (`not applicable`, or no row) gives a fault of that row after the build: an empty folder is
+    # no installed package, so no test may run on it. No command runs in the folder.
+    project, log = make_package_project(tmp_path)
+    rewrite_rows(project, log, "install-package", command)
+    fault = build_package(project.root)
+    assert isinstance(fault, Fault), fault
+    assert fault.source == "install-package"
+    assert len(calls(log, "build")) == 1
+    assert calls(log, "install") == []
+    assert calls(log, "start") == []
+
+
+def test_pkg_002_install_that_changes_a_tracked_file_gives_a_fault(tmp_path: Path) -> None:
+    # PKG-002 and DEC-109(2): the command `install-package` installs the package and writes a new
+    # text into a tracked file of the root. That change is no part of the commit that the package
+    # proves, so it gives a fault of the row `install-package`, and the start does not run.
+    project, log = make_package_project(tmp_path)
+    command = tool(log, "install-and-write", PACKAGE_FILE, "{folder}", TRACKED)
+    rewrite_rows(project, log, "install-package", command)
+    fault = build_package(project.root)
+    assert isinstance(fault, Fault), fault
+    assert fault.source == "install-package"
+    assert len(calls(log, "install")) == 1
+    assert project.git("status", "--porcelain", "--untracked-files=no") != ""
+    assert calls(log, "start") == []
+
+
+def test_pkg_002_start_that_changes_a_tracked_file_gives_a_fault(tmp_path: Path) -> None:
+    # PKG-002 and DEC-109(2): the command `start` writes a new text into a tracked file of the
+    # root and ends with 0. After the stop of the start, that change gives a fault of the row
+    # `start`, and not a package that `installed` refuses later.
+    project, log = make_package_project(tmp_path)
+    rewrite_rows(project, log, "start", tool(log, "start-and-write", "{folder}", TRACKED))
+    fault = build_package(project.root)
+    assert isinstance(fault, Fault), fault
+    assert fault.source == "start"
+    assert len(calls(log, "install")) == 1
+    assert len(calls(log, "start")) == 1
+    assert project.git("status", "--porcelain", "--untracked-files=no") != ""
+
+
+def no_install_no_report(rows: list[Row]) -> list[Row]:
+    """Give the rows with `install-package` not applicable and an empty Report cell of `build`."""
+    build = next(row[1] for row in rows if row[0] == "build")
+    return with_command(with_command(rows, "install-package", NO_INSTALL), "build", build, "")
+
+
+def test_pkg_002_design_with_a_build_and_no_install_command_does_not_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # START-001, point 17, and the addition to DEC-072 and DEC-109 (review of M18): a Tools table
+    # whose row `build` has a command, with no command `install-package` and an empty Report cell
+    # of `build`, is a fault that no build session can repair. The start checks show it while the
+    # human is there: the runner ends with 1 and one line for each problem, before a session and
+    # before a command of the package.
+    ran = make_package_run(tmp_path, monkeypatch, (FULL, "ok"), [], edit=no_install_no_report)
+    output = ran.output()
+    assert ran.done.returncode == 1, output
+    lines = output.splitlines()
+    install = [line for line in lines if "build" in line and "install-package" in line]
+    report = [line for line in lines if "build" in line and "Report" in line]
+    assert len(install) == 1, output
+    assert len(report) == 1, output
+    assert ran.made.sessions() == []
+    assert all_calls(ran.log) == []
 
 
 def built_package(project: CheckProject) -> Package:

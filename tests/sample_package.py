@@ -17,6 +17,10 @@ file starts with the time of the call. The messages go to the standard output.
 - `start FOLDER`: read FOLDER/app/config.txt. `ok`: end at once with 0, as a program that ran.
   `server`: start a child process that sleeps, log the two process IDs, and sleep, as a server
   that never ends by itself. Another text, or no file: write an error and end with 1.
+- `install-and-write PACKAGE FOLDER FILE`: install as `install` does, then write a new text into
+  FILE, a path below the current folder, and end with 0. It logs the action `install`.
+- `start-and-write FOLDER FILE`: write a new text into FILE, a path below the current folder, and
+  end with 0, as a program that ran. It logs the action `start`.
 - `child`: sleep, as the child process of a server. It logs nothing.
 - `nothing`: end with 0 and write nothing, as a build that writes no package.
 - `check LABEL REPORT FOLDER FILES...`: one test for each file. A file names the path that it needs
@@ -104,6 +108,29 @@ def start(logs: Path, folder: Path) -> int:
     return 1
 
 
+def write_new_text(name: str) -> None:
+    """Write a new text into the file of this path below the current folder."""
+    path = Path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"A new text of the package tool, {time.time_ns()}\n", encoding="utf-8")
+
+
+def install_and_write(logs: Path, package: Path, folder: Path, name: str) -> int:
+    """Install the package below the folder, then write a new text into a file of the root."""
+    code = install(logs, package, folder)
+    if code == 0:
+        write_new_text(name)
+    return code
+
+
+def start_and_write(logs: Path, folder: Path, name: str) -> int:
+    """Start as a program that ran, and write a new text into a file of the current folder."""
+    config = config_of(folder)
+    log(logs, {"action": "start", "folder": str(folder), "config": config, "child": 0})
+    write_new_text(name)
+    return 0
+
+
 def case(label: str, name: str, needed: str, passed: bool) -> str:
     """Return the JUnit XML element of one test."""
     failure = "" if passed else f"<failure message={quoteattr(f'the package has no {needed}')}/>"
@@ -148,8 +175,17 @@ def main(arguments: list[str]) -> int:
         return build(folder, Path(rest[0]), Path(rest[1]))
     if action == "install":
         return install(folder, Path(rest[0]), Path(rest[1]))
+    return started(folder, action, rest)
+
+
+def started(folder: Path, action: str, rest: list[str]) -> int:
+    """Do a start, a check, or an action that also writes a new text into a file of the root."""
     if action == "start":
         return start(folder, Path(rest[0]))
+    if action == "install-and-write":
+        return install_and_write(folder, Path(rest[0]), Path(rest[1]), rest[2])
+    if action == "start-and-write":
+        return start_and_write(folder, Path(rest[0]), rest[1])
     return check(folder, rest)
 
 
