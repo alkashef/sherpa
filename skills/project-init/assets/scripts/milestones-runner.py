@@ -15,6 +15,11 @@ and `ui` tests run on the package that the user gets (PKG-001). A package that d
 install or start gets one fix milestone first, which is not a part of the round of fixes (PKG-002,
 DEC-105).
 
+The version checks run at the same time as the full checks, in a second thread (M20, point 32):
+the mutation tests of the changed lines, then one review for each milestone and one for the
+version, three sessions at most at one time. Each valid finding is a record `fault` (MUT-002,
+REV-001 to REV-003, DEC-114).
+
 `--questions` is the question gate (GATE-001, DEC-067). It starts a fresh session that lists each
 probable cause of a stop, and it prints the `QUESTION` lines of that session, one for each line. A
 version of fix milestones only has no new requirement, so it needs no gate (DEC-010): the option
@@ -31,6 +36,7 @@ import secrets
 import sys
 import time
 from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
@@ -41,6 +47,7 @@ from sherpa.documents import Milestone, add_milestone, milestones, read_plan, to
 from sherpa.faults import Fault
 from sherpa.package import Package, build_package, installed
 from sherpa.sessions import ask_questions
+from sherpa.version_checks import version_faults
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -135,7 +142,7 @@ def recover(root: Path) -> None:
     """
     if not current_branch(root).startswith(repository.MILESTONE_PREFIX):
         return
-    version = f"{repository.VERSION_PREFIX}{repository.version_name(root)}"
+    version = version_branch(root)
     if repository.has_branch(root, version):
         check.git(root, "checkout", "--quiet", "--force", version)
         check.git(root, "clean", "--force", "-d", "--quiet")
@@ -216,15 +223,48 @@ def package_setting(folder: Path | None) -> Iterator[None]:
 def full_checks(root: Path, folder: Path | None) -> None:
     """Run the full checks, with the `e2e` and `ui` tests on the installed package in the folder.
 
-    Each check gives a record `check` with the milestone 0, and the terminal gets one line.
+    The caller sets SHERPA_PACKAGE to the folder (`package_setting`). Each check gives a record
+    `check` with the milestone 0, and the terminal gets one line.
     """
-    with package_setting(folder):
-        results = check.checks_of_mode(root, check.FULL)
+    results = check.checks_of_mode(root, check.FULL)
     lanes.record_checks(root, 0, results)
     failed = [result.name for result in results if result.state == lanes.FAILED]
     where = "on the installed package" if folder is not None else "on the files of the project"
     end = f"these failed: {', '.join(failed)}" if failed else "none failed"
     lanes.say(f"The full checks ran {where}: {end}.")
+
+
+def record_faults(root: Path, faults: Sequence[Fault]) -> None:
+    """Add a record `fault` for each fault of the version checks, with one line on the terminal."""
+    for fault in faults:
+        text = lanes.one_line(fault.text)
+        records.add(
+            root,
+            "fault",
+            fault=fault.kind,
+            text=text,
+            source=fault.source,
+            requirement=fault.requirement,
+            module=fault.module,
+            stays=False,
+        )
+        lanes.say(f"Fault ({fault.kind}): {text}")
+    lanes.say(f"The version checks ended: {counted(len(faults), 'fault')}.")
+
+
+def checks_at_once(root: Path, built: Package | None, folder: Path | None) -> None:
+    """Run the full checks and the version checks at the same time, in two threads (point 32).
+
+    SHERPA_PACKAGE holds the folder of the installed package for the two threads, or nothing for a
+    project with no package. It is set before the threads start, so no thread changes the
+    environment while the other one starts a process. The version checks run the mutation tests,
+    then the reviews (`version_checks.version_faults`).
+    """
+    with package_setting(folder), ThreadPoolExecutor(max_workers=2) as pool:
+        full = pool.submit(full_checks, root, folder)
+        found = pool.submit(version_faults, root, built)
+        full.result()
+        record_faults(root, found.result())
 
 
 def record_fault(root: Path, fault: Fault) -> None:
@@ -284,10 +324,14 @@ def package_fix(root: Path, fault: Fault) -> Milestone:
         return numbered(root, replace(wanted, build=(first, last)))
 
 
+def version_branch(root: Path) -> str:
+    """Return the name of the branch of the version, `version/<name>`."""
+    return f"{repository.VERSION_PREFIX}{repository.version_name(root)}"
+
+
 def _on_version(root: Path) -> bool:
     """Tell if the root is on the branch of the version. Else say that no check runs (DEC-106)."""
-    version = f"{repository.VERSION_PREFIX}{repository.version_name(root)}"
-    if current_branch(root) == version:
+    if current_branch(root) == version_branch(root):
         return True
     lanes.say("The checks after the last milestone do not run: the root is not on the version.")
     return False
@@ -324,12 +368,14 @@ def check_versions(root: Path) -> list[lanes.Outcome]:
     """
     tool = tools(root).get(package.BUILD)
     if tool is None or not tool.command:
-        full_checks(root, None)
+        checks_at_once(root, None, None)
         return []
     built, outcomes = proved_package(root)
     if built is not None:
         with installed(root, built) as folder:
-            full_checks(root, folder)
+            checks_at_once(root, built, folder)
+    elif current_branch(root) == version_branch(root):  # a second fault of the package
+        record_faults(root, version_faults(root, None))
     return outcomes
 
 

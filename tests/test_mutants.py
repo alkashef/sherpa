@@ -114,6 +114,11 @@ CASES = {
     "killed": ("src/calc.py", "    if a == b:", "tests/test_calc.py"),
     "time limit": ("src/slow.py", "DELAY = 0", "tests/test_slow.py"),
 }
+# The time limit of a mutant in the case `time limit`, and the time of the whole test, in seconds.
+# The test tool logs its call when it starts, so the limit leaves time for Python to start on a
+# loaded machine (many workers of pytest-xdist). Both are far below the 30 seconds of the mutant.
+SHORT_LIMIT = 5.0
+TEST_LIMIT = 20.0
 
 
 @pytest.mark.parametrize("case", list(CASES))
@@ -126,7 +131,7 @@ def test_mut_001_file_is_the_same_after_a_mutant(
     root = sample.project.root
     name, text, test = CASES[case]
     if case == "time limit":
-        monkeypatch.setattr(mutants, "TIME_LIMIT", 0.5)
+        monkeypatch.setattr(mutants, "TIME_LIMIT", SHORT_LIMIT)
     [mutant] = make_mutants(root, {name: [line_of(root / name, text)]})
     before, began = sample.state(), time.monotonic()
 
@@ -136,7 +141,7 @@ def test_mut_001_file_is_the_same_after_a_mutant(
         check_restored(sample, folder, name)
         check_calls(sample, folder, name, mutant)
 
-    assert time.monotonic() - began < 10, "the time limit did not stop the test command"
+    assert time.monotonic() - began < TEST_LIMIT, "the time limit did not stop the test command"
     assert killed is True or case == "time limit"
     assert not os.path.lexists(folder), "the worktree stayed"
     assert sample.state() == before, "the project changed"

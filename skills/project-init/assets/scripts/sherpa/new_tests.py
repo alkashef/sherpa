@@ -13,13 +13,14 @@ test fails for a valid reason, or fails on a mutant of the lines that it runs. T
 mutants run in a worktree, never in the project.
 """
 
+import contextlib
 import os
 import re
 import shutil
 import sys
 import tempfile
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Final
@@ -794,6 +795,23 @@ def _unlink_folders(links: Sequence[Path]) -> None:
             link.unlink()
 
 
+@contextlib.contextmanager
+def dependency_links(root: Path, folder: Path, table: Mapping[str, Tool]) -> Iterator[None]:
+    """Link each dependency folder of the root into the folder while the block runs (DEC-081).
+
+    At the end, also after an error, the links go away, and the folders of the root stay.
+
+    Raises:
+        check.CheckError: If git fails.
+    """
+    links: list[Path] = []
+    try:
+        _link_folders(root, folder, _dependency_folders(root, table), links)
+        yield
+    finally:
+        _unlink_folders(links)
+
+
 def _unit_files(root: Path, change: ChangedTests) -> list[str]:
     """Return the test files of the change that the row `unit` selects, as in `check.py` (DEC-020).
 
@@ -828,14 +846,9 @@ def run_problems(
         return []
     bases = bases_of(root, run)
     head = check.git(root, "rev-parse", "HEAD").decode("ascii").strip()
-    with repository.worktree(root, head) as folder:
-        links: list[Path] = []
-        try:
-            _link_folders(root, folder, _dependency_folders(root, table), links)
-            copy_change(root, folder, change)
-            return checked_tests(folder, table, tests, bases)
-        finally:
-            _unlink_folders(links)
+    with repository.worktree(root, head) as folder, dependency_links(root, folder, table):
+        copy_change(root, folder, change)
+        return checked_tests(folder, table, tests, bases)
 
 
 def change_problems(

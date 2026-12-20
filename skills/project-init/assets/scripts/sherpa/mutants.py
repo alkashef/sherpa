@@ -302,13 +302,16 @@ def _mutated_file(worktree: Path, mutant: Mutant) -> tuple[Path, bytes, bytes]:
     return path, original, join_lines(changed)
 
 
-def mutant_results(worktree: Path, mutant: Mutant, tests: Sequence[str]) -> MutantRun:
+def mutant_results(
+    worktree: Path, mutant: Mutant, tests: Sequence[str], seconds: float | None = None
+) -> MutantRun:
     """Run the tests on the mutant in the worktree, and give the cases, the output and if it loaded.
 
     The run writes the LCOV report of the row `coverage` of the Tools table again. `loaded` is True
     when that report has a line of the file of the mutant that ran, and False when the report has no
     such line. It is None with no such row, or when the run left no report (DEC-086). The file gets
-    its old bytes back at the end, also after the time limit or an error.
+    its old bytes back at the end, also after the time limit or an error. `seconds` is the time
+    limit of the run, and with None it is TIME_LIMIT (DEC-115).
 
     Raises:
         ValueError: If the line of the file is not the old text of the mutant, or the Tools table
@@ -319,7 +322,7 @@ def mutant_results(worktree: Path, mutant: Mutant, tests: Sequence[str]) -> Muta
     path, original, changed = _mutated_file(worktree, mutant)
     write_new(path, changed)
     try:
-        cases, done = run_tests(worktree, tests, TIME_LIMIT, lcov)
+        cases, done = run_tests(worktree, tests, TIME_LIMIT if seconds is None else seconds, lcov)
     finally:
         write_new(path, original)
     coverage = worktree.joinpath(*PurePosixPath(lcov).parts) if lcov else None
@@ -328,13 +331,16 @@ def mutant_results(worktree: Path, mutant: Mutant, tests: Sequence[str]) -> Muta
     return MutantRun(cases, done.output, file_ran(worktree, coverage, mutant.file))
 
 
-def is_killed(worktree: Path, mutant: Mutant, tests: Sequence[str]) -> bool | None:
+def is_killed(
+    worktree: Path, mutant: Mutant, tests: Sequence[str], seconds: float | None = None
+) -> bool | None:
     """Tell if a test fails on the mutant in the worktree.
 
     The rows `coverage` and `wrong-result` of the Tools table of the worktree tell which failed case
     kills (`kills`, DEC-086). A case with no message and no text uses the whole output. With no row
     `wrong-result`, a failed case does not kill when the LCOV report of the run has no line of the
-    file of the mutant that ran: the mutant does not compile.
+    file of the mutant that ran: the mutant does not compile. `seconds` is the time limit of the
+    run, and with None it is TIME_LIMIT (DEC-115).
 
     Returns:
         True when a case of the report kills the mutant, False when each test that ran passed, and
@@ -348,7 +354,7 @@ def is_killed(worktree: Path, mutant: Mutant, tests: Sequence[str]) -> bool | No
             is wrong or has no `unit` command with a report.
     """
     wrong = row_pattern(documents.tools(worktree), WRONG_RESULT)
-    run = mutant_results(worktree, mutant, tests)
+    run = mutant_results(worktree, mutant, tests, seconds)
     if any(kills(case, wrong, run.loaded, run.output) for case in run.cases):
         return True
     states = {case.state for case in run.cases}

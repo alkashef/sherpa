@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M20** Mutation tests and reviews | One review for each milestone, after the last milestone | opus | high | no | approved |
 | **M35** Lines that cannot run | A review prompt gives only a line that can run as a line with no test | opus | high | no | open |
 | **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
@@ -39,86 +38,6 @@ python scripts/milestones-runner.py
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 
 ## Milestones
-
-### M20 — Mutation tests and reviews
-
-- **Refs:** MUT-002, REV-001, REV-002, REV-003, NFR-001; DEC-005
-- **Owner:** `S/sherpa/version_checks.py` and `S/milestones-runner.py`
-- **Tests first:** in `tests/test_version_checks.py`
-  - `test_rev_001_each_milestone_gets_one_review`
-  - `test_rev_001_three_sessions_at_most_at_one_time`
-  - `test_rev_002_review_gets_the_surviving_mutants_of_its_lines`
-  - `test_rev_003_finding_with_no_name_is_refused`
-  - `test_rev_003_finding_with_an_unknown_id_is_refused`
-  - `test_rev_001_failed_review_session_gets_one_more_try`
-  - `test_mut_002_time_limit_of_the_mutants_is_recorded`
-  - In `tests/test_assets.py`, `test_nfr_001_review_skill_names_no_tool_of_a_language`
-- **Old tests:** in `tests/test_assets.py`,
-  `test_the_review_checks_the_short_list_of_smells_and_no_polymorphism` leaves.
-  `test_the_review_rates_wrong_behavior_against_a_requirement_high` keeps only its sentence on a
-  `Proposed` decision. `test_a_milestone_has_a_test_a_build_and_a_review_session` loses its line on
-  `code-review-sherpa`.
-- **Build:** `version_faults` and `is_valid_finding`, and the skill of the review.
-  - All version checks and release checks start at the same time, in threads. Three sessions at most
-    run at one time. The reviews wait for the mutation tests.
-  - The mutation tests use `make_mutants` on the changed lines of the version that a test runs. The
-    time limit is 30 minutes. A mutant that nobody ran in that time is recorded as `not run`.
-  - Each milestone gets one review of its commit, in a worktree. One more review reads the diff of
-    the version. The prompt gives the lines with no test and the surviving mutants of that diff.
-  - A finding counts only if its first part is a requirement ID, a `DEC-NNN`, `production-level`,
-    `correct`, `readable`, `tested`, `maintainable` or `spec gap`.
-  - `K/code-review-sherpa/SKILL.md` gets the text of the reviewer prompt of superpowers 7.0.2, the
-    source of point 21:
-    `~/.claude/plugins/cache/claude-plugins-official/superpowers/7.0.2/skills/subagent-driven-development/task-reviewer-prompt.md`.
-    Take only the instructions to the reviewer. Leave out the `Subagent` wrapper, the severities
-    and each example. The report is the `FINDING` line of the design, section 3.4. Then add the
-    list of point 32. `references/checklist.md` leaves with `git rm`. The skill names no tool and
-    no file name of a language. Its entry stays in `NOT_YET` until M26.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M20` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | skills/project-init/assets/scripts/sherpa/version_checks.py:294 | REV-002: a run stopped by its own time limit still goes to `run_killed`. A mutant that makes a later batch hang, or a suite whose batches together run longer than `mutants.TIME_LIMIT`, counts only the passed cases of batch 1. It gets `survived` and goes into the review prompt. M20 caused this: `run_tests` now gives one time budget to all batches. | When `run.timed_out` is true, never return `survived`: return `not run`, or "" (no record and not in a prompt), whichever deadline stopped the run. (requirement REV-002 in docs/spec.md)
-  - FINDING: high | tests/test_version_checks.py:655 | REV-002 | Missing test: a mutant whose tests run in two batches, with the second stopped by `mutants.TIME_LIMIT` (made short) while more than that limit of `MUTANTS_TIME` is left, has no `survived` record and is in no review prompt. (requirement REV-002 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 2. Repair it in this way: the two findings are one real fault (REV-002, EX-064). A
-  mutant whose run was stopped by its own time limit is not a mutant that survived.
-  - Code: in `skills/project-init/assets/scripts/sherpa/mutants.py`, function `run_killed`, add
-    `if run.timed_out: return None` directly after the check of the cases that kill. A run that
-    timed out then gives True when a case of a report kills the mutant, and else None, never False.
-    `is_killed` gets the same rule through `run_killed`. Change no other rule of `run_killed`.
-  - Do not change the rules of `mutant_state` in
-    `skills/project-init/assets/scripts/sherpa/version_checks.py`. It still gives `not run` when
-    the time limit of the mutants stopped the run (`run.timed_out`, with less time left than
-    `mutants.TIME_LIMIT`). When `mutants.TIME_LIMIT` stopped the run and no case kills, it now
-    gives "": the mutant gets no record `mutant` and is in no review prompt, as a mutant that does
-    not compile. Correct the docstrings of `run_killed`, `is_killed` and `mutant_state`.
-  - Test: in `tests/test_version_checks.py`, add
-    `test_rev_002_mutant_stopped_by_its_own_time_limit_is_not_a_survivor`. It calls
-    `make_version(tmp_path, monkeypatch, [SLOW_MILESTONE], {})`. Then it sets
-    `check.COMMAND_CHARACTERS` to 1, so that `tests/test_calc.py` and `tests/test_slow.py` run in
-    two commands, and `mutants.TIME_LIMIT` to 5 seconds. `version_checks.MUTANTS_TIME` stays 1800.
-    It calls `version_faults`. The command of `tests/test_calc.py` passes on the mutant of
-    `DELAY = 0`, and the command of `tests/test_slow.py` is stopped by `mutants.TIME_LIMIT`. The
-    test passes when no record `mutant` has the file `src/slow.py` and the line `DELAY_LINE`, no
-    prompt of a review session contains `DELAY = 1`, and the two review sessions start. Change no
-    other test.
-  - Design: in `docs/design.md` of the branch, add DEC-119 with the Status `Proposed`: DEC-118,
-    with this change: a run of a mutant that timed out never gives `survived`. `run_killed` gives
-    None for it when no case kills, so the mutant has no record and is in no prompt. Its Why says
-    'auto-decided for M20', and that a mutant that makes a later command wait had the state
-    `survived` from the cases of the first command. Set DEC-118 to `Superseded`.
-  - Use no new library.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | skills/project-init/assets/scripts/sherpa/version_checks.py:277 | REV-002: `untested_lines` gives as "no test" each changed code line that has no `DA` record with a count of 1 or more. LCOV lists only executable lines, so docstring lines, `else:` and the continuation lines of a multi-line call have no `DA` record. A fully tested function then puts these lines into each review prompt as lines with no test, and the reviewers report false `tested` findings. | Count a line as untested only when the LCOV report has `DA:<line>,0` for it, or when the report does not name its file. Keep the case of DEC-118(2), where no test file is selected. (requirement REV-002 in docs/spec.md)
-  - FINDING: high | tests/test_version_checks.py:315 | REV-002 | Missing test: give M1 a function that its test runs fully and that has a multi-line docstring, an `else:` and a multi-line call. Assert that the prompt of the review of M1 does not give these lines as lines with no test, and still gives UNTESTED_LINE. (requirement REV-002 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 1. Merge it as it is. The two findings are one real fault (REV-002), but M20 had
-  its round of repair, and the fault can wait: it adds lines that cannot run to the lines with no
-  test of a review prompt, and no check of the rig reads that list. The fix milestone M35 repairs
-  it. M35 runs next, before M21.
 
 ### M35 — Lines that cannot run
 

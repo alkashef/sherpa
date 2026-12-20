@@ -1,0 +1,456 @@
+"""The version checks after the last milestone: the mutation tests and the reviews (M20).
+
+MUT-002, REV-001, REV-002 and REV-003, by points 31 and 32, DEC-005, DEC-114 and DEC-115.
+
+The mutation tests run first, in a worktree of HEAD. The `unit` tests run one time and write the
+LCOV report of the row `coverage`. A changed line of the version that this report does not give as
+run is a line with no test. Each changed line that ran gets a mutant (`mutants.make_mutants`). All
+the mutants together have the time limit MUTANTS_TIME. A mutant whose run did not end in that time
+gets the record `mutant` with the state `not run`, and the run continues.
+
+Then the reviews start: one fresh session of the role `review` for each milestone of the version,
+in a worktree of its commit, and one more for the diff of the whole version. They run at the same
+time, three sessions at most. A review session that does not finish gets one more try. The prompt
+of a review gives the lines with no test and the mutants that survived on the lines of its diff.
+
+A finding counts only when its first part names what the code breaks (`is_valid_finding`). Each
+other finding is refused.
+"""
+
+import contextlib
+import re
+import time
+from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Final
+
+import check
+import spec_coverage
+
+from sherpa import documents, mutants, new_tests, records, repository, sessions
+from sherpa.documents import Milestone, Tool
+from sherpa.faults import Fault
+from sherpa.mutants import Mutant
+from sherpa.package import Package, selected_files
+
+MUTANTS_TIME: float = 1800.0  # seconds for all the mutants of a version; read at each call
+SESSIONS: Final = 3  # the most sessions at one time (section 2.7 of the design)
+TRIES: Final = 2  # a review session that does not finish gets one more try (point 35)
+ROLE: Final = "review"
+SKILL: Final = "/code-review-sherpa"
+FINISHED: Final = "finished"
+MAIN: Final = "main"
+KILLED: Final = "killed"
+SURVIVED: Final = "survived"
+NOT_RUN: Final = "not run"
+SPEC_GAP: Final = "spec gap"
+# The words that can start a finding, after a requirement ID and a DEC-NNN (point 32).
+NAMES: Final = ("production-level", "correct", "readable", "tested", "maintainable", SPEC_GAP)
+BEHAVIOR: Final = "behavior"  # a finding that names a requirement
+QUALITY: Final = "quality"  # a finding that names a decision or a part of high quality
+DECISIONS: Final = "Decisions"
+RECORD: Final = "\x1e"  # separates two commits in the output of `git log`
+PART: Final = "\x1f"  # separates two fields of one commit
+BLAME_LINE: Final = re.compile(r"^([0-9a-f]{40,64}) (\d+) (\d+)(?: \d+)?$")
+BOUNDARY: Final = "boundary"  # git blame: the commit is outside the range
+
+Place = tuple[str, int]  # the commit that wrote a line, and the number of the line in that commit
+
+
+@dataclass(frozen=True)
+class Changed:
+    """The lines of HEAD that the version changed, and what the mutation tests found on them.
+
+    `lines` gives, for each file and each changed line of HEAD, its place in the commit that wrote
+    it. `untested` holds the changed lines of HEAD that no test runs. `survived` holds the mutants
+    that no test killed. A line of HEAD counts from 1.
+    """
+
+    lines: dict[str, dict[int, Place]]
+    untested: dict[str, list[int]]
+    survived: tuple[Mutant, ...]
+
+
+@dataclass(frozen=True)
+class Review:
+    """One review: its milestone (None for the review of the version), its commit and its base."""
+
+    milestone: Milestone | None
+    commit: str
+    base: str
+
+
+# The commits of the version (DEC-114(2)).
+
+
+def git_text(root: Path, *args: str) -> str:
+    """Return the output of a git command in the root as text."""
+    return check.git(root, *args).decode("utf-8", errors="replace")
+
+
+def version_base(root: Path) -> str:
+    """Return the commit where the version leaves `main`, or "" when there is no such commit."""
+    if not repository.has_branch(root, MAIN):
+        return ""
+    done = check.run_git(root, "merge-base", MAIN, "HEAD", codes=(0, 1))
+    return done.stdout.decode("ascii").strip()
+
+
+def empty_tree(root: Path) -> str:
+    """Return the ID of the empty tree: the base of a diff that holds each file of a commit."""
+    return git_text(root, "hash-object", "-t", "tree", "--stdin").strip()
+
+
+def parent_of(root: Path, commit: str) -> str:
+    """Return the first parent of the commit, or the empty tree for a commit with no parent."""
+    done = check.run_git(root, "rev-parse", "--verify", "--quiet", f"{commit}^", codes=(0, 1))
+    return done.stdout.decode("ascii").strip() or empty_tree(root)
+
+
+def span(base: str) -> str:
+    """Return the range of commits of the version from its base to HEAD."""
+    return f"{base}..HEAD" if base else "HEAD"
+
+
+def named(number: int, subject: str, module: str) -> Milestone:
+    """Return a milestone with its number, the title of its commit and its module."""
+    title = subject.removeprefix(f"M{number}:").strip()
+    return Milestone(number, title, "", "", (), (), module, (), (), (), (), "")
+
+
+def milestone_reviews(root: Path, base: str) -> list[Review]:
+    """Return a review for each commit of the version with the trailer `Sherpa-Milestone`."""
+    keys = (repository.MILESTONE, repository.MODULE)
+    trailers = PART.join(f"%(trailers:key={key},valueonly)" for key in keys)
+    form = f"{RECORD}%H{PART}%s{PART}{trailers}"
+    reviews: list[Review] = []
+    for entry in git_text(root, "log", "--reverse", f"--format={form}", span(base)).split(RECORD):
+        parts = [part.strip() for part in entry.split(PART)]
+        if len(parts) != len(keys) + 2:
+            continue
+        number = repository.NUMBER.fullmatch(parts[2])
+        if number:
+            milestone = named(int(number[1]), parts[1], parts[3])
+            reviews.append(Review(milestone, parts[0], parent_of(root, parts[0])))
+    return reviews
+
+
+# The changed lines (DEC-115).
+
+
+def blamed(root: Path, base: str, name: str) -> dict[int, Place]:
+    """Return each line of the file in HEAD that a commit of the version wrote, with its place."""
+    output = git_text(root, "blame", "--porcelain", "--root", span(base), "--", name)
+    places: dict[int, Place] = {}
+    outside: set[str] = set()
+    last = ""
+    for text in output.split("\n"):
+        found = BLAME_LINE.match(text)
+        if found:
+            last = found[1]
+            places[int(found[3])] = (last, int(found[2]))
+        elif text == BOUNDARY:
+            outside.add(last)
+    return {line: place for line, place in places.items() if place[0] not in outside}
+
+
+def changed_names(root: Path, base: str) -> list[str]:
+    """Return each file of HEAD that the version added or changed, as a path with `/`."""
+    if base:
+        args = ("diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", base, "HEAD")
+        return check.names_of(check.git(root, *args))
+    return check.names_of(check.git(root, "ls-tree", "-r", "--name-only", "-z", "HEAD"))
+
+
+def code_names(table: Mapping[str, Tool], names: Sequence[str]) -> list[str]:
+    """Return the files that the row `unit` selects and that are no test file.
+
+    With no Files cell in the row `unit`, each file that is no test file.
+    """
+    unit, tests = table.get(mutants.UNIT), table.get(check.TEST_FILES)
+    selected = unit.files if unit is not None else ()
+    test_files = tests.files if tests is not None else ()
+    return [
+        name
+        for name in names
+        if (not selected or check.matches(name, selected)) and not check.matches(name, test_files)
+    ]
+
+
+def changed_lines(root: Path, base: str, table: Mapping[str, Tool]) -> dict[str, dict[int, Place]]:
+    """Return the changed lines of HEAD in each file of the code, with their places."""
+    names = code_names(table, changed_names(root, base))
+    lines = {name: blamed(root, base, name) for name in names}
+    return {name: places for name, places in lines.items() if places}
+
+
+# The mutation tests (MUT-002, DEC-114(1)).
+
+
+def unit_row(table: Mapping[str, Tool]) -> tuple[Tool, str] | None:
+    """Return the row `unit` and the LCOV report of the row `coverage`, or None.
+
+    With no `unit` command with a report and `{files}`, or no LCOV report, no test tells which
+    line runs, so no mutant runs.
+    """
+    unit, coverage = table.get(mutants.UNIT), table.get(mutants.COVERAGE)
+    if unit is None or not unit.command or not unit.report or check.FILES not in unit.command:
+        return None
+    if coverage is None or not coverage.report:
+        return None
+    return unit, coverage.report
+
+
+def ran_lines(
+    folder: Path, table: Mapping[str, Tool], tests: Sequence[str], lcov: str
+) -> dict[str, set[int]]:
+    """Run the tests one time in the folder, and give the lines that ran, by file of the code."""
+    if not tests:
+        return {}
+    mutants.run_tests(folder, tests, check.CHECK_SECONDS, lcov)
+    row = table.get(check.TEST_FILES)
+    patterns = (*(row.files if row is not None else ()), *tests)
+    report = folder.joinpath(*PurePosixPath(lcov).parts)
+    found = new_tests.code_lines(folder, report, patterns)
+    return {name: set(lines) for name, lines in found.items()}
+
+
+def is_code_line(text: str) -> bool:
+    """Tell if a line holds code: a line that is not blank and is no comment."""
+    return bool(text.strip()) and not text.lstrip().startswith(mutants.COMMENTS)
+
+
+def untested_lines(
+    folder: Path, lines: Mapping[str, Mapping[int, Place]], ran: Mapping[str, set[int]]
+) -> dict[str, list[int]]:
+    """Return the changed lines of code that no test ran, by file."""
+    found: dict[str, list[int]] = {}
+    for name, places in lines.items():
+        path = mutants.file_of(folder, name)
+        texts = [text for text, _ in mutants.split_lines(path.read_bytes())] if path else []
+        numbers = [
+            line
+            for line in sorted(places)
+            if line not in ran.get(name, set()) and line <= len(texts)
+            if is_code_line(texts[line - 1])
+        ]
+        if numbers:
+            found[name] = numbers
+    return found
+
+
+def mutant_state(folder: Path, mutant: Mutant, tests: Sequence[str], end: float) -> str:
+    """Run the tests on the mutant until the end time, and give its state.
+
+    The state is "" for a mutant that does not count, such as one that does not compile.
+    """
+    left = end - time.monotonic()
+    if left <= 0:
+        return NOT_RUN
+    killed = mutants.is_killed(folder, mutant, tests, min(mutants.TIME_LIMIT, left))
+    if time.monotonic() >= end:
+        return NOT_RUN  # the time limit stopped the command of the mutant (CMD-001)
+    if killed is None:
+        return ""
+    return KILLED if killed else SURVIVED
+
+
+def run_mutants(
+    root: Path, folder: Path, lines: Mapping[str, Sequence[int]], tests: Sequence[str]
+) -> tuple[Mutant, ...]:
+    """Run a mutant of each line, add a record `mutant` for each one, and give those that survived.
+
+    All the mutants together have the time limit MUTANTS_TIME, from the first mutant on.
+    """
+    end = time.monotonic() + MUTANTS_TIME
+    survived: list[Mutant] = []
+    for mutant in mutants.make_mutants(folder, lines):
+        state = mutant_state(folder, mutant, tests, end)
+        if state:
+            records.add(root, "mutant", file=mutant.file, line=mutant.line, state=state)
+        if state == SURVIVED:
+            survived.append(mutant)
+    return tuple(survived)
+
+
+def tested_in(root: Path, folder: Path, lines: dict[str, dict[int, Place]]) -> Changed:
+    """Run the tests and the mutants of the changed lines in the worktree of HEAD (the folder)."""
+    table = documents.tools(folder)
+    row = unit_row(table)
+    if row is None:
+        return Changed(lines, {}, ())
+    tests = selected_files(folder, row[0])
+    ran = ran_lines(folder, table, tests, row[1])
+    if not row[0].files:  # no Files cell: only the files of the LCOV report are code
+        lines = {name: places for name, places in lines.items() if name in ran}
+    mutated = {name: sorted(set(places) & ran.get(name, set())) for name, places in lines.items()}
+    survived = run_mutants(root, folder, mutated, tests) if tests else ()
+    return Changed(lines, untested_lines(folder, lines, ran) if ran else {}, survived)
+
+
+def mutation_tests(root: Path, base: str) -> Changed:
+    """Run the mutation tests on the changed lines of the version, in a worktree of HEAD."""
+    table = documents.tools(root)
+    lines = changed_lines(root, base, table)
+    if not lines:
+        return Changed({}, {}, ())
+    head = repository.commit_of(root, "HEAD")
+    with repository.worktree(root, head) as folder, new_tests.dependency_links(root, folder, table):
+        return tested_in(root, folder, lines)
+
+
+# The reviews (REV-001, REV-002, DEC-114(2) to (4)).
+
+
+def shown_line(review: Review, places: Mapping[int, Place], line: int) -> int:
+    """Return the number of a line of HEAD in the diff of the review, or 0 when it is not there."""
+    place = places.get(line)
+    if place is None:
+        return 0
+    if review.milestone is None:
+        return line
+    return place[1] if place[0] == review.commit else 0
+
+
+def review_facts(review: Review, changed: Changed) -> tuple[list[str], list[str]]:
+    """Return the lines with no test and the mutants that survived on the lines of the review."""
+    untested = [
+        f"{name}:{shown}"
+        for name, numbers in changed.untested.items()
+        for line in numbers
+        if (shown := shown_line(review, changed.lines.get(name, {}), line))
+    ]
+    survived = [
+        f"{mutant.file}:{shown}: {mutant.new.strip()}"
+        for mutant in changed.survived
+        if (shown := shown_line(review, changed.lines.get(mutant.file, {}), mutant.line))
+    ]
+    return untested, survived
+
+
+def listed(title: str, items: Sequence[str]) -> list[str]:
+    """Return a title and one list item for each item, or the title with `none`."""
+    return [f"{title}:", *(f"- {item}" for item in items)] if items else [f"{title}: none."]
+
+
+def review_prompt(review: Review, changed: Changed) -> str:
+    """Return the prompt of a review: its diff, its lines with no test and its mutants."""
+    if review.milestone is None:
+        what = "the whole version. Look for the faults between two milestones"
+    else:
+        what = f"milestone M{review.milestone.id} ({review.milestone.title})"
+    untested, survived = review_facts(review, changed)
+    return "\n".join(
+        [
+            f"{SKILL}",
+            f"Review the change of {what}.",
+            f"The diff is `git diff {review.base} {review.commit}`. The folder holds the commit "
+            f"{review.commit}. Do not change a file.",
+            *listed("The lines with no test (<file>:<line>)", untested),
+            *listed("The mutants that survived (<file>:<line>: <the changed line>)", survived),
+            "Start each finding with what the code breaks: a requirement ID of docs/spec.md, a "
+            "DEC-NNN of docs/design.md, or one of the words production-level, correct, readable, "
+            "tested, maintainable or spec gap. The runner refuses each other finding.",
+            "FINDING: <what it breaks> | <file:line> | <fault> | <simplest repair>",
+        ]
+    )
+
+
+def review_session(root: Path, review: Review, folder: Path, prompt: str) -> list[tuple[str, ...]]:
+    """Run the session of a review in its folder, with one more try, and give its findings.
+
+    A session that does not finish two times gives no finding (point 35).
+    """
+    for _ in range(TRIES):
+        report = sessions.run_session(root, ROLE, prompt, review.milestone, folder)
+        if report.state == FINISHED:
+            return report.lines.get("FINDING", [])
+    return []
+
+
+def finding_fault(root: Path, review: Review, parts: Sequence[str]) -> Fault:
+    """Return the fault of a valid finding of a review (DEC-115)."""
+    first = parts[0].strip()
+    if first.lower() == SPEC_GAP:
+        kind = SPEC_GAP
+    else:
+        kind = BEHAVIOR if first in requirement_ids(root) else QUALITY
+    milestone = review.milestone
+    label = f"M{milestone.id}" if milestone is not None else "the version"
+    text = f"The review of {label}: {' | '.join(parts)}"
+    module = milestone.module if milestone is not None else ""
+    return Fault(kind, text, ROLE, first if kind == BEHAVIOR else "", module)
+
+
+def run_reviews(root: Path, reviews: Sequence[Review], changed: Changed) -> list[Fault]:
+    """Run the reviews at the same time, three sessions at most, each in a worktree of its commit.
+
+    Give the fault of each valid finding. Each other finding is refused (REV-003).
+    """
+    with contextlib.ExitStack() as stack:
+        folders = [stack.enter_context(repository.worktree(root, item.commit)) for item in reviews]
+        with ThreadPoolExecutor(max_workers=SESSIONS) as pool:
+            started = [
+                pool.submit(review_session, root, item, folder, review_prompt(item, changed))
+                for item, folder in zip(reviews, folders, strict=True)
+            ]
+            found = [future.result() for future in started]
+    return [
+        finding_fault(root, item, parts)
+        for item, findings in zip(reviews, found, strict=True)
+        for parts in findings
+        if is_valid_finding(root, parts)
+    ]
+
+
+# The findings (REV-003, DEC-114(5)).
+
+
+def requirement_ids(root: Path) -> set[str]:
+    """Return the ID of each requirement row of docs/spec.md, functional or non-functional."""
+    lines = spec_coverage.read_lines(documents.path_of(root, "spec"))
+    return set(spec_coverage.spec_ids_of(lines))
+
+
+def decision_ids(root: Path) -> set[str]:
+    """Return the ID of each row of the table Decisions of docs/design.md."""
+    rows = documents.table(root, "design", DECISIONS)
+    return {row.get("ID", "").strip() for row in rows} - {""}
+
+
+def is_valid_finding(root: Path, parts: Sequence[str]) -> bool:
+    """Tell if the first part of a finding names what the code breaks (REV-003, point 32).
+
+    It names a requirement row of docs/spec.md, a row of the table Decisions of docs/design.md, or
+    one of the words of NAMES (in any case). An example ID, and an ID that the documents do not
+    have, name nothing.
+    """
+    first = parts[0].strip() if parts else ""
+    if first.lower() in NAMES:
+        return True
+    return bool(first) and (first in requirement_ids(root) or first in decision_ids(root))
+
+
+def version_faults(root: Path, package: Package | None) -> list[Fault]:
+    """Run the mutation tests, then the reviews, and give the faults of the valid findings.
+
+    The milestones of the version are the commits of HEAD that `main` does not have and that have
+    the trailer `Sherpa-Milestone`. Each one gets a review of its commit, and the version gets one
+    review of its whole diff. The checks read the commits, not the package, so `package` can be
+    None: a project with no package, or a package that did not build (DEC-115).
+
+    Raises:
+        ValueError: If the Tools table cannot be read.
+        check.CheckError: If git fails.
+    """
+    root = Path(root)
+    del package  # the mutation tests and the reviews read the commits of the version
+    base = version_base(root)
+    changed = mutation_tests(root, base)
+    head = repository.commit_of(root, "HEAD")
+    reviews = milestone_reviews(root, base)
+    if head != base:
+        reviews.append(Review(None, head, base or empty_tree(root)))
+    return run_reviews(root, reviews, changed)

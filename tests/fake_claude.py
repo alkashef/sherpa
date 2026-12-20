@@ -105,6 +105,14 @@ the arguments, the prompt, the folder, and the values of SHERPA_ROLE and SHERPA_
                      log, at most `within` seconds (default STEP_WAIT); when it does not come,
                      the session ends with the exit code 1 and changes nothing. The record also
                      has `key` and `pid`, the process ID of the fake.
+                     M20 adds the optional key `gather` (a number): the session waits until this
+                     number of sessions of the fake run at the same time, at most `within`
+                     seconds (default STEP_WAIT), or until an earlier session saw that number.
+                     Then it stays a short time (GATHER_HOLD) and writes the most sessions that it
+                     saw at the same time to `gathered/<pid>.json` next to the log, with its role.
+                     When a step of any role has `gather`, each session of the fake counts: it is
+                     a file of the folder `running/` next to the log from after its record to its
+                     answer.
 
 The sign-in check of the start checks (M13, DEC-072) is `claude auth status`: it ends with 0, or
 with 1 in the state `logged-out`. `claude --version` ends with 0. The start check of a test writer
@@ -115,7 +123,8 @@ type `result`, with the token counts of FAKE_USAGE, as claude writes it.
 
 Every call's arguments are appended to FAKE_CLAUDE_LOG, one JSON list per line. The kind, the
 milestone number and the prompt of every call are appended to `claude-sessions.jsonl` in the
-folder of that log, one JSON object per line.
+folder of that log, one JSON object per line. Sessions of the fake can run at the same time (M20),
+so each read and append of the two files holds the lock of `claude-logs.lock` in that folder.
 """
 
 import io
@@ -126,9 +135,42 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+if sys.platform == "win32":
+    import msvcrt
+
+    def lock_handle(handle: int) -> None:
+        """Wait for the lock of the first byte of the open file, held by no other process."""
+        while True:
+            os.lseek(handle, 0, os.SEEK_SET)
+            try:
+                msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
+            except OSError:
+                time.sleep(0.005)
+            else:
+                return
+
+    def unlock_handle(handle: int) -> None:
+        """Free the lock of the first byte of the open file."""
+        os.lseek(handle, 0, os.SEEK_SET)
+        msvcrt.locking(handle, msvcrt.LK_UNLCK, 1)
+
+else:
+    import fcntl
+
+    def lock_handle(handle: int) -> None:
+        """Wait for the lock of the open file, held by no other process."""
+        fcntl.flock(handle, fcntl.LOCK_EX)
+
+    def unlock_handle(handle: int) -> None:
+        """Free the lock of the open file."""
+        fcntl.flock(handle, fcntl.LOCK_UN)
+
 
 PLAN = Path("docs/plan.md")
 SPEC = Path("docs/spec.md")
@@ -139,6 +181,9 @@ HARD_TEXT = (  # semicolons, passive voice and long sentences: the lint of the d
     "after they have been validated by the component that was configured by the operator. " * 8
 )
 SESSIONS_LOG = "claude-sessions.jsonl"
+# M20: sessions of the fake run at the same time, so each read and append of the log and of the
+# sessions file holds the lock of this file next to the log: no record is lost or cut.
+LOGS_LOCK = "claude-logs.lock"
 PROMPTS = {
     "test": r"(?:Run /write-tests for|Write the failing tests of) milestone M(\d+) \((.*?)\) of",
     "test-fix": r"The runner checked the tests of milestone M(\d+) \((.*?)\) that you wrote",
@@ -191,6 +236,10 @@ NEVER = 30  # seconds: the sleep of a session that the time limit must stop
 STEPS_STATE = "session-steps"  # M16: each session acts by the steps of its role
 COMMITS_LOG = "claude-commits.txt"  # the commits of the sessions in the state "session-steps"
 STEP_WAIT = 60.0  # seconds: the longest wait of a step with `after` for its file (M17)
+RUNNING = "running"  # M20: the folder of the sessions that run now, one file for each process
+GATHERED = "gathered"  # M20: the folder of the results of the steps with `gather`
+GATHERED_FLAG = "gathered.flag"  # M20: an earlier session saw the number of its `gather`
+GATHER_HOLD = 0.1  # seconds: a session of a `gather` step stays this time after the gathering
 
 
 @dataclass(frozen=True)
@@ -218,19 +267,44 @@ def sessions_path() -> Path:
     return log_path().with_name(SESSIONS_LOG)
 
 
+@contextmanager
+def logs_locked() -> Iterator[None]:
+    """Hold the lock of the logs of the fake, which no other process of the fake holds then."""
+    handle = os.open(log_path().with_name(LOGS_LOCK), os.O_RDWR | os.O_CREAT)
+    try:
+        lock_handle(handle)
+        try:
+            yield
+        finally:
+            unlock_handle(handle)
+    finally:
+        os.close(handle)
+
+
+def append_line(path: Path, record: object) -> None:
+    """Append the record as one JSON line to the file, under the lock of the logs."""
+    with logs_locked(), path.open("a", encoding="utf-8") as log:
+        log.write(json.dumps(record) + "\n")
+
+
+def logged_sessions() -> list[dict[str, Any]]:
+    """Return each record of the sessions file, read under the lock of the logs."""
+    with logs_locked():
+        if not sessions_path().exists():
+            return []
+        lines = sessions_path().read_text("utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
 def earlier_sessions(kind: str, number: int) -> int:
     """Return how many sessions of this kind were logged for the milestone before this call."""
-    if not sessions_path().exists():
-        return 0
-    lines = sessions_path().read_text("utf-8").splitlines()
-    sessions = [json.loads(line) for line in lines]
+    sessions = logged_sessions()
     return sum(s["kind"] == kind and s["milestone"] == number for s in sessions)
 
 
 def log_call(args: list[str]) -> None:
     """Append the arguments of this call to the log file."""
-    with log_path().open("a", encoding="utf-8") as log:
-        log.write(json.dumps(args) + "\n")
+    append_line(log_path(), args)
 
 
 def log_session(call: Call) -> None:
@@ -253,8 +327,7 @@ def log_session(call: Call) -> None:
         "runner": os.environ.get("SHERPA_RUNNER", ""),
         "lock": lock.read_text("utf-8").strip() if lock.is_file() else "",
     }
-    with sessions_path().open("a", encoding="utf-8") as log:
-        log.write(json.dumps(record) + "\n")
+    append_line(sessions_path(), record)
 
 
 def without_milestone(plan: str, number: int) -> str:
@@ -597,8 +670,7 @@ def log_run_session(args: list[str], prompt: str) -> None:
         "role": os.environ.get("SHERPA_ROLE", ""),
         "run": os.environ.get("SHERPA_RUN", ""),
     }
-    with sessions_path().open("a", encoding="utf-8") as log:
-        log.write(json.dumps(record) + "\n")
+    append_line(sessions_path(), record)
 
 
 def answer(args: list[str], report: str, code: int, fields: dict[str, object]) -> int:
@@ -641,9 +713,7 @@ def role_sessions(role: str, key: str = "") -> int:
 
     A record with no key (before M17) has the key `""`.
     """
-    if not sessions_path().exists():
-        return 0
-    records = [json.loads(line) for line in sessions_path().read_text("utf-8").splitlines()]
+    records = logged_sessions()
     return sum(
         record["kind"] == "session" and record.get("role") == role and record.get("key", "") == key
         for record in records
@@ -733,14 +803,77 @@ def act_steps(args: list[str]) -> int:
         "key": key,
         "pid": os.getpid(),
     }
-    with sessions_path().open("a", encoding="utf-8") as log:
-        log.write(json.dumps(record) + "\n")
-    if not pace(step):
-        return answer(args, f"The file {step['after']} did not come.", 1, {})
-    write_changes(step.get("changes", {}))
-    if step.get("commit"):
-        commit_quietly(str(step["commit"]))
-    return answer(args, str(step.get("report", "Done.")), int(step.get("code", 0)), {})
+    append_line(sessions_path(), record)
+    with running():
+        if not pace(step):
+            return answer(args, f"The file {step['after']} did not come.", 1, {})
+        gather(step, role)
+        write_changes(step.get("changes", {}))
+        if step.get("commit"):
+            commit_quietly(str(step["commit"]))
+        return answer(args, str(step.get("report", "Done.")), int(step.get("code", 0)), {})
+
+
+def counts_sessions() -> bool:
+    """Tell if a step of a role in FAKE_CLAUDE_STEPS has `gather` (M20)."""
+    table: dict[str, list[dict[str, Any]]] = json.loads(os.environ.get("FAKE_CLAUDE_STEPS", "{}"))
+    return any("gather" in step for steps in table.values() for step in steps)
+
+
+@contextmanager
+def running() -> Iterator[None]:
+    """Keep a file of this process in the folder `running/` next to the log while the session
+    works, when the steps gather sessions (M20). Else do nothing."""
+    if not counts_sessions():
+        yield
+        return
+    folder = log_path().with_name(RUNNING)
+    folder.mkdir(exist_ok=True)
+    mine = folder / str(os.getpid())
+    mine.write_text("", encoding="utf-8")
+    try:
+        yield
+    finally:
+        mine.unlink(missing_ok=True)
+
+
+def sessions_now() -> int:
+    """Return how many sessions of the fake run now: the files of the folder `running/`."""
+    folder = log_path().with_name(RUNNING)
+    return len(list(folder.iterdir())) if folder.is_dir() else 0
+
+
+def wait_for_sessions(target: int, seconds: float) -> int:
+    """Wait until `target` sessions run at the same time, an earlier session saw them, or the
+    seconds end. Give the most sessions that this one saw at the same time."""
+    flag = log_path().with_name(GATHERED_FLAG)
+    end = time.monotonic() + seconds
+    most = 0
+    while True:
+        most = max(most, sessions_now())
+        if most >= target:
+            flag.write_text("", encoding="utf-8")
+        if most >= target or flag.exists() or time.monotonic() >= end:
+            return most
+        time.sleep(0.02)
+
+
+def gather(step: dict[str, Any], role: str) -> None:
+    """Do the `gather` of the step: wait for the number of sessions at the same time, then write
+    the most sessions that this one saw to `gathered/<pid>.json` next to the log (M20).
+
+    The wait ends at the number, when an earlier session saw it, or after `within` seconds.
+    """
+    target = int(step.get("gather", 0))
+    if target <= 0:
+        return
+    most = wait_for_sessions(target, float(step.get("within", STEP_WAIT)))
+    time.sleep(GATHER_HOLD)
+    most = max(most, sessions_now())
+    folder = log_path().with_name(GATHERED)
+    folder.mkdir(exist_ok=True)
+    result = {"role": role, "pid": os.getpid(), "most": most}
+    (folder / f"{os.getpid()}.json").write_text(json.dumps(result), encoding="utf-8")
 
 
 def act_session(args: list[str], state: str) -> int:

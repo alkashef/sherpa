@@ -565,13 +565,10 @@ def test_every_card_of_the_workflow_page_has_its_panel() -> None:
 
 
 def test_the_review_rates_wrong_behavior_against_a_requirement_high() -> None:
-    # RUN-10: in the fourth real run the last review rated two faults of a requirement low, and a
-    # low finding never blocks (RUN-09), so the milestone merged with them.
+    # M20: a finding has no severity (plan of M20), so only the sentence on a `Proposed` decision
+    # stays. RUN-70: in unison M16 the first review dropped a fault because a Proposed decision of
+    # the milestone recorded it.
     review = skill_text("code-review-sherpa")
-    assert "Wrong behavior against a requirement is `high` also when you report it" in review
-    assert "Wrong behavior is never `low`." in review
-    # RUN-70: in unison M16 the first review dropped a fault because a Proposed decision of the
-    # milestone recorded it.
     one_line = " ".join(review.split())
     assert (
         "A `Proposed` decision of this milestone against a requirement is a finding, not a "
@@ -591,7 +588,6 @@ def test_a_milestone_has_a_test_a_build_and_a_review_session() -> None:
     assert "**Test session** (`/write-tests`)" in workflow
     assert "**Build session:**" in workflow
     assert "**Review session** (`/code-review-sherpa`)" in workflow
-    assert "Do not change, create or delete a file" in skill_text("code-review-sherpa")
     assert "Do not change a file in `tests/`" in workflow
     assert "/write-tests" in skill_text("write-plan")
     assert "/write-tests" in skill_text("write-spec")
@@ -717,30 +713,35 @@ def test_the_test_levels_are_the_same_everywhere() -> None:
         assert level in skill_text("write-design"), level
 
 
-def test_the_review_checks_the_short_list_of_smells_and_no_polymorphism() -> None:
-    # The user chose 8 smells and banned one refactoring. The checklist is the only place
-    # that holds them, and only the review session loads it.
+# M20: a file name of a language, such as `x.py`, `*.ts` or `package.json` (plan of M20: the skill
+# of the review names no tool and no file name of a language).
+LANGUAGE_FILES = re.compile(
+    r"(?<=[\w*])\.(py|pyi|ipynb|ts|tsx|js|jsx|mjs|java|kt|go|rs|rb|php|cs|swift)(?![\w-])"
+    r"|\b(package\.json|package-lock\.json|tsconfig\.json|pyproject\.toml|requirements\.txt"
+    r"|setup\.cfg|conftest|Cargo\.toml|go\.mod|pom\.xml)\b",
+    re.IGNORECASE,
+)
+
+
+def test_nfr_001_review_skill_names_no_tool_of_a_language() -> None:
+    # M20: each file of the skill `code-review-sherpa` names no tool of a language (NFR-001) and no
+    # file name of a language. Its entry stays in NOT_YET until M26, so this test reads the files
+    # itself. A path counts too. The checklist of the old review leaves the skill.
     folder = ASSETS / ".claude" / "skills" / "code-review-sherpa"
-    checklist = (folder / "references" / "checklist.md").read_text(encoding="utf-8")
-    smells = (
-        "Speculative Generality",
-        "Duplicate Code",
-        "Dead Code",
-        "Middle Man and Lazy Class",
-        "Comments",
-        "Long Method",
-        "Long Parameter List",
-        "Large Class",
-    )
-    assert [smell for smell in smells if f"| {smell} |" not in checklist] == []
-    assert checklist.count("\n| ") == len(smells) + 2  # the header, its rule, and 8 rows
-    assert 'Never propose "Replace Conditional with Polymorphism"' in checklist
-    assert "FINDING: <high|medium|low> | <file>:<line> | <rule or smell> | <remedy>" in skill_text(
-        "code-review-sherpa"
-    )
-    assert "`FINDING: <high, medium or low> | <file>:<line> | <rule or smell> | <remedy>`" in (
-        workflow_text()
-    )
+    files = [path for path in folder.rglob("*") if path.is_file()]
+    assert folder / "SKILL.md" in files
+    assert not (folder / "references" / "checklist.md").exists(), "the checklist is still there"
+    words = "|".join(LANGUAGE_WORDS)
+    pattern = re.compile(rf"(?<![a-z0-9])({words})(?![a-z0-9])", re.IGNORECASE)
+    found: dict[str, list[str]] = {}
+    for path in files:
+        name = path.relative_to(ASSETS).as_posix()
+        text = name + "\n" + path.read_bytes().decode("utf-8", errors="replace")
+        named = {match.group(1).lower() for match in pattern.finditer(text)}
+        named |= {match.group(0).lower() for match in LANGUAGE_FILES.finditer(text)}
+        if named:
+            found[name] = sorted(named)
+    assert found == {}
 
 
 def test_the_plan_table_has_the_human_test_column() -> None:
