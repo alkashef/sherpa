@@ -231,6 +231,29 @@ def has_untested_line(prompt: str, file: str, line: int) -> bool:
     return re.search(rf"{re.escape(file)}:{line}(?![\d:])", prompt) is not None
 
 
+def has_mutant_on(prompt: str, file: str, line: int) -> bool:
+    """Tell if the prompt gives a mutant of the line: `<file>:<line>: <text>` (DEC-114(3))."""
+    return re.search(rf"{re.escape(file)}:{line}:", prompt) is not None
+
+
+def mutants_on(root: Path, file: str, line: int) -> list[dict[str, Any]]:
+    """Return the records `mutant` of the line of the file."""
+    return [
+        record
+        for record in read(root, "mutant")
+        if record.get("file") == file and int(record.get("line", 0)) == line
+    ]
+
+
+def no_mutant_on(root: Path, prompts: Sequence[str], file: str, line: int) -> None:
+    """DEC-120: only a changed line with a count of 1 or more gets a mutant. The line has none, so
+    no record `mutant` and no prompt has a mutant of it."""
+    records = mutants_on(root, file, line)
+    assert records == [], f"{file}:{line} has no count of 1 or more, but has mutants: {records}"
+    for prompt in prompts:
+        assert not has_mutant_on(prompt, file, line), f"a mutant of {file}:{line}\n{prompt}"
+
+
 def built(ran: Ran) -> None:
     """The three milestones passed, so the run reached the version checks."""
     assert ran.made.ended() == [(1, "passed"), (2, "passed"), (3, "passed")], ran.output()
@@ -314,6 +337,13 @@ def test_rev_002_review_gets_the_surviving_mutants_of_its_lines(three_milestones
     with_mutant = [review for review in by_code[ALL_THREE] if MUTANT_TEXT in review["prompt"]]
     assert len(with_mutant) == 1, "the mutant is not only in the review of the version"
     assert has_untested_line(with_mutant[0]["prompt"], "src/total.py", UNTESTED_LINE)
+    # DEC-120: no test runs UNTESTED_LINE (count 0), so it gets no mutant.
+    no_mutant_on(
+        ran.made.root,
+        [review["prompt"] for review in ran.made.sessions("review")],
+        "src/total.py",
+        UNTESTED_LINE,
+    )
 
 
 def test_rev_003_run_records_only_the_valid_finding(three_milestones: Ran) -> None:
@@ -685,6 +715,10 @@ def test_rev_002_line_that_cannot_run_is_not_a_line_with_no_test(
             f"these lines of src/total.py are wrong as lines with no test: {wrong}\n{prompt}"
         )
         assert has_untested_line(prompt, "src/spare.py", spare), prompt
+    # DEC-120: only a changed line with a count of 1 or more gets a mutant. `return b + a` has the
+    # count 0, and the report has no record of `src/spare.py`, so neither line gets a mutant.
+    no_mutant_on(made.root, prompts, "src/total.py", untested)
+    no_mutant_on(made.root, prompts, "src/spare.py", spare)
 
 
 def test_rev_003_version_faults_hold_only_the_valid_finding(
