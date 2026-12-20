@@ -33,11 +33,17 @@ from `update_faults` or `scenario_faults`, which the test makes raise `RuntimeEr
 part of the sample makes them raise at that point. DEC-140(4): the fix milestone of the next run is
 in a commit `Plan of the next run: M<n>` of the version. DEC-143(1): a full check that fails after
 the last milestone of a whole run is a fault of the kind `tool` that the round gets.
+
+The third review of M22 adds DEC-145: a fault after the round that is not a `spec gap` and that has
+no module after `built_by` gets the module of the first fix milestone of the round that passed, so
+it is a fix milestone of the next run (EX-071), and it stays a question too. The failed scan whose
+file the round changed and a finding of the review of the round with no requirement show it.
 """
 
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -458,12 +464,25 @@ def test_fix_003_run_has_one_round(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     check_next_run_committed(made, tmp_path / "version-plan")
 
 
-def check_next_run_committed(made: Run, folder: Path) -> None:
-    """The plan of the version holds one fix milestone of CALC-001 in `src/total.py`. The version
-    has one commit `Plan of the next run: M<n>` of it, with the trailer `Sherpa-Run` and no trailer
-    of a milestone, and `docs/plan.md` has no change that is not committed."""
+def of_calc_001(milestone: Milestone) -> bool:
+    """Tell if the milestone holds the requirement CALC-001."""
+    return "CALC-001" in milestone.requirements
+
+
+def naming(text: str) -> Callable[[Milestone], bool]:
+    """Give the test of a milestone that has a build step that holds this text."""
+    return lambda milestone: any(text in step for step in milestone.build)
+
+
+def check_next_run_committed(
+    made: Run, folder: Path, picks: Callable[[Milestone], bool] = of_calc_001
+) -> Milestone:
+    """The plan of the version holds exactly one fix milestone that `picks` selects, in
+    `src/total.py`. The version has one commit `Plan of the next run: M<n>` of it, with the trailer
+    `Sherpa-Run` and no trailer of a milestone, and `docs/plan.md` has no change that is not
+    committed. Give that milestone."""
     planned = made.version_plan(folder)
-    later = [each for each in planned if "CALC-001" in each.requirements]
+    later = [each for each in planned if picks(each)]
     assert len(later) == 1, planned
     assert later[0].module == "src/total.py", later
     project = made.project
@@ -474,6 +493,7 @@ def check_next_run_committed(made: Run, folder: Path) -> None:
     assert "Sherpa-Run:" in body, body
     assert "Sherpa-Milestone:" not in body, body
     assert project.git("status", "--porcelain", "--", "docs/plan.md") == ""
+    return later[0]
 
 
 def test_fix_003_check_with_no_changed_file_does_not_run_again(
@@ -507,6 +527,10 @@ def test_fix_003_check_whose_file_changed_runs_again_and_its_failure_is_left(
     # scan still fails after the round, so its failure is a fault of the kind `tool` with the name
     # of the check as its source. It starts no second round: no more test or build session. The
     # round gives it back, and it is one question (a record `fault` that stays, DEC-139(5)).
+    # DEC-145 (third review of M22): the fault has no module after `built_by`, and the fix
+    # milestone of the total passed in the round, so the fault gets the module of the round,
+    # `src/total.py`. It is one fix milestone of the next run: its build step names the check, it
+    # fixes M1, and it is in one commit `Plan of the next run: M<n>` of the version (EX-071).
     steps: dict[str, list[Step]] = {"test": [TEST_STEP], "build": [REPAIR_STEP]}
     made = make_total(tmp_path, monkeypatch, steps, WRONG_CODE)
     add_scans(tmp_path, made, security="src/*.py")
@@ -520,10 +544,56 @@ def test_fix_003_check_whose_file_changed_runs_again_and_its_failure_is_left(
     assert after == {"security": 2, "dependencies": 1}, after
     counts = {role: len(made.sessions(role)) for role in ("test", "build")}
     assert counts == {"test": 1, "build": 1}, counts
+    check_security_left(made, left)
+    later = check_next_run_committed(made, tmp_path / "version-plan", naming("security"))
+    assert 1 in later.fixes, later
+
+
+def check_security_left(made: Run, left: list[Fault]) -> None:
+    """The round gave back one fault of the kind `tool` with the source `security`, and it is one
+    record `fault` that stays."""
     failed = [fault for fault in left if fault.source == "security"]
     assert [fault.kind for fault in failed] == ["tool"], left
     asked = [record for record in questions(made, "tool") if record.get("source") == "security"]
     assert len(asked) == 1, read(made.root, "fault")
+
+
+# A finding of the review of the round with no requirement (docs/design.md, section 3.4).
+NO_REQUIREMENT_TEXT = "The total stops when a number is a text."
+NO_REQUIREMENT_FINDING = (
+    f"FINDING: production-level | src/total.py:6 | {NO_REQUIREMENT_TEXT} "
+    "| Give an error with a message."
+)
+
+
+def test_fix_003_fault_with_no_module_after_the_round_gets_a_fix_milestone_of_the_next_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-071 and DEC-145 (third review of M22): the round builds the fix of the total with one test
+    # session and one build session, and it passes. Then the one review of the diff of the round
+    # gives a finding with no requirement, so a fault of the kind `quality` with no module after
+    # `built_by`. It starts no second round. `run_round` gives it back with no requirement, and it
+    # is one question (a record `fault` that stays). It also gets the module of the round, the
+    # module of the first fix milestone of the round that passed: `src/total.py`. So it is one fix
+    # milestone of the next run in the plan of the version, in one commit `Plan of the next run:
+    # M<n>` with only the trailer `Sherpa-Run`, and `docs/plan.md` has no change that is not
+    # committed.
+    steps: dict[str, list[Step]] = {
+        "test": [TEST_STEP],
+        "build": [REPAIR_STEP],
+        "review": [{"report": NO_REQUIREMENT_FINDING}],
+    }
+    made = make_total(tmp_path, monkeypatch, steps, WRONG_CODE)
+
+    left = without_error(lambda: run_round(made.root, [WRONG_TOTAL]), "run_round")
+
+    counts = {role: len(made.sessions(role)) for role in ("test", "build", "review")}
+    assert counts == {"test": 1, "build": 1, "review": 1}, counts
+    found = [fault for fault in left if fault.source == "review"]
+    assert [(fault.kind, bool(fault.requirement)) for fault in found] == [("quality", False)], left
+    asked = [record for record in questions(made, "quality") if record.get("source") == "review"]
+    assert len(asked) == 1, read(made.root, "fault")
+    check_next_run_committed(made, tmp_path / "version-plan", naming(NO_REQUIREMENT_TEXT))
 
 
 # A fault of a tool and a fault of the quality of the total, each with the module of the total and

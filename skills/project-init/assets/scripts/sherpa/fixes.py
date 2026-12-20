@@ -553,16 +553,39 @@ def _round_work(root: Path, faults: Sequence[Fault]) -> list[Planned]:
         path.write_bytes(before)
 
 
-def left_after(root: Path, work: Sequence[Planned], faults: Sequence[Fault]) -> list[Fault]:
-    """Build each fix milestone one time, and give the faults that are left.
+def left_after(
+    root: Path, work: Sequence[Planned], faults: Sequence[Fault]
+) -> tuple[list[Fault], str]:
+    """Build each fix milestone one time, and give the faults that are left and the round module.
 
+    The module of the round is the module of the first fix milestone that passed, or "" (DEC-145).
     A fault that makes no milestone is left, and so is each fault of a milestone that stays.
     """
     left = [fault for fault in faults if all(fault not in item.faults for item in work)]
+    module = ""
     for item in work:
         if build_fix(root, item).state != lanes.PASSED:
             left += item.faults
-    return left
+        elif not module:
+            module = item.milestone.module
+    return left, module
+
+
+def _with_round_module(root: Path, faults: Sequence[Fault], module: str) -> list[Fault]:
+    """Give the module of the round to each fault after the round that has no module (DEC-145).
+
+    A fault that is not a `spec gap` and that has no module after `built_by` gets it, so it gets a
+    fix milestone of the next run.
+    """
+    if not module:
+        return list(faults)
+    given: list[Fault] = []
+    for fault in faults:
+        found = fault.module or (
+            repository.built_by(root, fault.requirement)[1] if fault.requirement else ""
+        )
+        given.append(fault if found or fault.kind == SPEC_GAP else replace(fault, module=module))
+    return given
 
 
 def run_round(root: Path, faults: Sequence[Fault]) -> list[Fault]:
@@ -596,7 +619,8 @@ def _round(root: Path, faults: Sequence[Fault], left: list[Fault]) -> None:
     `left` holds the faults that are left at each time, so an error keeps the ones found before it.
     """
     start = Start(repository.commit_of(root, "HEAD"), row_hashes(root))
-    left[:] = left_after(root, _round_work(root, faults), faults)
-    after = checks_after(root, start)
+    built, module = left_after(root, _round_work(root, faults), faults)
+    left[:] = built
+    after = _with_round_module(root, checks_after(root, start), module)
     left += after
     _next_plan(root, after)
