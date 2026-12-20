@@ -31,6 +31,7 @@ its SHERPA_PACKAGE with the files below it, and the setting of the real services
 """
 
 import json
+import os
 import re
 import time
 from collections import Counter
@@ -1107,9 +1108,11 @@ def test_use_001_use_session_gets_the_installed_package_and_the_examples(
     # start one session of the role `use` (point 45, DEC-130). It gets the folder of the installed
     # package: SHERPA_PACKAGE names it, its prompt names it, and the folder holds the installed
     # files of the app when the session starts, outside the project. Its prompt has each of the five
-    # examples. It gets the settings with the fakes: no setting of the row `real-services`. It uses
-    # the servers of `.mcp.json` for the screens.
-    monkeypatch.delenv(REAL, raising=False)
+    # examples. It gets the settings with the fakes (DEC-130, DEC-111(3), DEC-112(4)): the runner
+    # has the setting of the row `real-services` (SAMPLE_REAL=1), and the session gets it with an
+    # empty value, while the environment of the runner keeps it. It uses the servers of `.mcp.json`
+    # for the screens.
+    monkeypatch.setenv(REAL, "1")
     monkeypatch.setenv("FAKE_CLAUDE_WATCH", REAL)
     made, package = make_version(
         tmp_path,
@@ -1132,7 +1135,14 @@ def test_use_001_use_session_gets_the_installed_package_and_the_examples(
         if example not in prompt or situation not in prompt
     ]
     assert missing == [], prompt
-    assert session["watched"].get(REAL) != "1", session["watched"]
+    check_use_settings(session)
+
+
+def check_use_settings(session: dict[str, Any]) -> None:
+    """The session got the setting of the real services with an empty value, the runner kept its
+    value, and the session got the servers of `.mcp.json` with `--mcp-config`."""
+    assert session["watched"].get(REAL) == "", session["watched"]
+    assert os.environ.get(REAL) == "1", "the version checks changed the environment of the runner"
     args = list(session["args"])
     assert "--mcp-config" in args, args
     assert Path(args[args.index("--mcp-config") + 1]).name == ".mcp.json", args
