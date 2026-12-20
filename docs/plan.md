@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
+| **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | blocked |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
 | **M24** Release | The release refuses a package with no proof | opus | high | no | open |
 | **M25** Measures and causes | Each measure of point 41 has a value, and Sherpa has a version | sonnet | high | no | open |
@@ -65,6 +65,12 @@ python scripts/milestones-runner.py
     `scenario_faults` with the package after the last milestone, with the other version checks
     (DEC-131). Their faults go into the round.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M22` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | skills/project-init/assets/scripts/sherpa/fixes.py:397 | EX-071 / FIX-003: a full check that fails after the round (for example `unit` or `security`) gives a `tool` fault with no module and no requirement. `planned` drops it, so `_next_plan` makes no fix milestone for the next run, and the fault is only a question. The module docstring (lines 13-15) says that such a fault becomes a fix milestone of the next run, which is not true. | Give the fault of a failed full check a module (the files of its failed cases, or the module of the round's fix milestone), or change DEC-139(1) and EX-071 with the user's approval.
+  - FINDING: high | tests/test_fixes.py:501 | EX-071 / FIX-003: `test_fix_003_check_whose_file_changed_runs_again_and_its_failure_is_left` checks only that the failure of `security` is a question. It passes when the next run gets no fix milestone. | Assert that the plan of the version holds one fix milestone of the next run for the failed check, in the commit `Plan of the next run`.
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M23 — Run report
 
