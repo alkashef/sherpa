@@ -78,7 +78,7 @@ from typing import Any, cast
 
 import spec_coverage
 
-from sherpa import documents, guard, records
+from sherpa import documents, guard, lanes, records
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
@@ -492,17 +492,10 @@ def plan_rows() -> list[list[str]]:
     return rows
 
 
-def duration(seconds: float) -> str:
-    """Return a time as `m:ss`, or as `h:mm:ss` from one hour on."""
-    hours, rest = divmod(max(int(seconds), 0), 3600)
-    minutes, part = divmod(rest, 60)
-    return f"{hours}:{minutes:02d}:{part:02d}" if hours else f"{minutes}:{part:02d}"
-
-
 def seconds_since(record: dict[str, Any], now: float) -> str:
     """Return the time from the `at` of a record to now, or "" for a time that cannot be read."""
     try:
-        return duration(now - datetime.fromisoformat(str(record.get("at"))).timestamp())
+        return lanes.duration(now - datetime.fromisoformat(str(record.get("at"))).timestamp())
     except ValueError:
         return ""
 
@@ -516,7 +509,7 @@ def milestone_row(number: object, found: list[dict[str, Any]], now: float) -> li
     ends = [record for record in found if record.get("kind") == "milestone"]
     if ends:
         try:
-            time_text = duration(float(ends[-1].get("seconds", 0)))
+            time_text = lanes.duration(float(ends[-1].get("seconds", 0)))
         except (TypeError, ValueError):
             time_text = ""
         return [f"M{number}", str(ends[-1].get("state", "")), time_text]
@@ -527,13 +520,15 @@ def milestone_row(number: object, found: list[dict[str, Any]], now: float) -> li
 def run_rows(now: float) -> list[list[str]]:
     """Return the live table of the last run: one row for each milestone (DASH-002, DEC-097).
 
-    The last run is the run of the last record of `.claude/logs/run.jsonl`. A milestone has a row
-    when a record `step` or `milestone` of that run names it.
+    The last run is the run of the last record of `.claude/logs/run.jsonl` that has a run: a session
+    of `--questions` adds a record with no run (DEC-103). A milestone has a row when a record `step`
+    or `milestone` of that run names it.
     """
     found = records.read(ROOT)
-    if not found:
+    runs = [record.get("run") for record in found if record.get("run")]
+    if not runs:
         return []
-    last = found[-1].get("run", "")
+    last = runs[-1]
     mine = [
         record
         for record in found

@@ -35,8 +35,6 @@ from sherpa.sessions import ask_questions
 EXIT_OK = 0
 EXIT_FAILED = 1
 EXIT_INTERRUPTED = 130
-RUN_VARIABLE = "SHERPA_RUN"
-LOCK = Path(".claude") / "logs" / "runner.lock"  # the process ID of the runner (GUARD-004)
 STATES = (lanes.PASSED, lanes.FAILED, lanes.WAITS)  # the states of a milestone at the end
 # The flags of SetThreadExecutionState that keep the machine awake while the runner works.
 ES_CONTINUOUS = 0x80000000
@@ -94,14 +92,14 @@ def write_lock(root: Path) -> None:
 
     The guard refuses an edit in a chat while this process lives.
     """
-    path = root / LOCK
+    path = root / guard.RUNNER_LOCK
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"{os.getpid()}\n", encoding="utf-8")
 
 
 def remove_lock(root: Path) -> None:
     """Delete the lock when it holds the ID of this process, and not the ID of another run."""
-    path = root / LOCK
+    path = root / guard.RUNNER_LOCK
     try:
         if path.read_text(encoding="utf-8").strip() == str(os.getpid()):
             path.unlink()
@@ -187,7 +185,7 @@ def run_lanes(root: Path) -> list[lanes.Outcome]:
 
 def run_started(root: Path) -> int:
     """Run the milestones after the start checks passed, and give the exit code."""
-    run = os.environ[RUN_VARIABLE]
+    run = os.environ[repository.RUN_VARIABLE]
     records.add(root, "run", event="start")
     outcomes = run_lanes(root)
     records.add(root, "run", event="end")
@@ -211,17 +209,19 @@ def _run_locked(root: Path) -> int:
 def run_version(root: Path) -> int:
     """Run the version: the start checks, then the two lanes, and give the exit code.
 
-    The exit code is 0 for a run with no stop, and 1 for a run with a stop or a start problem. A
-    start problem stops the start, and the run then changes nothing (START-001). When the lock
-    names another runner that works, the start changes no file, no branch and no lock, so the
-    guard still refuses an edit in a chat (GUARD-004, DEC-101).
+    The exit code is 0 for a run with no stop, and 1 for a run with a stop or a start problem. In
+    the order of DEC-098(7), the start first puts the root back on the branch of the version after
+    a crash in a milestone (DEC-009), and checks out that branch, or makes it from HEAD (RUN-001).
+    Then a start problem stops the start: the run starts no session and adds no record
+    (START-001). When the lock names another runner that works, the start changes no file, no
+    branch and no lock, so the guard still refuses an edit in a chat (GUARD-004, DEC-101).
     """
     root = Path(root)
     other = guard.working_runner(root)
     if other is not None and other != os.getpid():
         lanes.say(f"Another run works in this project (process {other}). This run does not start.")
         return EXIT_FAILED
-    os.environ[RUN_VARIABLE] = new_run_id()
+    os.environ[repository.RUN_VARIABLE] = new_run_id()
     write_lock(root)
     keep_awake(on=True)
     try:

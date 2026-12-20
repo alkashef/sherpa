@@ -12,12 +12,13 @@ the version.
 name of a test that passed (DEC-004). No step raises an exception for the fault of one milestone:
 an exception that nobody expects is a record `stop` and a failed outcome of its milestone only.
 
-`run_milestones` runs the two lanes (LANE-006, LANE-007, START-003, point 20, DEC-098). The test
+`run_milestones` runs the two lanes (LANE-006, LANE-007, START-003, point 20, DEC-103). The test
 lane is one thread: it runs the test sessions in the order of the plan, in folders outside the
 project, and gives each change to the build lane. The build lane first builds the fix of the start
 (`first_fix`), then each milestone in the order of the plan. A milestone that depends on a
-requirement of a milestone that stays in the plan waits (PLAN-002). Each session of a milestone
-gives a record `step` when it starts (DEC-097), and the terminal gets one line for each step.
+requirement of a milestone that stays in the plan waits (PLAN-002). The test lane gives it no
+session when the wait is sure at its turn. Each session of a milestone gives a record `step` when
+it starts (DEC-097), and the terminal gets one line for each step.
 """
 
 import shutil
@@ -816,7 +817,7 @@ def build_milestone(root: Path, milestone: Milestone, change: ChangedTests) -> O
     return guarded(Build(Path(root), milestone, change, change), run_build)
 
 
-# The two lanes of a run (LANE-006, LANE-007, point 20, DEC-098).
+# The two lanes of a run (LANE-006, LANE-007, point 20, DEC-103).
 
 
 @dataclass
@@ -828,9 +829,9 @@ class Lanes:
     order: list[Milestone]  # the fix of the start first, then the plan in its order
     ready: threading.Condition = field(default_factory=threading.Condition)
     changes: dict[int, ChangedTests | None] = field(default_factory=dict)  # None: no tests
+    reasons: dict[int, str] = field(default_factory=dict)  # the test lane stopped on an error
     ended: set[int] = field(default_factory=set)  # the milestones whose build ended
-    error: str = ""  # the reason when the test lane stopped on an error
-    began: float = field(default_factory=time.monotonic)
+    stopping: bool = False  # the build lane ended, so the test lane starts no session (DEC-103)
 
 
 def empty_change(milestone: Milestone, commit: str = "") -> ChangedTests:
@@ -872,10 +873,13 @@ def tests_of(lanes: Lanes, milestone: Milestone) -> ChangedTests | None:
 
     A milestone with no requirement and no example, such as the fix of the start, gets no session
     and a change with no file. After two sessions that did not finish, there is no change (None).
+    When the build lane ended, no session starts (DEC-103).
     """
     if not milestone.requirements and not milestone.examples:
         return empty_change(milestone)
     for _ in range(TRIES):
+        if lanes.stopping:
+            return None
         base = folder_base(lanes, milestone)
         change = session_change(lanes.root, milestone, write_prompt(milestone), base)
         if change is not None:
@@ -883,37 +887,13 @@ def tests_of(lanes: Lanes, milestone: Milestone) -> ChangedTests | None:
     return None
 
 
-def give(lanes: Lanes, number: int, change: ChangedTests | None) -> None:
-    """Give the change of a milestone to the build lane."""
+def give(lanes: Lanes, number: int, change: ChangedTests | None, reason: str = "") -> None:
+    """Give the change of a milestone to the build lane, with the reason of an error, if any."""
     with lanes.ready:
         lanes.changes[number] = change
+        if reason:
+            lanes.reasons[number] = reason
         lanes.ready.notify_all()
-
-
-def run_tester(lanes: Lanes) -> None:
-    """Run the test sessions in the order of the plan, and give each change to the build lane.
-
-    The lane changes nothing in the project: each session works in a folder outside it. An error
-    that nobody expects is a record `stop`, and each milestone with no change then fails.
-    """
-    try:
-        for milestone in lanes.order:
-            give(lanes, milestone.id, tests_of(lanes, milestone))
-    except Exception as error:  # noqa: BLE001 (the build lane must not wait for ever)
-        reason = stopped(lanes.root, "the test lane", error, lanes.began)
-        with lanes.ready:
-            lanes.error = reason
-            lanes.ready.notify_all()
-
-
-def change_for(lanes: Lanes, milestone: Milestone) -> tuple[ChangedTests | None, str]:
-    """Wait for the change of the milestone, and give it, or the reason of the test lane."""
-    with lanes.ready:
-        while milestone.id not in lanes.changes and not lanes.error:
-            lanes.ready.wait(WAIT_SECONDS)
-        if milestone.id in lanes.changes:
-            return lanes.changes[milestone.id], ""
-        return None, lanes.error
 
 
 def planned(root: Path, version: str) -> list[Milestone]:
@@ -924,25 +904,84 @@ def planned(root: Path, version: str) -> list[Milestone]:
         return documents.milestones(Path(folder))
 
 
-def build_next(lanes: Lanes, milestone: Milestone) -> Outcome:
-    """Build the next milestone of the build lane, or let it wait (LANE-007, PLAN-002).
+def sure_wait(lanes: Lanes, milestone: Milestone) -> str:
+    """Return a dependency that makes the milestone wait for sure now, or "" (DEC-103).
+
+    The test lane does not wait for the build of an earlier milestone (point 20, LANE-006). A
+    dependency makes the milestone wait for sure when a milestone of the plan of the version holds
+    it, and that milestone is not an earlier milestone of the run whose build did not end. The
+    ended milestones are read before the plan, so a milestone that ends between the two reads
+    counts as one whose build did not end.
+    """
+    if not milestone.depends_on:
+        return ""
+    before = lanes.order[: lanes.order.index(milestone)]
+    with lanes.ready:
+        building = {item.id for item in before if item.id not in lanes.ended}
+    plan = planned(lanes.root, lanes.version)
+    return documents.waits_for(milestone, [item for item in plan if item.id not in building])
+
+
+def run_tester(lanes: Lanes) -> None:
+    """Run the test sessions in the order of the plan, and give each change to the build lane.
+
+    The lane changes nothing in the project: each session works in a folder outside it. A
+    milestone that waits for sure gets no session (DEC-103). An error that nobody expects is a
+    record `stop`, and only its milestone fails with the reason (DEC-089(7)): the lane continues
+    with the next milestone. When the build lane ended, the lane starts no session.
+    """
+    for milestone in lanes.order:
+        if lanes.stopping:
+            return
+        began = time.monotonic()
+        try:
+            change = None if sure_wait(lanes, milestone) else tests_of(lanes, milestone)
+        except Exception as error:  # noqa: BLE001 (it stops only this milestone, DEC-089(7))
+            what = f"the test lane of M{milestone.id}"
+            give(lanes, milestone.id, None, stopped(lanes.root, what, error, began))
+            continue
+        give(lanes, milestone.id, change)
+
+
+def change_for(lanes: Lanes, milestone: Milestone) -> tuple[ChangedTests | None, str]:
+    """Wait for the change of the milestone, and give it, with the reason of an error, if any."""
+    with lanes.ready:
+        while milestone.id not in lanes.changes:
+            lanes.ready.wait(WAIT_SECONDS)
+        return lanes.changes[milestone.id], lanes.reasons.get(milestone.id, "")
+
+
+def built_or_waits(lanes: Lanes, job: Build, change: ChangedTests | None, reason: str) -> Outcome:
+    """Let the milestone wait, or build it from its change (LANE-007, PLAN-002).
 
     A milestone waits when it depends on a requirement of another milestone of the plan of the
-    version: a milestone that stays, or one that the run did not build yet. It gets no session and
-    no commit. A milestone whose test session did not finish two times stays in the plan.
+    version: a milestone that stays, or one that the run did not build yet. It gets no build
+    session and no commit. With no change, the test lane stopped on an error (the reason), or its
+    test session did not finish two times, and the milestone then stays in the plan.
     """
-    job = Build(lanes.root, milestone, empty_change(milestone), None)
-    held = documents.waits_for(milestone, planned(lanes.root, lanes.version))
+    number = job.milestone.id
+    held = documents.waits_for(job.milestone, planned(lanes.root, lanes.version))
     if held:
-        reason = f"M{milestone.id} depends on {held}, which stays in the plan (PLAN-002)."
-        return guarded(job, lambda _: Outcome(WAITS, reason))
-    change, error = change_for(lanes, milestone)
+        return Outcome(WAITS, f"M{number} depends on {held}, which stays in the plan (PLAN-002).")
     if change is not None:
-        return build_milestone(lanes.root, milestone, change)
-    if error:
-        return guarded(job, lambda _: Outcome(FAILED, error))
+        return run_build(job)
+    if reason:
+        return Outcome(FAILED, reason)
     job.tries = TRIES
-    return guarded(job, lambda kept: keep(kept, UNTESTED))
+    return keep(job, UNTESTED)
+
+
+def build_next(lanes: Lanes, milestone: Milestone) -> Outcome:
+    """Build the next milestone of the build lane, or let it wait, and give its outcome.
+
+    The lane first waits for the change of the test lane, so the time of the milestone does not
+    hold its test sessions. The check of the wait is a part of the milestone, so an error that
+    nobody expects in it stops only this milestone (DEC-089(7), DEC-103).
+    """
+    change, reason = change_for(lanes, milestone)
+    tests = empty_change(milestone) if change is None else change
+    job = Build(lanes.root, milestone, tests, change)
+    return guarded(job, lambda built: built_or_waits(lanes, built, change, reason))
 
 
 def build_lane(lanes: Lanes) -> list[Outcome]:
@@ -979,13 +1018,23 @@ def run_milestones(root: Path) -> list[Outcome]:
 
     LANE-006: the test lane runs the test session of a later milestone while a build session
     works. LANE-007: a milestone that stays does not stop the others. START-003: the fix of the
-    start is built first. The root is on the branch of the version at the end.
+    start is built first. When the build lane ends, also on an error or after Ctrl+C, the test lane
+    starts no session, and the call waits for its end, so the folder of its last session goes away
+    (DEC-103).
+
+    At the end, the root is on the branch of the version. But when the last milestone that the
+    build lane built stopped on an error that nobody expects, the root can stay on its branch
+    `milestone/M<n>`, with its changes. The next start goes back to the version (DEC-009).
     """
     root = Path(root)
     lanes = Lanes(root, repository.start_version(root), run_order(root))
     tester = threading.Thread(target=run_tester, args=(lanes,), name="test lane", daemon=True)
     tester.start()
-    outcomes = build_lane(lanes)
-    while tester.is_alive():
-        tester.join(WAIT_SECONDS)
-    return outcomes
+    try:
+        return build_lane(lanes)
+    finally:
+        with lanes.ready:
+            lanes.stopping = True
+            lanes.ready.notify_all()
+        while tester.is_alive():
+            tester.join(WAIT_SECONDS)
