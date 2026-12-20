@@ -36,6 +36,11 @@ plan, test or build from this file.
   than one line. A `//` comment with a bracket, or a string between backticks on more than one
   line, can give a wrong line with no test or hide one. The approval of M35 left them out, and no
   case occurred. A repair must not read the `//` of a division as a comment.
+- 2026-12-20: a changed line that starts with `*` is never a line with no test, and it gets no
+  mutant, because `*` is a comment sign of `mutants.COMMENTS` (a line of a block comment). An
+  example is `**kwargs)` on a line of its own, in a call that no test runs. The last review of M35
+  found it, and no case occurred. The review still gets the first line of the statement when that
+  line changed. A repair must not count a line of a block comment as code.
 
 ## Causes from the rig
 

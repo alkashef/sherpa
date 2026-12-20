@@ -23,13 +23,14 @@ python scripts/milestones-runner.py
 - A `blocked` milestone has a question in its block. `workflow.md` says how to answer it.
 - You can change a model or an effort in the table before a run.
 
-**Next milestone number: M36**
+**Next milestone number: M37**
 
 ## Milestones at a glance
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M35** Lines that cannot run | A review prompt gives only a line that can run as a line with no test | opus | high | no | blocked |
+| **M35** Lines that cannot run | A review prompt gives only a line that can run as a line with no test | opus | high | no | approved |
+| **M36** Quote with no closing quote | A bracket after a quote with no closing quote on its line counts in the scan of a statement | opus | high | no | open |
 | **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
@@ -195,6 +196,76 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 1. Merge it as it is. The milestone had its round of repair.
+  - The second finding (a quote with no closing quote) is a real fault. `_scan_line` does not
+    follow rule 4 of the first approval, so a bracket after such a quote does not count. The fix
+    milestone M36 repairs it.
+  - The first finding (a changed `**kwargs)` line) can wait. `is_code_line` with
+    `mutants.COMMENTS` is the rule of M20 for a line of code (DEC-120: not blank and no comment),
+    and the same sign list selects the lines that get a mutant. M35 did not change this rule, and
+    the first approval kept it. The repair of the finding changes the rule only for a line in an
+    open statement: the same line stays dropped in a file with no record. The review still gets
+    the first line of the statement when that line changed. No case occurred. It is an idea in
+    `docs/unapproved-ideas.md`.
+
+### M36 — Quote with no closing quote
+
+- **Refs:** REV-002
+- **Fixes:** M35
+- **Owner:** `skills/project-init/assets/scripts/sherpa/version_checks.py`
+- **Tests first:** in `tests/test_version_checks.py`
+  - `test_rev_002_bracket_after_a_quote_with_no_closing_quote_counts`, with three texts, in this
+    order. For each text, the test calls the helper `lines_with_no_test(tmp_path, <the lines>,
+    <the counts>)` of that file and compares the result with a list. The number after each line
+    below is its level of indent, and each level is four spaces. Nothing compiles the texts. The
+    texts 1 and 2 are code of a language in which a `'` is not always a string sign.
+  - Text 1, a `(` after the quote: `fn pick(x: i32, y: i32) -> i32 {` (0), `if x > 0 {` (1),
+    `return g::<'a>(` (2), `y,` (3), `);` (2), `}` (1), `0` (1) and `}` (0). The lines 1, 2 and 7
+    have the count 1, line 3 has the count 0, and the lines 4, 5, 6 and 8 have no record.
+    Expected: `[3, 4, 5]`.
+  - Text 2, a `)` after the quote: `fn pick(x: i32) -> i32 {` (0), `if x > 0 {` (1),
+    `y = keep(g::<'a>(x));` (2), `} else {` (1), `y = 0;` (2), `}` (1), `y` (1) and `}` (0). The
+    lines 1, 2, 5 and 7 have the count 1, line 3 has the count 0, and the lines 4, 6 and 8 have
+    no record. Expected: `[3]`.
+  - Text 3, the `\` case of DEC-122(1), which stays: `def text(x):` (0), `if x:` (1),
+    `y = "a (b \` (2), `c"` (0), `else:` (1), `y = ""` (2) and `return y` (1). The lines 1, 2, 6
+    and 7 have the count 1, line 3 has the count 0, and the lines 4 and 5 have no record.
+    Expected: `[3, 4]`.
+  - Before the build, text 1 gives `[3]` and text 2 gives `[3, 4]`, so the test fails. Text 3
+    gives `[3, 4]` before and after the build.
+- **Old tests:** none leaves or changes.
+- **Build:** `_scan_line` in `version_checks.py`, then DEC-123.
+  - Change `_scan_line` (and `_past_string`, if that is simpler) for one case only. The case is a
+    `"` or a `'` that the scan finds out of a string and out of a trailing comment, and that has
+    no closing quote on its line. The rule of `_past_string` finds the closing quote: a sign after
+    a `\` does not close the string.
+    1. When the line, with the spaces at its end removed, ends with `\`: no change. The string
+       stays open on the next line (DEC-122(1)).
+    2. In each other case, the quote is a usual character. The scan continues at the character
+       after the quote and reads the rest of the line as code: a bracket counts, a `#` starts the
+       trailing comment, and a later quote can open a string.
+  - Change no other case. A string between three quotes, a string between one quote that closes
+    on its line, and a string that a `\` joined from the line before stay as they are. The rules
+    of `_counted_line`, `has_no_test`, `untested_lines` and `is_code_line` stay, and the lines
+    that get a mutant do not change.
+  - Do not add the cases that DEC-122 and the ideas of `docs/unapproved-ideas.md` leave out: a
+    `//` trailing comment, a string between backticks, and a line that starts with `*` in
+    `is_code_line`.
+  - Docstrings: correct the docstring of `_scan_line`, and of `_past_string` if it changes. In
+    the docstring of the module and of `_counted_line`, replace "a tool such as coverage.py" with
+    words that name no tool, such as "some test tools". The first approval of M35 said so, and
+    the repair did not do it. The shipped code names no language and no tool.
+  - Design: in `docs/design.md`, add DEC-123 (or the next free number, if a decision has this
+    number) with the Status `Proposed`, and set DEC-122 to `Superseded`. Its text: DEC-122, with
+    this change to (1): a `"` or a `'` with no closing quote on its line opens no string when the
+    line does not end with `\`; it is a usual character, and the brackets, the `#` and the quotes
+    after it count; when the line ends with `\`, the string stays open on the next line, as
+    before; the rest of DEC-122 stays; supersedes DEC-122. Its Why: the last review of M35 found
+    that a quote that is no string sign made the rest of its line the text of a string, so a `(`
+    after it hid a changed continuation line with no test, and a `)` after it gave a wrong line
+    with no test (REV-002, EX-064); auto-decided for M35.
+  - Add no library and no service: `re` and the methods of `str` are sufficient.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M36` pass.
 
 ### M21 — Use and hidden scenarios
 
