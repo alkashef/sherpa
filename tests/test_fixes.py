@@ -26,10 +26,18 @@ test session (DEC-139(2)), and a test session that writes no test keeps its mile
 (DEC-140(1)). RUN-001 with DEC-102: the machine stops in the test session of the round, and the
 next start continues. That case starts the runner of a sample project of a whole run
 (`make_run_project`), as tests/test_runner.py does.
+
+The second review of M22 adds three cases. DEC-143(2): the checks of the package after the round
+raise, and the faults that are left still get their records `fault` that stay. The error comes
+from `update_faults` or `scenario_faults`, which the test makes raise `RuntimeError`: no real local
+part of the sample makes them raise at that point. DEC-140(4): the fix milestone of the next run is
+in a commit `Plan of the next run: M<n>` of the version. DEC-143(1): a full check that fails after
+the last milestone of a whole run is a fault of the kind `tool` that the round gets.
 """
 
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +48,7 @@ from helpers import (
     Process,
     make_lane_project,
     make_run_project,
+    run_design,
     runner_rows,
     without_error,
 )
@@ -54,10 +63,11 @@ from test_lanes import (
     WRONG_CODE,
     only,
 )
-from test_package import PASSED, add_origin, junit
+from test_package import FULL, PASSED, add_origin, junit, package_rows, write_app
 from test_runner import (
     PRODUCT_BUILD,
     RUN_LIMIT,
+    TEST_STEPS,
     TOTAL_BUILD,
     Run,
     Step,
@@ -66,6 +76,7 @@ from test_runner import (
     wait_for_mark,
 )
 
+from sherpa import package, scenarios
 from sherpa.documents import Milestone, approve, milestones
 from sherpa.faults import Fault
 from sherpa.fixes import fix_milestones, run_round
@@ -424,7 +435,9 @@ def test_fix_003_run_has_one_round(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     # round finds a fault of CALC-001, so a check fails after the round. That fault starts no
     # second round: no more test, build or review session. `run_round` gives it back, it is one
     # question (a record `fault` that stays), and it is one fix milestone of the next run in the
-    # plan, which the round did not build.
+    # plan, which the round did not build. That plan is in the version: in one commit `Plan of the
+    # next run: M<n>` with only the trailer `Sherpa-Run`, and `docs/plan.md` has no change that is
+    # not committed (DEC-140(4)).
     steps: dict[str, list[Step]] = {
         "test": [TEST_STEP],
         "build": [REPAIR_STEP],
@@ -442,9 +455,25 @@ def test_fix_003_run_has_one_round(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert [(fault.kind, fault.requirement) for fault in found] == [("behavior", "CALC-001")], left
     asked = [record for record in questions(made, "behavior") if record.get("source") == "review"]
     assert len(asked) == 1, read(made.root, "fault")
-    later = [each for each in milestones(made.root) if "CALC-001" in each.requirements]
-    assert len(later) == 1, milestones(made.root)
+    check_next_run_committed(made, tmp_path / "version-plan")
+
+
+def check_next_run_committed(made: Run, folder: Path) -> None:
+    """The plan of the version holds one fix milestone of CALC-001 in `src/total.py`. The version
+    has one commit `Plan of the next run: M<n>` of it, with the trailer `Sherpa-Run` and no trailer
+    of a milestone, and `docs/plan.md` has no change that is not committed."""
+    planned = made.version_plan(folder)
+    later = [each for each in planned if "CALC-001" in each.requirements]
+    assert len(later) == 1, planned
     assert later[0].module == "src/total.py", later
+    project = made.project
+    subjects = project.git("log", VERSION, "--format=%s").splitlines()
+    next_run = [subject for subject in subjects if subject.startswith("Plan of the next run")]
+    assert next_run == [f"Plan of the next run: M{later[0].id}"], subjects
+    body = project.git("log", VERSION, "-1", "--format=%B", "--grep=^Plan of the next run")
+    assert "Sherpa-Run:" in body, body
+    assert "Sherpa-Milestone:" not in body, body
+    assert project.git("status", "--porcelain", "--", "docs/plan.md") == ""
 
 
 def test_fix_003_check_with_no_changed_file_does_not_run_again(
@@ -562,6 +591,153 @@ def test_fix_003_test_session_that_writes_no_test_keeps_the_milestone(
     assert len(staying) == 1, milestones(made.root)
     assert staying[0].module == "src/total.py", staying
     assert staying[0].stays.strip(), staying
+
+
+# A gap of the spec of the build lane, and a fault of a tool with no file, so with no module.
+LANE_GAP = Fault(
+    kind="spec gap",
+    text="The spec does not say what the total of no number is.",
+    source="review",
+    requirement="CALC-001",
+)
+NO_MODULE = Fault(
+    kind="tool",
+    text="The scan of the licenses finds no file of licenses.",
+    source="licenses",
+)
+
+
+def add_package(tmp_path: Path, made: Run) -> Path:
+    """Add the rows of the package and of its `e2e` and `ui` tests to the Tools table, and the
+    files of the app, in a commit of the version. Give the log folder of the package tool."""
+    project = made.project
+    log = tmp_path / "package.log.d"
+    project.write_tools([*lane_rows(tmp_path, made), *package_rows(log)])
+    ignored = (made.root / ".gitignore").read_text(encoding="utf-8")
+    project.write(".gitignore", f"{ignored.rstrip()}\ndist/\n")
+    write_app(project, FULL, "ok")
+    project.commit("The package of the app")
+    return log
+
+
+def raise_in_the_package_checks(patch: pytest.MonkeyPatch) -> list[str]:
+    """Make `update_faults` and `scenario_faults` raise `RuntimeError`, as an error of the package
+    or of the hidden scenarios after the round (DEC-143(2)). Each module of `sherpa` that imported
+    one of them by its name gets the same change. Give a list that gets the name at each raise."""
+    raised: list[str] = []
+
+    def failing(name: str) -> Any:
+        def fail(*_args: Any, **_named: Any) -> list[Fault]:
+            raised.append(name)
+            raise RuntimeError(f"The {name} of the package stops: the folder is gone.")
+
+        return fail
+
+    owned = [
+        module
+        for key, module in list(sys.modules.items())
+        if key.split(".")[0] == "sherpa" and module is not None
+    ]
+    for owner, name in ((package, "update_faults"), (scenarios, "scenario_faults")):
+        original = getattr(owner, name)
+        for module in owned:
+            for attribute, value in list(vars(module).items()):
+                if value is original:
+                    patch.setattr(module, attribute, failing(name))
+    return raised
+
+
+def test_fix_002_faults_that_are_left_stay_when_the_checks_after_the_round_raise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # FIX-002, DEC-139(5) and DEC-143(2) (review of M22): the round gets a `spec gap`, a fault of a
+    # tool with no module, and the fault of the total. It repairs the total, so the package is
+    # built and installed again after the round, and then the checks of the package raise. The
+    # error gives one fault of the kind `tool` with the source `scenarios`, and `run_round` still
+    # ends: it gives back the gap, the fault with no module and that fault, and each one is one
+    # question (a record `fault` that stays). The gap still makes no milestone.
+    steps: dict[str, list[Step]] = {"test": [TEST_STEP], "build": [REPAIR_STEP]}
+    made = make_total(tmp_path, monkeypatch, steps, WRONG_CODE)
+    add_package(tmp_path, made)
+    raised = raise_in_the_package_checks(monkeypatch)
+
+    left = without_error(
+        lambda: run_round(made.root, [LANE_GAP, NO_MODULE, WRONG_TOTAL]), "run_round"
+    )
+
+    assert made.in_version("src/total.py") == TOTAL_CODE
+    assert raised, "no check of the package ran after the round"
+    check_left_after_the_error(made, left)
+
+
+def check_left_after_the_error(made: Run, left: list[Fault]) -> None:
+    """The round gave back the gap, the fault with no module and one fault of the kind `tool` with
+    the source `scenarios`. Each one is one record `fault` that stays, and the gap is in no
+    milestone of the plan."""
+    pairs = [(fault.kind, fault.text) for fault in left]
+    assert ("spec gap", LANE_GAP.text) in pairs, left
+    assert ("tool", NO_MODULE.text) in pairs, left
+    failed = [fault for fault in left if fault.source == "scenarios"]
+    assert [fault.kind for fault in failed] == ["tool"], left
+    for kind, text, source in (
+        ("spec gap", LANE_GAP.text, LANE_GAP.source),
+        ("tool", NO_MODULE.text, NO_MODULE.source),
+    ):
+        asked = [each for each in questions(made, kind) if text in str(each.get("text"))]
+        assert len(asked) == 1, read(made.root, "fault")
+        assert asked[0].get("source") == source, asked
+    asked = [each for each in questions(made, "tool") if each.get("source") == "scenarios"]
+    assert len(asked) == 1, read(made.root, "fault")
+    gap = [each for each in milestones(made.root) if LANE_GAP.text in "\n".join(each.build)]
+    assert gap == [], gap
+
+
+# --- FIX-001: a full check that fails after the last milestone of a run ---------------------------
+
+ABSENT_SECURITY = "| security | not applicable: the sample has no such tool |  |  |"
+
+
+def make_failing_scan_run(tmp_path: Path, patch: pytest.MonkeyPatch) -> Run:
+    """Make a sample project of a whole run whose scan `security` reads `config/settings.txt` and
+    always fails, approve its documents, and put the fakes in place."""
+    project = make_run_project(tmp_path)
+    steps: dict[str, list[Step]] = {"test": TEST_STEPS, "build": [TOTAL_BUILD, PRODUCT_BUILD]}
+    use_fakes(tmp_path, project, patch, steps)
+    design = run_design(project, tmp_path / "runner.log.d")
+    assert ABSENT_SECURITY in design, design
+    failing = f"| security | {project.tool('exit', 'security', '1')} | config/*.txt |  |"
+    project.write("docs/design.md", design.replace(ABSENT_SECURITY, failing))
+    project.write("config/settings.txt", "level 1\n")
+    project.commit("A scan that fails")
+    approve(project.root, "spec")
+    approve(project.root, "design")
+    return Run(project, tmp_path / "fake")
+
+
+def test_fix_001_full_check_that_fails_after_the_last_milestone_goes_to_the_round(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-143(1) (review of M22): a whole run whose scan `security` fails. M1 and M2 pass. After
+    # the last milestone, the full checks run (`full_checks` of the runner): the scan has its
+    # record `check` that failed, and its failure is a fault of the kind `tool` with the name of
+    # the check as its source, which the round gets. The fault has no module, so the round builds
+    # no milestone for it and gives it back: it is one question (a record `fault` that stays).
+    made = make_failing_scan_run(tmp_path, monkeypatch)
+
+    done = made.start()
+
+    output = done.stdout + done.stderr
+    causes = [record.get("cause") for record in read(made.root, "stop")]
+    assert "unexpected-error" not in causes, output
+    assert made.ended()[:2] == [(1, "passed"), (2, "passed")], output
+    states = [
+        record["state"]
+        for record in read(made.root, "check")
+        if (record["name"], int(record["milestone"])) == ("security", 0)
+    ]
+    assert "failed" in states, read(made.root, "check")
+    asked = [each for each in questions(made, "tool") if each.get("source") == "security"]
+    assert len(asked) == 1, f"{read(made.root, 'fault')}\n{output}"
 
 
 # --- RUN-001: the machine stops in the round -----------------------------------------------------

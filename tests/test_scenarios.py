@@ -21,6 +21,8 @@ which finds the scenario in its folder by its text.
 The review of M22 adds a run (DEC-131, DEC-140(7)): the runner of a sample project of a whole run
 with a package (`make_run_project`, as in tests/test_package.py) writes the scenarios before the
 first session, runs them after the last milestone, and gives their faults to the round of fixes.
+Two tests of DEC-142 call `write_scenarios` a second time: in a second run of the same version,
+the hidden folder keeps the scenarios of the earlier run, and a new name of the version clears it.
 """
 
 import json
@@ -398,6 +400,69 @@ def test_scen_001_write_session_that_writes_no_scenario_gives_one_tool_fault(
     assert [(fault.kind, fault.source) for fault in faults] == [("tool", "scenarios")], faults
     assert hidden_texts(version.home) == {}
     assert len(version.made.sessions("test")) == 2, version.made.sessions("test")
+
+
+# A new text of the scenario of CALC-003, which a later session writes at the same path (DEC-142).
+NEW_PRODUCT_MARK = "Hidden scenario 5P1"
+NEW_PRODUCT_SCENARIO = (
+    f"# {NEW_PRODUCT_MARK}: the user gives the numbers 3 and 2, and the app shows their product.\n"
+    'NEEDS = "app/product.txt"\n'
+    'HOLDS = "product 6"\n'
+)
+WRITE_PRODUCT: Step = {"changes": {PRODUCT_FILE: NEW_PRODUCT_SCENARIO}}
+
+
+def write_again(version: Version, numbers: tuple[int, ...]) -> list[Fault]:
+    """Write the scenarios of the milestones of the plan with these numbers, as at the start of a
+    later run, and give the faults of `write_scenarios`."""
+    root = version.root
+    planned = [milestone for milestone in milestones(root) if milestone.id in numbers]
+    assert [milestone.id for milestone in planned] == list(numbers), milestones(root)
+    return without_error(lambda: write_scenarios(root, planned), "write_scenarios")
+
+
+def test_scen_001_second_run_of_the_version_keeps_the_earlier_scenarios(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-142 (review of M22): the first run of the version `v1` writes the scenarios of M1 and M2.
+    # A second run of the same version gets only M2, and its session writes a new text of the
+    # scenario of CALC-003. The hidden folder keeps the scenario of CALC-001 of the earlier run,
+    # and the new text goes over the file with the same path. No fault comes.
+    version = make_version(tmp_path, monkeypatch, [WRITE, WRITE_PRODUCT])
+    write_hidden(version)
+    folder = the_hidden_folder(version, tmp_path / "temp")
+
+    faults = write_again(version, (2,))
+
+    assert faults == []
+    assert len(version.made.sessions("test")) == 2, version.made.sessions("test")
+    assert the_hidden_folder(version, tmp_path / "temp") == folder
+    texts = hidden_texts(version.home)
+    assert texts.get(TOTAL_FILE) == TOTAL_SCENARIO, texts
+    assert texts.get(PRODUCT_FILE) == NEW_PRODUCT_SCENARIO, texts
+
+
+def test_scen_001_new_version_name_clears_the_earlier_scenarios(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-142 (review of M22): the run of the version `v1` writes the scenarios of M1 and M2. Then
+    # the spec names the version `v2`, and the session of the next run writes only the scenario of
+    # CALC-003. The hidden folder of `v1` is removed first, so it holds only the new scenario, and
+    # no scenario of the earlier version runs on the new one.
+    version = make_version(tmp_path, monkeypatch, [WRITE, WRITE_PRODUCT])
+    write_hidden(version)
+    spec = LANE_SPEC.replace("- **Name:** v1", "- **Name:** v2")
+    assert spec != LANE_SPEC
+    version.made.project.write("docs/spec.md", spec)
+    version.made.project.commit("The spec of v2")
+
+    faults = write_again(version, (1, 2))
+
+    assert faults == []
+    assert len(version.made.sessions("test")) == 2, version.made.sessions("test")
+    texts = hidden_texts(version.home)
+    assert texts.get(TOTAL_FILE) is None, texts
+    assert texts.get(PRODUCT_FILE) == NEW_PRODUCT_SCENARIO, texts
 
 
 def test_scen_001_scenario_of_a_staying_requirement_does_not_run(
