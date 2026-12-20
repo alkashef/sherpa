@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M35** Lines that cannot run | A review prompt gives only a line that can run as a line with no test | opus | high | no | open |
+| **M35** Lines that cannot run | A review prompt gives only a line that can run as a line with no test | opus | high | no | blocked |
 | **M21** Use and hidden scenarios | A session uses the software, and scenarios that no build session sees run | opus | high | no | open |
 | **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
@@ -107,6 +107,14 @@ python scripts/milestones-runner.py
     Add `listed_lines` to the list of `sherpa/reports.py` in the same file.
   - Add no library and no service.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M35` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_version_checks.py:754 | REV-002 | `_depth` (version_checks.py:299) counts brackets inside a trailing comment. Case 1: `y = g(x)  # see (note` has the count 0. The `else:` after it then becomes a line with no test, which is wrong. Case 2: in `foo(  # )` the comment closes the bracket, so a changed argument line that no test runs is missed. Remove the trailing comment before counting brackets, and add a test for each case. (requirement REV-002 in docs/spec.md)
+  - FINDING: high | tests/test_version_checks.py:754 | REV-002 | `_depth` gives 0 for each line that `is_code_line` rejects. `mutants.COMMENTS` holds `*`, so in `call(a,` followed by `    **kwargs)` the `)` is not counted. The depth stays open, so a later line with no `DA` record (an `else:`) counts as part of the call and becomes a line with no test. Count brackets on lines that start with `*` or `**` and are code, and add a test. (requirement REV-002 in docs/spec.md)
+  - FINDING: high | tests/test_version_checks.py:754 | REV-002 | A changed line inside a string on more than one line has no `DA` record, and no bracket or `\` is open (`QUOTED` matches only a string on one line). An example is a query line of `QUERY = """` in a statement that no test runs. `_counted_line` counts it as a line that cannot run, so the review gets no line with no test, which is the EX-064 fault again. Treat an open string on more than one line like an open bracket in `_counted_line` (and in DEC-121), and add a test. (requirement REV-002 in docs/spec.md)
+  - FINDING: high | tests/test_version_checks.py:754 | REV-002 | `joined` (version_checks.py:319) reads the raw text, so a comment that ends in `\` (`x = load()  # C:\data\`) joins the next line to the statement. An `else:` after it then becomes a line with no test. Check the `\` after the trailing comment is removed, and add a test. (requirement REV-002 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M21 — Use and hidden scenarios
 
