@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | open |
+| **M16** Build lane | One milestone from its tests to its merge, with one more try | opus | xhigh | no | blocked |
 | **M17** Two lanes and the runner | The new runner builds a version and does not stop for one milestone | opus | xhigh | yes | open |
 | **M18** Installed package | The `e2e` and `ui` tests run on the package that the user gets | opus | high | no | open |
 | **M19** Clean machine, update and live checks | The proofs that need another machine, an old release or a real service | opus | high | no | open |
@@ -74,6 +74,12 @@ python scripts/milestones-runner.py
   - No step raises an exception for the fault of one milestone. An exception that nobody expects is
     a `stop` record and a failed `Outcome` for its milestone only.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M16` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_lanes.py:501 | LANE-003 | Add a test where the split session changes nothing and one file names CALC-002 and CALC-004. Today `move` (lanes.py:445) removes that file from `job.change` for the first requirement, so the second requirement gets no tests and its tests wait under the wrong milestone. Find the files of each moving requirement before any file leaves the change (DEC-090(4), DEC-092). (requirement LANE-003 in docs/spec.md)
+  - FINDING: high | tests/test_lanes.py:585 | LANE-005 | Add a test where the test session that decides ends with exit code 1. `run_test_session` (lanes.py:254) ignores `report.state`. A session that failed or timed out still sets `decided`, its partial files join the change, and the next build is told "The tests are right as they are now." Use no change from a session that did not finish. Set `decided` only after a finished decision, else count the TESTFAULT as a failed try. A split session that fails then leaves the files whole. (requirement LANE-005 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M17 — Two lanes and the runner
 
