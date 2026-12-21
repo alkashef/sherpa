@@ -23,13 +23,16 @@ python scripts/milestones-runner.py
 - A `blocked` milestone has a question in its block. `workflow.md` says how to answer it.
 - You can change a model or an effort in the table before a run.
 
-**Next milestone number: M39**
+**Next milestone number: M42**
 
 ## Milestones at a glance
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | blocked |
+| **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | approved |
+| **M39** Numbers in the round of fixes | A requirement that moves in the round keeps its milestone | opus | high | no | open |
+| **M40** Missing test of a mutant | A finding at a mutant that survived is a missing test with its mutant | opus | high | no | open |
+| **M41** No package after the round | The e2e and ui checks do not run again when the package does not build | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
 | **M24** Release | The release refuses a package with no proof | opus | high | no | open |
 | **M25** Measures and causes | Each measure of point 41 has a value, and Sherpa has a version | sonnet | high | no | open |
@@ -141,6 +144,182 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 1. Merge it as it is. The milestone had its round of repair (the Approval above),
+  so the three findings do not block the merge. Each finding is a real fault, and no later
+  milestone of the plan repairs it. Each one has a fix milestone below, which runs next:
+  - M39: the milestone of a requirement that moves in the round gets the number of the next fix
+    milestone, and that fix milestone removes it (LANE-003).
+  - M40: no code makes a `missing test` fault with its mutant, so no new test is checked on a
+    mutant in a real run (FIX-004).
+  - M41: the `e2e` and `ui` checks run again on the files of the project when the package does
+    not build after the round (PKG-001).
+
+### M39 — Numbers in the round of fixes
+
+- **Refs:** LANE-003
+- **Fixes:** M22
+- **Owner:** `S/sherpa/fixes.py`
+- **Tests first:** in `tests/test_fixes.py`
+  - `test_lane_003_requirement_that_moves_in_the_round_keeps_its_milestone`: write the rule of
+    Build in its comment.
+    - The project is `make_project` with `LANE_SPEC` and two built milestones. M1 is Total, with
+      the refs `CALC-001, CALC-002, EX-001, EX-002`, the module `src/total.py`, and the file
+      `src/total.py` with `WRONG_CODE`. M2 is Product, with the refs `CALC-003, EX-003`, the
+      module `src/product.py`, and the file `src/product.py` with `PRODUCT_CODE` in which `a * b`
+      is `a + b`.
+    - The call is `run_round` with three faults of the kind `behavior`, in this order:
+      `WRONG_TOTAL`, a fault of CALC-002 with the module `src/total.py`, and a fault of CALC-003
+      with the module `src/product.py`. The text of a fault names no other requirement.
+    - The steps of the role `test`: one with the `when` `CALC-001`, which writes `TOTAL_FILE` with
+      `TOTAL_TEST` and `AVERAGE_FILE` with `AVERAGE_TEST`, and one with the `when` `CALC-003`,
+      which writes `PRODUCT_FILE` with `PRODUCT_TEST`.
+    - The steps of the role `build`: one with the `when` `CALC-001`, which writes `src/total.py`
+      with `TOTAL_CODE` and reports the line of the constant `CANNOT` of `tests/test_lanes.py`
+      (the session cannot build CALC-002), and one with the `when` `CALC-003`, which writes
+      `src/product.py` with `PRODUCT_CODE`.
+    - The test asserts these. In the version, `src/total.py` holds `TOTAL_CODE`, `src/product.py`
+      holds `PRODUCT_CODE`, `TOTAL_FILE` holds `TOTAL_TEST`, `PRODUCT_FILE` holds `PRODUCT_TEST`,
+      and `AVERAGE_FILE` is not there. In the plan of the version (`made.version_plan`), exactly
+      one milestone holds CALC-002: it has a Stays reason, and it does not hold CALC-001. No
+      milestone of that plan holds CALC-003. The records `milestone` (`made.ended()`) are two,
+      each with the state `passed`, with two different numbers, and neither number is the number
+      of the milestone of CALC-002.
+- **Old tests:** none.
+- **Build:** each fix milestone of the round gets its number just before its build.
+  - The fault: `_round_work` gives each fix milestone of the round its number at the start, and
+    then writes back the plan file with its old counter (DEC-141(2)). When the build session of a
+    fix milestone reports a CANNOT line, `lanes.finish` adds the milestone of the moved
+    requirement with the next number of the plan. That number is the number of the next fix
+    milestone of the round. Then `lanes.clean_branch` adds no block for that fix milestone, and
+    its `finish` removes the milestone of the moved requirement.
+  - The rule: in `left_after`, before `build_fix`, the item gets a new number from `add`: the
+    next free number of the plan of the root at that time, above each record `milestone`. Then
+    the plan file gets back its text from before, as in `_round_work`. So a milestone that an
+    earlier fix milestone of the round put into the plan of the version (a moved requirement, or
+    a fix milestone that stays) never has the number of a later fix milestone.
+  - The rest of DEC-141(2) stays: the root holds no change of the plan while the round works,
+    and only the clean branch of a fix milestone holds its block. Change only `fixes.py`:
+    `lanes.py`, `documents.py` and the runner do not change. Correct the docstrings of
+    `_round_work` and `left_after`.
+  - Design: add one row to the table Decisions of `docs/design.md`, with the next free number
+    and the Status `Proposed`. Its text is the rule above, as an addition to DEC-141(2). Its Why
+    is the fault above, and it ends with `auto-decided for M22`.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M39` pass.
+
+### M40 — Missing test of a mutant
+
+- **Refs:** FIX-004
+- **Fixes:** M22
+- **Owner:** `S/sherpa/version_checks.py` and `S/sherpa/fixes.py`
+- **Tests first:** in `tests/test_version_checks.py` and `tests/test_fixes.py`. Write the rule of
+  Build in the comment of each test. A finding below is one line of a report, in the form of the
+  constant `FINDINGS_REPORT` of `tests/test_version_checks.py`, with four parts.
+  - In `tests/test_version_checks.py`,
+    `test_fix_004_finding_at_a_mutant_that_survived_is_a_missing_test`:
+    - The project is `make_version` with `SURVIVOR_MILESTONE`, and the call is
+      `version_faults(made.root, package)`. The mutant of line 6 of `src/total.py` (`IF_LINE`,
+      `MUTANT_TEXT`) survives, and the mutant of line 8 does not.
+    - The one step of the role `review` reports three findings, each with the first part
+      `CALC-001`. The first: `src/total.py:6`, then
+      `Missing test: no test gives the total of two equal numbers.`, then
+      `Add a test of the numbers 2 and 2.`. The second: `src/total.py:8`, then
+      `Missing test: no test gives the total of two large numbers.`, then
+      `Add a test of two large numbers.`. The third: `src/total.py:6`, then
+      `The total of 2 and 2 is 5.`, then `Add the two numbers.`.
+    - The test asserts these, for the faults with the source `review`. One or more faults hold
+      `two equal numbers` in their text. Each one has the kind `missing test`, the requirement
+      `CALC-001`, and a mutant with the file `src/total.py`, the line 6 and `MUTANT_TEXT` in its
+      new line. One or more faults hold `two large numbers`, and one or more hold
+      `The total of 2 and 2 is 5.`. Each of these has the kind `behavior`, the requirement
+      `CALC-001` and no mutant.
+  - In `tests/test_fixes.py`, `test_fix_004_missing_test_of_a_review_must_kill_its_mutant`, with
+    the two cases `weak` and `strong`. No fault is made by hand.
+    - The project is `make_project` with `LANE_SPEC` and one built milestone: M1, Total, with the
+      refs `CALC-001, EX-001`, the module `src/total.py`, and two files: `src/total.py` with
+      `TOTAL_CODE`, and `tests/test_calc_001_zero.py` with one test, which asserts
+      `total(2, 0) == 2`. So the mutant of line 6 (`return a - b`) survives.
+    - The steps of the role `review` are three. The first and the second report one finding:
+      `CALC-001`, then `src/total.py:6`, then
+      `Missing test: no test gives the total of two numbers above 0.`, then
+      `Add a test of the numbers 1 and 3.`. The third reports `Done.`, for the review of the
+      round.
+    - The one step of the role `test` writes `TOTAL_FILE`. `strong`: with `TOTAL_TEST`, which
+      kills the mutant. `weak`: with one test of CALC-001 that asserts `total(5, 0) == 5`, which
+      passes on the mutant.
+    - The test first calls `version_faults(made.root, None)` and asserts: one or more faults have
+      the source `review`, and each one has the kind `missing test`, the requirement `CALC-001`,
+      and a mutant with the file `src/total.py`, the line 6 and `a - b` in its new line. Then it
+      calls `run_round` with these faults.
+    - Then it asserts these. The prompt of the first test session holds
+      `no test gives the total of two numbers above 0` and does not hold `a - b`, and its folder
+      has no file below `src/`. `strong`: `TOTAL_FILE` in the version holds `TOTAL_TEST`, and no
+      fault of CALC-001 is left. `weak`: `TOTAL_FILE` is not in the version, and one or more
+      faults of CALC-001 are left, each with the kind `missing test`.
+- **Old tests:** none.
+- **Build:** a finding of a review at a mutant that survived becomes a `missing test` fault that
+  holds the mutant.
+  - The fault: no code makes a fault of the kind `missing test` with its mutant. `finding_fault`
+    gives only `behavior`, `quality` or `spec gap`, so `kill_problems` of `fixes.py` checks no new
+    test on a mutant in a real run (point 31).
+  - The rule: a valid finding of a review is a `missing test` when these three are true. (1) Its
+    first part is a requirement ID. (2) Its third part starts with the words `missing test`, in
+    any case, after its spaces. (3) Its second part, with no space at its ends, is the
+    `<file>:<line>` of a mutant that survived, as the prompt of this review shows it
+    (`shown_line`). Then the fault has the kind `missing test`, the requirement of the first
+    part, and that mutant in its field `mutant`. Its text, its source and its module are as they
+    are now. Each other finding gives the fault that it gives now.
+  - Code: in `version_checks.py`, `finding_fault` gets the `Changed` of `run_reviews` and applies
+    the rule. `review_prompt` gets one more line, which tells the review how to report a mutant
+    that changes a behavior of the spec: the requirement ID, then the `<file>:<line>` of the
+    mutant from the list of the prompt, then a fault that starts with `Missing test:` and says
+    the behavior that no test examines, with no text of the code. `version_checks.py` and
+    `fixes.py` use one constant for the kind. `kill_problems` and the round do not change.
+    Change no skill file.
+  - Design: add one row to the table Decisions of `docs/design.md`, with the next free number
+    and the Status `Proposed`. Its text is the rule above, as an addition to the decision that
+    gives the kind of a finding (`finding_kind`) and to DEC-139(3). Its Why is the fault above,
+    and it ends with `auto-decided for M22`.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M40` pass.
+
+### M41 — No package after the round
+
+- **Refs:** PKG-001
+- **Fixes:** M22
+- **Owner:** `S/sherpa/fixes.py`
+- **Tests first:** in `tests/test_fixes.py`
+  - `test_pkg_001_e2e_and_ui_do_not_run_again_when_the_package_does_not_build`: write the rule
+    of Build in its comment.
+    - The project is `make_total` with no step and `TOTAL_CODE`, then `add_package`, which gives
+      the log folder of the package tool.
+    - Then the version gets one more commit. The Tools table gets the rows of `lane_rows`, the
+      rows of `package_rows` with that log folder, and a row `dependencies` with the command
+      `made.project.tool("scan", "dependencies")` and the Files cell `config/*.txt`. The file
+      `config/settings.txt` is new. The file `app/MANIFEST` gets the manifest of
+      `FAILURES["build"]` of `tests/test_package.py`, which names a missing file, so the command
+      `build` fails.
+    - The call is `rows_again(made.root, ["dependencies", "e2e", "ui"])` of `sherpa.fixes`, in
+      `without_error`.
+    - The test asserts these. The package tool has no call with the action `check` (`calls` of
+      `tests/test_package.py`), so neither `e2e` nor `ui` ran on the files of the project. The
+      scan `dependencies` ran one time (`made.project.calls`). The faults hold exactly one fault
+      with the source `build`, and no fault with the source `e2e` or `ui`.
+- **Old tests:** none.
+- **Build:** with no package after the round, the `e2e` and `ui` checks do not run again.
+  - The fault: in `rows_again`, when the package does not build after the round (`new_package`
+    gives a fault), `full_again(root, names)` still runs `e2e` and `ui` when their hash changed.
+    They run with no `SHERPA_PACKAGE`, so `{folder}` is the root: the tests run on the files of
+    the project, not on the installed package (PKG-001). After a second fault of the package,
+    the runner runs no full check for the same reason (DEC-109(4)).
+  - The rule: when `new_package` gives a fault, the names of `check.CHANGED_ONLY` (`e2e` and
+    `ui`) leave `names` before `full_again`. Each other check whose hash changed still runs
+    again (FIX-003), and the fault of the package stays in the result. A project with no command
+    `build` (`new_package` gives None) does not change: its `e2e` and `ui` tests run on the files
+    of the project (DEC-021).
+  - Change only `rows_again` of `fixes.py` and its docstring.
+  - Design: add one row to the table Decisions of `docs/design.md`, with the next free number
+    and the Status `Proposed`. Its text is the rule above, as an addition to DEC-140(3). Its Why
+    is the fault above, and it ends with `auto-decided for M22`.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M41` pass.
 
 ### M23 — Run report
 
