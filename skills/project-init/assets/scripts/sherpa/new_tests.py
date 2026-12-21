@@ -20,7 +20,7 @@ import shutil
 import sys
 import tempfile
 import threading
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Final
@@ -346,6 +346,11 @@ def id_pattern(identifier: str) -> re.Pattern[str]:
     prefix, _, number = identifier.partition("-")
     form = rf"{re.escape(prefix)}[-_]{re.escape(number)}" if number else re.escape(identifier)
     return re.compile(rf"(?<![A-Za-z0-9]){form}(?![0-9])", re.IGNORECASE)
+
+
+def held_ids(ids: Iterable[str], names: Sequence[str]) -> list[str]:
+    """Return each ID, in its order, that one of the names of the cases holds (DEC-004)."""
+    return [item for item in ids if any(id_pattern(item).search(name) for name in names)]
 
 
 def texts_of_tests(root: Path, table: Mapping[str, Tool], change: ChangedTests) -> dict[str, str]:

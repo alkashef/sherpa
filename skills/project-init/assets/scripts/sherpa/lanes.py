@@ -221,11 +221,8 @@ def failed_checks(failed: Sequence[check.CheckResult]) -> str:
 def missing_ids(milestone: Milestone, cases: Sequence[reports.CaseResult]) -> list[str]:
     """Return each requirement of the milestone that the name of no passed case holds (DEC-004)."""
     names = [case.name for case in cases if case.state == PASSED]
-    return [
-        requirement
-        for requirement in milestone.requirements
-        if not any(new_tests.id_pattern(requirement).search(name) for name in names)
-    ]
+    held = new_tests.held_ids(milestone.requirements, names)
+    return [requirement for requirement in milestone.requirements if requirement not in held]
 
 
 # The helpers and the fakes of a change (point 35, DEC-088).

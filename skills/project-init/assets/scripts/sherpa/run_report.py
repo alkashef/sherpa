@@ -32,6 +32,7 @@ OPEN: Final = "open"
 PASSED: Final = "passed"
 FAILED: Final = "failed"
 FINDING_SOURCES: Final = ("review", "use")  # the sources of a finding (DEC-140(6))
+PROOF_GROUPS: Final = ("full checks", "hidden scenarios", "release checks")  # DEC-152(1)
 PLAN_FILE: Final = "docs/plan.md"
 KINDS: Final = ("stop", "fault", "decision", "check")  # the records of a run that it reads
 BUILD: Final = "build"  # the row of the Tools table that names the package

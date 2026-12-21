@@ -39,7 +39,7 @@ from sherpa import commands, documents, records, repository, run_report
 from sherpa.version_checks import requirement_ids
 
 ROOT: Final = Path(__file__).resolve().parent.parent
-GROUPS: Final = ("full checks", "hidden scenarios", "release checks")  # DEC-152(1)
+GROUPS: Final = run_report.PROOF_GROUPS  # DEC-152(1)
 MAIN: Final = "main"
 REMOTE: Final = "origin"
 RELEASES: Final = "docs/releases.md"

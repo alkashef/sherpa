@@ -93,10 +93,8 @@ AWAKE = (
     "The run keeps the machine awake until it ends. Keep the lid open: a closed lid still makes "
     "the machine sleep."
 )
-FULL_GROUP: Final = "full checks"
-SCENARIOS_GROUP: Final = "hidden scenarios"
-RELEASE_GROUP: Final = "release checks"
-GROUPS: Final = (FULL_GROUP, SCENARIOS_GROUP, RELEASE_GROUP)  # the groups of a proof (DEC-152(1))
+GROUPS: Final = run_report.PROOF_GROUPS  # the groups of a proof (DEC-152(1))
+FULL_GROUP, SCENARIOS_GROUP, RELEASE_GROUP = GROUPS
 RELEASE_SOURCES: Final = (package.CLEAN, package.UPDATE, LIVE)
 # The sources of the evidence: their faults refuse no release (point 43).
 EVIDENCE: Final = (version_checks.ROLE, version_checks.USE_ROLE, version_checks.MUTATION)
@@ -454,12 +452,12 @@ def _on_version(root: Path) -> bool:
     return False
 
 
-def proved_package(root: Path) -> tuple[Package | None, list[lanes.Outcome]]:
+def proved_package(root: Path) -> tuple[Package | Fault | None, list[lanes.Outcome]]:
     """Build the package. When it fails, build one fix milestone first, then the package again.
 
     A second fault gives no second fix milestone (PKG-002), and a fix milestone that leaves the root
-    off the branch of the version gives no second build. Give the package, or None, and the outcome
-    of the fix milestone, if any.
+    off the branch of the version gives no second build. Give the package, the fault of the second
+    build, or None, and the outcome of the fix milestone, if any.
     """
     built = build_package(root)
     if isinstance(built, Package):
@@ -473,7 +471,7 @@ def proved_package(root: Path) -> tuple[Package | None, list[lanes.Outcome]]:
     if isinstance(built, Package):
         return built, [outcome]
     record_fault(root, built)
-    return None, [outcome]
+    return built, [outcome]
 
 
 def checked_faults(root: Path) -> tuple[list[Fault], list[lanes.Outcome], Proofs | None]:
@@ -488,12 +486,13 @@ def checked_faults(root: Path) -> tuple[list[Fault], list[lanes.Outcome], Proofs
     if tool is None or not tool.command:
         return checks_at_once(root, None, None), [], Proofs(full=True, scenarios=True)
     built, outcomes = proved_package(root)
-    if built is not None:
+    if isinstance(built, Package):
         with installed(root, built) as folder:
             return checks_at_once(root, built, folder), outcomes, Proofs(full=True, scenarios=True)
     if on_version(root):  # a second fault of the package: no full check and no scenario ran
         faults = checks_at_once(root, None, None, full=False)
-        return faults, outcomes, Proofs(full=False, scenarios=False)
+        failed = {built.source} if built is not None else set()  # no group gets a proof
+        return faults, outcomes, Proofs(full=False, scenarios=False, failed=failed)
     return [], outcomes, None
 
 
@@ -514,8 +513,11 @@ def proved_groups(proofs: Proofs, faults: Sequence[Fault]) -> list[str]:
 
     The clean machine always applies, so the release checks need its pass. A fault of no group and
     of no evidence, such as a package that does not build or an error of the round, gives no group.
+    It stays in `proofs.failed`, so a fault of the package of the checks also gives none after the
+    round (DEC-158(2)).
     """
-    if any(not group_of(fault.source) and fault.source not in EVIDENCE for fault in faults):
+    sources = {*proofs.failed, *(fault.source for fault in faults)}
+    if any(not group_of(source) and source not in EVIDENCE for source in sources):
         return []
     bad = {group_of(source) for source in proofs.failed}
     ran = {
@@ -537,9 +539,7 @@ def proved_ids(root: Path, proofs: Proofs, group: str) -> str:
         if group_of(source) == group
         for name in found
     ]
-    ids = version_checks.requirement_ids(root)
-    held = [item for item in ids if any(new_tests.id_pattern(item).search(name) for name in names)]
-    return ", ".join(sorted(held))
+    return ", ".join(sorted(new_tests.held_ids(version_checks.requirement_ids(root), names)))
 
 
 def write_proofs(root: Path, proofs: Proofs, faults: Sequence[Fault]) -> None:
