@@ -7,6 +7,7 @@ and Fail do (a POST with the token of the page, DEC-037). The package is a file 
 the Report cell of the row `build` names. The tests change its bytes, and no program builds it.
 """
 
+import contextlib
 import hashlib
 import html
 import http.client
@@ -341,10 +342,21 @@ def buttons(view: str) -> dict[str, dict[str, str]]:
     return found
 
 
-def post(
+@contextlib.contextmanager
+def index_locked(root: Path) -> Iterator[None]:
+    """Hold a lock on the index of git in `root`, so that a commit fails."""
+    lock = root / ".git" / "index.lock"
+    lock.write_bytes(b"")
+    try:
+        yield
+    finally:
+        lock.unlink()
+
+
+def post_full(
     port: int, answer: str, button: dict[str, str], *, token: str | None, package: str | None
-) -> int:
-    """Do what a button does: a POST with the token of the page and the package of the button."""
+) -> tuple[int, str]:
+    """Do what a button does (a POST with the token and the package). Give the status and body."""
     headers = {"X-Sherpa-Test": button["test"]}
     if token is not None:
         headers["X-Sherpa-Token"] = token
@@ -353,9 +365,17 @@ def post(
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
     try:
         connection.request("POST", f"/human/{answer}", headers=headers)
-        return connection.getresponse().status
+        response = connection.getresponse()
+        return response.status, response.read().decode("utf-8", "replace")
     finally:
         connection.close()
+
+
+def post(
+    port: int, answer: str, button: dict[str, str], *, token: str | None, package: str | None
+) -> int:
+    """Do what a button does: a POST with the token of the page and the package of the button."""
+    return post_full(port, answer, button, token=token, package=package)[0]
 
 
 def press(served: Served, page: str, answer: str) -> int:
@@ -461,3 +481,134 @@ def test_rep_002_old_human_test_does_not_prove_a_new_package(served: Served) -> 
 
     assert passed_checksums(served) == [sha256_of(PACKAGE_B), sha256_of(PACKAGE_C)]
     assert is_answered(served)
+
+
+# --- REP-002: a test that failed and was built again needs the human again ------------------------
+
+
+def fail_and_reopen(root: Path, patch: pytest.MonkeyPatch, checksum: str) -> None:
+    """Add what a run adds after an open test: the answer `failed`, and a new open record."""
+    answer: Fields = {"requirement": REQUIREMENT, "steps": STEPS, "sha256": checksum}
+    put(root, patch, "run-1", "human", **{**answer, "state": "failed"})
+    put(root, patch, "run-1", "human", **OPEN_TEST)
+
+
+def test_rep_002_failed_test_that_is_open_again_needs_the_human_again(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An answer counts only when it comes after the last open record of its test (DEC-149(2)): the
+    # fix milestone has the steps as its human test, so the lane opens the test again, with the
+    # same package. The checksum of the answer `failed` is the checksum of the package that is
+    # still there, and the test is in the list again, with its two buttons.
+    checksum = sha256_of(PACKAGE_A)
+
+    fail_and_reopen(served.root, monkeypatch, checksum)
+
+    report = run_report(served.root, "run-1")
+    assert len(report.human_tests) == 1, report.human_tests
+    assert REQUIREMENT in report.human_tests[0]
+    page = served.page()
+    assert pass_button(page, PACKAGE_A)["package"] == checksum
+    assert press(served, page, "pass") == 200
+    assert passed_checksums(served) == [checksum]
+    assert is_answered(served)
+
+
+def test_rep_002_failed_test_with_no_package_is_open_again(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The same with no package (the checksum is ""): an answer from before the new open record
+    # does not hide the test for good. An answer after the last open record closes it.
+    root = new_root(sandbox)
+    write_run(root, monkeypatch, "run-1", [("run", START), ("human", OPEN_TEST)])
+    fail_and_reopen(root, monkeypatch, "")
+    write_run(root, monkeypatch, "run-1", [("run", END)])
+
+    assert len(run_report(root, "run-1").human_tests) == 1
+
+    answer: Fields = {"requirement": REQUIREMENT, "steps": STEPS, "sha256": "", "state": "passed"}
+    put(root, monkeypatch, "run-1", "human", **answer)
+
+    assert run_report(root, "run-1").human_tests == ()
+
+
+# --- REP-002: the refusals and the failures of an answer (DEC-149(3), DEC-150(2) and (3)) --------
+
+
+@pytest.mark.parametrize("line", ["9999", "abc"], ids=["unknown-line", "not-a-number"])
+def test_rep_002_unknown_test_gets_404_and_nothing_is_written(served: Served, line: str) -> None:
+    # A line of the log that is no open test gets 404, and so does a header that is no number.
+    page = served.page()
+    button = buttons(view_of(page, "report"))["fail"]
+    before = state_of(served)
+
+    unknown = {**button, "test": line}
+    status = post(served.port, "fail", unknown, token=token_of(page), package=button["package"])
+
+    assert status == 404
+    assert state_of(served) == before
+
+
+@pytest.mark.parametrize("second", ["pass", "fail"])
+def test_rep_002_second_answer_for_the_same_package_gets_409(served: Served, second: str) -> None:
+    # The test is no longer open for that package: a second answer, of the same kind or not, gets
+    # 409, and the server writes nothing: no record, no milestone and no commit.
+    page = served.page()
+    found = buttons(view_of(page, "report"))
+    token = token_of(page)
+    first = post(served.port, "pass", found["pass"], token=token, package=found["pass"]["package"])
+    assert first == 200
+    before = state_of(served)
+
+    again = post(served.port, second, found[second], token=token, package=found[second]["package"])
+
+    assert again == 409
+    assert state_of(served) == before
+    assert passed_checksums(served) == [sha256_of(PACKAGE_A)]
+
+
+def test_rep_002_failed_test_with_no_module_asks_a_question_and_adds_no_milestone(
+    served: Served, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-149(4): no commit built the requirement of the test, so `built_by` gives no module. The
+    # answer `failed` adds no milestone. It adds a question that stays, in the report of the run.
+    answer_for(served, PACKAGE_A)
+    other: Fields = {**OPEN_TEST, "requirement": "PAY-099"}
+    put(served.root, monkeypatch, "run-1", "human", **other)
+    questions = len(run_report(served.root, "run-1").questions)
+    plan = milestones(served.root)
+    page = served.page()
+    button = buttons(view_of(page, "report"))["fail"]
+
+    status = post(served.port, "fail", button, token=token_of(page), package=button["package"])
+
+    assert status == 200
+    assert milestones(served.root) == plan
+    assert len(run_report(served.root, "run-1").questions) == questions + 1
+    failed = [r for r in read(served.root, "human") if r["state"] == "failed"]
+    assert [record["requirement"] for record in failed] == ["PAY-099"]
+    assert is_answered(served)
+
+
+def test_rep_002_plan_that_cannot_be_committed_gets_500_and_its_text_back(
+    served: Served,
+) -> None:
+    # DEC-150(3): the commit of the plan fails (git has a lock on its index). The plan file gets
+    # back its text, no answer is written, no milestone stays, the server answers 500 with a
+    # reason, and the test still needs the human.
+    page = served.page()
+    button = buttons(view_of(page, "report"))["fail"]
+    plan_file = served.root / "docs" / "plan.md"
+    text = plan_file.read_bytes()
+    before = state_of(served)
+
+    with index_locked(served.root):
+        status, body = post_full(
+            served.port, "fail", button, token=token_of(page), package=button["package"]
+        )
+
+    assert status == 500, body
+    assert body.strip(), "the answer 500 gives no reason"
+    assert plan_file.read_bytes() == text
+    assert state_of(served) == before
+    assert len(run_report(served.root, "run-1").human_tests) == 1

@@ -734,6 +734,80 @@ def test_lane_004_gate_refuses_an_id_with_no_passed_test(
         assert lane.unit_runs() - runs > 1, "the `unit` command ran in one command"
 
 
+HUMAN_STEPS = ("Open the page of the total.", "Press Total.", "The page shows 4.")
+
+
+def plan_with_human_test(refs: str) -> str:
+    """Give the plan of `lane_plan`, with a human test (three steps) in M1 and `yes` in its row."""
+    plan = lane_plan(refs)
+    row = "| **M1** Total | Total | sonnet | high | no | open |"
+    assert row in plan, plan
+    plan = plan.replace(row, row.replace("| no |", "| yes |"))
+    build = "- **Build:** Add the total of two numbers."
+    assert build in plan, plan
+    nested = "\n".join(f"  - {text}" for text in HUMAN_STEPS)
+    return plan.replace(build, f"{build}\n- **Human test:**\n{nested}", 1)
+
+
+@pytest.mark.parametrize(
+    ("refs", "built", "requirement"),
+    [
+        (ONE_REF, "", "CALC-001"),
+        (TWO_REFS, CANNOT, "CALC-001"),
+        ("none", "", "M1"),
+    ],
+    ids=["one-requirement", "one-requirement-moves", "no-requirement"],
+)
+def test_lane_001_passed_milestone_with_a_human_test_opens_it(
+    *, refs: str, built: str, requirement: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-150(1): when a milestone with a human test passes, `finish` adds the record `human` with
+    # the state `open`: the IDs of the requirements that stay in the milestone, joined with `, `
+    # (the text `M<n>` when none stays), the steps one on each line, and no checksum. A
+    # requirement that moves to another milestone (EX-050) is not in the record.
+    lane = make_lane(tmp_path, monkeypatch, refs, plan_with_human_test(refs))
+    use_steps(monkeypatch, build=[step({"src/total.py": TOTAL_CODE}, built)])
+    files = {TOTAL_FILE: TOTAL_TEST} if refs != "none" else {}
+    if refs == TWO_REFS:
+        files[AVERAGE_FILE] = AVERAGE_TEST
+    assert milestone(lane, 1).human_test == HUMAN_STEPS
+
+    outcome = build_milestone(lane.root, milestone(lane, 1), change_of(lane, files))
+
+    assert outcome.state == "passed", outcome.reason
+    record = only(read(lane.root, "human"), "records human")
+    assert record["state"] == "open"
+    assert record["requirement"] == requirement
+    assert record["steps"] == "\n".join(HUMAN_STEPS)
+    assert not record["sha256"], record
+
+
+def test_lane_001_passed_milestone_with_no_human_test_opens_none(
+    lane: Lane, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_steps(monkeypatch, build=[step({"src/total.py": TOTAL_CODE})])
+    change = change_of(lane, {TOTAL_FILE: TOTAL_TEST})
+
+    outcome = build_milestone(lane.root, milestone(lane, 1), change)
+
+    assert outcome.state == "passed", outcome.reason
+    assert read(lane.root, "human") == []
+
+
+def test_lane_002_failed_milestone_with_a_human_test_opens_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The human tests the code that is in the version: M1 stays, so nothing opens.
+    lane = make_lane(tmp_path, monkeypatch, ONE_REF, plan_with_human_test(ONE_REF))
+    use_steps(monkeypatch, build=[step({"src/total.py": WRONG_CODE})])
+    change = change_of(lane, {TOTAL_FILE: TOTAL_TEST})
+
+    outcome = build_milestone(lane.root, milestone(lane, 1), change)
+
+    assert outcome.state == "failed", outcome.reason
+    assert read(lane.root, "human") == []
+
+
 def test_lane_002_fake_of_a_failed_milestone_stays_in_the_version(
     lane: Lane, monkeypatch: pytest.MonkeyPatch
 ) -> None:

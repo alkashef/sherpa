@@ -158,11 +158,13 @@ def needs_human(root: Path) -> list[OpenTest]:
     found = _numbered(root)
     checksum = package_checksum(root)
     answered = {
-        (_text(record, "requirement"), _text(record, "steps"))
-        for _, record in found
+        (_text(record, "requirement"), _text(record, "steps")): number
+        for number, record in found
         if record.get("state") in (PASSED, FAILED) and record.get("sha256") == checksum
     }
-    return [test for key, test in _opened(found).items() if key not in answered]
+    # An answer counts only when it comes after the last open record of its test: a failed test
+    # that the lane opens again needs the human again, with the same package.
+    return [test for key, test in _opened(found).items() if answered.get(key, 0) < test.line]
 
 
 def _fault(record: dict[str, Any]) -> Fault:
