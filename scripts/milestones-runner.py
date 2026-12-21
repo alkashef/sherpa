@@ -148,7 +148,8 @@ failed, blocked, or `-` for a step that did not start. Check & commit starts at 
 run of check.py in the build session: the runner deletes .claude/logs/check-started.txt when
 Code starts, and check.py makes it again. Under the rows, a Total row gives the total time under
 Duration, and a last row gives a progress bar over the width of the table, the percent and the
-count of the milestones done. A fix milestone that the run adds counts in the total. The
+count of the milestones done. A fix milestone that the run adds counts in the total. Its row
+stands where the plan puts it, so the table shows the rows in the order that they run. The
 Decisions column counts the DECISION lines of the reports, and the Findings column counts the
 FINDING lines of the last review. It logs each
 session to .claude/logs/ (M<n>-test.log, M<n>-test-fix.log, M<n>.log, M<n>-review.log,
@@ -5688,10 +5689,21 @@ def next_row(session: Session) -> Row | None:
 def add_new_rows(state: RunState, rows: Sequence[Row]) -> None:
     """Add each open row that the run added, such as a fix milestone, to the planned rows.
 
-    So the progress bar counts it in the total.
+    A new row goes before the first planned row that comes after it in the plan, so the table
+    shows the rows in the order that they run. A new row with no such row goes last. The progress
+    bar counts each new row in the total.
     """
     known = {row.id for row in state.planned}
-    state.planned += [row for row in rows if row.id not in known and row.status != "done"]
+    for index, row in enumerate(rows):
+        if row.id in known or row.status == "done":
+            continue
+        later = {other.id for other in rows[index + 1 :]}
+        position = next(
+            (place for place, planned in enumerate(state.planned) if planned.id in later),
+            len(state.planned),
+        )
+        state.planned.insert(position, row)
+        known.add(row.id)
     state.total = len(state.planned)
 
 

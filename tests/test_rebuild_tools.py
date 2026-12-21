@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -357,3 +358,26 @@ def test_a_fix_milestone_above_the_last_number_is_in_the_run(
     assert [row.id for row in runner._range_rows(session)] == [11, 29]
     session.options = SimpleNamespace(end=26)
     assert [row.id for row in runner._range_rows(session)] == [11]
+
+
+@pytest.mark.parametrize(
+    ("planned", "plan", "shown"),
+    [
+        pytest.param([7, 8, 9], [7, 10, 8, 9], [7, 10, 8, 9], id="below the milestone it fixes"),
+        pytest.param([8, 9], [10, 8, 9], [10, 8, 9], id="first, for a failed human test"),
+        pytest.param([8, 9], [8, 9, 10], [8, 9, 10], id="after the last row"),
+        pytest.param([7, 8, 9], [10, 8, 9], [7, 10, 8, 9], id="after a milestone that left"),
+    ],
+)
+def test_a_fix_milestone_shows_in_the_table_where_it_runs(
+    planned: list[int], plan: list[int], shown: list[int]
+) -> None:
+    def row(number: int) -> Any:
+        return runner.Row(number, f"Title {number}", "opus", "high", "open")
+
+    state = runner.RunState(total=len(planned), stopwatch=runner.Stopwatch())
+    state.planned = [row(number) for number in planned]
+    runner.add_new_rows(state, [row(number) for number in plan])
+    assert state.total == len(shown)
+    lines = runner.table_lines(state, runner.Console(use_color=False), 120)
+    assert [int(match[1]) for line in lines if (match := re.search(r"│ M(\d+) ", line))] == shown
