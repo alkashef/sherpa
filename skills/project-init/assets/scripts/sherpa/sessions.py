@@ -34,7 +34,9 @@ MINUTE: Final = 60
 # minutes, up to six hours (DEC-047). A test makes them short.
 WAITS: tuple[float, ...] = (1 * MINUTE, 5 * MINUTE, *(15 * MINUTE,) * 23)
 TIME_LIMIT: float = 180 * MINUTE  # the time limit of one start of `claude`; a test makes it short
-ROLES: Final = ("test", "build", "review", "use", "questions")  # section 3.6 of the design
+ROLES: Final = ("test", "build", "review", "use", "questions", "run-review")  # section 3.6
+# The roles whose end gives no record `stop`: a run review that fails is a fault (LEARN-005).
+NO_STOP_ROLES: Final = frozenset({"run-review"})
 PLUGIN: Final = Path(".claude") / "plugins" / "build"  # the skills of the role build
 SKILLS: Final = Path(".claude") / "skills"  # the project skills, which each session loads
 ROLE_SKILLS: Final = {  # the project skills of each role, section 3.6 of the design (DEC-050)
@@ -43,6 +45,7 @@ ROLE_SKILLS: Final = {  # the project skills of each role, section 3.6 of the de
     "review": frozenset({"code-review-sherpa"}),
     "use": frozenset({"use-software"}),
     "questions": frozenset(),
+    "run-review": frozenset(),
 }
 MCP_CONFIG: Final = ".mcp.json"  # the servers of the project
 # More variables for each session that this thread starts, such as SHERPA_PACKAGE (DEC-130).
@@ -103,7 +106,8 @@ class SessionReport:
     """The end of one session: its state, its report lines, its tokens, model and seconds.
 
     The state is `finished`, `failed` or `timed out`. The lines are by the word before the colon,
-    each one as its parts. Refused holds the paths of the changes that the guard refused.
+    each one as its parts. Refused holds the paths of the changes that the guard refused. Text is
+    the whole report of the last start, for a reader of a line of another form (DEC-164).
     """
 
     state: str
@@ -112,6 +116,7 @@ class SessionReport:
     model: str
     seconds: float
     refused: tuple[str, ...]
+    text: str = ""
 
 
 @dataclass(frozen=True)
@@ -450,7 +455,7 @@ def report_of(
     model = next((s.model for s in reversed(starts) if s.model), "")
     if not model and milestone is not None:
         model = milestone.model
-    return SessionReport(state_of(last), lines, tokens, model, seconds, ())
+    return SessionReport(state_of(last), lines, tokens, model, seconds, (), last.text)
 
 
 def full_prompt(prompt: str) -> str:
@@ -527,7 +532,8 @@ def _run_session(
     report = replace(report_of(starts, milestone, seconds, lines), refused=refused)
     record_lines(root, number, lines, broken)
     record_end(root, number, role, report)
-    _record_stop(root, starts[-1], seconds)
+    if role not in NO_STOP_ROLES:
+        _record_stop(root, starts[-1], seconds)
     return report, broken
 
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The spec-driven development workflow of this project: who does each step, what it makes, and which check proves it.">
-<meta name="workflow-md-sha256" content="de7c98f2111bb2ea9a389e2199d92984a433900de8fda9664a77a9b11cd3fd17">
+<meta name="workflow-md-sha256" content="784675b023b35aa2dbd4a6258f9b047367b4910f9ff03048bb030d91d0f0033c">
 <title>Sherpa SDD workflow</title>
 <style>
   /* Layout: three slim bars and five rows of cards. The /sherpa bar is the way into the steps before
@@ -12,7 +12,8 @@
      Design), then right to left (Plan, Question gate, Design approval, Start checks). The Runner bar
      drives the run. Row 3 is the milestone loop in its two lanes, left to right (Tests, then Test
      check, Build, Fast checks). Row 4 goes right to left after the last milestone (Version checks,
-     Review, Release checks, Round of fixes). Row 5 is the human at the end (Run report, Release).
+     Review, Release checks, Round of fixes). Row 5 is the end of a run (Run report, Run review,
+     Release).
      The Measures bar is the last one. A card opens a docked right panel. The text follows
      docs/workflow.md, which owns the rules. */
   :root {
@@ -86,7 +87,7 @@
       "f1      .       .       .       .       .       d3"
       "fix     a12     rchk    a11     review  a10     ver"
       "d4      .       .       .       .       .       ."
-      "report  report  report  a13     release release release"
+      "report  a13     rrev    a14     release release release"
       "m1      .       .       .       m2      .       ."
       "measure measure measure measure measure measure measure";
     grid-template-rows: auto 12px auto 30px auto 30px auto 28px auto 48px auto 32px auto 12px auto;
@@ -228,7 +229,7 @@
     .node:not(.bar) .who { position: absolute; }
     .flow {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-areas: "start" "a1" "sherpa" "r1" "spec" "a2" "sok" "a3" "des" "d1" "plan" "a4" "ask" "a5" "dok" "a6" "gate" "d2" "runner" "q1" "tests" "a7" "tchk" "a8" "build" "a9" "fast" "d3" "ver" "a10" "review" "a11" "rchk" "a12" "fix" "d4" "report" "a13" "release" "m1" "measure";
+      grid-template-areas: "start" "a1" "sherpa" "r1" "spec" "a2" "sok" "a3" "des" "d1" "plan" "a4" "ask" "a5" "dok" "a6" "gate" "d2" "runner" "q1" "tests" "a7" "tchk" "a8" "build" "a9" "fast" "d3" "ver" "a10" "review" "a11" "rchk" "a12" "fix" "d4" "report" "a13" "rrev" "a14" "release" "m1" "measure";
       grid-template-rows: none;
       row-gap: 8px;
     }
@@ -330,7 +331,7 @@
   </div>
 
   <div class="layout" id="layout">
-    <div class="flow" id="flow" role="group" aria-label="Project start, then the steps of each version before the run: Spec, Spec approval, Design, Plan, Question gate and Design approval. /sherpa is the way into each step. The human starts the run, and the runner does the start checks. Then the runner drives the run with no human. For each milestone, in its own branch: a test session writes the tests, the runner checks and locks them, a build session writes the code, and the runner runs the fast checks. The test lane and the build lane work at the same time. After the last milestone come the version checks, the reviews and the release checks. All their faults go into one round of fixes, which uses the milestone loop. Then comes the run report, where the human answers, does the human tests and gives the go, and the release. The dashboard shows the measures of each run.">
+    <div class="flow" id="flow" role="group" aria-label="Project start, then the steps of each version before the run: Spec, Spec approval, Design, Plan, Question gate and Design approval. /sherpa is the way into each step. The human starts the run, and the runner does the start checks. Then the runner drives the run with no human. For each milestone, in its own branch: a test session writes the tests, the runner checks and locks them, a build session writes the code, and the runner runs the fast checks. The test lane and the build lane work at the same time. After the last milestone come the version checks, the reviews and the release checks. All their faults go into one round of fixes, which uses the milestone loop. Then comes the run report, where the human answers, does the human tests and gives the go. The run review counts the causes of the stops and the blocks, and the human approves or rejects each change that it proposes. Then comes the release. The dashboard shows the measures of each run.">
 
       <button type="button" class="node bar duo human" data-step="sherpa" aria-pressed="false" aria-controls="panel" style="grid-area: sherpa">
         <b>/sherpa</b>
@@ -457,7 +458,13 @@
         <span class="note">One page: the human answers, does the human tests and gives the go, all at one time</span>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
       </button>
-      <div class="arrow right ur" style="grid-area: a13" aria-hidden="true"><span class="ar"></span><span class="tag">Human go</span></div>
+      <div class="arrow right ur" style="grid-area: a13" aria-hidden="true"><span class="ar"></span><span class="tag">End of the run</span></div>
+      <button type="button" class="node duo ur" data-step="runreview" aria-pressed="false" aria-controls="panel" style="grid-area: rrev">
+        <b>Run review</b>
+        <span class="note">A fresh session finds the causes of the stops and the blocks, and a script counts them</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+      <div class="arrow right ur" style="grid-area: a14" aria-hidden="true"><span class="ar"></span><span class="tag">Human go</span></div>
       <button type="button" class="node ur" data-step="release" aria-pressed="false" aria-controls="panel" style="grid-area: release">
         <b>Release</b>
         <span class="note">A script publishes the package that passed</span>
@@ -1057,12 +1064,40 @@
           ])]
       ]
     },
+    runreview: {
+      eyebrow: 'Each run · after the run report',
+      title: 'Run review',
+      actors: [['ai', 'one fresh session finds the causes'], ['script', 'counts them in the cause list']],
+      sections: [
+        ['What it does',
+          ol([
+            'At the end of each run, the runner starts one fresh session of the role `run-review`. It gets the records of the run, each with its line number in the log, and the list of cause keys.',
+            'The session finds each cause of a stop and of a block by the last review. It writes one `CAUSE` line for each cause, and it changes no file.',
+            'A script, not the AI, counts the causes in the section "Causes from the runs" of `docs/unapproved-ideas.md`, with one line for each key. A key that is not in the list counts as `other`.'
+          ]),
+          p('`python scripts/milestones-runner.py --review-run RUN` reviews the run `RUN` only.')],
+        ['The cause list',
+          ul([
+            'A line with the count 1 proposes no change.',
+            'From the count 2, the line proposes one change: a requirement for the spec, or a check for a tool.',
+            'A fault in the code is not a cause: a fix milestone repairs it.',
+            'The run review changes no spec, no design and no plan.',
+            'A review that fails is a record in the log, not a stop.'
+          ])],
+        ['What the human does next',
+          ul([
+            'Before the release, the human approves or rejects each change that the cause list proposes.',
+            'The next version builds an approved change, through `/write-spec` or `/write-design`.'
+          ])]
+      ]
+    },
     release: {
       eyebrow: 'Each release · after the go of the human',
       title: 'Release',
       actors: [['script', 'publishes the package that passed']],
       sections: [
         ['Release',
+          p('Before the release, the human approves or rejects each change that the cause list of the run review proposes.'),
           ol([
             'A script publishes the package that passed. The checksum proves that it is the same one.',
             'It merges the branch of the version into `main`.',

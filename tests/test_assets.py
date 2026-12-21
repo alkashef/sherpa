@@ -775,6 +775,25 @@ def test_unapproved_ideas_are_never_built_from() -> None:
     assert "unapproved-ideas" not in skill_text("write-tests")
 
 
+CAUSE_LIST = re.compile(r"(?m)^(#+)[ \t]+Causes from the runs[ \t]*$")
+
+
+def test_learn_001_ideas_file_has_the_cause_list() -> None:
+    # M37, DEC-125: the ideas file of a new project has the section "Causes from the runs", where
+    # the run review writes one line for each key. The section is empty, and it shows the form of
+    # a line.
+    path = ASSETS / "docs" / "unapproved-ideas.md"
+    assert path.is_file(), path
+    text = path.read_text(encoding="utf-8")
+    heading = CAUSE_LIST.search(text)
+    assert heading is not None, "the ideas file has no section 'Causes from the runs'"
+    following = re.compile(rf"(?m)^#{{1,{len(heading[1])}}}[ \t]").search(text, heading.end())
+    section = text[heading.end() : following.start() if following else len(text)]
+    assert re.search(r"(?m)^- [\w-]+ \(count \d+\)", section) is None, section
+    assert "<key> (count <n>)" in section, section
+    assert "Change:" in section, section
+
+
 def test_no_asset_keeps_the_wording_of_another_project() -> None:
     # The workflow, the skills and the scripts are the same in every project. These words came
     # from one project that used them, and must not come back with a later merge.
@@ -798,7 +817,8 @@ def test_the_skill_names_no_module() -> None:
 
 
 # M26: the steps of a version that `A/docs/workflow.md` names, in order (WAY-001, DEC-162). Each one
-# is the bold label of a list item, as in the skill of /sherpa.
+# is the bold label of a list item, as in the skill of /sherpa. M37 adds the step run review between
+# the run report and the release (point 51, DEC-126).
 WORKFLOW_STEPS = (
     "spec",
     "screens",
@@ -809,6 +829,7 @@ WORKFLOW_STEPS = (
     "design approval",
     "run",
     "run report",
+    "run review",
     "release",
 )
 

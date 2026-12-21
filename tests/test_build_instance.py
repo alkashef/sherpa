@@ -207,11 +207,23 @@ def test_build_writes_a_draft_spec_and_no_inbox(tmp_path: Path) -> None:
     assert not (docs / "inbox.md").exists()
 
 
+def without_cause_list(text: str) -> str:
+    """Give the text with no section "Causes from the runs", up to the next heading of its level.
+
+    M37 (DEC-125): the file also holds that section, with the form of a line of the run review.
+    """
+    heading = re.search(r"(?m)^(#+)[ \t]+Causes from the runs[ \t]*$", text)
+    if heading is None:
+        return text
+    following = re.compile(rf"(?m)^#{{1,{len(heading[1])}}}[ \t]").search(text, heading.end())
+    return text[: heading.start()] + (text[following.start() :] if following else "")
+
+
 def test_build_writes_an_empty_list_of_unapproved_ideas(tmp_path: Path) -> None:
     build(tmp_path / "my-app", "--purpose", "Counts sheep")
     ideas = (tmp_path / "my-app" / "docs" / "unapproved-ideas.md").read_text(encoding="utf-8")
     assert ideas.startswith("# Unapproved ideas\n")
-    assert ideas.rstrip().endswith("None yet.")
+    assert without_cause_list(ideas).rstrip().endswith("None yet.")
     # The purpose is a fact of the project, not an idea: nothing is filled in here.
     assert "Counts sheep" not in ideas
 

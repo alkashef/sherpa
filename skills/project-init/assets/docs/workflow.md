@@ -12,7 +12,7 @@ shows this workflow as a diagram.
 | `docs/design.md` | How to build it: the components, the data, the interfaces, the decisions, and the tables Approved parts, Test levels and Tools | The AI, with `/write-design`. The human approves it |
 | `docs/plan.md` | What is left: the milestones of the version, and no finished milestone | The AI, with `/write-plan`. The runner removes a milestone that passed |
 | `docs/approvals.json` | The hash of each approved document | The dashboard, when the human presses `Approve` |
-| `docs/unapproved-ideas.md` | What may come later: ideas that nobody approved | The human. The AI adds one line when the human asks it |
+| `docs/unapproved-ideas.md` | What may come later: ideas that nobody approved, and the cause list of the runs | The human. The AI adds one line when the human asks it. The run review writes the cause list |
 | `docs/releases.md` | What was released: one row for each release | `scripts/release.py` |
 | `.claude/logs/run.jsonl` | What each run did: its sessions, checks, decisions, stops and faults | The runner |
 
@@ -106,11 +106,24 @@ next step starts.
    writes the answer into the spec or the design. The human approves that change, and the next run
    builds it. The human does each human test and presses Pass or Fail: a human test that fails
    becomes a fix milestone. The human does not repair a file by hand.
-10. **Release:** The human runs `python scripts/release.py [--without ID ...]`. The script refuses
-    the release, with a list, when a proof of the last run is missing. Else it publishes the
-    package that passed, merges the version into `main`, adds a row to `docs/releases.md`, tags the
-    release with its date and pushes. `--without ID` releases with no proof of that requirement,
-    and the row records the ID. One release ends a version.
+10. **Run review:** At the end of each run, after the run report, the runner starts one fresh
+    session of the role `run-review`. The session gets the records of the run, each with its line
+    number in `.claude/logs/run.jsonl`, and the list of cause keys. It finds each cause of a stop
+    and of a block by the last review, and it writes one `CAUSE` line for each cause. It changes no
+    file. A script counts the causes in the section "Causes from the runs" of
+    `docs/unapproved-ideas.md`, with one line for each key. A key that is not in the list counts as
+    `other`. A line with the count 1 proposes no change. From the count 2, the line proposes one
+    change: a requirement for the spec, or a check for a tool. A fault in the code is not a cause:
+    a fix milestone repairs it. The run review changes no spec, no design and no plan. A review that
+    fails is a record `fault` in the log, not a stop. `python scripts/milestones-runner.py
+    --review-run RUN` reviews the run `RUN` only.
+11. **Release:** Before the release, the human approves or rejects each change that the cause list
+    proposes. The next version builds an approved change, through `/write-spec` or
+    `/write-design`. Then the human runs `python scripts/release.py [--without ID ...]`. The script
+    refuses the release, with a list, when a proof of the last run is missing. Else it publishes
+    the package that passed, merges the version into `main`, adds a row to `docs/releases.md`, tags
+    the release with its date and pushes. `--without ID` releases with no proof of that
+    requirement, and the row records the ID. One release ends a version.
 
 ## Sessions
 
@@ -123,6 +136,7 @@ A session has a role, and the runner gives the role to the hook that guards its 
 | `review` | None | `/code-review-sherpa` |
 | `use` | None | `/use-software` |
 | `questions` | None | None |
+| `run-review` | None | None |
 
 A session does not ask a question. It chooses the most conservative option and records it. The
 runner reads only these lines of its report:
@@ -133,6 +147,7 @@ TESTFAULT: <test> | <requirement ID> | <reason from the spec>
 CANNOT: <requirement ID> | <reason>
 FINDING: <what it breaks> | <file:line> | <fault> | <simplest repair>
 QUESTION: <question> | <document and ID> | <what can stop> | <best answer>
+CAUSE | <key> | <record numbers> | <the cause in one sentence> | <the requirement that should prevent it, or none>
 ```
 
 The usage limit of the AI service, or an outage, is not a try. The runner waits and starts the same

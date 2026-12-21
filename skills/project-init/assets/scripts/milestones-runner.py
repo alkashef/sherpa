@@ -33,6 +33,11 @@ requirement IDs that the names of the passed cases of the group hold. `release.p
 When the writing of the hidden scenarios stops on an error that nobody expects, the scenarios of
 this run were not written, so the hidden scenarios get no proof (DEC-161).
 
+At the end of each run, after the run report, the run review finds the causes of the stops and of
+the blocks of the run, and counts them in the cause list of `docs/unapproved-ideas.md` (LEARN-001,
+DEC-126). A review that fails is a record `fault`, not a stop (LEARN-005). `--review-run RUN`
+starts the run review of the run `RUN` only, and starts no other session.
+
 `--questions` is the question gate (GATE-001, DEC-067). It starts a fresh session that lists each
 probable cause of a stop, and it prints the `QUESTION` lines of that session, one for each line. A
 version of fix milestones only has no new requirement, so it needs no gate (DEC-010): the option
@@ -64,6 +69,7 @@ from sherpa import (
     records,
     repository,
     run_report,
+    run_review,
     scenarios,
     start_checks,
     version_checks,
@@ -641,8 +647,46 @@ def run_started(root: Path) -> int:
         outcomes += after_milestones(root, early)
     records.add(root, "run", event="end")
     stops = len(records.read(root, "stop", run))
+    review(root, run)
     lanes.say(last_line(outcomes or [], stops))
     return EXIT_OK if stops == 0 else EXIT_FAILED
+
+
+def review(root: Path, run: str) -> bool:
+    """Run the run review of the run `run` after its run report, and say how it ended (DEC-126).
+
+    A review that fails, also on an error that nobody expects, is one record `fault` with the
+    source `run-review`. It is no stop, and the run ends as it would with no review (LEARN-005).
+
+    Returns:
+        True when the causes are in the cause list, and False when the review failed.
+    """
+    try:
+        done = run_review.run_review(root, run)
+    except Exception as error:  # noqa: BLE001 (a review that fails is a fault, not a stop)
+        reason = lanes.one_line(f"An error that nobody expected stopped the run review: {error!r}")
+        run_review.record_failure(root, reason)
+        done = False
+    if done:
+        lanes.say(f"The run review of {run} wrote its causes into {run_review.IDEAS.as_posix()}.")
+    else:
+        lanes.say(f"The run review of {run} failed. The log has its record `fault`.")
+    return done
+
+
+def review_only(root: Path, run: str) -> int:
+    """Run the run review of the run `run` only, as `--review-run RUN` asks (DEC-126).
+
+    The records of the review belong to that run. A run with no record in the log gets no session.
+
+    Returns:
+        The exit code: 0 when the review wrote its causes, else 1.
+    """
+    if not run_review.numbered_records(root, run):
+        lanes.say(f"The log has no record of the run {run}. No run review starts.")
+        return EXIT_FAILED
+    os.environ[repository.RUN_VARIABLE] = run
+    return EXIT_OK if review(root, run) else EXIT_FAILED
 
 
 def _run_locked(root: Path) -> int:
@@ -684,12 +728,19 @@ def run_version(root: Path) -> int:
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    """Read the command line: no option for the run, or `--questions`."""
+    """Read the command line: no option for the run, `--questions` or `--review-run RUN`."""
     parser = argparse.ArgumentParser(description="Run the milestones of the project.")
-    parser.add_argument(
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument(
         "--questions",
         action="store_true",
         help="print the QUESTION lines of the question gate, with the causes of a stop",
+    )
+    options.add_argument(
+        "--review-run",
+        metavar="RUN",
+        default="",
+        help="start the run review of the run RUN only, and count its causes (DEC-126)",
     )
     return parser.parse_args(argv)
 
@@ -702,6 +753,8 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8")
     if arguments.questions:
         return run_questions(Path.cwd())
+    if arguments.review_run:
+        return review_only(Path.cwd(), arguments.review_run)
     try:
         return run_version(Path.cwd())
     except KeyboardInterrupt:

@@ -1,0 +1,571 @@
+"""The run review (M37: LEARN-001 to LEARN-005, point 51).
+
+After the run report, `sherpa/run_review.py` gives the records of the run, with their numbers, and
+the cause keys of `sherpa/measures.py` to one session of the role `run-review` (DEC-123, DEC-124).
+The script, not the model, reads the `CAUSE` lines of its report and writes one line for each key
+into the section "Causes from the runs" of `docs/unapproved-ideas.md` (DEC-125, DEC-163). The runner
+starts the review at the end of each run, and `milestones-runner.py --review-run RUN` starts it for
+the run `RUN` only (DEC-126).
+
+The tests of LEARN-002 and LEARN-003 call `add_causes` on a file in `tmp_path` (section 5.2: real
+files). The other tests use a project with git, the shipped scripts, a log of fake runs that `add`
+writes, and the fake `claude` (as tests/test_questions.py has it). The test of LEARN-005 also starts
+a whole run of the sample of tests/test_runner.py, whose run review fails.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pytest
+from helpers import FAKE_CLAUDE, IDENTITY, SHIPPED, git_path, run, shim
+from test_runner import PRODUCT_BUILD, TEST_STEPS, TOTAL_BUILD, make_run
+
+from sherpa.measures import CAUSE_KEYS
+from sherpa.records import add, read
+from sherpa.run_review import Cause, add_causes, causes_of, run_review
+
+Fields = dict[str, str | int | float]
+Records = list[tuple[str, Fields]]  # the kind and the fields of each record of a run
+
+IDEAS_FILE = Path("docs") / "unapproved-ideas.md"
+LOG_FILE = Path(".claude") / "logs" / "run.jsonl"  # DEC-007
+RUNNER = Path("scripts") / "milestones-runner.py"
+DOCUMENTS = ("docs/spec.md", "docs/design.md", "docs/plan.md")
+CLAUDE_NAMES = ("claude.exe", "claude.cmd", "claude.bat", "claude.ps1", "claude")
+RUN_A = "run-alpha"  # no digit in a run ID, so each number of a line is a count or a record
+RUN_B = "run-bravo"
+DAY = "2026-12-21"
+OLD_DAY = "2026-12-10"
+# The fifth part of a CAUSE line: the requirement that should prevent the cause (DEC-123, DEC-163).
+PROPOSAL = "When a milestone passes its gate, Sherpa shall start the last review before the merge"
+LIMIT_REASON = "The usage limit ended the build session of M1."
+BLOCK_TEXT = "The last review found a wrong total after the gate of M1 passed."
+FIRST_REASON = "The first run stopped at the usage limit."
+SECOND_REASON = "The second run stopped at the usage limit."
+START: Fields = {"event": "start", "sherpa": "unreleased", "plugin": "7.0.2", "models": "sonnet"}
+END: Fields = {**START, "event": "end"}
+SESSION: Fields = {
+    "milestone": 1,
+    "role": "build",
+    "state": "failed",
+    "seconds": 40,
+    "tokens": 900,
+    "model": "sonnet",
+}
+PASSED: Fields = {"milestone": 1, "state": "passed", "tries": 1, "seconds": 60, "reason": ""}
+BLOCK: Fields = {
+    "fault": "behavior",
+    "text": BLOCK_TEXT,
+    "source": "review",
+    "requirement": "CALC-001",
+    "module": "src/total.py",
+    "stays": True,
+}
+# EX-082: a run with one stop at the usage limit and one block by the last review (a finding that
+# stays after the round). The stop is the line 3 of the log, and the block the line 5.
+BLOCKED_RUN: Records = [
+    ("run", START),
+    ("session", SESSION),
+    ("stop", {"cause": "usage-limit", "reason": LIMIT_REASON, "seconds": 3}),
+    ("milestone", PASSED),
+    ("fault", BLOCK),
+    ("run", END),
+]
+IDEAS = """# Unapproved ideas
+
+Ideas that nobody approved. Sherpa and its sessions never
+design, plan, test or build from this file.
+
+## Ideas
+
+- A dark mode for the dashboard.
+
+## Causes from the runs
+
+One line for each key, in the form `- <key> (count <n>): last case <YYYY-MM-DD>, runs <run IDs>.
+<the cause>. Prevented by: <requirement IDs, or none>. Change: <one requirement or one check, or
+none yet>.`
+
+{causes}
+## Rejected ideas
+
+- A second log of the run.
+"""
+HEADING = re.compile(r"(?m)^(#+)[ \t]+Causes from the runs[ \t]*$")
+CAUSE_LINE = re.compile(r"^- ([\w-]+) \(count (\d+)\)")
+NUMBER = re.compile(r"(?<![\w.-])\d+(?![\w.-])")  # a whole number, not a part of a date or an ID
+
+
+def cause_line(key: str, count: int, runs: str, cause: str, *, change: str = "none yet") -> str:
+    """Give one line of the cause list in the form of DEC-125 and DEC-163, with its line end."""
+    return (
+        f"- {key} (count {count}): last case {OLD_DAY}, runs {runs}. {cause}. "
+        f"Prevented by: none. Change: {change}.\n"
+    )
+
+
+OLD_BLOCK = cause_line(
+    "review-block", 1, f"{RUN_A} (records 9)", "The last review found a fault after the gate"
+)
+LIMIT_TWICE = cause_line(
+    "usage-limit",
+    2,
+    f"{RUN_A} (records 4), {RUN_B} (records 7)",
+    "The usage limit ended a build session",
+    change="When the usage limit ends a session, Sherpa shall wait and start it again",
+)
+FAILED_ONCE = cause_line(
+    "session-failed", 1, f"{RUN_A} (records 11)", "A test session ended with an error"
+)
+
+
+# --- the cause list ------------------------------------------------------------------------------
+
+
+def write_ideas(root: Path, causes: str = "") -> Path:
+    """Write `docs/unapproved-ideas.md` with these lines in its cause list, and give its path."""
+    path = root / IDEAS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(IDEAS.format(causes=causes), encoding="utf-8")
+    return path
+
+
+def split_section(text: str) -> tuple[str, str, str]:
+    """Give the text before the section of the cause list, the section, and the text after it.
+
+    The section ends at the next heading of the same level or a higher one.
+    """
+    found = HEADING.search(text)
+    assert found is not None, f"the file has no section 'Causes from the runs':\n{text}"
+    following = re.compile(rf"(?m)^#{{1,{len(found[1])}}}[ \t]").search(text, found.end())
+    end = following.start() if following else len(text)
+    return text[: found.start()], text[found.start() : end], text[end:]
+
+
+def cause_lines(root: Path) -> dict[str, list[tuple[int, str]]]:
+    """Give the lines of the cause list by key: the count and the text of each line."""
+    path = root / IDEAS_FILE
+    assert path.is_file(), path
+    lines: dict[str, list[tuple[int, str]]] = {}
+    for line in split_section(path.read_text(encoding="utf-8"))[1].splitlines():
+        found = CAUSE_LINE.match(line)
+        if found is not None:
+            lines.setdefault(found[1], []).append((int(found[2]), line))
+    return lines
+
+
+def one_line(lines: dict[str, list[tuple[int, str]]], key: str) -> tuple[int, str]:
+    """Give the count and the text of the one line of the key. Fail with none or with two."""
+    found = lines.get(key, [])
+    assert len(found) == 1, f"{len(found)} lines of the key {key!r}: {lines}"
+    return found[0]
+
+
+def numbers_after_count(line: str) -> list[str]:
+    """Give each whole number of the line after its count, such as the numbers of its records."""
+    found = CAUSE_LINE.match(line)
+    assert found is not None, line
+    return NUMBER.findall(line[found.end() :])
+
+
+def change_of(line: str) -> str:
+    """Give the change that the line proposes: its text after `Change:`, with no end mark."""
+    assert "Change:" in line, line
+    return line.split("Change:", 1)[1].strip().rstrip(".").strip()
+
+
+# --- LEARN-001: one line for each key ------------------------------------------------------------
+
+
+def plain_cause(key: str, record: int, text: str) -> Cause:
+    """Give a cause of one record, with no requirement that should prevent it."""
+    return Cause(key=key, records=(record,), text=text, prevented_by="none")
+
+
+def test_learn_001_known_key_raises_its_count_and_adds_no_line(tmp_path: Path) -> None:
+    # DEC-123, DEC-125, DEC-163(3): a key that the list has gets a higher count on its own line.
+    # Two causes of a new key in one review give one line with the count 2. The line of another
+    # key, and the text outside the section, stay as they are.
+    path = write_ideas(tmp_path, LIMIT_TWICE + FAILED_ONCE)
+    before = split_section(path.read_text(encoding="utf-8"))
+    found = [
+        plain_cause("usage-limit", 6, "The usage limit ended a session"),
+        plain_cause("missing-test", 8, "A test that an approval named is missing"),
+        plain_cause("missing-test", 9, "A second test that an approval named is missing"),
+    ]
+
+    add_causes(tmp_path, found, RUN_B, DAY)
+
+    lines = cause_lines(tmp_path)
+    assert sorted(lines) == ["missing-test", "session-failed", "usage-limit"], lines
+    assert one_line(lines, "usage-limit")[0] == 3
+    assert one_line(lines, "missing-test")[0] == 2
+    assert one_line(lines, "session-failed")[1] == FAILED_ONCE.strip()
+    after = split_section(path.read_text(encoding="utf-8"))
+    assert (after[0], after[2]) == (before[0], before[2])
+
+
+def test_learn_001_key_that_is_not_in_the_list_counts_as_other(tmp_path: Path) -> None:
+    # DEC-123: the model picks a key that is not in the fixed list. The script counts it as
+    # `other`, and the cause list gets no line of the unknown key.
+    assert "disk-full" not in CAUSE_KEYS
+    assert CAUSE_KEYS[-1] == "other"
+    write_ideas(tmp_path)
+    report = "\n".join(
+        [
+            "I read each record of the run.",
+            "CAUSE | disk-full | 5 | The disk of the machine was full. | none",
+            "Done.",
+        ]
+    )
+
+    add_causes(tmp_path, causes_of(report), RUN_A, DAY)
+
+    lines = cause_lines(tmp_path)
+    assert list(lines) == ["other"], lines
+    count, line = one_line(lines, "other")
+    assert count == 1, line
+    assert "5" in numbers_after_count(line), line
+
+
+# --- LEARN-002 and LEARN-003: the change of a line -----------------------------------------------
+
+
+def test_learn_002_line_with_the_count_1_proposes_no_change(tmp_path: Path) -> None:
+    # EX-083: the first run that stops at the usage limit. The line of `usage-limit` has the count
+    # 1 and the change "none yet", also when the session named a requirement that should prevent it.
+    write_ideas(tmp_path)
+    cause = Cause(
+        key="usage-limit",
+        records=(4,),
+        text="The usage limit ended a build session",
+        prevented_by=PROPOSAL,
+    )
+
+    add_causes(tmp_path, [cause], RUN_A, DAY)
+
+    count, line = one_line(cause_lines(tmp_path), "usage-limit")
+    assert count == 1, line
+    assert change_of(line) == "none yet", line
+    assert f"last case {DAY}" in line, line
+    assert RUN_A in line, line
+
+
+def test_learn_003_line_with_the_count_2_proposes_one_change(tmp_path: Path) -> None:
+    # EX-084: the cause list has `review-block` with the count 1, and the run has one more block.
+    # The same line has the count 2, the day of the last case, the two runs, and one proposed
+    # requirement: the one that the session named (DEC-163(5)).
+    write_ideas(tmp_path, OLD_BLOCK)
+    cause = Cause(
+        key="review-block",
+        records=(4,),
+        text="The last review found a second fault after the gate",
+        prevented_by=PROPOSAL,
+    )
+
+    add_causes(tmp_path, [cause], RUN_B, DAY)
+
+    count, line = one_line(cause_lines(tmp_path), "review-block")
+    assert count == 2, line
+    change = change_of(line)
+    assert change != "none yet", line
+    assert change.count(PROPOSAL) == 1, line
+    assert f"last case {DAY}" in line, line
+    assert RUN_A in line, line
+    assert RUN_B in line, line
+
+
+# --- a project with git, the shipped scripts and the fake `claude` -------------------------------
+
+EMPTY_PLAN = """# Plan
+
+The milestones of the version, in their order.
+
+## Milestones at a glance
+
+| Milestone | Description | Model | Effort | Human test | Status |
+| --- | --- | --- | --- | --- | --- |
+
+## Milestones
+"""
+
+
+@dataclass
+class Project:
+    """A project with the documents, the cause list, the shipped scripts, git and the fake."""
+
+    root: Path
+    logs: Path
+
+    def sessions(self) -> list[dict[str, Any]]:
+        """Give what the fake saw at each start: the prompt, the folder and the role."""
+        path = self.logs / "claude-sessions.jsonl"
+        if not path.is_file():
+            return []
+        return [json.loads(line) for line in path.read_text("utf-8").splitlines()]
+
+    def git(self, *args: str) -> str:
+        """Run git in the project and give its output. Fail the test if git fails."""
+        done = run([git_path(), *args], self.root)
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
+
+    def commit(self, message: str) -> str:
+        """Commit each file of the project, and give the commit."""
+        self.git("add", "-A")
+        self.git("commit", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def documents(self) -> dict[str, bytes]:
+        """Give the bytes of the spec, the design and the plan."""
+        return {name: (self.root / name).read_bytes() for name in DOCUMENTS}
+
+    def review_run(self, run_id: str) -> subprocess.CompletedProcess[str]:
+        """Run `scripts/milestones-runner.py --review-run RUN` in the project, as a person does."""
+        script = self.root / RUNNER
+        assert script.is_file(), "the project has no scripts/milestones-runner.py"
+        return run([sys.executable, str(script), "--review-run", run_id], self.root)
+
+
+def path_without_claude() -> list[str]:
+    """Give the PATH folders, minus each one that holds a real `claude`."""
+    folders = os.environ.get("PATH", "").split(os.pathsep)
+    return [f for f in folders if f and not any((Path(f) / n).exists() for n in CLAUDE_NAMES)]
+
+
+def write_documents(root: Path) -> None:
+    """Write the three documents, the cause list, a `.gitignore` and the shipped scripts."""
+    (root / "docs").mkdir(parents=True)
+    (root / "docs" / "spec.md").write_text("# Spec\n", encoding="utf-8")
+    (root / "docs" / "design.md").write_text("# Design\n", encoding="utf-8")
+    (root / "docs" / "plan.md").write_text(EMPTY_PLAN, encoding="utf-8")
+    write_ideas(root)
+    (root / ".gitignore").write_text(".claude/logs/\n__pycache__/\n", encoding="utf-8")
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc")
+    shutil.copytree(SHIPPED, root / "scripts", ignore=ignore)
+
+
+def use_fake_claude(folder: Path, logs: Path, patch: pytest.MonkeyPatch) -> None:
+    """Put the fake `claude` first on PATH, give git an identity, and let each session finish."""
+    (folder / "gitconfig").write_text(IDENTITY, encoding="utf-8")
+    patch.setenv("GIT_CONFIG_GLOBAL", str(folder / "gitconfig"))
+    patch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    patch.setenv("PYTHONDONTWRITEBYTECODE", "1")
+    shim(folder / "bin", "claude", FAKE_CLAUDE)
+    patch.setenv("PATH", os.pathsep.join([str(folder / "bin"), *path_without_claude()]))
+    patch.setenv("FAKE_CLAUDE_LOG", str(logs / "claude.log"))
+    patch.setenv("FAKE_CLAUDE_STATE", "session")
+    patch.delenv("SHERPA_RUN", raising=False)
+
+
+def make_project(folder: Path, patch: pytest.MonkeyPatch) -> Project:
+    """Make a committed project below the folder, on the branch `main`, with the fake `claude`."""
+    root, logs = folder / "project", folder / "fake"
+    logs.mkdir(parents=True)
+    write_documents(root)
+    use_fake_claude(folder, logs, patch)
+    made = Project(root, logs)
+    made.git("init", "-b", "main")
+    made.commit("Start")
+    return made
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Project:
+    """A committed project with an empty cause list and the fake `claude`."""
+    return make_project(tmp_path, monkeypatch)
+
+
+def write_log(root: Path, patch: pytest.MonkeyPatch, run_id: str, records: Records) -> None:
+    """Add each record of the list to the log of the project, as the run `run_id` writes it."""
+    for kind, fields in records:
+        patch.setenv("SHERPA_RUN", run_id)
+        add(root, kind, **fields)
+    patch.delenv("SHERPA_RUN")
+
+
+def line_of(root: Path, text: str) -> int:
+    """Give the number of the one line of `run.jsonl` that holds the text, from 1 (DEC-163(1))."""
+    path = root / LOG_FILE
+    assert path.is_file(), path
+    lines = path.read_text(encoding="utf-8").splitlines()
+    found = [number for number, line in enumerate(lines, start=1) if text in line]
+    assert len(found) == 1, f"{len(found)} records hold {text!r}"
+    return found[0]
+
+
+def stopped_run(reason: str) -> Records:
+    """Give the records of a run that stopped one time at the usage limit, for this reason."""
+    return [
+        ("run", START),
+        ("stop", {"cause": "usage-limit", "reason": reason, "seconds": 3}),
+        ("run", END),
+    ]
+
+
+def cause_report(*causes: str) -> str:
+    """Give the report of a session of the run review: prose, and the CAUSE lines."""
+    return "\n".join(["I read each record of the run.", *causes, "Done."])
+
+
+def limit_cause(number: int) -> str:
+    """Give the CAUSE line of the stop at the usage limit in the record of this number."""
+    return f"CAUSE | usage-limit | {number} | The usage limit ended a build session. | none"
+
+
+def block_cause(number: int) -> str:
+    """Give the CAUSE line of the block by the last review in the record of this number."""
+    return f"CAUSE | review-block | {number} | The last review found a fault late. | {PROPOSAL}"
+
+
+def check_review_session(made: Project, texts: tuple[str, ...]) -> None:
+    """The one session has the role `run-review`. Its prompt names each cause key and the form of
+    a CAUSE line, and it gives each record with the text on one line, with its number first."""
+    [session] = made.sessions()
+    assert session["role"] == "run-review", session
+    prompt = str(session["prompt"])
+    assert "CAUSE" in prompt, prompt
+    assert [key for key in CAUSE_KEYS if key not in prompt] == [], prompt
+    for text in texts:
+        number = line_of(made.root, text)
+        line = rf"(?m)^\W*{number}(?!\d)[^\n]*{re.escape(text)}"
+        assert re.search(line, prompt) is not None, f"no line {number} with {text!r}:\n{prompt}"
+
+
+def test_learn_001_stop_and_block_give_two_lines_with_the_count_1(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-082: a run with one stop at the usage limit and one block by the last review. The cause
+    # list gets two lines, each with its key, the numbers of its records and the count 1.
+    write_log(project.root, monkeypatch, RUN_A, BLOCKED_RUN)
+    stop, block = line_of(project.root, LIMIT_REASON), line_of(project.root, BLOCK_TEXT)
+    monkeypatch.setenv("FAKE_CLAUDE_REPORT", cause_report(limit_cause(stop), block_cause(block)))
+    monkeypatch.setenv("SHERPA_RUN", RUN_A)
+
+    assert run_review(project.root, RUN_A) is True
+
+    lines = cause_lines(project.root)
+    assert sorted(lines) == ["review-block", "usage-limit"], lines
+    for key, number in (("usage-limit", stop), ("review-block", block)):
+        count, line = one_line(lines, key)
+        assert count == 1, line
+        assert str(number) in numbers_after_count(line), line
+    check_review_session(project, (LIMIT_REASON, BLOCK_TEXT))
+    assert [r for r in read(project.root, "fault") if r.get("source") == "run-review"] == []
+
+
+def test_learn_001_review_run_option_reviews_only_the_named_run(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-126: `--review-run RUN` starts the run review of the run RUN only, here the first of two
+    # runs. It builds no milestone and starts no run.
+    write_log(project.root, monkeypatch, RUN_A, stopped_run(FIRST_REASON))
+    write_log(project.root, monkeypatch, RUN_B, stopped_run(SECOND_REASON))
+    stop = line_of(project.root, FIRST_REASON)
+    monkeypatch.setenv("FAKE_CLAUDE_REPORT", cause_report(limit_cause(stop)))
+    before = len(read(project.root))
+
+    done = project.review_run(RUN_A)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    check_review_session(project, (FIRST_REASON,))
+    assert SECOND_REASON not in project.sessions()[0]["prompt"]
+    count, line = one_line(cause_lines(project.root), "usage-limit")
+    assert (count, RUN_A in line, RUN_B in line) == (1, True, False), line
+    assert str(stop) in numbers_after_count(line), line
+    added = [record.get("kind") for record in read(project.root)[before:]]
+    assert [kind for kind in added if kind in ("run", "milestone", "stop")] == [], added
+
+
+# --- LEARN-004: no change of the spec, the design or the plan ------------------------------------
+
+
+def changed_files(made: Project, commit: str) -> set[str]:
+    """Give each file that differs from the commit, committed or not, and each new file."""
+    changed = made.git("diff", "--name-only", commit).splitlines()
+    new = made.git("ls-files", "--others", "--exclude-standard").splitlines()
+    return {name.strip() for name in [*changed, *new] if name.strip()}
+
+
+def test_learn_004_run_review_changes_no_spec_design_or_plan(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-085: a run review that proposes a change. The cause list has `review-block` with the count
+    # 1, and the run has one more block, so its line proposes a requirement. `docs/spec.md`,
+    # `docs/design.md` and `docs/plan.md` do not change, and the cause list is the one file that
+    # changes.
+    write_ideas(project.root, OLD_BLOCK)
+    head = project.commit("A cause of an earlier run")
+    write_log(project.root, monkeypatch, RUN_B, BLOCKED_RUN)
+    block = line_of(project.root, BLOCK_TEXT)
+    monkeypatch.setenv("FAKE_CLAUDE_REPORT", cause_report(block_cause(block)))
+    monkeypatch.setenv("SHERPA_RUN", RUN_B)
+    documents = project.documents()
+
+    assert run_review(project.root, RUN_B) is True
+
+    count, line = one_line(cause_lines(project.root), "review-block")
+    assert (count, PROPOSAL in change_of(line)) == (2, True), line
+    assert project.documents() == documents
+    assert changed_files(project, head) == {IDEAS_FILE.as_posix()}
+
+
+# --- LEARN-005: a run review that fails ----------------------------------------------------------
+
+FAILURE = "The session cannot go on: the fake `claude` fails on purpose."
+FAILED_REVIEW: dict[str, list[dict[str, Any]]] = {"run-review": [{"code": 1, "report": FAILURE}]}
+
+
+def check_failure_record(root: Path, output: str) -> None:
+    """The log has one record `fault` of the run review, in the run, and no record `stop`."""
+    starts = [record for record in read(root, "run") if record.get("event") == "start"]
+    assert len(starts) == 1, output
+    faults = [record for record in read(root, "fault") if record.get("source") == "run-review"]
+    assert [record.get("run") for record in faults] == [starts[0].get("run")], output
+    assert read(root, "stop") == [], output
+
+
+def check_review_that_fails(folder: Path, patch: pytest.MonkeyPatch) -> None:
+    """`run_review` gives False for a session that fails, records the failure in the log of the
+    run, adds no record `stop`, and leaves the cause list as it was."""
+    made = make_project(folder, patch)
+    write_log(made.root, patch, RUN_A, BLOCKED_RUN)
+    ideas = (made.root / IDEAS_FILE).read_text(encoding="utf-8")
+    patch.setenv("FAKE_CLAUDE_STATE", "session-fails")
+    patch.setenv("SHERPA_RUN", RUN_A)
+
+    assert run_review(made.root, RUN_A) is False
+
+    faults = [record for record in read(made.root, "fault") if record.get("source") == "run-review"]
+    assert [record.get("run") for record in faults] == [RUN_A], faults
+    assert len(read(made.root, "stop")) == 1  # the stop of the log, and no new one
+    assert (made.root / IDEAS_FILE).read_text(encoding="utf-8") == ideas
+
+
+def test_learn_005_failed_session_gives_a_fault_record_and_no_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-086: the session of the run review ends with an error. The log has a record of the
+    # failure, and the run ends with no stop, as it would with no run review (DEC-126). The run
+    # review is the last session of the run, and a failure is not started again.
+    made = make_run(tmp_path / "run", monkeypatch, [TOTAL_BUILD, PRODUCT_BUILD])
+    steps = {"test": TEST_STEPS, "build": [TOTAL_BUILD, PRODUCT_BUILD], **FAILED_REVIEW}
+    monkeypatch.setenv("FAKE_CLAUDE_STEPS", json.dumps(steps))
+
+    done = made.start()
+
+    output = done.stdout + done.stderr
+    assert done.returncode == 0, output
+    assert made.ended() == [(1, "passed"), (2, "passed")], output
+    roles = [session.get("role") for session in made.sessions()]
+    assert (roles.count("run-review"), roles[-1:]) == (1, ["run-review"]), roles
+    check_failure_record(made.root, output)
+    assert re.search(r"\b0 stops\b", done.stdout, re.IGNORECASE), output
+    check_review_that_fails(tmp_path / "direct", monkeypatch)
