@@ -71,7 +71,7 @@ December 3, 2026.
 
 sherpa supports Windows only (a scope limitation, decided on November 24, 2026). Do not add
 support for Linux or macOS unless asked. But keep `check.py` and what it runs portable: the
-`check.yml` workflow of a new project runs `check.py` on Linux.
+workflow of the clean machine of a new project runs `check.py` on Linux.
 
 ## Where things are
 

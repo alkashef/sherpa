@@ -75,7 +75,7 @@ next step starts.
    - **Start checks:** The runner shows all the problems at one time, and the run does not start
      while one remains: an open question, a document with no approval, an ID that the documents
      disagree on, a part of the design that is not available, a change that is not committed, no
-     sign-in, or no Python 3.12. It also runs the fast checks on the branch of the version. A
+     sign-in, or no Python 3.12 or later. It also runs the fast checks on the branch of the version. A
      failure there becomes the first fix milestone of the run.
    - **Milestone:** Each milestone has its own branch, `milestone/M<n>`. Two lanes work at the same
      time. The test lane writes the tests of the milestones in the order of the plan. The build lane
