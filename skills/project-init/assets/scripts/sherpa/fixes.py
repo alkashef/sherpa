@@ -466,7 +466,7 @@ def rows_again(root: Path, names: Sequence[str]) -> list[Fault]:
             faults += live_faults(root) if LIVE in names else []
     except ERRORS as error:
         text = f"The package or its hidden scenarios cannot run after the round of fixes: {error}"
-        faults.append(Fault(TOOL_KIND, text, scenarios.SOURCE))
+        faults.append(Fault(TOOL_KIND, text, scenarios.SOURCE, error=True))  # DEC-160
     return faults
 
 

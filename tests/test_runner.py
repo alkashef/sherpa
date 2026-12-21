@@ -29,7 +29,9 @@ has no row `e2e` or `ui` with a command, so the hidden scenarios do not apply an
 no command `build`, so the checksum is that of no package. The review of M42 adds a sample with the
 package of tests/sample_package.py (as tests/test_package.py has it) and the hidden scenario of
 CALC-001 (as tests/test_scenarios.py has it): the proofs have the SHA-256 of the package file, and
-a package with no `app/total.txt` leaves a fault in the group `hidden scenarios`.
+a package with no `app/total.txt` leaves a fault in the group `hidden scenarios`. A last case
+runs the runner of that sample through a driver whose `package.update_faults` raises after the
+round of fixes (no real local part raises there): no group gets a proof of the round's commit.
 """
 
 import hashlib
@@ -1095,9 +1097,16 @@ def make_package_proof_run(tmp_path: Path, patch: pytest.MonkeyPatch, total: str
     package and the hidden scenario of CALC-001. `total` is the text of `app/total.txt` in the
     package, or "" for a package with no such file, so the scenario fails on it."""
     made = make_proof_run(tmp_path, patch, PACKAGE_STEPS, CLEAN_PASSED)
+    add_package(made, tmp_path / "package.log.d", total)
+    return made
+
+
+def add_package(made: Run, log: Path, total: str) -> None:
+    """Commit the rows of the package (its tool logs into the folder `log`), the app, and its `e2e`
+    and `ui` tests. `total` is the text of `app/total.txt` in the package, or "" for none."""
     project = made.project
     design = (made.root / "docs" / "design.md").read_text(encoding="utf-8")
-    project.write("docs/design.md", with_package(design, tmp_path / "package.log.d"))
+    project.write("docs/design.md", with_package(design, log))
     ignored = (made.root / ".gitignore").read_text(encoding="utf-8")
     project.write(".gitignore", f"{ignored.rstrip()}\ndist/\n")
     app = {**PACKAGE_APP, "app/MANIFEST": PACKAGE_MANIFEST}
@@ -1106,7 +1115,6 @@ def make_package_proof_run(tmp_path: Path, patch: pytest.MonkeyPatch, total: str
     for name, text in app.items():
         project.write(name, text)
     project.commit("The package of the app")
-    return made
 
 
 def test_rel_001_proofs_have_the_checksum_of_the_package_file(
@@ -1307,3 +1315,97 @@ def test_rel_001_round_of_fixes_gives_the_proofs_of_its_commit(
         assert named[-1].get("commit") == head, (group, head, named)
     full = [proof for proof in proofs if proof.get("name") == "full checks"]
     assert full[-1].get("requirements") == "CALC-001", full
+
+
+# --- REL-001 after a round whose checks raise ---
+
+# The runner of a project, run in this process, whose `package.update_faults` raises
+# `RuntimeError` once the root has the file of the test of the round: only in the checks after the
+# round (`rows_again`), never after the last milestone. No real local part of the sample raises at
+# that point. Each raise adds a line to the mark. The arguments are the runner, the mark and the
+# file of the test of the round.
+ROUND_ERROR = """import runpy
+import sys
+from pathlib import Path
+
+RUNNER, MARK, AFTER = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+sys.path.insert(0, str(RUNNER.parent))
+sys.argv = [str(RUNNER)]
+
+from sherpa import fixes, package
+
+ORIGINAL = package.update_faults
+
+
+def update_faults(*args, **named):
+    root = Path(named.get("root", args[0] if args else Path.cwd()))
+    if (root / AFTER).is_file():
+        with MARK.open("a", encoding="utf-8") as mark:
+            mark.write("update_faults\\n")
+        raise RuntimeError("The update of the package stops: the folder is gone.")
+    return ORIGINAL(*args, **named)
+
+
+for name, module in list(sys.modules.items()):
+    if name == "sherpa" or name.startswith("sherpa."):
+        for key, value in list(vars(module).items()):
+            if value is ORIGINAL:
+                setattr(module, key, update_faults)
+runpy.run_path(str(RUNNER), run_name="__main__")
+"""
+# ROUND_STEPS with a first test session of CALC-001 that writes the hidden scenario of CALC-001.
+ROUND_PACKAGE_STEPS: dict[str, list[Step]] = {
+    **ROUND_STEPS,
+    "test": [PACKAGE_STEPS["test"][0], *ROUND_STEPS["test"]],
+}
+
+
+def make_round_package_run(tmp_path: Path, patch: pytest.MonkeyPatch) -> Run:
+    """Make the project of make_round_run with the fakes of ROUND_PACKAGE_STEPS, and the package
+    and the hidden scenario of CALC-001, which passes on it (`app/total.txt` holds `total 4`)."""
+    made = make_proof_run(tmp_path, patch, ROUND_PACKAGE_STEPS, CLEAN_PLAIN, plan=ONE_PLAN)
+    replace_parts(made.project, "docs/spec.md", {PRODUCT_ROW: "", PRODUCT_EXAMPLE: ""})
+    replace_parts(made.project, "docs/design.md", {LEVELS: ONE_LEVEL})
+    made.project.commit("Only the total")
+    add_package(made, tmp_path / "package.log.d", "total 4\n")
+    return made
+
+
+def start_with_round_error(made: Run, folder: Path) -> str:
+    """Approve the spec and the design, push `main` to the local remote, and run the runner with
+    ROUND_ERROR until it ends. Give its output. Fail if `update_faults` did not raise."""
+    approve(made.root, "spec")
+    approve(made.root, "design")
+    add_remote(made, folder / "remote.git")
+    driver, mark, output = folder / "round_error.py", folder / "raised.mark", folder / "out.txt"
+    driver.write_text(ROUND_ERROR, encoding="utf-8")
+    command = [sys.executable, str(driver), str(made.script()), str(mark), TWO_FILE]
+    run_to_the_end(command, made.root, output)
+    text = output.read_text("utf-8", errors="replace")
+    assert mark.is_file(), f"`update_faults` did not run after the round\n{text}"
+    return text
+
+
+def test_rel_001_round_error_gives_no_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-152(1), DEC-143(2) and DEC-158(2) and (3): the sample of the round of fixes with the
+    # package and the hidden scenario of CALC-001. The round repairs the total and builds the
+    # package again, and then `update_faults` raises in the checks after the round. That error is
+    # a fault of no group, so no group gets a proof of the commit of `HEAD` after the round: not
+    # the full checks, not the release checks, and not the hidden scenarios. The proofs of the
+    # checks after the last milestone stay, with their own commit.
+    made = make_round_package_run(tmp_path, monkeypatch)
+
+    text = start_with_round_error(made, tmp_path)
+
+    ended = made.ended()
+    assert ended[:1] == [(1, "passed")], text
+    assert [state for number, state in ended if number > 1 and state == "passed"], text
+    assert made.in_version("src/total.py") == TOTAL_CODE, text
+    head = made.project.git("rev-parse", VERSION)
+    proofs = last_proofs(made.root)
+    after = [proof for proof in proofs if proof.get("commit") == head]
+    assert after == [], f"a group has a proof after the error of the round: {after}\n{text}"
+    before = {str(proof.get("name")) for proof in proofs}
+    assert {"full checks", "release checks"} <= before, f"{proofs}\n{text}"

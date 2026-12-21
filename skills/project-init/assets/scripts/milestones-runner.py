@@ -514,9 +514,12 @@ def proved_groups(proofs: Proofs, faults: Sequence[Fault]) -> list[str]:
     The clean machine always applies, so the release checks need its pass. A fault of no group and
     of no evidence, such as a package that does not build or an error of the round, gives no group.
     It stays in `proofs.failed`, so a fault of the package of the checks also gives none after the
-    round (DEC-158(2)).
+    round (DEC-158(2)). An error that stops the checks after the round (`Fault.error`) gives no
+    group too, also with the source `scenarios` (DEC-160).
     """
     sources = {*proofs.failed, *(fault.source for fault in faults)}
+    if any(fault.error for fault in faults):
+        return []
     if any(not group_of(source) and source not in EVIDENCE for source in sources):
         return []
     bad = {group_of(source) for source in proofs.failed}

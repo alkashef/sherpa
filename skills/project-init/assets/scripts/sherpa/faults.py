@@ -15,7 +15,8 @@ class Fault:
     """One fault: its kind, its text and its source, and what it names, if anything.
 
     `requirement` and `module` are "" when the fault names none. `mutant` is only for a missing
-    test: the mutant that no test kills.
+    test: the mutant that no test kills. `error` is true only for an error that stops the checks
+    after the round of fixes: then no group of checks gets a proof (DEC-158(2), DEC-160).
     """
 
     kind: str
@@ -24,3 +25,4 @@ class Fault:
     requirement: str = ""
     module: str = ""
     mutant: Mutant | None = None
+    error: bool = False
