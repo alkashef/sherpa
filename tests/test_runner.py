@@ -36,7 +36,8 @@ round of fixes (no real local part raises there): no group gets a proof of the r
 M43 runs the runner of the package sample through a driver whose `scenarios.write_scenarios`
 raises an error that nobody expects (DEC-143(3)): the run has no proof of the group `hidden
 scenarios`, and the release names that group. The same sample with no row `e2e` or `ui` has no
-scenario to write, and it keeps the proof of each group.
+scenario to write, and it keeps the proof of each group. A project with a row `e2e` but no command
+`build`, run through the same driver, keeps the proof of `hidden scenarios` (DEC-161).
 """
 
 import hashlib
@@ -1455,16 +1456,22 @@ runpy.run_path(str(RUNNER), run_name="__main__")
 """
 
 
-def start_with_scenario_stop(made: Run, folder: Path) -> str:
+def run_scenario_stop(made: Run, folder: Path) -> str:
     """Approve the spec and the design, push `main` to the local remote, and run the runner with
-    SCENARIO_STOP until it ends. Give its output. Fail if `write_scenarios` did not raise."""
+    SCENARIO_STOP until it ends. Give its output, with no line of an error."""
     approve(made.root, "spec")
     approve(made.root, "design")
     add_remote(made, folder / "remote.git")
     driver, mark, output = folder / "scenario_stop.py", folder / "stopped.mark", folder / "out.txt"
     driver.write_text(SCENARIO_STOP, encoding="utf-8")
     run_to_the_end([sys.executable, str(driver), str(made.script()), str(mark)], made.root, output)
-    text = without_errors(output.read_text("utf-8", errors="replace"))
+    return without_errors(output.read_text("utf-8", errors="replace"))
+
+
+def start_with_scenario_stop(made: Run, folder: Path) -> str:
+    """run_scenario_stop, and fail if `write_scenarios` did not raise."""
+    text = run_scenario_stop(made, folder)
+    mark = folder / "stopped.mark"
     assert mark.is_file(), f"the runner did not write the hidden scenarios\n{text}"
     return text
 
@@ -1528,3 +1535,47 @@ def test_rel_001_package_with_no_scenario_to_write_keeps_its_hidden_scenarios_pr
     assert "unexpected-error" not in causes, ran.output()
     names = sorted(str(proof.get("name")) for proof in last_proofs(made.root))
     assert names == sorted(GROUPS), f"{last_proofs(made.root)}\n{ran.output()}"
+
+
+# An `e2e` test of the project that passes on the files of the project, and names no requirement.
+E2E_FILE = "tests/e2e_start.py"
+E2E_TEST = "def test_e2e_the_project_starts():\n    assert True\n"
+
+
+def with_e2e_row(design: str) -> str:
+    """Give the design with a command in the row `e2e`: that of `unit`, with its own reports, on
+    the files `tests/e2e_*.py`. The row `build` stays `not applicable`."""
+    absent = f"| e2e | {NO_TOOL} |  |  |\n"
+    assert absent in design, design
+    unit = next(line for line in design.splitlines() if line.startswith("| unit |"))
+    e2e = unit.replace("| unit |", "| e2e |").replace(".reports/unit.", ".reports/e2e.")
+    e2e = e2e.replace("| src/*.py, tests/test_*.py |", "| tests/e2e_*.py |")
+    assert "| tests/e2e_*.py | .reports/e2e.xml |" in e2e, e2e
+    return design.replace(absent, e2e + "\n")
+
+
+def test_rel_001_scenario_writer_that_stops_with_no_build_keeps_its_hidden_scenarios_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-161 with DEC-158(2) and DEC-021: a project with no command `build` still gets the proof
+    # of the group `hidden scenarios`, also when the writing of the scenarios stops on an error
+    # that nobody expects: with no package, the hidden scenarios do not apply. The sample of
+    # make_proof_run with a row `e2e` that has a command and a Files cell, and a passing `e2e`
+    # test, but with no row `build`. The runner runs through SCENARIO_STOP. The last run has a
+    # proof of `hidden scenarios`, and the release does not name that group.
+    made = make_proof_run(tmp_path, monkeypatch, TWO_STEPS, CLEAN_PASSED)
+    design = (made.root / "docs" / "design.md").read_text(encoding="utf-8")
+    assert f"| build | {NO_TOOL} |  |  |\n" in design, design
+    made.project.write("docs/design.md", with_e2e_row(design))
+    made.project.write(E2E_FILE, E2E_TEST)
+    made.project.commit("An e2e test with no package")
+
+    text = run_scenario_stop(made, tmp_path)
+
+    assert made.ended()[:2] == [(1, "passed"), (2, "passed")], text
+    assert package_checksum(made.root) == "", text
+    proofs = last_proofs(made.root)
+    names = {str(proof.get("name")) for proof in proofs}
+    assert "hidden scenarios" in names, f"{proofs}\n{text}"
+    problems = release_problems(made.root, [])
+    assert not [line for line in problems if "hidden scenarios" in line], problems

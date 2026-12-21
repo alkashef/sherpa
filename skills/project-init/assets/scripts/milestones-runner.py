@@ -592,13 +592,15 @@ def check_versions(root: Path, early: Sequence[Fault] | None) -> list[lanes.Outc
     The round gets the faults of the hidden scenarios of the start (`early`) and of the checks. It
     runs after the package of the checks stops, on the branch of the version (DEC-139). After the
     checks, and again after the round, each group with no fault gets its proof (DEC-158). When the
-    writing of the hidden scenarios stopped (`early` is None), no scenario ran, so that group gets
-    no proof, after the checks and after the round (DEC-161). Give the outcome of the fix
-    milestone of the package, if any.
+    writing of the hidden scenarios stopped (`early` is None) and the project has a command
+    `build`, no scenario ran, so that group gets no proof, after the checks and after the round.
+    With no command `build`, the hidden scenarios do not apply, and the group keeps its proof
+    (DEC-161, DEC-158(2)). Give the outcome of the fix milestone of the package, if any.
     """
     package.taken_passes()  # a pass from before these checks proves nothing
     faults, outcomes, proofs = checked_faults(root)
-    if early is None and proofs is not None:
+    build = tools(root).get(package.BUILD)
+    if early is None and proofs is not None and build is not None and build.command:
         proofs.scenarios = False
     found = [*(early or []), *faults]
     add_proofs(root, proofs, found)
