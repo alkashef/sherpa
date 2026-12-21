@@ -127,6 +127,11 @@ the arguments, the prompt, the folder, and the values of SHERPA_ROLE and SHERPA_
                      its changes, the session ends as "session-usage-limit" or "session-outage"
                      does: exit code 1, the text of the cause and, with `--output-format`, its
                      JSON fields. So one role can reach the usage limit while the others finish.
+                     The review of M37 adds the optional key `cite` of a step (a text, or a list of
+                     texts): each `{record}` of its report becomes the number at the start of the
+                     first line of the prompt that holds each text, or `0` with no such line, as a
+                     session of the run review that reads the numbered records of its prompt
+                     (DEC-163(1)).
 
 The sign-in check of the start checks (M13, DEC-072) is `claude auth status`: it ends with 0, or
 with 1 in the state `logged-out`. `claude --version` ends with 0. The start check of a test writer
@@ -861,17 +866,35 @@ def act_steps(args: list[str]) -> int:
         edit_files(step.get("edit", {}))
         if step.get("commit"):
             commit_quietly(str(step["commit"]))
-        return answer_step(args, step)
+        return answer_step(args, step, prompt)
 
 
-def answer_step(args: list[str], step: dict[str, Any]) -> int:
+def cited(report: str, step: dict[str, Any], prompt: str) -> str:
+    """Put in place of each `{record}` of the report the number at the start of the first line of
+    the prompt that holds the `cite` of the step (a text, or each text of a list), or `0` (the
+    review of M37)."""
+    cite = step.get("cite", "")
+    texts = [str(text) for text in (cite if isinstance(cite, list) else [cite]) if text]
+    if not texts:
+        return report
+    number = "0"
+    for line in prompt.splitlines():
+        found = re.match(r"\W*(\d+)", line)
+        if found is not None and all(text in line for text in texts):
+            number = found[1]
+            break
+    return report.replace("{record}", number)
+
+
+def answer_step(args: list[str], step: dict[str, Any], prompt: str) -> int:
     """Answer as the step ends: at the usage limit, with an outage (its key `ends`), or with its
     report and its exit code."""
     if step.get("ends") == "usage-limit":
         return answer(args, USAGE_LIMIT, 1, USAGE_LIMIT_FIELDS)
     if step.get("ends") == "outage":
         return answer(args, OUTAGE, 1, OUTAGE_FIELDS)
-    return answer(args, str(step.get("report", "Done.")), int(step.get("code", 0)), {})
+    report = cited(str(step.get("report", "Done.")), step, prompt)
+    return answer(args, report, int(step.get("code", 0)), {})
 
 
 def counts_sessions() -> bool:

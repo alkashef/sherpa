@@ -27,7 +27,7 @@ from typing import Any
 
 import pytest
 from helpers import FAKE_CLAUDE, IDENTITY, SHIPPED, git_path, run, shim
-from test_runner import PRODUCT_BUILD, TEST_STEPS, TOTAL_BUILD, make_run
+from test_runner import PRODUCT_BUILD, TEST_STEPS, TOTAL_BUILD, Run, make_run
 
 from sherpa import sessions
 from sherpa.measures import CAUSE_KEYS
@@ -156,8 +156,13 @@ def cause_lines(root: Path) -> dict[str, list[tuple[int, str]]]:
     """Give the lines of the cause list by key: the count and the text of each line."""
     path = root / IDEAS_FILE
     assert path.is_file(), path
+    return cause_lines_of(path.read_text(encoding="utf-8"))
+
+
+def cause_lines_of(text: str) -> dict[str, list[tuple[int, str]]]:
+    """Give the lines of the cause list of this text of the file by key, as cause_lines does."""
     lines: dict[str, list[tuple[int, str]]] = {}
-    for line in split_section(path.read_text(encoding="utf-8"))[1].splitlines():
+    for line in split_section(text)[1].splitlines():
         found = CAUSE_LINE.match(line)
         if found is not None:
             lines.setdefault(found[1], []).append((int(found[2]), line))
@@ -485,6 +490,102 @@ def test_learn_001_review_run_option_reviews_only_the_named_run(
     assert str(stop) in numbers_after_count(line), line
     added = [record.get("kind") for record in read(project.root)[before:]]
     assert [kind for kind in added if kind in ("run", "milestone", "stop")] == [], added
+
+
+UNEXPECTED = "unexpected-error"
+# The runner of a project, run in this process, whose `lanes.gate` raises a `KeyError` at its first
+# call: an error that nobody expects in the milestone M1, which gives the record `stop` with the
+# cause `unexpected-error` (DEC-089(7)). No real local part of a whole run raises there. The later
+# calls are the real gate. The arguments are the runner and the mark, which the raise writes.
+GATE_ERROR = """import runpy
+import sys
+from pathlib import Path
+
+RUNNER, MARK = Path(sys.argv[1]), Path(sys.argv[2])
+sys.path.insert(0, str(RUNNER.parent))
+sys.argv = [str(RUNNER)]
+
+from sherpa import lanes
+
+ORIGINAL = lanes.gate
+
+
+def gate(*args, **named):
+    if MARK.is_file():
+        return ORIGINAL(*args, **named)
+    MARK.write_text("gate\\n", encoding="utf-8")
+    raise KeyError("the gate lost its milestone")
+
+
+for name, module in list(sys.modules.items()):
+    if name == "sherpa" or name.startswith("sherpa."):
+        for key, value in list(vars(module).items()):
+            if value is ORIGINAL:
+                setattr(module, key, gate)
+runpy.run_path(str(RUNNER), run_name="__main__")
+"""
+# The step of the session of the run review: one CAUSE line of the key `unexpected-error`, with the
+# number of the first record of its prompt that names the cause (the key `cite` of the fake).
+UNEXPECTED_REVIEW: dict[str, Any] = {
+    "report": cause_report(
+        f"CAUSE | {UNEXPECTED} | {{record}} | An error that nobody expects stopped M1. | none"
+    ),
+    "cite": UNEXPECTED,
+}
+
+
+def log_lines_with(root: Path, text: str) -> set[str]:
+    """Give the number of each line of `run.jsonl` that holds the text, from 1 (DEC-163(1))."""
+    path = root / LOG_FILE
+    assert path.is_file(), path
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return {str(number) for number, line in enumerate(lines, start=1) if text in line}
+
+
+def start_with_gate_error(made: Run, folder: Path, patch: pytest.MonkeyPatch) -> str:
+    """Give the session of the run review the step UNEXPECTED_REVIEW, run the runner with
+    GATE_ERROR until it ends, and give its output. Fail if the gate did not raise."""
+    steps = {"test": TEST_STEPS, "build": [TOTAL_BUILD, PRODUCT_BUILD]}
+    patch.setenv("FAKE_CLAUDE_STEPS", json.dumps({**steps, "run-review": [UNEXPECTED_REVIEW]}))
+    driver, mark = folder / "gate_error.py", folder / "raised.mark"
+    driver.write_text(GATE_ERROR, encoding="utf-8")
+    done = run([sys.executable, str(driver), str(made.script()), str(mark)], made.root)
+    output = done.stdout + done.stderr
+    assert mark.is_file(), f"the gate did not run\n{output}"
+    return output
+
+
+def check_version_line(made: Run, run_id: str, output: str) -> None:
+    """The cause list of the branch of the version has one line of `unexpected-error`, with the
+    count 1, the run and the number of a record of the log that names the cause."""
+    text = made.in_version(IDEAS_FILE.as_posix())
+    assert text is not None, f"the version has no {IDEAS_FILE.as_posix()}\n{output}"
+    count, line = one_line(cause_lines_of(text), UNEXPECTED)
+    assert (count, run_id in line) == (1, True), f"{line}\n{output}"
+    cited = set(numbers_after_count(line)) & log_lines_with(made.root, UNEXPECTED)
+    assert cited, f"no record of the cause in {line!r}\n{output}"
+
+
+def test_learn_001_run_that_stops_on_an_unexpected_error_commits_its_line_to_the_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # LEARN-001, DEC-126 and DEC-165(5) and (8): a whole run whose milestone M1 stops on an error
+    # that nobody expects (DEC-089(7)). The runner still starts the run review at the end of the
+    # run, and the review commits the cause list, so the branch of the version holds one line of
+    # `unexpected-error` with the count 1, the ID of the run and the number of a record of the run
+    # that names the cause. The review gives no record `fault`.
+    assert UNEXPECTED in CAUSE_KEYS  # DEC-124: the keys of a stop
+    made = make_run(tmp_path / "run", monkeypatch, [TOTAL_BUILD, PRODUCT_BUILD])
+
+    output = start_with_gate_error(made, tmp_path, monkeypatch)
+
+    causes = [record.get("cause") for record in read(made.root, "stop")]
+    assert causes.count(UNEXPECTED) == 1, f"{causes}\n{output}"
+    reviews = made.sessions("run-review")
+    assert len(reviews) == 1, f"{[s.get('role') for s in made.sessions()]}\n{output}"
+    check_version_line(made, str(reviews[0]["run"]), output)
+    faults = [record for record in read(made.root, "fault") if record.get("source") == "run-review"]
+    assert faults == [], f"{faults}\n{output}"
 
 
 # --- LEARN-004: no change of the spec, the design or the plan ------------------------------------

@@ -151,16 +151,22 @@ def start_session(
 # The gate (LANE-004, point 25).
 
 
-def gate(root: Path, milestone: Milestone) -> Outcome:
+def gate(
+    root: Path, milestone: Milestone, cases: list[reports.CaseResult] | None = None
+) -> Outcome:
     """Run the gate of a milestone on the files of the root (LANE-004, point 25).
 
     The gate is the fast checks of `check.py`: the static checks, all `unit` tests, and the `e2e`
     and `ui` tests that are new or changed since the branch of the version. Then each requirement
     of the milestone must be in the name of a test that passed, in a JUnit report of these checks
     (DEC-004). Each check gives a record `check`. A fault of the checks, such as a Tools table that
-    cannot be read, is a failed gate, not an exception.
+    cannot be read, is a failed gate, not an exception. When `cases` is a list, the gate adds to it
+    the cases of the reports of the test checks that ran (DEC-166).
     """
-    return run_gate(Path(root), milestone)[0]
+    outcome, found = run_gate(Path(root), milestone)
+    if cases is not None:
+        cases.extend(found)
+    return outcome
 
 
 def run_gate(root: Path, milestone: Milestone) -> tuple[Outcome, list[reports.CaseResult]]:
@@ -731,8 +737,12 @@ def session_failure(report: sessions.SessionReport, faults: Sequence[tuple[str, 
 
 
 def gate_of(job: Build) -> Outcome:
-    """Run the gate of the milestone without the moved requirements, and keep its helpers."""
-    outcome, cases = run_gate(job.root, remaining(job))
+    """Run the gate of the milestone without the moved requirements, and keep its helpers.
+
+    The build lane runs the gate through `gate`, the one name of the gate (DEC-166).
+    """
+    cases: list[reports.CaseResult] = []
+    outcome = gate(job.root, remaining(job), cases)
     if cases:
         job.helpers = helpers_of(job.root, job.change, cases)
     return outcome
