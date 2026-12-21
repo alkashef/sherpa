@@ -75,6 +75,8 @@ the arguments, the prompt, the folder, and the values of SHERPA_ROLE and SHERPA_
     "session-outage-once" the first start ends with an outage: exit code 1, the text
                      `API Error: ...` and, with `--output-format`, `"terminal_reason": "api_error"`
                      in its JSON; a later one is as "session"
+    "session-outage" each start ends with an outage, as "session-outage-once" does at its first
+                     start (M25: the outage stays after each wait)
     "session-fails"  each start ends with exit code 1 and an error that is no usage limit and no
                      outage, so the session ends as `failed` with no wait (M12)
     "session-hang"   the session starts a child that never ends, writes the ID of the child to
@@ -222,6 +224,7 @@ SESSION_STATES = (
     "session-usage-limit",
     "session-usage-limit-once",
     "session-outage-once",
+    "session-outage",
     "session-fails",
     "session-hang",
     "session-changes",
@@ -933,7 +936,7 @@ def act_session(args: list[str], state: str) -> int:
         change_files()
     if state in LIMITED_STATES or (state == "session-usage-limit-once" and earlier == 0):
         return answer(args, USAGE_LIMIT, 1, USAGE_LIMIT_FIELDS)
-    if state == "session-outage-once" and earlier == 0:
+    if state == "session-outage" or (state == "session-outage-once" and earlier == 0):
         return answer(args, OUTAGE, 1, OUTAGE_FIELDS)
     return answer(args, os.environ.get("FAKE_CLAUDE_REPORT", "Done."), 0, {})
 

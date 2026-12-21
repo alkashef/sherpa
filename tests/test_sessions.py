@@ -28,6 +28,7 @@ from helpers import (
 
 from sherpa import sessions
 from sherpa.documents import Milestone
+from sherpa.measures import CAUSE_KEYS
 from sherpa.records import read
 from sherpa.sessions import SessionReport, run_session
 
@@ -288,6 +289,60 @@ def test_ses_001_six_hours_of_waits_end_the_session_as_failed(
     assert {wait["cause"] for wait in waits} == {"usage-limit"}
     [session] = project.records("session")
     assert session["state"] == "failed"
+
+
+def test_ses_001_session_that_ends_after_its_waits_gives_a_stop_with_a_cause(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DEC-008, DEC-156(3), MEAS-002 and EX-079: the waits end and the usage limit stays.
+
+    The run ends as a stop (DEC-008): the runner writes one record `stop` with the cause
+    `usage-limit`, a key of CAUSE_KEYS, so that two such runs get the mark "change to Sherpa". A
+    session that a wait lets finish gives no stop.
+    """
+    monkeypatch.setenv("FAKE_CLAUDE_STATE", "session-usage-limit")
+    monkeypatch.setattr(sessions, "WAITS", (0.01, 0.02))
+
+    report = run_session(project.root, "build", "Build the sample.", MILESTONE)
+
+    assert report.state == "failed"
+    stops = project.records("stop")
+    assert len(stops) == 1, stops
+    stop = stops[0]
+    assert stop["cause"] == "usage-limit"
+    assert stop["cause"] in CAUSE_KEYS[:-1]  # a key of its own, not `other`
+    assert str(stop["reason"]).strip()
+    assert float(stop["seconds"]) >= 0
+
+
+def test_ses_001_outage_that_stays_after_its_waits_gives_a_stop_with_a_cause(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """DEC-008: after the waits of an outage the run ends as a stop, with a key of CAUSE_KEYS."""
+    monkeypatch.setenv("FAKE_CLAUDE_STATE", "session-outage")
+    monkeypatch.setattr(sessions, "WAITS", (0.01, 0.02))
+
+    report = run_session(project.root, "build", "Build the sample.", MILESTONE)
+
+    assert report.state == "failed"
+    stops = project.records("stop")
+    assert len(stops) == 1, stops
+    stop = stops[0]
+    assert stop["cause"] in CAUSE_KEYS[:-1]  # a key of its own, not `other`
+    assert str(stop["reason"]).strip()
+
+
+def test_ses_001_session_that_a_wait_lets_finish_gives_no_stop(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A wait is not a stop: the second start finishes, and the log has no record `stop`."""
+    monkeypatch.setenv("FAKE_CLAUDE_STATE", "session-usage-limit-once")
+    monkeypatch.setattr(sessions, "WAITS", (0.01, 0.01))
+
+    report = run_session(project.root, "build", "Build the sample.", MILESTONE)
+
+    assert report.state == "finished"
+    assert project.records("stop") == []
 
 
 def test_ses_002_session_gets_only_the_skills_of_its_role(project: Project) -> None:

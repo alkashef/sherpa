@@ -58,6 +58,7 @@ MARKS: Final = " \t*`"  # the spaces and the marks of Markdown that a part loses
 USAGE_LIMIT: Final = "You've hit your"  # the start of the text of claude at the usage limit
 LIMIT_ERROR: Final = "usage_limit_reached"  # the `api_error` of the JSON at the usage limit
 LIMIT_STATUS: Final = 429  # the `api_error_status` of the JSON at the usage limit
+STOP_CAUSES: Final = {"usage-limit": "usage-limit", "outage": "session-failed"}  # DEC-124
 API_ERROR: Final = "API Error:"  # the start of the text of claude when its service fails
 USAGE_KEYS: Final = (
     "input_tokens",
@@ -423,6 +424,13 @@ def record_end(root: Path, number: int, role: str, report: SessionReport) -> Non
     )
 
 
+def _record_stop(root: Path, last: Start, seconds: float) -> None:
+    """Add a record `stop` when the waits ended and the last start still has its cause (DEC-008)."""
+    if last.cause:
+        reason = last_line(last.text) or f"claude ended with the exit code {last.done.code}"
+        records.add(root, "stop", cause=STOP_CAUSES[last.cause], reason=reason, seconds=seconds)
+
+
 def state_of(start: Start) -> str:
     """Return the state of a session from its last start: finished, failed or timed out."""
     if start.done.timed_out:
@@ -519,6 +527,7 @@ def _run_session(
     report = replace(report_of(starts, milestone, seconds, lines), refused=refused)
     record_lines(root, number, lines, broken)
     record_end(root, number, role, report)
+    _record_stop(root, starts[-1], seconds)
     return report, broken
 
 
