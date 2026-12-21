@@ -463,7 +463,6 @@ def test_the_other_pages_show_the_plan_the_build_and_the_release(project: Sandbo
         assert "<aside class='parts' aria-label='Part of the page'>" in view_of(page, key), key
     build = visible(view_of(page, "build"))
     assert "milestone M1 in plan.md: Pay Records a payment sonnet low no blocked" in build
-    assert "Known bugs From docs/bugs.md. No known bug." in build
     # M24: the release page names the command with no milestone (DEC-152), and the list of the
     # milestones since the last release left with the milestones in the commit titles.
     release = visible(view_of(page, "release"))

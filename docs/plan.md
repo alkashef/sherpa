@@ -29,39 +29,9 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 | **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
 
 ## Milestones
-
-### M26 — Documents
-
-- **Refs:** WAY-001, NFR-001, NFR-003
-- **Owner:** `A/docs/workflow.md`, `A/docs/workflow.html`, `README.md`, `A/README.md` and
-  `CLAUDE.md`
-- **Tests first:** in `tests/test_assets.py`
-  - `test_way_001_workflow_names_each_step_of_the_design`: `A/docs/workflow.md` names these steps
-    in this order: spec, screens, spec approval, design, plan, question gate, design approval, run,
-    run report, release.
-  - `test_nfr_003_removed_parts_are_not_named`: the test holds a copy of the names, because no test
-    reads `docs/`: `ste_lint.py`, `cleanup.py`, `bugs.md`, `find-bugs`, `mutation.yml`,
-    `check.yml`, `--tests-only`, `--review-only` and `SCN-`. It finds none in the files of
-    `skills/` that git tracks, and none in `README.md`. It skips `CLAUDE_GOLDEN.md.646`.
-  - `test_nfr_001_not_yet_is_empty`: `tests/helpers.py` has no `NOT_YET` and no `is_not_yet`. In
-    the same change, `test_nfr_001_new_project_names_no_language` and
-    `test_nfr_001_shipped_scripts_name_no_language` lose the call.
-- **Old tests:** each test of `tests/test_assets.py` that reads `A/docs/workflow.md` or
-  `A/docs/workflow.html` leaves. A test that also reads a skill keeps its lines on the skill.
-  `test_the_other_pages_show_the_plan_the_build_and_the_release` loses its line on the known bugs.
-  The test of the hash of the page stays.
-- **Build:** write the two files of the workflow again, then the two README files and `CLAUDE.md`.
-  - `A/docs/workflow.md` owns the rules of the new workflow. `A/docs/workflow.html` comes from
-    `docs/references/sherpa-design/workflow.html`, with no history of Sherpa, no point number and
-    no name of `principles.md` or `design-choices.md`: it cites `docs/workflow.md`. The page gets
-    the stamp `workflow-md-sha256` with its new hash last.
-  - `S/dashboard.py` loses the table of `docs/bugs.md`.
-  - `CLAUDE.md` loses the paragraph "Redesign", because the target and the code agree.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M26` pass.
 
 ### M37 — Run review
 

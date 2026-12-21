@@ -21,7 +21,6 @@ from helpers import (
     CheckProject,
     Sandbox,
     build,
-    is_not_yet,
     make_check_project,
     run,
 )
@@ -589,7 +588,7 @@ def test_nfr_001_shipped_scripts_name_no_language() -> None:
         name = path.relative_to(ASSETS).as_posix()
         text = path.read_bytes().decode("utf-8", errors="replace")
         named = sorted({match.group(1).lower() for match in pattern.finditer(text)})
-        if named and not is_not_yet(name):
+        if named:
             found[name] = named
     assert found == {}
 

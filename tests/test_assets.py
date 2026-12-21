@@ -10,7 +10,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from helpers import ASSETS, is_plugin
+import helpers
+from helpers import ASSETS, REPO, git_path, is_plugin, run
 
 SHELLS = ("Bash", "PowerShell")
 
@@ -220,11 +221,7 @@ def test_every_project_skill_file_is_linked_from_its_skill() -> None:
 
 
 def test_the_workflow_and_the_skills_hand_off_to_each_other() -> None:
-    docs = ASSETS / "docs"
     skills = ASSETS / ".claude" / "skills"
-    workflow = (docs / "workflow.md").read_text(encoding="utf-8")
-    assert "/write-spec" in workflow
-    assert "/write-design" in workflow
     assert "/write-design" in (skills / "write-spec" / "SKILL.md").read_text(encoding="utf-8")
     assert "/write-spec" in (skills / "write-design" / "SKILL.md").read_text(encoding="utf-8")
 
@@ -243,7 +240,6 @@ def test_the_ui_design_step_sits_between_the_draft_and_the_approval() -> None:
         assert text in ui, text
     assert "/write-ui" in skill_text("write-spec")
     assert "docs/reference/ui/ui.md" in skill_text("write-design")
-    assert "`/write-ui` designs the screens on the draft" in workflow_text()
     dashboard = (ASSETS / "scripts" / "dashboard.py").read_text(encoding="utf-8")
     assert 'UI_INDEX = f"{UI_DIR}/ui.md"' in dashboard
     assert 'UI_DIR = "docs/reference/ui"' in dashboard
@@ -293,8 +289,7 @@ SPEC_STATUS = re.compile(
 def test_appr_001_no_asset_says_that_the_ai_sets_a_status_of_the_spec() -> None:
     # APPR-001, DEC-037: the human presses Approve and the hash is the approval. No template, rule,
     # skill or page of a new project keeps a `Status` line of the spec, tells the AI to set it to
-    # `Approved`, or reads it. (A decision keeps its `Status`: `Decided`, `Proposed`.) The page of
-    # the workflow is checked too, as the page and the text must agree.
+    # `Approved`, or reads it. (A decision keeps its `Status`: `Decided`, `Proposed`.)
     sources = [
         path
         for path in ASSETS.rglob("*")
@@ -304,7 +299,6 @@ def test_appr_001_no_asset_says_that_the_ai_sets_a_status_of_the_spec() -> None:
         and written_by_sherpa(path)
     ]
     assert ASSETS / "docs" / "spec.md" in sources
-    assert ASSETS / "docs" / "workflow.html" in sources
     found = [
         f"{path.relative_to(ASSETS).as_posix()}:{number}: {line.strip()[:100]}"
         for path in sources
@@ -494,8 +488,6 @@ def test_no_asset_mentions_the_inbox() -> None:
 
 def test_the_plan_skill_follows_the_design_skill() -> None:
     skills = ASSETS / ".claude" / "skills"
-    workflow = (ASSETS / "docs" / "workflow.md").read_text(encoding="utf-8")
-    assert "/write-plan" in workflow
     assert "/write-plan" in (skills / "write-design" / "SKILL.md").read_text(encoding="utf-8")
     plan_skill = (skills / "write-plan" / "SKILL.md").read_text(encoding="utf-8")
     assert "/write-spec" in plan_skill
@@ -514,7 +506,6 @@ def workflow_text() -> str:
 
 
 def test_sherpa_is_the_way_in_and_routes_to_every_other_skill() -> None:
-    assert "`/sherpa` is the way in" in workflow_text()
     skills = (
         "/write-spec",
         "/write-ui",
@@ -547,15 +538,6 @@ def test_the_workflow_page_carries_the_hash_of_the_workflow() -> None:
     )
 
 
-def test_every_card_of_the_workflow_page_has_its_panel() -> None:
-    # A card opens the panel whose key is its data-step; a card without one opens nothing.
-    page = workflow_page()
-    cards = re.findall(r'data-step="([a-z]+)"', page)
-    panels = re.findall(r"^    ([a-z]+): \{$", page, flags=re.MULTILINE)
-    assert cards != []
-    assert sorted(cards) == sorted(panels)
-
-
 def test_the_review_rates_wrong_behavior_against_a_requirement_high() -> None:
     # M20: a finding has no severity (plan of M20), so only the sentence on a `Proposed` decision
     # stays. RUN-70: in unison M16 the first review dropped a fault because a Proposed decision of
@@ -572,15 +554,9 @@ def test_the_plan_skill_never_changes_the_status_of_a_decision() -> None:
     # RUN-11: --consistency refuses a Proposed decision in Refs, and only the user confirms one.
     finish = " ".join(skill_text("write-plan").split())
     assert "never change a Status. Tell the user to confirm it with `/write-design`." in finish
-    assert "The review rates wrong behavior against a requirement `high`" in workflow_text()
 
 
 def test_a_milestone_has_a_test_a_build_and_a_review_session() -> None:
-    workflow = workflow_text()
-    assert "**Test session** (`/write-tests`)" in workflow
-    assert "**Build session:**" in workflow
-    assert "**Review session** (`/code-review-sherpa`)" in workflow
-    assert "Do not change a file in `tests/`" in workflow
     assert "/write-tests" in skill_text("write-plan")
     assert "/write-tests" in skill_text("write-spec")
     assert "/write-tests" in skill_text("write-design")
@@ -673,8 +649,7 @@ LANGUAGE_WORDS = ("pytest", "ruff", "mypy", "npm", "eslint", "tsc", "playwright"
 
 
 def test_nfr_001_test_skill_names_no_tool_of_a_language() -> None:
-    # M15: each file of the skill `write-tests` names no tool of a language. Its entry stays in
-    # NOT_YET until M26, so this test reads the files itself. A path counts too.
+    # M15: each file of the skill `write-tests` names no tool of a language. A path counts too.
     folder = ASSETS / ".claude" / "skills" / "write-tests"
     files = [path for path in folder.rglob("*") if path.is_file()]
     assert folder / "SKILL.md" in files
@@ -694,8 +669,7 @@ def test_nfr_001_test_skill_names_no_tool_of_a_language() -> None:
 
 def test_nfr_001_release_script_names_no_tool_of_a_language() -> None:
     # M24: the release script names no tool of a language. The archive of the old release held
-    # the installed versions of the packages, with the name of their tool. Its entry stays in
-    # NOT_YET until M26, so this test reads the file itself.
+    # the installed versions of the packages, with the name of their tool.
     path = ASSETS / "scripts" / "release.py"
     assert path.is_file()
     words = "|".join(LANGUAGE_WORDS)
@@ -708,11 +682,8 @@ def test_the_test_levels_are_the_same_everywhere() -> None:
     # The design gives each requirement a level, and the test session writes each test in that
     # level's folder. The plan names no test since M8 (point 14), so it groups no test name.
     levels = ("unit:", "e2e:", "ui:", "live:")
-    sources = {
-        "workflow": workflow_text(),
-        "write-tests": skill_text("write-tests"),
-    }
-    assert [(name, lv) for name, text in sources.items() for lv in levels if lv not in text] == []
+    write_tests = skill_text("write-tests")
+    assert [lv for lv in levels if lv not in write_tests] == []
     for level in ("`unit`", "`e2e`", "`ui`", "`live`"):
         assert level in skill_text("write-design"), level
 
@@ -729,8 +700,7 @@ LANGUAGE_FILES = re.compile(
 
 def test_nfr_001_review_skill_names_no_tool_of_a_language() -> None:
     # M20: each file of the skill `code-review-sherpa` names no tool of a language (NFR-001) and no
-    # file name of a language. Its entry stays in NOT_YET until M26, so this test reads the files
-    # itself. A path counts too. The checklist of the old review leaves the skill.
+    # file name of a language. A path counts too. The checklist of the old review leaves the skill.
     folder = ASSETS / ".claude" / "skills" / "code-review-sherpa"
     files = [path for path in folder.rglob("*") if path.is_file()]
     assert folder / "SKILL.md" in files
@@ -752,28 +722,7 @@ def test_the_plan_table_has_the_human_test_column() -> None:
     # The runner reads six cells of a row, and the user sees the stops in the table before the run.
     header = "| Milestone | Description | Model | Effort | Human test | Status |"
     assert header in (ASSETS / "docs" / "plan.md").read_text(encoding="utf-8")
-    cells = ("**M<n>** <title>", "<one line: what it delivers>", "<model>", "<effort>")
-    row = "| " + " | ".join((*cells, "<yes or no>", "open")) + " |"
-    assert row in workflow_text()
-    assert "- **Human test:**" in workflow_text()
     assert "**Human test**" in skill_text("write-plan")
-
-
-def test_the_workflow_page_holds_the_philosophy() -> None:
-    page = workflow_page()
-    lead = "The human decides what to build. The AI builds it. The checks decide when it is done."
-    assert lead in page
-    principles = (
-        "Intent",
-        "Method",
-        "Proof",
-        "Independence",
-        "Autonomy",
-        "Cost",
-        "Scope",
-        "Simplicity",
-    )
-    assert [name for name in principles if f"<dt>{name}</dt>" not in page] == []
 
 
 def test_a_decision_of_a_milestone_waits_for_the_end_of_the_build() -> None:
@@ -781,7 +730,6 @@ def test_a_decision_of_a_milestone_waits_for_the_end_of_the_build() -> None:
     # /sherpa back to Design review, with 13 milestones still open.
     rule = "7. **Design approval:** a `Proposed` decision, and no milestone row"
     assert rule in skill_text("sherpa")
-    assert "this stage comes back after the last milestone" in workflow_page()
 
 
 def test_the_design_records_who_decided() -> None:
@@ -789,7 +737,7 @@ def test_the_design_records_who_decided() -> None:
     design = (ASSETS / "docs" / "design.md").read_text(encoding="utf-8")
     assert "| ID | Status | Decision | Why |" in design
     assert "## 6. Open design questions" in design
-    for text in (workflow_text(), skill_text("sherpa"), skill_text("write-plan")):
+    for text in (skill_text("sherpa"), skill_text("write-plan")):
         assert "`Proposed`" in text
     for status in ("`Decided`", "`Proposed`", "`Superseded`"):
         assert status in skill_text("write-design"), status
@@ -821,7 +769,6 @@ def test_test_003_design_template_says_what_the_pattern_of_wrong_result_finds() 
 def test_unapproved_ideas_are_never_built_from() -> None:
     ideas = (ASSETS / "docs" / "unapproved-ideas.md").read_text(encoding="utf-8")
     assert "never\ndesign, plan, test or build from this file" in ideas
-    assert "Never design, plan, test or build from it." in workflow_text()
     for skill in ("sherpa", "write-spec", "write-design", "write-plan"):
         assert "docs/unapproved-ideas.md" in skill_text(skill), skill
     # The file is for the user and for /sherpa; the sessions of a milestone never read it.
@@ -848,3 +795,89 @@ def test_the_skill_names_no_module() -> None:
     options = re.findall(r"--(?:list-modules|with|add|no-conda)(?![\w-])", project_init)
     assert options == []
     assert "| `python` |" not in project_init
+
+
+# M26: the steps of a version that `A/docs/workflow.md` names, in order (WAY-001, DEC-162). Each one
+# is the bold label of a list item, as in the skill of /sherpa.
+WORKFLOW_STEPS = (
+    "spec",
+    "screens",
+    "spec approval",
+    "design",
+    "plan",
+    "question gate",
+    "design approval",
+    "run",
+    "run report",
+    "release",
+)
+
+
+def test_way_001_workflow_names_each_step_of_the_design() -> None:
+    # EX-037: the workflow that a new project gets names the steps in the order of the design.
+    path = ASSETS / "docs" / "workflow.md"
+    assert path.is_file(), path
+    labels = [step_name(found[1]) for found in ITEM.finditer(path.read_text(encoding="utf-8"))]
+    named = list(dict.fromkeys(label for label in labels if label in WORKFLOW_STEPS))
+    assert named == list(WORKFLOW_STEPS)
+
+
+# M26: the parts that left Sherpa (docs/design.md, section 2.8). The test holds its own copy of the
+# names, because no test reads the folder docs/.
+REMOVED_PARTS = (
+    "ste_lint.py",
+    "cleanup.py",
+    "bugs.md",
+    "find-bugs",
+    "mutation.yml",
+    "check.yml",
+    "--tests-only",
+    "--review-only",
+    "SCN-",
+)
+REFERENCE_COPY = "CLAUDE_GOLDEN.md.646"  # nothing reads it, and nobody edits it
+
+
+def tracked_files(folder: str) -> list[Path]:
+    """Return the files of a folder of the repository that git tracks."""
+    done = run([git_path(), "ls-files", "-z", "--", folder], REPO)
+    assert done.returncode == 0, done.stderr
+    return [REPO / name for name in done.stdout.split("\0") if name]
+
+
+def removed_parts_in(path: Path) -> list[str]:
+    """Return the removed parts that the path of a file, or its text, names."""
+    name = path.relative_to(REPO).as_posix()
+    text = name + "\n" + path.read_bytes().decode("utf-8", errors="replace")
+    return [part for part in REMOVED_PARTS if part in text]
+
+
+def test_nfr_003_removed_parts_are_not_named() -> None:
+    # NFR-003: no file of the skill that git tracks, and not its README, names a part that left.
+    # The plugin of the role build is not written by Sherpa (as for the tests of the words).
+    readme = REPO / "README.md"
+    assert readme.is_file(), readme
+    files = tracked_files("skills")
+    assert files, "git tracks no file in skills/"
+    skipped = (REFERENCE_COPY,)
+    found = {
+        path.relative_to(REPO).as_posix(): removed_parts_in(path)
+        for path in [*files, readme]
+        if path.is_file() and path.name not in skipped and written_by_sherpa(path)
+    }
+    assert {name: parts for name, parts in found.items() if parts} == {}
+
+
+def test_nfr_001_not_yet_is_empty() -> None:
+    # M26 removes the set of the shipped files that still named a tool of a language, and its
+    # function. No test file calls them or names them.
+    assert not hasattr(helpers, "NOT_YET")
+    assert not hasattr(helpers, "is_not_yet")
+    this = Path(__file__).resolve()
+    names = re.compile(r"\b(?:NOT_YET|is_not_yet)\b")
+    users = [
+        path.name
+        for path in sorted(this.parent.glob("*.py"))
+        if path.resolve() != this and names.search(path.read_text(encoding="utf-8"))
+    ]
+    assert users == []

@@ -51,12 +51,6 @@ then plan, then one milestone at a time. Deterministic checks (tests, linters, t
 bound the probabilistic AI generation, so a rule a tool can enforce goes into that tool's config,
 not into prose.
 
-**Redesign (since December 5, 2026).** `principles.md` and `design-choices.md` are the agreed design,
-and the standard documents in `docs/` (spec, design, plan) implement it. The skill, the runner and
-`assets/` are the older workflow, and they change to match. Where they disagree with the documents,
-the documents are right. Do not defend a part because it exists, and rebuild a part only when the
-user approves that work.
-
 The ideal is a framework that works with any AI coding assistant (Claude, Gemini, etc.). The
 current choice is to limit it to Claude Code: the skill, the rules files, the permissions, the hooks
 and the milestone runner all use Claude Code features. Do not add support for another assistant

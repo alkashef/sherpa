@@ -18,20 +18,6 @@ REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "skills" / "project-init" / "scripts"
 ASSETS = REPO / "skills" / "project-init" / "assets"
 SHIPPED = ASSETS / "scripts"  # `S` of docs/design.md
-# The shipped files, as paths below ASSETS, that still name a tool of a language (NFR-001). A
-# milestone that changes such a file removes it from the set. A path that ends with `/` is a folder:
-# it holds each file below it.
-NOT_YET = {
-    "scripts/release.py",
-    "docs/workflow.md",
-    "docs/workflow.html",
-    ".claude/skills/write-tests/",
-    ".claude/skills/code-review-sherpa/",
-    # M15: the build of the review of M15 named a tool in these two. The test
-    # `test_nfr_001_new_tests_and_reports_name_no_tool_of_a_language` reads them itself.
-    "scripts/sherpa/new_tests.py",
-    "scripts/sherpa/reports.py",
-}
 # The plugin of the role `build` (M10, DEC-045), as a path below ASSETS and below a project: skills
 # of superpowers, copied with no change. Sherpa does not write their text, so the tests of the
 # words skip this folder.
@@ -93,12 +79,6 @@ def path_without_real_tools() -> list[str]:
     """
     folders = os.environ.get("PATH", "").split(os.pathsep)
     return [f for f in folders if f and not any((Path(f) / n).exists() for n in REAL_TOOLS)]
-
-
-def is_not_yet(name: str) -> bool:
-    """Return True when a path below ASSETS is in NOT_YET, by itself or by its folder."""
-    folders = [entry for entry in NOT_YET if entry.endswith("/")]
-    return name in NOT_YET or any(name.startswith(folder) for folder in folders)
 
 
 def is_plugin(name: str) -> bool:

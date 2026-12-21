@@ -33,3 +33,9 @@ git config core.hooksPath .githooks
 ```bash
 {{TEST_COMMAND}}
 ```
+
+## How it is built
+
+This project follows the workflow of `docs/workflow.md`: spec, screens, spec approval, design,
+plan, question gate, design approval, run, run report and release. Open `docs/workflow.html` in a
+browser to see it as a diagram. Run `/sherpa` in Claude Code to find the next step.

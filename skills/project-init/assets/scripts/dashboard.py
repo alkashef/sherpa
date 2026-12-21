@@ -40,8 +40,6 @@ change of the spec since its approval, which the page of the design shows (APPR-
   screens and the external services (the last three only when the project has them).
 
 Each other page names an ID with its kind and its file, such as "requirement PAY-001 in spec.md".
-The Build page also shows the table of docs/bugs.md: the known bugs, such as a timed test that
-failed.
 The dashboard has the pages of the spec, the design, the plan, the build, the run report and the
 release, and the older versions. It has no code map, no trace, no budget of the checks and no part
 with the principles. The Build page starts with the live table of the milestones (DASH-002,
@@ -567,11 +565,6 @@ def run_rows(now: float) -> list[list[str]]:
     ]
 
 
-def known_bugs() -> tuple[list[str], list[list[str]]]:
-    """Return the header and the rows of the table of docs/bugs.md (RUN-54)."""
-    return first_table(read("docs/bugs.md"), "Known bugs")
-
-
 def blocked_milestones() -> list[str]:
     """Return each blocked milestone of the plan with its Blocked entry."""
     blocked: list[str] = []
@@ -931,8 +924,8 @@ def run_part() -> Part:
 
 
 def build_view(plan_table: str, plan_count: int, problems: list[str]) -> str:
-    """Return the Build page: the run, the plan, the blocked milestones, the bugs and the logs."""
-    blocked, bugs = blocked_milestones(), known_bugs()
+    """Return the Build page: the run, the plan, the blocked milestones and the problems."""
+    blocked = blocked_milestones()
     uncommitted = run(["git", "status", "--porcelain", "--", "docs"]).stdout.strip()
     warning = (
         quiet("docs/ has uncommitted changes: commit them before a run.") if uncommitted else ""
@@ -944,11 +937,6 @@ def build_view(plan_table: str, plan_count: int, problems: list[str]) -> str:
             "blocked",
             f"Blocked milestones ({len(blocked)})",
             items(blocked, "No milestone is blocked."),
-        ),
-        (
-            "bugs",
-            f"Known bugs ({len(bugs[1])})",
-            quiet("From docs/bugs.md.") + table(*bugs, "No known bug."),
         ),
         (
             "problems",

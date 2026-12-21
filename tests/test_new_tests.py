@@ -1299,8 +1299,7 @@ LANGUAGE_WORDS = ("pytest", "ruff", "mypy", "npm", "eslint", "tsc", "playwright"
 
 
 def test_nfr_001_new_tests_and_reports_name_no_tool_of_a_language() -> None:
-    # NFR-001: the two shipped modules that M15 changes name no tool of a language. Their entries
-    # stay in NOT_YET (tests/helpers.py) until M26, so this test reads the files itself.
+    # NFR-001: the two shipped modules that M15 changes name no tool of a language.
     found: dict[str, list[str]] = {}
     words = "|".join(LANGUAGE_WORDS)
     pattern = re.compile(rf"(?<![a-z0-9])({words})(?![a-z0-9])", re.IGNORECASE)
