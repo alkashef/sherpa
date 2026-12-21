@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M44** Run review with no way back to the version | An error of the way back to the branch of the version does not end the run before its run review and its last line | opus | high | no | open |
+| **M44** Run review with no way back to the version | An error of the way back to the branch of the version does not end the run before its run review and its last line | opus | high | no | blocked |
 
 ## Milestones
 
@@ -74,6 +74,11 @@ python scripts/milestones-runner.py
     the Status `Proposed`. Its text is the rule above, as an addition to the decision of the
     details of M37. Its Why is the fault above, and it ends with `auto-decided for M37`.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M44` pass.
+- **Blocked:** A session found a test that looks wrong (docs/workflow.md, step 5).
+  - BLOCKED: tests/test_run_review.py::test_learn_001_run_review_runs_when_the_root_cannot_go_back_to_the_version | With RECOVER_ERROR, M2 builds and merges after M1 stops, so the run ends on version/v1. `recover` correctly does nothing there (DEC-009), never reads the version name, and the expected "cannot go back" line cannot appear. | Should the test keep the root on milestone/M1 at the end (for example, by stopping every milestone, as VERSION_ERROR does), or should `recover` read the version name even when HEAD is not on a milestone branch?
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Keep the test as it is: the code must pass it.
+    2. Repair it in this way: <your instruction>.
 
 ## Trial projects
 
