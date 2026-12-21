@@ -26,9 +26,13 @@ the round of fixes, the runner adds one record `proof` for each group of checks 
 `hidden scenarios`, `release checks`) with no fault that is left, with the commit of `HEAD`, the
 checksum of `run_report.package_checksum` and the requirement IDs of the passed cases. The sample
 has no row `e2e` or `ui` with a command, so the hidden scenarios do not apply and pass, and it has
-no command `build`, so the checksum is that of no package.
+no command `build`, so the checksum is that of no package. The review of M42 adds a sample with the
+package of tests/sample_package.py (as tests/test_package.py has it) and the hidden scenario of
+CALC-001 (as tests/test_scenarios.py has it): the proofs have the SHA-256 of the package file, and
+a package with no `app/total.txt` leaves a fault in the group `hidden scenarios`.
 """
 
+import hashlib
 import html
 import json
 import os
@@ -1028,15 +1032,127 @@ def test_rel_001_release_of_a_run_with_its_proofs_is_not_refused(proved_run: Pro
     assert problems == [], f"{problems}\n{last_proofs(proved_run.made.root)}"
 
 
+# --- REL-001 with a package and a hidden scenario (the review of M42) ---
+
+SAMPLE_PACKAGE = Path(__file__).resolve().with_name("sample_package.py")
+PACKAGE_FILE = "dist/app.json"  # the Report cell of the row `build` names the package (DEC-105(1))
+# The app of the package with its manifest and config, and an `e2e` and a `ui` test of the project
+# that pass on it. The package tool installs and starts it (config `ok`).
+PACKAGE_APP = {
+    "app/main.txt": "Hello from the app\n",
+    "app/config.txt": "ok\n",
+    "tests/e2e_main.py": 'NEEDS = "app/main.txt"\n',
+    "tests/ui_main.py": 'NEEDS = "app/main.txt"\n',
+}
+PACKAGE_MANIFEST = "app/main.txt\napp/config.txt\n"
+# The hidden scenario of CALC-001 (EX-001: the numbers 1 and 3 give 4). The row `e2e` selects it,
+# and its case `test_e2e_calc_001_total` passes when the installed app has `app/total.txt` with
+# `total 4`.
+SCENARIO_FILE = "tests/e2e_calc_001_total.py"
+SCENARIO = 'NEEDS = "app/total.txt"\nHOLDS = "total 4"\n'
+# The steps of the role `test`. The session that writes the scenarios names CALC-001 and CALC-003,
+# so its key is CALC-001 and it does the first step of that key: the scenario. The test session of
+# M1 does the second. Each later session of that key (the comparison of a failed scenario with the
+# spec, and the test session of a fix milestone) changes nothing: the scenario is right, and the
+# fix milestone gets no test, so its fault is left (DEC-140(1)).
+PACKAGE_STEPS: dict[str, list[Step]] = {
+    "test": [
+        {"changes": {SCENARIO_FILE: SCENARIO}, "when": "CALC-001"},
+        *TEST_STEPS,
+        {"report": "The scenario follows CALC-001 and EX-001 of the spec.", "when": "CALC-001"},
+    ],
+    "build": [TOTAL_BUILD, PRODUCT_BUILD],
+}
+
+
+def package_tool(log: Path, *arguments: str) -> str:
+    """Return a command of the Tools table that runs tests/sample_package.py with no shell."""
+    programs = (Path(sys.executable), SAMPLE_PACKAGE, log)
+    return " ".join([*(f'"{path.as_posix()}"' for path in programs), *arguments])
+
+
+def with_package(design: str, log: Path) -> str:
+    """Give the design with the rows of the package and of its `e2e` and `ui` tests in place of
+    their `not applicable` rows. The package tool logs into the folder `log`."""
+    e2e = package_tool(log, "check", "e2e", ".reports/e2e.xml", "{folder}", "{files}")
+    ui = package_tool(log, "check", "ui", ".reports/ui.xml", "{folder}", "{files}")
+    rows = {
+        "build": (package_tool(log, "build", "app/MANIFEST", PACKAGE_FILE), "", PACKAGE_FILE),
+        "install-package": (package_tool(log, "install", PACKAGE_FILE, "{folder}"), "", ""),
+        "start": (package_tool(log, "start", "{folder}"), "", ""),
+        "e2e": (e2e, "tests/e2e_*.py", ".reports/e2e.xml"),
+        "ui": (ui, "tests/ui_*.py", ".reports/ui.xml"),
+    }
+    for name, (command, files, report) in rows.items():
+        absent = f"| {name} | {NO_TOOL} |  |  |\n"
+        assert absent in design, design
+        design = design.replace(absent, f"| {name} | {command} | {files} | {report} |\n")
+    return design
+
+
+def make_package_proof_run(tmp_path: Path, patch: pytest.MonkeyPatch, total: str) -> Run:
+    """Make the project of a whole run of M1 and M2 (make_proof_run, with CLEAN_PASSED) with a
+    package and the hidden scenario of CALC-001. `total` is the text of `app/total.txt` in the
+    package, or "" for a package with no such file, so the scenario fails on it."""
+    made = make_proof_run(tmp_path, patch, PACKAGE_STEPS, CLEAN_PASSED)
+    project = made.project
+    design = (made.root / "docs" / "design.md").read_text(encoding="utf-8")
+    project.write("docs/design.md", with_package(design, tmp_path / "package.log.d"))
+    ignored = (made.root / ".gitignore").read_text(encoding="utf-8")
+    project.write(".gitignore", f"{ignored.rstrip()}\ndist/\n")
+    app = {**PACKAGE_APP, "app/MANIFEST": PACKAGE_MANIFEST}
+    if total:
+        app.update({"app/total.txt": total, "app/MANIFEST": f"{PACKAGE_MANIFEST}app/total.txt\n"})
+    for name, text in app.items():
+        project.write(name, text)
+    project.commit("The package of the app")
+    return made
+
+
+def test_rel_001_proofs_have_the_checksum_of_the_package_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-152(1), DEC-155(1) and DEC-157: with a command `build`, the `sha256` of each proof is the
+    # SHA-256 of the file that the Report cell of the row `build` names (`dist/app.json`), not "".
+    # The package has `app/total.txt` with `total 4`, so the hidden scenario of CALC-001 passes on
+    # it, the group `hidden scenarios` proves CALC-001, and no group has a fault that is left.
+    made = make_package_proof_run(tmp_path, monkeypatch, "total 4\n")
+
+    ran = Proved(made, start_proof_run(made))
+
+    check_no_fault_left(ran)
+    package = made.root / PACKAGE_FILE
+    assert package.is_file(), f"the run built no package\n{ran.output()}"
+    digest = hashlib.sha256(package.read_bytes()).hexdigest()
+    assert package_checksum(made.root) == digest
+    proofs = last_proofs(made.root)
+    names = sorted(str(proof.get("name")) for proof in proofs)
+    assert names == sorted(GROUPS), f"{proofs}\n{ran.output()}"
+    head = made.project.git("rev-parse", VERSION)
+    for proof in proofs:
+        assert (proof.get("commit"), proof.get("sha256")) == (head, digest), (head, digest, proof)
+    hidden = [proof.get("requirements") for proof in proofs if proof["name"] == "hidden scenarios"]
+    assert hidden == ["CALC-001"], proofs
+
+
 # The source of the fault that is left in each group.
-LEFT_SOURCE = {"full checks": "security", "release checks": "clean"}
+LEFT_SOURCE = {
+    "full checks": "security",
+    "hidden scenarios": "scenarios",
+    "release checks": "clean",
+}
 
 
 def make_left_fault_run(tmp_path: Path, patch: pytest.MonkeyPatch, group: str) -> Run:
     """Make the project of a whole run of M1 and M2 whose checks after the last milestone leave a
     fault in the group. `full checks`: the scan `security` reads `config/settings.txt` and always
     fails. `release checks`: a test fails on the clean machine. Neither fault has a module, so the
-    round builds no milestone for it, and it is left (DEC-139(1) and (5), DEC-143(1))."""
+    round builds no milestone for it, and it is left (DEC-139(1) and (5), DEC-143(1)). `hidden
+    scenarios`: the package has no `app/total.txt`, so the hidden scenario of CALC-001 fails on it.
+    The session of the comparison leaves the scenario, and the test session of the fix milestone
+    writes no test, so the fault of the source `scenarios` is left (DEC-129(4), DEC-140(1))."""
+    if group == "hidden scenarios":
+        return make_package_proof_run(tmp_path, patch, "")
     cases = CLEAN_FAILED if group == "release checks" else CLEAN_PASSED
     made = make_proof_run(tmp_path, patch, TWO_STEPS, cases)
     if group == "full checks":
@@ -1050,14 +1166,15 @@ def make_left_fault_run(tmp_path: Path, patch: pytest.MonkeyPatch, group: str) -
     return made
 
 
-@pytest.mark.parametrize("group", ["full checks", "release checks"])
+@pytest.mark.parametrize("group", GROUPS)
 def test_rel_001_group_with_a_fault_that_is_left_gives_no_proof(
     group: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # DEC-152(1): a group with a fault that is left gets no record `proof`, and each other group
-    # still gets its proof. `full checks`: the scan `security` fails after the last milestone.
-    # `release checks`: LOCAL_TEST fails on the clean machine. The round builds no milestone, so
-    # each fault is one record `fault` that stays: a question of the run report.
+    # DEC-152(1) and DEC-158(2): a group with a fault that is left gets no record `proof`, and each
+    # other group still gets its proof. `full checks`: the scan `security` fails after the last
+    # milestone. `hidden scenarios`: the scenario of CALC-001 fails on the package, and the fix
+    # milestone of the round gets no test. `release checks`: LOCAL_TEST fails on the clean machine.
+    # Each fault is a record `fault` that stays: a question of the run report.
     made = make_left_fault_run(tmp_path, monkeypatch, group)
 
     done = start_proof_run(made)
