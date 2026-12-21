@@ -50,7 +50,8 @@ the round gives it to a test session. The new test counts only if it kills that 
 
 M41 adds PKG-001 after the round: when the package does not build after the round, the `e2e` and
 `ui` checks do not run again on the files of the project (`rows_again`), and each other check whose
-hash changed still runs again.
+hash changed still runs again. A project with no row `build` has no package, so its `e2e` and `ui`
+checks still run again, on the files of the project (DEC-021).
 """
 
 import re
@@ -89,8 +90,10 @@ from test_lanes import (
 from test_package import (
     FAILURES,
     FULL,
+    PACKAGE_STEPS,
     PASSED,
     add_origin,
+    all_calls,
     calls,
     junit,
     package_rows,
@@ -1201,15 +1204,6 @@ def break_the_package(tmp_path: Path, made: Run, log: Path) -> None:
     project.commit("The scan, and a manifest that names a missing file")
 
 
-def faults_in(result: object) -> list[Fault]:
-    """Give each `Fault` in the result of `rows_again`, also in a list or a tuple in it."""
-    if isinstance(result, Fault):
-        return [result]
-    if isinstance(result, (list, tuple)):
-        return [fault for each in result for fault in faults_in(each)]
-    return []
-
-
 def test_pkg_001_e2e_and_ui_do_not_run_again_when_the_package_does_not_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1233,6 +1227,51 @@ def test_pkg_001_e2e_and_ui_do_not_run_again_when_the_package_does_not_build(
 
     assert calls(log, "check") == [], "the e2e or ui tests ran on the files of the project"
     assert len(made.project.calls("dependencies")) == 1, made.project.calls("dependencies")
-    faults = faults_in(result)
-    assert [fault.source for fault in faults if fault.source == "build"] == ["build"], result
-    assert [fault for fault in faults if fault.source in ("e2e", "ui")] == [], result
+    assert [fault.source for fault in result if fault.source == "build"] == ["build"], result
+    assert [fault for fault in result if fault.source in ("e2e", "ui")] == [], result
+
+
+def test_fix_003_e2e_and_ui_run_again_on_the_project_with_no_command_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # FIX-003, DEC-148 and DEC-021: a project with no row `build` has no package (`new_package`
+    # gives None), so the rule of M41 does not apply. The `e2e` and `ui` checks whose hash changed
+    # in the round still run again, on the files of the project: `{folder}` is the root, with no
+    # SHERPA_PACKAGE. The scan `dependencies` runs again too. The files of the app are in the root,
+    # so the tests pass, and the result has no fault of the package, of `e2e` or of `ui`.
+    made = make_total(tmp_path, monkeypatch, {}, TOTAL_CODE)
+    log = add_tests_with_no_package(tmp_path, made)
+    assert all_calls(log) == []
+
+    result = without_error(lambda: rows_again(made.root, AGAIN), "rows_again")
+
+    check_ran_on_the_project(made, log)
+    assert len(made.project.calls("dependencies")) == 1, made.project.calls("dependencies")
+    sources = ("e2e", "ui", *PACKAGE_STEPS)
+    assert [fault for fault in result if fault.source in sources] == [], result
+
+
+def add_tests_with_no_package(tmp_path: Path, made: Run) -> Path:
+    """Commit into the version the rows of the lane, the rows `e2e` and `ui` of the package tool
+    with no row `build`, `install-package` or `start`, the row of the scan `dependencies`, its file
+    `config/settings.txt`, and the files of the app. Give the log folder of the package tool."""
+    project = made.project
+    log = tmp_path / "package.log.d"
+    tested = [row for row in package_rows(log) if row[0] in ("e2e", "ui")]
+    scan = ("dependencies", project.tool("scan", "dependencies"), "config/*.txt", "")
+    project.write_tools([*lane_rows(tmp_path, made), *tested, scan])
+    project.write("config/settings.txt", "level 1\n")
+    write_app(project, FULL, "ok")
+    project.commit("The e2e and ui tests of the app, with no package")
+    return log
+
+
+def check_ran_on_the_project(made: Run, log: Path) -> None:
+    """The package tool got exactly one call `check` of `e2e` and one of `ui`, and no other call.
+    Each one ran on the root, with no SHERPA_PACKAGE."""
+    checked = calls(log, "check")
+    assert sorted(call["label"] for call in checked) == ["e2e", "ui"], checked
+    for call in checked:
+        assert Path(call["folder"]).resolve() == made.root.resolve(), call
+        assert call["package"] == "", call
+    assert [call["action"] for call in all_calls(log)] == ["check", "check"], all_calls(log)
