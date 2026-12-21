@@ -203,15 +203,17 @@ def _check(record: dict[str, Any]) -> CheckResult:
     )
 
 
-def run_report(root: Path, run: str) -> Report:
+def run_report(root: Path, run: str, tests: list[OpenTest] | None = None) -> Report:
     """Return the run report of the run `run` (REP-001).
 
     The stops, the questions, the decisions, the findings and the checks are the records of that
     run. A question is a record `fault` that stays, and a finding is such a record with the source
     `review` or `use`. The checks are the version checks and the release checks: the records
     `check` with the milestone 0. The milestones that stay come from the plan, and the human tests
-    from the whole log. A run of "" has no record.
+    from the whole log. A run of "" has no record. A caller that has `needs_human(root)` already
+    gives it as `tests`, so that the log and the package are read one time (DEC-151).
     """
+    tests = needs_human(root) if tests is None else tests
     found = [record for record in records.read(root) if record.get("run") == run and run]
     of_kind = {kind: [r for r in found if r.get("kind") == kind] for kind in KINDS}
     left = [_fault(record) for record in of_kind["fault"] if _true(record.get("stays"))]
@@ -221,7 +223,7 @@ def run_report(root: Path, run: str) -> Report:
         questions=tuple(fault_text(fault) for fault in left),
         decisions=tuple(_decision(record) for record in of_kind["decision"]),
         findings=tuple(fault for fault in left if fault.source in FINDING_SOURCES),
-        human_tests=tuple(test.text for test in needs_human(root)),
+        human_tests=tuple(test.text for test in tests),
         checks=tuple(_check(r) for r in of_kind["check"] if _number(r.get("milestone")) == 0),
     )
 
@@ -345,14 +347,16 @@ def answer(root: Path, line: int, verdict: str, shown: str) -> tuple[int, str]:
     """Record the answer of the human to one test, and give the HTTP status and a text (REP-002).
 
     `line` is the line of the open record of the test, and `shown` is the checksum of the package
-    that the page of the human showed. A test that the log does not hold gets 404. A page of an
-    older package, or a test that already has an answer for this package, gets 409, and nothing is
-    written. A failed answer first makes the fix milestone and commits the plan (DEC-149(4)). A
-    fault of that step gets 500, and no answer is written.
+    that the page of the human showed. A test that the log does not hold gets 404. A run that has
+    not ended, a page of an older package, or a test that already has an answer for this package,
+    gets 409, and nothing is written. A failed answer first makes the fix milestone and commits the
+    plan (DEC-149(4)). A fault of that step gets 500, and no answer is written.
     """
     test = _test_at(root, line)
     if test is None:
         return NOT_FOUND, f"The log has no human test at line {line}."
+    if not run_ended(root):
+        return STALE, "The run has not ended. Answer after the run."
     if shown != package_checksum(root):
         return STALE, "The package changed after the page was made. Refresh and test again."
     if test.key not in {open_test.key for open_test in needs_human(root)}:

@@ -972,9 +972,11 @@ def human_test_block(test: run_report.OpenTest, checksum: str) -> str:
     )
 
 
-def human_part(tests: list[run_report.OpenTest]) -> Part:
-    """Return the part of the human tests: each test that needs a human, with its two buttons."""
-    checksum = run_report.package_checksum(ROOT)
+def human_part(tests: list[run_report.OpenTest], checksum: str) -> Part:
+    """Return the part of the human tests: each test that needs a human, with its two buttons.
+
+    `checksum` is the checksum of the package now, which `app` reads one time for the page.
+    """
     say = "Test the package as the steps say, then press Pass or Fail. A failed test is a fix."
     body = quiet(say) if tests else quiet("No test needs a human.")
     body += "".join(human_test_block(test, checksum) for test in tests)
@@ -995,7 +997,9 @@ def check_rows(report: run_report.Report) -> list[list[str]]:
     ]
 
 
-def report_parts(report: run_report.Report, tests: list[run_report.OpenTest]) -> list[Part]:
+def report_parts(
+    report: run_report.Report, tests: list[run_report.OpenTest], checksum: str
+) -> list[Part]:
     """Return the parts of the run report: the counts, then each list of REP-001."""
     staying = [f"M{item.id} {item.title}: {item.stays}" for item in report.staying]
     findings = [run_report.fault_text(fault) for fault in report.findings]
@@ -1019,7 +1023,7 @@ def report_parts(report: run_report.Report, tests: list[run_report.OpenTest]) ->
             items(report.decisions, "The run has no decision."),
         ),
         ("findings", f"Findings that stay ({len(findings)})", items(findings, "None stays.")),
-        human_part(tests),
+        human_part(tests, checksum),
         (
             "checks",
             f"Checks of the version and the release ({len(report.checks)})",
@@ -1028,25 +1032,26 @@ def report_parts(report: run_report.Report, tests: list[run_report.OpenTest]) ->
     ]
 
 
-def report_view() -> str:
+def report_view(tests: list[run_report.OpenTest], checksum: str) -> str:
     """Return the run report: the last run, with the human tests of the whole log (REP-001).
 
     The last run is the run of the last record `run` of `.claude/logs/run.jsonl`. The page reads
-    only that log and the plan. It builds no package.
+    only that log and the plan. It builds no package. `tests` and `checksum` come from `app`.
     """
     run_id = run_report.last_run(ROOT)
     try:
-        report = run_report.run_report(ROOT, run_id)
+        report = run_report.run_report(ROOT, run_id, tests)
     except (OSError, ValueError) as error:
         return parted("report", "Run report", quiet(f"The report cannot be read: {error}"), [])
     note = f"From .claude/logs/run.jsonl: the run {run_id}." if run_id else "No run has a record."
-    return parted(
-        "report", "Run report", quiet(note), report_parts(report, run_report.needs_human(ROOT))
-    )
+    return parted("report", "Run report", quiet(note), report_parts(report, tests, checksum))
 
 
-def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
-    """Return the page of each stage that is not a review, each with its parts."""
+def stage_views(spec: Spec, design: Design, names: list[str], report: str) -> str:
+    """Return the page of each stage that is not a review, each with its parts.
+
+    `report` is the page of the run report, which `app` makes with the tests that need a human.
+    """
     version = spec.version
     questions = [with_names(question) for question in spec.open_questions]
     design_questions = [with_names(question) for question in design.questions]
@@ -1134,7 +1139,7 @@ def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
                 [("milestones", f"Milestones ({len(rows)})", plan_table), problem_part],
             ),
             build_view(plan_table, len(rows), problems),
-            report_view(),
+            report,
             parted(
                 "release",
                 "Release",
@@ -1234,8 +1239,10 @@ def panel(version: Version, stages: list[Stage], current: str, releases: int) ->
     )
 
 
-def facts_of(spec: Spec, design: Design, releases: list[Row]) -> Facts:
-    """Return the facts that the stage rules read."""
+def facts_of(
+    spec: Spec, design: Design, releases: list[Row], tests: list[run_report.OpenTest]
+) -> Facts:
+    """Return the facts that the stage rules read. `tests` are the human tests that need a human."""
     return Facts(
         version=spec.version,
         approved=spec.approved,
@@ -1250,17 +1257,18 @@ def facts_of(spec: Spec, design: Design, releases: list[Row]) -> Facts:
         released=any(row.get("Name") == spec.version.name for row in releases),
         design_approved=documents.is_approved(ROOT, "design"),
         run_ended=run_report.run_ended(ROOT),
-        human_open=len(run_report.needs_human(ROOT)),
+        human_open=len(tests),
     )
 
 
 def app() -> str:
     """Read every owner of a fact, and return the content of the page that Refresh replaces."""
     spec, design, releases, names = read_spec(), read_design(), release_rows(), screens()
-    current = stage_of(facts_of(spec, design, releases))
+    tests, checksum = run_report.needs_human(ROOT), run_report.package_checksum(ROOT)
+    current = stage_of(facts_of(spec, design, releases, tests))
     stages = stages_of(spec.version)
     views = [
-        stage_views(spec, design, names),
+        stage_views(spec, design, names, report_view(tests, checksum)),
         spec_review_view(spec, names, approval_problems("spec")),
         design_review_view(design, spec, names, approval_problems("design")),
         older_view(releases, stages),
@@ -1656,7 +1664,7 @@ class PageHandler(BaseHTTPRequestHandler):
         package now gets 409. Nothing is written then.
         """
         test = self.headers.get(TEST_HEADER, "")
-        if not test.isdigit():
+        if not (test.isascii() and test.isdigit()):
             self.send("The request names no human test.", "text/plain", status=404)
             return
         shown = self.headers.get(PACKAGE_HEADER, "")

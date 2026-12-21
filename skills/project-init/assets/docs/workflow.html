@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The sherpa spec-driven development workflow: who does each step, what it produces, and what enforces it.">
 <!-- The SHA-256 of docs/workflow.md when this page was last made to agree with it. -->
-<meta name="workflow-md-sha256" content="fee2bdfacc8450c404c5f9ace6f9c40ed2cb8c37ba6699473598f9b49d7a3128">
+<meta name="workflow-md-sha256" content="b09aaa3992f3752314825130b7fcbdbb0dd7bbd4dd85afb91549704d95c62c51">
 <title>Sherpa SDD Workflow</title>
 <style>
   /* Layout: a slim /sherpa bar, then three rows of four cards that snake. The first two rows are
@@ -535,7 +535,7 @@
           p('`python scripts/dashboard.py --background` serves the state on a local page. `/project-init` starts it, and so do `/sherpa` and each skill that ends at a review. It reads the files and git, and writes only `dashboard.html`, which git ignores.'),
           ul([
             'A light page. A left panel that folds: the project, Refresh, and the stages of the version, with the stage of the user marked and a person at the right of each review',
-            'Each stage opens its page: the spec review and the design review (the text of the docs, copied with no summary), the plan, the build (blocked milestones, decisions and findings) and the release',
+            'Each stage opens its page: the spec review and the design review (the text of the docs, copied with no summary), the plan, the build (blocked milestones), the run report (the stops, the decisions, the findings and the human tests) and the release',
             'The build page also has a table of each milestone that ran: its sessions, its tokens, and the share of its time in the order of a run (tests, build, reviews, repairs), the checks of the runner, and the wait for the human, from `.claude/logs/timings.csv` and `sessions.csv`. A list under it says what each column means',
             'Under that table, a table of measures shows the value, the target and the trend of each measure over the milestones: Autonomy (the failed stops, target 0, the blocked stops and the wait for the human), Cost (the time, the tokens, the share of the checks of the runner, and the tokens of each session type) and Simplicity (the sessions, build tries, test rounds, repairs and reviews, target falling). A value off its target is red, and a list gives each stop with its cause.',
             'Links: the project and the older versions. Files: the spec, the design, the plan and the unapproved ideas, each in a new tab',
