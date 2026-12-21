@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
+| **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | blocked |
 
 ## Milestones
 
@@ -65,6 +65,12 @@ python scripts/milestones-runner.py
     release: the human approves or rejects each proposed change. `A/docs/workflow.html` shows the
     step, and its stamp gets the new hash last.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M37` pass.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_run_review.py:450 | LEARN-001 (DEC-165(4)) | `run_review` counts each CAUSE line the model gives, even for a run with no stop and no review fault, so the list can get a cause that does not exist. Add a test: a clean run plus a CAUSE line must leave the list unchanged. Repair in `run_review.py:444`: count no cause when `has_cause(root, run)` is False. (requirement LEARN-001 in docs/spec.md)
+  - FINDING: medium | tests/test_release.py:406 | REL-001 (DEC-165(8)) | No test covers `release._same_files`. Add one: proofs of commit C still count after a "Run review of" commit that changes only `docs/unapproved-ideas.md`, and stop counting after a commit that changes another file. (requirement REL-001 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ## Trial projects
 
