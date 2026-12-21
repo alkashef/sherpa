@@ -417,11 +417,26 @@ def new_package(root: Path) -> Iterator[Package | Fault | None]:
         yield built
 
 
+def without_package(root: Path, built: Fault | None, names: Sequence[str]) -> list[Fault]:
+    """Run the full checks among the names again when the round has no package (DEC-148).
+
+    With no command `build` (None), each check runs, and the `e2e` and `ui` tests run on the files
+    of the project (DEC-021). With a fault of the package, its fault stays in the result, and the
+    `e2e` and `ui` tests do not run again: with no package they would run on the files of the
+    project (PKG-001). Each other check still runs again (FIX-003).
+    """
+    if built is None:
+        return full_again(root, names)
+    rest = [name for name in names if name not in check.CHANGED_ONLY]
+    return [built, *full_again(root, rest)]
+
+
 def rows_again(root: Path, names: Sequence[str]) -> list[Fault]:
     """Run each check whose files changed again, and give the faults.
 
     With a package, the package is built and installed again, and the `e2e` and `ui` tests, the
-    update and the hidden scenarios run on it.
+    update and the hidden scenarios run on it. When the package does not build, install or start,
+    the `e2e` and `ui` tests do not run again (`without_package`, PKG-001).
     """
     faults: list[Fault] = []
     try:
@@ -431,7 +446,7 @@ def rows_again(root: Path, names: Sequence[str]) -> list[Fault]:
                 faults += update_faults(root, built)
                 faults += scenario_faults(root, built)
             else:
-                faults += [*([built] if built else []), *full_again(root, names)]
+                faults += without_package(root, built, names)
             faults += live_faults(root) if LIVE in names else []
     except ERRORS as error:
         text = f"The package or its hidden scenarios cannot run after the round of fixes: {error}"

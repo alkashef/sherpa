@@ -47,6 +47,10 @@ own (the rule of M39, an addition to DEC-141(2)).
 M40 adds FIX-004 from the review to the round, with no fault made by hand: the version checks
 (`version_faults` with no package) give the missing test of a review at a mutant that survived, and
 the round gives it to a test session. The new test counts only if it kills that mutant.
+
+M41 adds PKG-001 after the round: when the package does not build after the round, the `e2e` and
+`ui` checks do not run again on the files of the project (`rows_again`), and each other check whose
+hash changed still runs again.
 """
 
 import re
@@ -82,7 +86,16 @@ from test_lanes import (
     WRONG_CODE,
     only,
 )
-from test_package import FULL, PASSED, add_origin, junit, package_rows, write_app
+from test_package import (
+    FAILURES,
+    FULL,
+    PASSED,
+    add_origin,
+    calls,
+    junit,
+    package_rows,
+    write_app,
+)
 from test_runner import (
     PRODUCT_BUILD,
     RUN_LIMIT,
@@ -98,7 +111,7 @@ from test_runner import (
 from sherpa import package, scenarios
 from sherpa.documents import Milestone, approve, milestones
 from sherpa.faults import Fault
-from sherpa.fixes import fix_milestones, run_round
+from sherpa.fixes import fix_milestones, rows_again, run_round
 from sherpa.mutants import Mutant
 from sherpa.records import read
 from sherpa.version_checks import version_faults
@@ -1169,3 +1182,57 @@ def check_moved_keeps_its_milestone(made: Run, folder: Path) -> None:
     numbers = [number for number, _ in ended]
     assert len(set(numbers)) == 2, ended
     assert moved.id not in numbers, (moved, ended)
+
+
+# --- PKG-001 after the round: no package, so no `e2e` and `ui` checks again (M41) -----------------
+
+AGAIN = ["dependencies", "e2e", "ui"]  # the checks whose hash changed in the round
+
+
+def break_the_package(tmp_path: Path, made: Run, log: Path) -> None:
+    """Commit into the version the rows of the lane, of the package and of the scan
+    `dependencies`, the new file `config/settings.txt`, and the manifest of the failed build of
+    tests/test_package.py, which names a missing file. So the command `build` fails."""
+    project = made.project
+    scan = ("dependencies", project.tool("scan", "dependencies"), "config/*.txt", "")
+    project.write_tools([*lane_rows(tmp_path, made), *package_rows(log), scan])
+    project.write("config/settings.txt", "level 1\n")
+    project.write("app/MANIFEST", FAILURES["build"][0])
+    project.commit("The scan, and a manifest that names a missing file")
+
+
+def faults_in(result: object) -> list[Fault]:
+    """Give each `Fault` in the result of `rows_again`, also in a list or a tuple in it."""
+    if isinstance(result, Fault):
+        return [result]
+    if isinstance(result, (list, tuple)):
+        return [fault for each in result for fault in faults_in(each)]
+    return []
+
+
+def test_pkg_001_e2e_and_ui_do_not_run_again_when_the_package_does_not_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # PKG-001, the rule of M41 (an addition to DEC-140(3)): with no package after the round, the
+    # `e2e` and `ui` checks do not run again. When `new_package` gives a fault, the names of
+    # `check.CHANGED_ONLY` (`e2e` and `ui`) leave `names` before `full_again`. Each other check
+    # whose hash changed still runs again (FIX-003), and the fault of the package stays in the
+    # result. A project with no command `build` does not change: its `e2e` and `ui` tests run on
+    # the files of the project (DEC-021). Without the rule, `e2e` and `ui` run with no
+    # SHERPA_PACKAGE, so `{folder}` is the root and the tests run on the files of the project, not
+    # on the installed package. Here the command `build` fails after the round, so the package tool
+    # gets no call `check`, the scan `dependencies` runs one time, and the result has one fault of
+    # the package with the source `build` and no fault of `e2e` or `ui`.
+    made = make_total(tmp_path, monkeypatch, {}, TOTAL_CODE)
+    log = add_package(tmp_path, made)
+    break_the_package(tmp_path, made, log)
+    assert calls(log, "check") == []
+    assert made.project.calls("dependencies") == []
+
+    result = without_error(lambda: rows_again(made.root, AGAIN), "rows_again")
+
+    assert calls(log, "check") == [], "the e2e or ui tests ran on the files of the project"
+    assert len(made.project.calls("dependencies")) == 1, made.project.calls("dependencies")
+    faults = faults_in(result)
+    assert [fault.source for fault in faults if fault.source == "build"] == ["build"], result
+    assert [fault for fault in faults if fault.source in ("e2e", "ui")] == [], result

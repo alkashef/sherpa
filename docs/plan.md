@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M41** No package after the round | The e2e and ui checks do not run again when the package does not build | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
 | **M24** Release | The release refuses a package with no proof | opus | high | no | open |
 | **M25** Measures and causes | Each measure of point 41 has a value, and Sherpa has a version | sonnet | high | no | open |
@@ -37,46 +36,6 @@ python scripts/milestones-runner.py
 | **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
 
 ## Milestones
-
-### M41 — No package after the round
-
-- **Refs:** PKG-001
-- **Fixes:** M22
-- **Owner:** `S/sherpa/fixes.py`
-- **Tests first:** in `tests/test_fixes.py`
-  - `test_pkg_001_e2e_and_ui_do_not_run_again_when_the_package_does_not_build`: write the rule
-    of Build in its comment.
-    - The project is `make_total` with no step and `TOTAL_CODE`, then `add_package`, which gives
-      the log folder of the package tool.
-    - Then the version gets one more commit. The Tools table gets the rows of `lane_rows`, the
-      rows of `package_rows` with that log folder, and a row `dependencies` with the command
-      `made.project.tool("scan", "dependencies")` and the Files cell `config/*.txt`. The file
-      `config/settings.txt` is new. The file `app/MANIFEST` gets the manifest of
-      `FAILURES["build"]` of `tests/test_package.py`, which names a missing file, so the command
-      `build` fails.
-    - The call is `rows_again(made.root, ["dependencies", "e2e", "ui"])` of `sherpa.fixes`, in
-      `without_error`.
-    - The test asserts these. The package tool has no call with the action `check` (`calls` of
-      `tests/test_package.py`), so neither `e2e` nor `ui` ran on the files of the project. The
-      scan `dependencies` ran one time (`made.project.calls`). The faults hold exactly one fault
-      with the source `build`, and no fault with the source `e2e` or `ui`.
-- **Old tests:** none.
-- **Build:** with no package after the round, the `e2e` and `ui` checks do not run again.
-  - The fault: in `rows_again`, when the package does not build after the round (`new_package`
-    gives a fault), `full_again(root, names)` still runs `e2e` and `ui` when their hash changed.
-    They run with no `SHERPA_PACKAGE`, so `{folder}` is the root: the tests run on the files of
-    the project, not on the installed package (PKG-001). After a second fault of the package,
-    the runner runs no full check for the same reason (DEC-109(4)).
-  - The rule: when `new_package` gives a fault, the names of `check.CHANGED_ONLY` (`e2e` and
-    `ui`) leave `names` before `full_again`. Each other check whose hash changed still runs
-    again (FIX-003), and the fault of the package stays in the result. A project with no command
-    `build` (`new_package` gives None) does not change: its `e2e` and `ui` tests run on the files
-    of the project (DEC-021).
-  - Change only `rows_again` of `fixes.py` and its docstring.
-  - Design: add one row to the table Decisions of `docs/design.md`, with the next free number
-    and the Status `Proposed`. Its text is the rule above, as an addition to DEC-140(3). Its Why
-    is the fault above, and it ends with `auto-decided for M22`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M41` pass.
 
 ### M23 — Run report
 
