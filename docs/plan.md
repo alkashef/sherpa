@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | blocked |
+| **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | approved |
 
 ## Milestones
 
@@ -71,6 +71,35 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: the two findings are real. Add the two tests below, and
+  repair only what the first one needs. DEC-165(4) and DEC-165(8) of the branch already say the two
+  behaviors, so add no decision, and change no other test and no other behavior.
+  - Finding 1 (LEARN-001, DEC-165(4)): the test session adds
+    `test_learn_001_run_with_no_stop_and_no_block_adds_no_cause` to `tests/test_run_review.py`,
+    with the helpers of that file. `write_log` writes a run with no record `stop` and no record
+    `fault`: `("run", START)`, `("milestone", PASSED)`, `("run", END)`. `FAKE_CLAUDE_REPORT` is a
+    `cause_report` with one complete CAUSE line of the key `usage-limit`, whose record number is
+    the line of the record `milestone` of that run in `run.jsonl` (a record of the run, so the
+    test fails before the repair). The test asserts: `run_review(project.root, RUN_A)` is True,
+    the bytes of `docs/unapproved-ideas.md` are the same as before, `git rev-parse HEAD` is the
+    same as before, and the log has no record `fault` with the source `run-review`.
+  - The repair of finding 1 is in `run_review` of
+    `skills/project-init/assets/scripts/sherpa/run_review.py`: when `has_cause(root, run)` is
+    False, it counts no cause. It does not call `add_causes`, it does not commit, it adds no
+    record for the CAUSE line, and it gives True when the session finished. The session still
+    starts for each run, and a session that does not finish still gives the record `fault`
+    (LEARN-005, DEC-126). A run with a record `stop` or a record `fault` of a review does not
+    change.
+  - Finding 2 (REL-001, DEC-165(8)): the test session adds
+    `test_rel_001_proofs_count_below_a_commit_of_the_cause_list_alone` to `tests/test_release.py`,
+    with the helpers of that file. `prove(project)` writes the proofs of the commit of the version.
+    Then `project.commit("docs/unapproved-ideas.md", <a text>, "Run review of run-1")` adds a
+    commit that changes only that file: `release_problems(project.root, ())` is `[]`. Then
+    `project.commit("src/total.py", "TOTAL = 1\n", "Change the total")` adds a commit that changes
+    another file: `release_problems(project.root, ())` has a line that names each group of
+    `GROUPS`, and `check_refused(project)` passes. The code has this behavior, so the test can pass
+    at once. If it fails, the build session repairs `_same_files` or `counted_proofs` in
+    `skills/project-init/assets/scripts/release.py`, and the test does not change.
 
 ## Trial projects
 

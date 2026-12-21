@@ -69,6 +69,12 @@ plan, test or build from this file.
   such a row at the next start, so M42 stopped the start with `--resume`. `fix_plan_problem` does
   not check the Refs. One case occurred. A new check must not make the decider stop for a decision
   that is `Proposed` because the run made it.
+- 2026-12-21: the run review starts its session also for a run with no record `stop` and no record
+  `fault` of a review (DEC-165(4)). The approval of M37 makes the script count no cause of such a
+  run, so the report of that session has no use, but each good run still pays its time and its
+  tokens. The script can start no session for such a run. The decider of M37 found it, and no case
+  occurred. A repair must change the tests of LEARN-005, which fail the session of a run with no
+  stop, and it must not hide a session that fails for a run with a cause.
 
 ## Causes from the rig
 
