@@ -469,6 +469,27 @@ def test_learn_001_stop_and_block_give_two_lines_with_the_count_1(
     assert [r for r in read(project.root, "fault") if r.get("source") == "run-review"] == []
 
 
+def test_learn_001_run_with_no_stop_and_no_block_adds_no_cause(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-165(4): a run with no record `stop` and no record `fault` has no cause. The session
+    # gives a CAUSE line of a record of the run all the same: the cause list, the commits and the
+    # log of the faults stay as they were.
+    clean: Records = [("run", START), ("milestone", PASSED), ("run", END)]
+    write_log(project.root, monkeypatch, RUN_A, clean)
+    record = line_of(project.root, '"passed"')
+    monkeypatch.setenv("FAKE_CLAUDE_REPORT", cause_report(limit_cause(record)))
+    monkeypatch.setenv("SHERPA_RUN", RUN_A)
+    ideas = (project.root / IDEAS_FILE).read_bytes()
+    head = project.git("rev-parse", "HEAD")
+
+    assert run_review(project.root, RUN_A) is True
+
+    assert (project.root / IDEAS_FILE).read_bytes() == ideas
+    assert project.git("rev-parse", "HEAD") == head
+    assert [r for r in read(project.root, "fault") if r.get("source") == "run-review"] == []
+
+
 def test_learn_001_review_run_option_reviews_only_the_named_run(
     project: Project, monkeypatch: pytest.MonkeyPatch
 ) -> None:

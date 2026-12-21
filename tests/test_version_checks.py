@@ -610,6 +610,16 @@ SURVIVOR_MILESTONE: Milestone = (
 UNIT_FILES = "| src/*.py, tests/test_*.py |"
 CODE_ONLY = "| src/*.py |"
 DELAY_LINE = SLOW.splitlines().index("DELAY = 0") + 1  # its mutant makes the test wait 30 seconds
+# The same milestone, but the mutant of `DELAY = 0` makes the test wait 300 seconds: a bound on the
+# time of the version checks shows that the time limit of the mutants stopped it, also on a machine
+# that runs many tests at once and is slow.
+SLOWER = SLOW.replace("DELAY * 30", "DELAY * 300")
+assert SLOWER != SLOW
+SLOWER_MILESTONE: Milestone = (
+    "Slow part",
+    "CALC-001",
+    {"src/slow.py": SLOWER, "tests/test_slow.py": TEST_SLOW},
+)
 # Each review session fails: exit code 1, with no usage limit and no outage.
 FAILING: dict[str, Any] = {"review": [{"code": 1, "report": "The review cannot go on."}]}
 # Each review session reports a finding that names nothing, and a valid finding (EX-065).
@@ -1036,16 +1046,18 @@ def test_mut_002_time_limit_of_the_mutants_is_recorded(
 ) -> None:
     # EX-047: the time limit of the mutants ends before the last mutant. The limit is 30 minutes
     # (plan of M20), and `version_checks.MUTANTS_TIME` holds it in seconds (DEC-114), so the test
-    # makes it short. The mutant of `DELAY = 0` makes the test command wait 30 seconds, and the
+    # makes it short. The mutant of `DELAY = 0` makes the test command wait 300 seconds, and the
     # time limit of one mutant (`mutants.TIME_LIMIT`) is 600 seconds: only the time limit of the
-    # mutants stops it. The log has `not run` for this mutant, and the run continues: the reviews
+    # mutants stops it. The bound of 150 seconds leaves time for the other mutants and the reviews
+    # on a slow machine. The log has `not run` for this mutant, and the run continues: the reviews
     # of M1 and of the version start.
-    made, package = make_version(tmp_path, monkeypatch, [SLOW_MILESTONE], {})
+    made, package = make_version(tmp_path, monkeypatch, [SLOWER_MILESTONE], {})
     assert version_checks.MUTANTS_TIME == 1800
+    assert mutants.TIME_LIMIT > 300
     monkeypatch.setattr(version_checks, "MUTANTS_TIME", 0.5)
     began = time.monotonic()
     faults = version_faults(made.root, package)
-    assert time.monotonic() - began < 25, "the time limit did not stop the mutants"
+    assert time.monotonic() - began < 150, "the time limit did not stop the mutants"
     assert isinstance(faults, list)
     records = read(made.root, "mutant")
     assert records != [], "no mutant has a record"

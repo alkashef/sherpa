@@ -430,7 +430,8 @@ def run_review(root: Path, run: str) -> bool:
     record `broken`. A session that does not finish, or that gives no valid CAUSE line for a run
     with a stop or a fault of a review, gives one record `fault` with the source `run-review` and
     changes no file (LEARN-005, DEC-126). It is not started again. The cause list that changes is
-    committed alone; when git refuses the commit, the review gives that record `fault` too.
+    committed alone; when git refuses the commit, the review gives that record `fault` too. A run
+    with no stop and no fault of a review has no cause: its review writes nothing (DEC-165(4)).
 
     Returns:
         True when the causes are in the cause list, and False when the review failed.
@@ -440,6 +441,8 @@ def run_review(root: Path, run: str) -> bool:
     for text in broken_lines(report.text):
         records.add(root, "broken", milestone=0, text=text)
     found = _own_causes(root, causes_of(report.text), run, {number for number, _ in numbered})
+    if not has_cause(root, run):
+        found = []  # a run with no stop and no block has no cause: its review writes nothing
     failure = _failure(root, run, report, found)
     if not failure and found:
         add_causes(root, found, run, date.today().isoformat())

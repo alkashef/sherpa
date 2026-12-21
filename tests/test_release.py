@@ -414,6 +414,31 @@ def test_rel_001_proofs_of_a_run_that_did_not_end_count_not(project: Project) ->
     check_refused(project)
 
 
+CAUSE_LIST = """# Unapproved ideas
+
+## Causes from the runs
+
+- usage-limit (count 1): run-1, record 3. The usage limit ended a build session. Change: none yet.
+"""
+
+
+def test_rel_001_proofs_count_below_a_commit_of_the_cause_list_alone(project: Project) -> None:
+    # DEC-165(8): the run review commits the cause list after the proofs of the commit of the
+    # version. A later commit that changes only docs/unapproved-ideas.md keeps the proofs; a
+    # commit that changes another file ends them.
+    prove(project)
+    project.commit("docs/unapproved-ideas.md", CAUSE_LIST, f"Run review of {RUN_ID}")
+
+    assert release_problems(project.root, ()) == []
+
+    project.commit("src/total.py", "TOTAL = 1\n", "Change the total")
+    problems = release_problems(project.root, ())
+
+    for group in GROUPS:
+        assert any(group in line.lower() for line in problems), (group, problems)
+    check_refused(project)
+
+
 def test_rel_001_proofs_of_an_older_run_count_not(project: Project) -> None:
     # DEC-152(2): a proof counts only when it is a record of the last run. The first run proved
     # the version, and a later run ended with no proof.
