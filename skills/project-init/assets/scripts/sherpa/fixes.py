@@ -548,7 +548,8 @@ def _round_work(root: Path, faults: Sequence[Fault]) -> list[Planned]:
 
     Only the clean branch of each fix milestone holds its block (`lanes.clean_branch`), as for the
     fix of the start (DEC-099, DEC-102). So a crash in the round leaves no change of the plan, and
-    the next start continues (RUN-001).
+    the next start continues (RUN-001). The number of a milestone here is not its final number:
+    `left_after` gives each one its number just before its build (DEC-146).
     """
     path = root / lanes.PLAN_FILE
     before = path.read_bytes()
@@ -558,18 +559,35 @@ def _round_work(root: Path, faults: Sequence[Fault]) -> list[Planned]:
         path.write_bytes(before)
 
 
+def numbered(root: Path, item: Planned) -> Planned:
+    """Give the fix milestone a new number from `add`, and leave the plan file as it was (DEC-146).
+
+    The number is the next free number of the plan of the root now, and above each record
+    `milestone`. So a milestone that an earlier fix milestone of the round put into the plan of the
+    version (a moved requirement, or a fix milestone that stays) does not share its number.
+    """
+    path = root / lanes.PLAN_FILE
+    before = path.read_bytes()
+    try:
+        return replace(item, milestone=add(root, replace(item.milestone, id=0)))
+    finally:
+        path.write_bytes(before)
+
+
 def left_after(
     root: Path, work: Sequence[Planned], faults: Sequence[Fault]
 ) -> tuple[list[Fault], str]:
     """Build each fix milestone one time, and give the faults that are left and the round module.
 
+    Just before its build, each fix milestone gets its number (`numbered`, DEC-146), so it never
+    has the number of a milestone that an earlier fix milestone of the round added to the plan.
     The module of the round is the module of the first fix milestone that passed, or "" (DEC-145).
     A fault that makes no milestone is left, and so is each fault of a milestone that stays.
     """
     left = [fault for fault in faults if all(fault not in item.faults for item in work)]
     module = ""
     for item in work:
-        if build_fix(root, item).state != lanes.PASSED:
+        if build_fix(root, numbered(root, item)).state != lanes.PASSED:
             left += item.faults
         elif not module:
             module = item.milestone.module

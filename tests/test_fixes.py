@@ -38,6 +38,11 @@ The third review of M22 adds DEC-145: a fault after the round that is not a `spe
 no module after `built_by` gets the module of the first fix milestone of the round that passed, so
 it is a fix milestone of the next run (EX-071), and it stays a question too. The failed scan whose
 file the round changed and a finding of the review of the round with no requirement show it.
+
+M39 adds LANE-003 (EX-050) and point 35 in the round: two fix milestones, the total and the
+product, and the build session of the first one cannot build CALC-002. The milestone of the moved
+requirement stays in the plan of the version, and the second fix milestone gets a number of its
+own (the rule of M39, an addition to DEC-141(2)).
 """
 
 import re
@@ -60,12 +65,16 @@ from helpers import (
 )
 from test_documents import block_lines, entry, plan_text
 from test_lanes import (
+    AVERAGE_FILE,
+    AVERAGE_TEST,
+    CANNOT,
     PRODUCT_CODE,
     PRODUCT_FILE,
     PRODUCT_TEST,
     TOTAL_CODE,
     TOTAL_FILE,
     TOTAL_TEST,
+    TWO_REFS,
     WRONG_CODE,
     only,
 )
@@ -966,3 +975,84 @@ def test_fix_004_new_test_must_kill_the_mutant_of_its_fault(
     else:
         assert made.in_version(TOTAL_FILE) is None
         assert [fault.kind for fault in missing] == ["missing test"], left
+
+
+# --- LANE-003 in the round: a requirement that moves keeps its milestone (M39) -------------------
+
+WRONG_PRODUCT = PRODUCT_CODE.replace("a * b", "a + b")  # the product of M2 gives the total
+# The fault of CALC-002 in the module of the total, and the fault of CALC-003 in the module of the
+# product. The text of each one names no other requirement.
+NO_AVERAGE = Fault(
+    kind="behavior",
+    text="The average of the numbers 1 and 3 is not given, and EX-002 gives 2.",
+    source="scenarios",
+    requirement="CALC-002",
+    module="src/total.py",
+)
+WRONG_PRODUCT_FAULT = Fault(
+    kind="behavior",
+    text="The product of the numbers 2 and 3 is 5, and EX-003 gives 6.",
+    source="scenarios",
+    requirement="CALC-003",
+    module="src/product.py",
+)
+
+
+def test_lane_003_requirement_that_moves_in_the_round_keeps_its_milestone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # LANE-003 (EX-050) and point 35, with the rule of M39 (an addition to DEC-141(2)): each fix
+    # milestone of the round gets its number just before its build. In `left_after`, before
+    # `build_fix`, the item gets a new number from `add`: the next free number of the plan of the
+    # root at that time, above each record `milestone`. Then the plan file gets back its text from
+    # before, as in `_round_work`. So a milestone that an earlier fix milestone of the round put
+    # into the plan of the version (a moved requirement, or a fix milestone that stays) never has
+    # the number of a later fix milestone. The rest of DEC-141(2) stays: the root holds no change
+    # of the plan while the round works, and only the clean branch of a fix milestone holds its
+    # block.
+    # The round makes two fix milestones: the total (CALC-001 and CALC-002, `src/total.py`) and the
+    # product (CALC-003, `src/product.py`). The build session of the total cannot build CALC-002,
+    # so CALC-002 and its test move to a new milestone of the plan of the version, with a Stays
+    # reason. The total and the product pass with two numbers of their own, and neither is the
+    # number of the milestone of CALC-002.
+    built: list[Built] = [
+        (1, "Total", TWO_REFS, "src/total.py", {"src/total.py": WRONG_CODE}),
+        (2, "Product", "CALC-003, EX-003", "src/product.py", {"src/product.py": WRONG_PRODUCT}),
+    ]
+    steps: dict[str, list[Step]] = {
+        "test": [
+            {"changes": {TOTAL_FILE: TOTAL_TEST, AVERAGE_FILE: AVERAGE_TEST}, "when": "CALC-001"},
+            {"changes": {PRODUCT_FILE: PRODUCT_TEST}, "when": "CALC-003"},
+        ],
+        "build": [
+            {"changes": {"src/total.py": TOTAL_CODE}, "report": CANNOT, "when": "CALC-001"},
+            {"changes": {"src/product.py": PRODUCT_CODE}, "when": "CALC-003"},
+        ],
+    }
+    made = make_project(tmp_path, monkeypatch, LANE_SPEC, built, steps=steps)
+    faults = [WRONG_TOTAL, NO_AVERAGE, WRONG_PRODUCT_FAULT]
+
+    without_error(lambda: run_round(made.root, faults), "run_round")
+
+    assert made.in_version("src/total.py") == TOTAL_CODE
+    assert made.in_version("src/product.py") == PRODUCT_CODE
+    assert made.in_version(TOTAL_FILE) == TOTAL_TEST
+    assert made.in_version(PRODUCT_FILE) == PRODUCT_TEST
+    assert made.in_version(AVERAGE_FILE) is None
+    check_moved_keeps_its_milestone(made, tmp_path / "version-plan")
+
+
+def check_moved_keeps_its_milestone(made: Run, folder: Path) -> None:
+    """In the plan of the version, exactly one milestone holds CALC-002: it has a Stays reason and
+    does not hold CALC-001. No milestone holds CALC-003. The records `milestone` are two, each
+    passed, with two numbers that differ, and neither is the number of the milestone of CALC-002."""
+    planned = made.version_plan(folder)
+    moved = only([each for each in planned if "CALC-002" in each.requirements], "CALC-002")
+    assert moved.stays.strip(), moved
+    assert "CALC-001" not in moved.requirements, moved
+    assert [each for each in planned if "CALC-003" in each.requirements] == [], planned
+    ended = made.ended()
+    assert [state for _, state in ended] == ["passed", "passed"], ended
+    numbers = [number for number, _ in ended]
+    assert len(set(numbers)) == 2, ended
+    assert moved.id not in numbers, (moved, ended)

@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M39** Numbers in the round of fixes | A requirement that moves in the round keeps its milestone | opus | high | no | open |
 | **M40** Missing test of a mutant | A finding at a mutant that survived is a missing test with its mutant | opus | high | no | open |
 | **M41** No package after the round | The e2e and ui checks do not run again when the package does not build | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
@@ -39,58 +38,6 @@ python scripts/milestones-runner.py
 | **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
 
 ## Milestones
-
-### M39 — Numbers in the round of fixes
-
-- **Refs:** LANE-003
-- **Fixes:** M22
-- **Owner:** `S/sherpa/fixes.py`
-- **Tests first:** in `tests/test_fixes.py`
-  - `test_lane_003_requirement_that_moves_in_the_round_keeps_its_milestone`: write the rule of
-    Build in its comment.
-    - The project is `make_project` with `LANE_SPEC` and two built milestones. M1 is Total, with
-      the refs `CALC-001, CALC-002, EX-001, EX-002`, the module `src/total.py`, and the file
-      `src/total.py` with `WRONG_CODE`. M2 is Product, with the refs `CALC-003, EX-003`, the
-      module `src/product.py`, and the file `src/product.py` with `PRODUCT_CODE` in which `a * b`
-      is `a + b`.
-    - The call is `run_round` with three faults of the kind `behavior`, in this order:
-      `WRONG_TOTAL`, a fault of CALC-002 with the module `src/total.py`, and a fault of CALC-003
-      with the module `src/product.py`. The text of a fault names no other requirement.
-    - The steps of the role `test`: one with the `when` `CALC-001`, which writes `TOTAL_FILE` with
-      `TOTAL_TEST` and `AVERAGE_FILE` with `AVERAGE_TEST`, and one with the `when` `CALC-003`,
-      which writes `PRODUCT_FILE` with `PRODUCT_TEST`.
-    - The steps of the role `build`: one with the `when` `CALC-001`, which writes `src/total.py`
-      with `TOTAL_CODE` and reports the line of the constant `CANNOT` of `tests/test_lanes.py`
-      (the session cannot build CALC-002), and one with the `when` `CALC-003`, which writes
-      `src/product.py` with `PRODUCT_CODE`.
-    - The test asserts these. In the version, `src/total.py` holds `TOTAL_CODE`, `src/product.py`
-      holds `PRODUCT_CODE`, `TOTAL_FILE` holds `TOTAL_TEST`, `PRODUCT_FILE` holds `PRODUCT_TEST`,
-      and `AVERAGE_FILE` is not there. In the plan of the version (`made.version_plan`), exactly
-      one milestone holds CALC-002: it has a Stays reason, and it does not hold CALC-001. No
-      milestone of that plan holds CALC-003. The records `milestone` (`made.ended()`) are two,
-      each with the state `passed`, with two different numbers, and neither number is the number
-      of the milestone of CALC-002.
-- **Old tests:** none.
-- **Build:** each fix milestone of the round gets its number just before its build.
-  - The fault: `_round_work` gives each fix milestone of the round its number at the start, and
-    then writes back the plan file with its old counter (DEC-141(2)). When the build session of a
-    fix milestone reports a CANNOT line, `lanes.finish` adds the milestone of the moved
-    requirement with the next number of the plan. That number is the number of the next fix
-    milestone of the round. Then `lanes.clean_branch` adds no block for that fix milestone, and
-    its `finish` removes the milestone of the moved requirement.
-  - The rule: in `left_after`, before `build_fix`, the item gets a new number from `add`: the
-    next free number of the plan of the root at that time, above each record `milestone`. Then
-    the plan file gets back its text from before, as in `_round_work`. So a milestone that an
-    earlier fix milestone of the round put into the plan of the version (a moved requirement, or
-    a fix milestone that stays) never has the number of a later fix milestone.
-  - The rest of DEC-141(2) stays: the root holds no change of the plan while the round works,
-    and only the clean branch of a fix milestone holds its block. Change only `fixes.py`:
-    `lanes.py`, `documents.py` and the runner do not change. Correct the docstrings of
-    `_round_work` and `left_after`.
-  - Design: add one row to the table Decisions of `docs/design.md`, with the next free number
-    and the Status `Proposed`. Its text is the rule above, as an addition to DEC-141(2). Its Why
-    is the fault above, and it ends with `auto-decided for M22`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M39` pass.
 
 ### M40 — Missing test of a mutant
 
