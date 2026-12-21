@@ -9,8 +9,10 @@ the run `RUN` only (DEC-126).
 
 The tests of LEARN-002 and LEARN-003 call `add_causes` on a file in `tmp_path` (section 5.2: real
 files). The other tests use a project with git, the shipped scripts, a log of fake runs that `add`
-writes, and the fake `claude` (as tests/test_questions.py has it). The test of LEARN-005 also starts
-a whole run of the sample of tests/test_runner.py, whose run review fails.
+writes, and the fake `claude` (as tests/test_questions.py has it). The tests of LEARN-005 also start
+a whole run of the sample of tests/test_runner.py, whose run review fails: with an error, or at the
+usage limit or an outage after all its waits (DEC-164(2)). For the waits, a small driver makes
+`sessions.WAITS` short and then runs the runner, as the drivers of tests/test_runner.py do.
 """
 
 import json
@@ -27,6 +29,7 @@ import pytest
 from helpers import FAKE_CLAUDE, IDENTITY, SHIPPED, git_path, run, shim
 from test_runner import PRODUCT_BUILD, TEST_STEPS, TOTAL_BUILD, make_run
 
+from sherpa import sessions
 from sherpa.measures import CAUSE_KEYS
 from sherpa.records import add, read
 from sherpa.run_review import Cause, add_causes, causes_of, run_review
@@ -521,6 +524,24 @@ def test_learn_004_run_review_changes_no_spec_design_or_plan(
 
 FAILURE = "The session cannot go on: the fake `claude` fails on purpose."
 FAILED_REVIEW: dict[str, list[dict[str, Any]]] = {"run-review": [{"code": 1, "report": FAILURE}]}
+# The two causes that make a session wait and start again (DEC-008), and the short waits of a test.
+LIMITS = ("usage-limit", "outage")
+SHORT_WAITS = (0.01, 0.01)
+# Make the waits of the runner short (DEC-047: `run_session` reads `sessions.WAITS` at each call),
+# then run the runner of argv[1] as `python scripts/milestones-runner.py` does.
+WAITS_DRIVER = f"""import runpy
+import sys
+from pathlib import Path
+
+RUNNER = Path(sys.argv[1])
+sys.path.insert(0, str(RUNNER.parent))
+sys.argv = [str(RUNNER)]
+
+from sherpa import sessions
+
+sessions.WAITS = {SHORT_WAITS!r}
+runpy.run_path(str(RUNNER), run_name="__main__")
+"""
 
 
 def check_failure_record(root: Path, output: str) -> None:
@@ -532,21 +553,47 @@ def check_failure_record(root: Path, output: str) -> None:
     assert read(root, "stop") == [], output
 
 
-def check_review_that_fails(folder: Path, patch: pytest.MonkeyPatch) -> None:
+def check_all_waits(root: Path, cause: str, roles: list[Any]) -> None:
+    """The log has one record `wait` of the cause for each wait of SHORT_WAITS, and the roles of
+    the sessions end with one start of the run review, and one more after each wait."""
+    waits = [record for record in read(root, "wait") if record.get("cause") == cause]
+    assert len(waits) == len(SHORT_WAITS), waits
+    starts = len(SHORT_WAITS) + 1
+    assert roles.count("run-review") == starts, roles
+    assert roles[-starts:] == ["run-review"] * starts, roles
+
+
+def fail_each_start(patch: pytest.MonkeyPatch, cause: str) -> None:
+    """Make each start of the fake fail, with an error or with the cause, and the waits short, in
+    the run RUN_A."""
+    patch.setenv("FAKE_CLAUDE_STATE", f"session-{cause}" if cause else "session-fails")
+    patch.setattr(sessions, "WAITS", SHORT_WAITS)
+    patch.setenv("SHERPA_RUN", RUN_A)
+
+
+def check_review_that_fails(folder: Path, patch: pytest.MonkeyPatch, cause: str = "") -> None:
     """`run_review` gives False for a session that fails, records the failure in the log of the
-    run, adds no record `stop`, and leaves the cause list as it was."""
+    run, adds no record `stop`, and leaves the cause list as it was.
+
+    With no cause, the session ends with an error. With a cause of LIMITS, each start of the
+    session ends at the usage limit or with an outage, so the session ends as `failed` after all
+    its waits, which is a stop in the other roles (DEC-008, DEC-164(2)).
+    """
     made = make_project(folder, patch)
     write_log(made.root, patch, RUN_A, BLOCKED_RUN)
     ideas = (made.root / IDEAS_FILE).read_text(encoding="utf-8")
-    patch.setenv("FAKE_CLAUDE_STATE", "session-fails")
-    patch.setenv("SHERPA_RUN", RUN_A)
+    stops = read(made.root, "stop")
+    assert len(stops) == 1, stops  # the stop of BLOCKED_RUN
+    fail_each_start(patch, cause)
 
     assert run_review(made.root, RUN_A) is False
 
     faults = [record for record in read(made.root, "fault") if record.get("source") == "run-review"]
     assert [record.get("run") for record in faults] == [RUN_A], faults
-    assert len(read(made.root, "stop")) == 1  # the stop of the log, and no new one
+    assert read(made.root, "stop") == stops  # no new stop
     assert (made.root / IDEAS_FILE).read_text(encoding="utf-8") == ideas
+    if cause:
+        check_all_waits(made.root, cause, [session.get("role") for session in made.sessions()])
 
 
 def test_learn_005_failed_session_gives_a_fault_record_and_no_stop(
@@ -569,3 +616,29 @@ def test_learn_005_failed_session_gives_a_fault_record_and_no_stop(
     check_failure_record(made.root, output)
     assert re.search(r"\b0 stops\b", done.stdout, re.IGNORECASE), output
     check_review_that_fails(tmp_path / "direct", monkeypatch)
+
+
+@pytest.mark.parametrize("cause", LIMITS)
+def test_learn_005_review_that_waits_to_the_end_gives_a_fault_record_and_no_stop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    # EX-086 and DEC-164(2): each start of the session of the run review ends at the usage limit
+    # (or with an outage). The session waits and starts again until the waits end. In another role
+    # that is a stop (DEC-008), but the run review gives no record `stop`: the log has one record
+    # `fault` of the run review, and the run ends with 0 stops, as it would with no run review.
+    made = make_run(tmp_path / "run", monkeypatch, [TOTAL_BUILD, PRODUCT_BUILD])
+    builds = [TOTAL_BUILD, PRODUCT_BUILD]
+    steps = {"test": TEST_STEPS, "build": builds, "run-review": [{"ends": cause}]}
+    monkeypatch.setenv("FAKE_CLAUDE_STEPS", json.dumps(steps))
+    driver = tmp_path / "short_waits.py"
+    driver.write_text(WAITS_DRIVER, encoding="utf-8")
+
+    done = run([sys.executable, str(driver), str(made.script())], made.root)
+
+    output = done.stdout + done.stderr
+    assert done.returncode == 0, output
+    assert made.ended() == [(1, "passed"), (2, "passed")], output
+    check_all_waits(made.root, cause, [session.get("role") for session in made.sessions()])
+    check_failure_record(made.root, output)
+    assert re.search(r"\b0 stops\b", done.stdout, re.IGNORECASE), output
+    check_review_that_fails(tmp_path / "direct", monkeypatch, cause)

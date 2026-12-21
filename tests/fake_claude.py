@@ -123,6 +123,10 @@ the arguments, the prompt, the folder, and the values of SHERPA_ROLE and SHERPA_
                      file below that folder at the start of the session, with `/` (or `[]`), and
                      `watched`: the value of each variable that FAKE_CLAUDE_WATCH names (a list
                      with commas), or null when the session does not have it.
+                     M37 adds the optional key `ends` of a step: `usage-limit` or `outage`. After
+                     its changes, the session ends as "session-usage-limit" or "session-outage"
+                     does: exit code 1, the text of the cause and, with `--output-format`, its
+                     JSON fields. So one role can reach the usage limit while the others finish.
 
 The sign-in check of the start checks (M13, DEC-072) is `claude auth status`: it ends with 0, or
 with 1 in the state `logged-out`. `claude --version` ends with 0. The start check of a test writer
@@ -857,7 +861,17 @@ def act_steps(args: list[str]) -> int:
         edit_files(step.get("edit", {}))
         if step.get("commit"):
             commit_quietly(str(step["commit"]))
-        return answer(args, str(step.get("report", "Done.")), int(step.get("code", 0)), {})
+        return answer_step(args, step)
+
+
+def answer_step(args: list[str], step: dict[str, Any]) -> int:
+    """Answer as the step ends: at the usage limit, with an outage (its key `ends`), or with its
+    report and its exit code."""
+    if step.get("ends") == "usage-limit":
+        return answer(args, USAGE_LIMIT, 1, USAGE_LIMIT_FIELDS)
+    if step.get("ends") == "outage":
+        return answer(args, OUTAGE, 1, OUTAGE_FIELDS)
+    return answer(args, str(step.get("report", "Done.")), int(step.get("code", 0)), {})
 
 
 def counts_sessions() -> bool:
