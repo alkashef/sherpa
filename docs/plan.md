@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M44** Run review with no way back to the version | An error of the way back to the branch of the version does not end the run before its run review and its last line | opus | high | no | blocked |
+| **M44** Run review with no way back to the version | An error of the way back to the branch of the version does not end the run before its run review and its last line | opus | high | no | approved |
 
 ## Milestones
 
@@ -79,6 +79,49 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Keep the test as it is: the code must pass it.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 2. Repair it in this way: the test is wrong, and the code is right. `recover` does
+  nothing when HEAD is not on a branch `milestone/M<n>` (DEC-009), and it does not change. The
+  test must leave the root on a branch of a milestone at the end of the run, so each milestone
+  stops at its gate. Where the entry Tests first says another thing about the driver, this entry
+  is right. The decider ran the changed tests on a copy of the branch. The 16 tests of
+  `tests/test_run_review.py` passed with the code of the branch and with no `__getattr__`. The two
+  tests of M44 failed with an `AssertionError` on the code of `rebuild`.
+  - The test session changes only `tests/test_run_review.py`, in these seven steps.
+  - Step 1, the gate of `RECOVER_ERROR`: it raises the `KeyError` at each call, and it never calls
+    the real gate. At a call with no mark, it first writes the mark and puts the wrapper in the
+    place of `recover`, as now. So M1 and M2 stop, each on its branch, and the root is on
+    `milestone/M2` at the end of the run. The wrapper `without_the_version` does not change.
+  - Step 2, the error of `RECOVER_ERROR`: `argv[3]` is optional. `NAME` is
+    `"".join(sys.argv[3:4])`, and `ERROR` is
+    `getattr(builtins, NAME, None) or getattr(check, NAME, None)`. When `ERROR` is None, the gate
+    does not put the wrapper in the place of `recover`. That run has no error of the way back: it
+    is the run to compare.
+  - Step 3, the imports of `RECOVER_ERROR`: write `import check`, then `from sherpa import lanes`,
+    in the place of `from sherpa import check, lanes`. `check` is a module beside the package
+    `sherpa`, in the folder of the runner, and the driver puts that folder into `sys.path`.
+  - Step 4: delete `VERSION_ERROR` and its comment. Keep `VERSION_ERRORS` and `VERSION_LOST`.
+    `start_with_version_error` loses its parameter `driver_text`, and it always gives
+    `driver_text=RECOVER_ERROR` and `extra=(error,)` to `start_with_gate_error`.
+  - Step 5, `test_learn_001_run_review_runs_when_the_root_cannot_go_back_to_the_version`: the run
+    to compare is
+    `start_with_gate_error(same, tmp_path / "same", monkeypatch, driver_text=RECOVER_ERROR)`, with
+    no `extra`. The run with the error is
+    `start_with_version_error(tmp_path / "lost", monkeypatch, error)`. Each assertion stays as it
+    is. Add no statement to the test: it has 14, and the linter permits 15.
+  - Step 6,
+    `test_learn_001_cause_list_is_not_lost_on_the_milestone_branch_when_the_root_cannot_go_back`:
+    its code does not change. It now gets `RECOVER_ERROR` through `start_with_version_error`, and
+    the root stays on `milestone/M2`.
+  - Step 7: correct each comment and each docstring of the file that names `VERSION_ERROR`,
+    `sherpa.check`, "GATE_ERROR alone" as the run to compare, or `milestone/M1` as the branch at
+    the end of the run. Change no other test and no other helper.
+  - The build session goes on after the test session. It deletes the function `__getattr__` and
+    its import from `S/sherpa/__init__.py`: the file is its docstring alone, as in `rebuild`. In
+    `docs/design.md` of the branch, it deletes the row DEC-168 and the two lines of
+    `# sherpa/__init__.py` in the list of the names. No test uses `sherpa.check` after step 3, so
+    the product needs no code for it. It keeps the other work of the branch: `run_started`,
+    `_off_version` in `S/sherpa/run_review.py`, and the row DEC-167. It changes no file in
+    `tests/`.
 
 ## Trial projects
 
