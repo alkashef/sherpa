@@ -15,12 +15,17 @@ browser tab. A stage opens in the main window. The stage of the user is the firs
 4. Spec review: the spec has no approval. An approval is the hash of the document in
    docs/approvals.json, and a changed character ends it (APPR-001).
 5. Design: the design has an open question, or its last change is older than that of the spec.
-6. Design review: the design has no approval (its hash is not the approved one) or a decision is
-   `Proposed`, and the plan has no milestone row. A decision that a milestone adds waits for the
-   end of the build (APPR-002).
-7. Build: the plan has a milestone row.
-8. Release: git has milestone commits after the last release tag.
-9. Plan: none of the rows above.
+6. Plan: the plan has no milestone row, and git has no milestone commit after the last release tag.
+7. Design review: the design has no approval (its hash is not the approved one) or a decision is
+   `Proposed`, unless a build is in progress (a milestone row and a new milestone commit). A
+   decision that a milestone adds waits for the end of the build (APPR-002).
+8. Run report: the last run ended, and a human test needs a human (REP-001).
+9. Build: the plan has a milestone row.
+10. Release: git has milestone commits after the last release tag.
+11. Plan: none of the rows above.
+
+The order is the order of the step of `/sherpa`: version, spec, screens, spec approval, design,
+plan, design approval, run, run report, release.
 
 An app that is command-line only (UI design `no`) has no UI design stage. Each page opens with a
 second panel that folds and lists its parts, and shows one part at a time. The reviews copy the
@@ -35,14 +40,20 @@ change of the spec since its approval, which the page of the design shows (APPR-
   screens and the external services (the last three only when the project has them).
 
 Each other page names an ID with its kind and its file, such as "requirement PAY-001 in spec.md".
-The decisions and findings of the runner come from the logs of the machine that ran the milestones.
 The Build page also shows the table of docs/bugs.md: the known bugs, such as a timed test that
 failed.
-The dashboard has the pages of the spec, the design, the plan, the build and the release, and the
-older versions. It has no code map, no trace, no budget of the checks and no part with the
-principles. The Build page starts with the live table of the milestones (DASH-002, DEC-097): one
-row for each milestone of the last run in `.claude/logs/run.jsonl`, with its state and its time.
-Refresh reads the log again.
+The dashboard has the pages of the spec, the design, the plan, the build, the run report and the
+release, and the older versions. It has no code map, no trace, no budget of the checks and no part
+with the principles. The Build page starts with the live table of the milestones (DASH-002,
+DEC-097): one row for each milestone of the last run in `.claude/logs/run.jsonl`, with its state
+and its time. Refresh reads the log again.
+
+The run report (REP-001, REP-002, DEC-149) shows the last run: its stops, the milestones that stay,
+the questions, the decisions, the findings that stay, the human tests and the checks of the version
+and the release. It reads only `.claude/logs/run.jsonl` and the plan. Each human test that needs a
+human has the buttons Pass and Fail. A button sends a POST with the token of the page, the number
+of its test and the checksum of the package that the page showed. The answer is a record `human`
+with that checksum. An answer Fail also adds one fix milestone to the plan and commits the plan.
 
 Run:
     python scripts/dashboard.py [--port N] [--no-browser]   # serves the page on 127.0.0.1
@@ -78,7 +89,7 @@ from typing import Any, cast
 
 import spec_coverage
 
-from sherpa import documents, guard, lanes, records
+from sherpa import documents, guard, lanes, records, run_report
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
@@ -112,6 +123,11 @@ FENCE = "```"
 TOKEN = secrets.token_urlsafe(24)
 TOKEN_HEADER = "X-Sherpa-Token"  # noqa: S105 (the name of a header, not a secret)
 HASH_HEADER = "X-Sherpa-Hash"
+TEST_HEADER = "X-Sherpa-Test"
+PACKAGE_HEADER = "X-Sherpa-Package"
+HUMAN_PATH = re.compile(r"^/human/(pass|fail)$")
+HUMAN_LOCK = threading.Lock()  # one answer at a time: a failed answer commits the plan
+ANSWERS = {"pass": run_report.PASSED, "fail": run_report.FAILED}
 SPEC_HASH_HEADER = "X-Sherpa-Spec-Hash"
 APPROVE_PATH = re.compile(r"^/approve/(spec|design)$")
 APPROVAL_LOCK = threading.Lock()  # one approval at a time: each one commits
@@ -120,7 +136,6 @@ SUB_ITEM = re.compile(r"^\s+- (.*?)\s*$")
 SCENARIO = re.compile(r"^###\s+(.*?)\s*$")
 SCENARIO_LINE = re.compile(r"^- (.*?)\s*$")
 BLOCKED_ENTRY = "- **Blocked:**"
-LOG_LINE = re.compile(r"^\W*(DECISION|FINDING):\s*(.*?)\W*$")
 KINDS = {"EX": "acceptance example", "DEC": "design decision"}
 FILES = {"EX": "spec.md", "DEC": "design.md"}
 
@@ -173,9 +188,10 @@ STAGES = (
     Stage("ui", "UI design", review=False),
     Stage("spec-review", "Spec review", review=True),
     Stage("design", "Design", review=False),
-    Stage("design-review", "Design review", review=True),
     Stage("plan", "Plan", review=False),
+    Stage("design-review", "Design review", review=True),
     Stage("build", "Build", review=False),
+    Stage("report", "Run report", review=False),
     Stage("release", "Release", review=False),
 )
 
@@ -211,6 +227,8 @@ class Facts:
     new_commits: int
     released: bool
     design_approved: bool = True
+    run_ended: bool = False  # the last record `run` of the log has the event `end`
+    human_open: int = 0  # the human tests that need a human now (REP-001)
 
 
 @dataclass(frozen=True)
@@ -453,16 +471,19 @@ def last_change(relative: str) -> float:
 def stage_rules(facts: Facts) -> list[tuple[str, bool]]:
     """Return each stage rule in its order: the key of the stage, and whether the rule is true."""
     draft = not facts.approved
+    building = facts.milestone_rows > 0 and facts.new_commits > 0  # a build is in progress
     return [
         ("version", not facts.version.filled or facts.released),
         ("spec", draft and (facts.open_questions > 0 or facts.requirements == 0)),
         ("ui", draft and facts.version.ui_design == "yes" and not facts.ui_index),
         ("spec-review", draft),
         ("design", facts.design_questions > 0 or facts.design_older),
+        ("plan", facts.milestone_rows == 0 and facts.new_commits == 0),
         (
             "design-review",
-            (facts.proposed > 0 or not facts.design_approved) and facts.milestone_rows == 0,
+            (facts.proposed > 0 or not facts.design_approved) and not building,
         ),
+        ("report", facts.run_ended and facts.human_open > 0),
         ("build", facts.milestone_rows > 0),
         ("release", facts.new_commits > 0),
     ]
@@ -557,18 +578,6 @@ def blocked_milestones() -> list[str]:
             entry = with_names(line[len(BLOCKED_ENTRY) :].strip())
             blocked.append(f"{named(current)}: {entry}")
     return blocked
-
-
-def log_lines() -> tuple[list[str], list[str]]:
-    """Return the DECISION lines and the kept FINDING lines of the runner logs of this machine."""
-    logs = ROOT / ".claude" / "logs"
-    found: dict[str, list[str]] = {"DECISION": [], "FINDING": []}
-    for path in sorted(logs.glob("M*.log")) if logs.is_dir() else []:
-        keeps_findings = path.stem.endswith("review-last")
-        for match in map(LOG_LINE.match, path.read_text(encoding="utf-8").splitlines()):
-            if match and (match[1] == "DECISION" or keeps_findings):
-                found[match[1]].append(f"{path.name}: {with_names(match[2])}")
-    return found["DECISION"], found["FINDING"]
 
 
 def approval_problems(document: str) -> list[str]:
@@ -918,13 +927,11 @@ def run_part() -> Part:
 
 def build_view(plan_table: str, plan_count: int, problems: list[str]) -> str:
     """Return the Build page: the run, the plan, the blocked milestones, the bugs and the logs."""
-    decisions, findings = log_lines()
     blocked, bugs = blocked_milestones(), known_bugs()
     uncommitted = run(["git", "status", "--porcelain", "--", "docs"]).stdout.strip()
     warning = (
         quiet("docs/ has uncommitted changes: commit them before a run.") if uncommitted else ""
     )
-    logs = quiet("From the runner logs of this machine.")
     parts: list[Part] = [
         run_part(),
         ("plan", f"Milestones ({plan_count})", plan_table),
@@ -938,12 +945,6 @@ def build_view(plan_table: str, plan_count: int, problems: list[str]) -> str:
             f"Known bugs ({len(bugs[1])})",
             quiet("From docs/bugs.md.") + table(*bugs, "No known bug."),
         ),
-        ("decisions", f"Decisions ({len(decisions)})", logs + items(decisions, "None.")),
-        (
-            "findings",
-            f"Findings of the last reviews ({len(findings)})",
-            logs + items(findings, "None."),
-        ),
         (
             "problems",
             f"Problems that stop the runner ({len(problems)})",
@@ -951,6 +952,97 @@ def build_view(plan_table: str, plan_count: int, problems: list[str]) -> str:
         ),
     ]
     return parted("build", "Build", warning, parts)
+
+
+def human_test_block(test: run_report.OpenTest, checksum: str) -> str:
+    """Return one human test: its requirement, its steps and the buttons Pass and Fail (REP-002).
+
+    Each button carries the number of the line of the test in the log and the checksum of the
+    package that the page shows (DEC-149(3)). The server refuses an answer for another package.
+    """
+    steps = "".join(f"<li>{escape(line)}</li>" for line in test.steps.splitlines() if line.strip())
+    shown = f"data-test='{test.line}' data-package='{escape(checksum)}'"
+    buttons = "".join(
+        f"<button type='button' class='answer' data-human='{answer}' {shown}>{label}</button>"
+        for answer, label in (("pass", "Pass"), ("fail", "Fail"))
+    )
+    return (
+        f"<div class='human'><h4>{escape(test.requirement)}</h4><ol>{steps}</ol>"
+        f"<p class='approval'>{buttons}</p></div>"
+    )
+
+
+def human_part(tests: list[run_report.OpenTest]) -> Part:
+    """Return the part of the human tests: each test that needs a human, with its two buttons."""
+    checksum = run_report.package_checksum(ROOT)
+    say = "Test the package as the steps say, then press Pass or Fail. A failed test is a fix."
+    body = quiet(say) if tests else quiet("No test needs a human.")
+    body += "".join(human_test_block(test, checksum) for test in tests)
+    body += "<p class='note' data-human-note hidden></p>"
+    return ("human", f"Human tests ({len(tests)})", body)
+
+
+def check_rows(report: run_report.Report) -> list[list[str]]:
+    """Return one row for each check of the version and the release: name, state, detail, time."""
+    return [
+        [
+            result.name,
+            result.state,
+            result.detail,
+            "cached" if result.cached else lanes.duration(result.seconds),
+        ]
+        for result in report.checks
+    ]
+
+
+def report_parts(report: run_report.Report, tests: list[run_report.OpenTest]) -> list[Part]:
+    """Return the parts of the run report: the counts, then each list of REP-001."""
+    staying = [f"M{item.id} {item.title}: {item.stays}" for item in report.staying]
+    findings = [run_report.fault_text(fault) for fault in report.findings]
+    counts = (
+        f"<p>{counted(len(report.stops), 'stop')}, "
+        f"{counted(len(report.staying), 'milestone')} that stay and "
+        f"{counted(len(report.questions), 'question')}.</p>"
+    )
+    return [
+        ("counts", "The three counts", counts),
+        ("stops", f"Stops ({len(report.stops)})", items(report.stops, "The run had no stop.")),
+        ("staying", f"Milestones that stay ({len(staying)})", items(staying, "None stays.")),
+        (
+            "questions",
+            f"Questions ({len(report.questions)})",
+            items(report.questions, "The run has no question."),
+        ),
+        (
+            "decisions",
+            f"Decisions ({len(report.decisions)})",
+            items(report.decisions, "The run has no decision."),
+        ),
+        ("findings", f"Findings that stay ({len(findings)})", items(findings, "None stays.")),
+        human_part(tests),
+        (
+            "checks",
+            f"Checks of the version and the release ({len(report.checks)})",
+            table(["Check", "State", "Detail", "Time"], check_rows(report), "No check ran."),
+        ),
+    ]
+
+
+def report_view() -> str:
+    """Return the run report: the last run, with the human tests of the whole log (REP-001).
+
+    The last run is the run of the last record `run` of `.claude/logs/run.jsonl`. The page reads
+    only that log and the plan. It builds no package.
+    """
+    run_id = run_report.last_run(ROOT)
+    try:
+        report = run_report.run_report(ROOT, run_id)
+    except (OSError, ValueError) as error:
+        return parted("report", "Run report", quiet(f"The report cannot be read: {error}"), [])
+    note = f"From .claude/logs/run.jsonl: the run {run_id}." if run_id else "No run has a record."
+    return parted(
+        "report", "Run report", quiet(note), report_parts(report, run_report.needs_human(ROOT))
+    )
 
 
 def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
@@ -1042,6 +1134,7 @@ def stage_views(spec: Spec, design: Design, names: list[str]) -> str:
                 [("milestones", f"Milestones ({len(rows)})", plan_table), problem_part],
             ),
             build_view(plan_table, len(rows), problems),
+            report_view(),
             parted(
                 "release",
                 "Release",
@@ -1156,6 +1249,8 @@ def facts_of(spec: Spec, design: Design, releases: list[Row]) -> Facts:
         new_commits=len(milestone_commits()),
         released=any(row.get("Name") == spec.version.name for row in releases),
         design_approved=documents.is_approved(ROOT, "design"),
+        run_ended=run_report.run_ended(ROOT),
+        human_open=len(run_report.needs_human(ROOT)),
     )
 
 
@@ -1292,6 +1387,12 @@ figcaption { margin-top: 8px; font-size: 13px; }
 .approval { margin: 16px 0 8px; }
 .approve { padding: 8px 20px; font-size: 14px; font-weight: 600; color: #fff; background: #4f46e5;
   border: 1px solid #4338ca; border-radius: 10px; }
+.human { margin: 12px 0 20px; padding: 4px 20px 8px; border: 1px solid #ececf0;
+  border-radius: 12px; }
+.answer { margin-right: 8px; padding: 8px 20px; font-size: 14px; font-weight: 600;
+  background: #fff; border: 1px solid #c4c8d0; border-radius: 10px; }
+.answer[data-human='pass'] { color: #15803d; border-color: #86efac; }
+.answer[data-human='fail'] { color: #b91c1c; border-color: #fca5a5; }
 """
 
 SCRIPT = """
@@ -1409,11 +1510,28 @@ async function approve(button) {
     note.hidden = false;
   }
 }
+async function answer(button) {
+  const note = button.closest('.view').querySelector('[data-human-note]');
+  const token = document.querySelector('meta[name="sherpa-token"]').content;
+  try {
+    if (!location.protocol.startsWith('http')) throw new Error(START);
+    const reply = await fetch('/human/' + button.dataset.human, {
+      method: 'POST', cache: 'no-store',
+      headers: { 'X-Sherpa-Token': token, 'X-Sherpa-Test': button.dataset.test,
+                 'X-Sherpa-Package': button.dataset.package || '' } });
+    if (!reply.ok) throw new Error((await reply.text()) || reply.statusText);
+    await refresh();
+  } catch (error) {
+    note.textContent = error.message;
+    note.hidden = false;
+  }
+}
 document.addEventListener('click', event => {
   const target = event.target.closest('button');
   if (!target) return;
   if (target.id === 'refresh') refresh();
   else if (target.dataset.approve) approve(target);
+  else if (target.dataset.human) answer(target);
   else if (target.dataset.go) pick(target.dataset.go);
   else if (target.dataset.part) {
     pickPart(target.dataset.part);
@@ -1517,15 +1635,35 @@ class PageHandler(BaseHTTPRequestHandler):
         if not token or not secrets.compare_digest(token.encode(), TOKEN.encode()):
             self.send("The request has no valid token.", "text/plain", status=403)
             return
-        match = APPROVE_PATH.fullmatch(self.path.split("?")[0])
-        if match is None:
-            self.send("Not found.", "text/plain", status=404)
-        else:
+        path = self.path.split("?")[0]
+        approving, answering = APPROVE_PATH.fullmatch(path), HUMAN_PATH.fullmatch(path)
+        if approving:
             self.approve(
-                match[1],
+                approving[1],
                 self.headers.get(HASH_HEADER, ""),
                 self.headers.get(SPEC_HASH_HEADER, ""),
             )
+        elif answering:
+            self.answer(answering[1])
+        else:
+            self.send("Not found.", "text/plain", status=404)
+
+    def answer(self, button: str) -> None:
+        """Record the answer of the human to one test (REP-002, DEC-149(3)).
+
+        The button sends the number of the line of its test and the checksum of the package that
+        its page showed. A test that the log does not hold gets 404, and a package that is not the
+        package now gets 409. Nothing is written then.
+        """
+        test = self.headers.get(TEST_HEADER, "")
+        if not test.isdigit():
+            self.send("The request names no human test.", "text/plain", status=404)
+            return
+        shown = self.headers.get(PACKAGE_HEADER, "")
+        with HUMAN_LOCK:
+            status, text = run_report.answer(ROOT, int(test), ANSWERS[button], shown)
+        kind = "application/json" if status == run_report.OK else "text/plain"
+        self.send(text, kind, status=status)
 
     def approve(self, document: str, shown: str, shown_spec: str = "") -> None:
         """Approve the document if it has no problem (APPR-004) and is the text the page showed.

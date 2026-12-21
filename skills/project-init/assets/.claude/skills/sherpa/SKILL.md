@@ -102,9 +102,13 @@ the design approves the two texts.
    **Blocked** entry, and ask the user to approve or change it (`docs/workflow.md`, Approval). Do
    not edit its entries. Uncommitted changes to `docs/` come before a run: name them, and ask the
    user to commit them. Then give the command of 4, `python scripts/milestones-runner.py`.
-9. **Run report:** the run ended, with milestone commits since the last release tag, and the user
-   asks what it did. Read `.claude/logs/run.jsonl` and tell the user the stops, the milestones that
-   stay with their reasons, the decisions and the human tests. Then see 4.
+9. **Run report:** the run ended, with milestone commits since the last release tag, and a human
+   test needs a human, or the user asks what the run did. The dashboard marks the same stage and
+   shows the report on its page `Run report`. Read the questions of the run
+   (`.claude/logs/run.jsonl`: the records `fault` that stay), and write each answer of the user into
+   the spec or the design. Then send the user to the approval of that document, in row 3 or 7.
+   Tell the user the stops, the milestones that stay with their reasons, the decisions and the
+   human tests. A human test answers Pass or Fail with the buttons of that page. Then see 4.
 10. **Release:** no milestone row, and milestone commits since the last release tag: see 4. The
     command is `scripts/release.py`.
 

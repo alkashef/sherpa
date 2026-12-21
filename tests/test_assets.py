@@ -408,7 +408,6 @@ SKILL_OF_STEP = {  # what the skill of /sherpa names for a step, so that it star
     "run": ("scripts/milestones-runner.py",),
     "release": ("scripts/release.py",),
 }
-SAME_STAGE = re.compile(r"\bdashboard\b[^.]{0,60}\bmarks?\b[^.]{0,40}\bstage\b", re.IGNORECASE)
 
 
 def step_name(label: str) -> str:
@@ -442,7 +441,7 @@ def step_texts(text: str) -> dict[str, str]:
 def test_way_001_order_of_the_steps() -> None:
     # EX-037: /sherpa knows the order and names the skill of each step. The steps are spec, screens,
     # spec approval, design, plan, question gate, design approval, run, run report and release.
-    # Until M23, the skill does not say that the dashboard marks the same stage (DEC-068).
+    # From M23, the skill may say that the dashboard marks the same stage (DEC-068, DEC-149).
     skill = skill_text("sherpa")
     steps = step_texts(skill)
     assert list(steps) == list(STEPS)
@@ -453,7 +452,6 @@ def test_way_001_order_of_the_steps() -> None:
     assert section is not None, "the skill has no section 4"
     assert "--start" not in section[0]
     assert "--end" not in section[0]
-    assert SAME_STAGE.search(flat(skill)) is None
 
 
 def test_way_001_rows_keep_an_earlier_approval_of_the_spec() -> None:

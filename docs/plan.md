@@ -29,40 +29,12 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
 | **M24** Release | The release refuses a package with no proof | opus | high | no | open |
 | **M25** Measures and causes | Each measure of point 41 has a value, and Sherpa has a version | sonnet | high | no | open |
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 | **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
 
 ## Milestones
-
-### M23 — Run report
-
-- **Refs:** REP-001, REP-002; DEC-013
-- **Owner:** `S/sherpa/run_report.py` and `S/dashboard.py`
-- **Tests first:** in `tests/test_run_report.py`
-  - `test_rep_001_report_has_the_three_counts`
-  - `test_rep_001_report_lists_the_decisions_and_the_findings_that_stay`
-  - `test_rep_002_failed_human_test_becomes_a_fix_milestone`
-  - `test_rep_002_old_human_test_does_not_prove_a_new_package`
-- **Old tests:** in `tests/test_dashboard.py`,
-  `test_the_other_pages_show_the_plan_the_build_and_the_release` loses its lines on `M1.log`.
-  `test_the_stage_is_the_first_true_rule` and `test_the_panel_shows_the_stages_the_links_and_the_files`
-  change to the new order.
-- **Build:** `Report` and `run_report`, and its page on the dashboard.
-  - The page has the three counts, the decisions, the findings that stay, the questions, the list of
-    human tests and the results of the checks. It uses only `run.jsonl` and the plan.
-  - When a milestone with a human test passes its gate, `build_milestone` adds a record `human`
-    with the state `open`, the requirement IDs and the steps, because the block leaves the plan.
-    The list comes from these records. Each one has two buttons, Pass and Fail. They send a POST
-    with the token of DEC-037, and a POST with no token gets 403. The answer is a record `human`
-    with the SHA-256 of the package. Fail adds a fix milestone with the steps.
-  - `STAGES` and `stage_of` of `S/dashboard.py` get the order of `/sherpa`: design, plan, design
-    approval, run, run report, release.
-  - `K/sherpa/SKILL.md` reads the questions, writes each answer into the spec or the design, and
-    sends the human to the approval.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M23` pass.
 
 ### M24 — Release
 

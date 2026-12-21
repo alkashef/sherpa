@@ -357,14 +357,26 @@ PLAN = DASHBOARD.Facts(
         ({"approved": False}, "spec-review"),
         ({"design_questions": 1}, "design"),
         ({"design_older": True, "proposed": 1}, "design"),
-        ({"proposed": 1}, "design-review"),
-        # A design with no approval (APPR-001, APPR-002) is at its review; a build in progress wins.
-        ({"design_approved": False}, "design-review"),
+        # The order of /sherpa (M23, DEC-149): the plan comes before the approval of the design, so
+        # a design with a Proposed decision or no approval, and no row of the plan, is at the plan.
+        ({"proposed": 1}, "plan"),
+        ({"design_approved": False}, "plan"),
+        # With the rows of the plan and no new commit, the design waits for its review (APPR-001,
+        # APPR-002); a build in progress wins.
+        ({"proposed": 1, "milestone_rows": 2}, "design-review"),
+        ({"design_approved": False, "milestone_rows": 2}, "design-review"),
         ({"design_approved": False, "milestone_rows": 2, "new_commits": 1}, "build"),
         # A decision that a milestone adds waits for the end of the build, then for its review.
         ({"proposed": 1, "milestone_rows": 2, "new_commits": 1}, "build"),
         ({"proposed": 1, "new_commits": 1}, "design-review"),
+        ({"milestone_rows": 2}, "build"),
         ({"milestone_rows": 2, "new_commits": 1}, "build"),
+        # The run report (REP-001): after the end of a run, a human test that needs a human is at
+        # the report, also when a milestone stays in the plan. While a run works, the build wins.
+        ({"new_commits": 1, "run_ended": True, "human_open": 2}, "report"),
+        ({"milestone_rows": 2, "new_commits": 1, "run_ended": True, "human_open": 1}, "report"),
+        ({"milestone_rows": 2, "new_commits": 1, "human_open": 1}, "build"),
+        ({"new_commits": 1, "run_ended": True}, "release"),
         ({"new_commits": 1}, "release"),
         ({}, "plan"),
     ],
@@ -396,9 +408,10 @@ def test_the_panel_shows_the_stages_the_links_and_the_files(project: Sandbox) ->
         ("current", "ui"),
         ("future", "spec-review"),
         ("future", "design"),
-        ("future", "design-review"),
         ("future", "plan"),
+        ("future", "design-review"),
         ("future", "build"),
+        ("future", "report"),
         ("future", "release"),
     ]
     # The person that marks a review is at the right of its stage.
@@ -451,10 +464,6 @@ def test_the_other_pages_show_the_plan_the_build_and_the_release(project: Sandbo
         assert "<aside class='parts' aria-label='Part of the page'>" in view_of(page, key), key
     build = visible(view_of(page, "build"))
     assert "milestone M1 in plan.md: Pay Records a payment sonnet low no blocked" in build
-    assert (
-        "Decisions From the runner logs of this machine. M1.log: keep the payments in a list"
-        in build
-    )
     assert "Known bugs From docs/bugs.md. No known bug." in build
     release = visible(view_of(page, "release"))
     assert "python scripts/release.py M2" in release

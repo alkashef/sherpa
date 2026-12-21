@@ -578,6 +578,26 @@ def commit(job: Build, milestone: Milestone) -> None:
     repository.merge_milestone(job.root, milestone.id)
 
 
+def open_human_test(job: Build) -> None:
+    """Add a record `human` with the state `open` when the passed milestone has a human test.
+
+    The block of the milestone leaves the plan, so the log keeps the requirement IDs and the steps
+    for the run report (REP-001, DEC-149). The steps are one on each line. A milestone with no
+    requirement gives its own number.
+    """
+    steps = job.milestone.human_test
+    if steps:
+        names = remaining(job).requirements or (f"M{job.milestone.id}",)
+        records.add(
+            job.root,
+            "human",
+            requirement=", ".join(names),
+            state="open",
+            steps="\n".join(steps),
+            sha256="",
+        )
+
+
 def finish(job: Build) -> Outcome:
     """Merge the passed milestone into the version, with a new milestone for each moved ID.
 
@@ -590,6 +610,7 @@ def finish(job: Build) -> Outcome:
     }
     documents.remove_milestone(job.root, job.milestone.id)
     commit(job, remaining(job))
+    open_human_test(job)
     for requirement, number in added.items():
         save_pending(job.root, number, job.moved[requirement][1])
     notes = [f"{requirement} moved to M{number}" for requirement, number in added.items()]
