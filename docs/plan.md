@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | approved |
+| **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | blocked |
 
 ## Milestones
 
@@ -100,6 +100,11 @@ python scripts/milestones-runner.py
     `GROUPS`, and `check_refused(project)` passes. The code has this behavior, so the test can pass
     at once. If it fails, the build session repairs `_same_files` or `counted_proofs` in
     `skills/project-init/assets/scripts/release.py`, and the test does not change.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: medium | skills/project-init/assets/scripts/milestones-runner.py:653 | LEARN-001: an error that the code hides, and a comment that disagrees with the code | Only `check.CheckError` is suppressed. `recover` → `version_branch` → `repository.version_name` can raise ValueError (and the read of the spec can raise OSError). The run review and the last line then do not run, and the runner ends with a traceback, although the comment says "the review still runs". Catch `(check.CheckError, ValueError, OSError)`, as `enter_version` does. (requirement LEARN-001 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ## Trial projects
 
