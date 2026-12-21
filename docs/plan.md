@@ -23,13 +23,14 @@ python scripts/milestones-runner.py
 - A `blocked` milestone has a question in its block. `workflow.md` says how to answer it.
 - You can change a model or an effort in the table before a run.
 
-**Next milestone number: M42**
+**Next milestone number: M43**
 
 ## Milestones at a glance
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
 | **M25** Measures and causes | Each measure of point 41 has a value, and Sherpa has a version | sonnet | high | no | open |
+| **M42** Proofs of a release | The runner records each group of checks that passed, so that a version can be released | opus | high | no | open |
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 | **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
 
@@ -59,6 +60,27 @@ python scripts/milestones-runner.py
   - A stop has a cause key, such as `usage-limit` or `session-failed`. The dashboard counts each key
     over all runs, and it marks a key with a count of two or more as a change to Sherpa.
 - **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M25` pass.
+
+### M42 — Proofs of a release
+
+- **Refs:** REL-001; DEC-152, DEC-155
+- **Owner:** `S/milestones-runner.py` and `S/sherpa/fixes.py`
+- **Tests first:** in `tests/test_runner.py`
+  - `test_rel_001_checks_that_pass_give_a_proof_for_each_group`: after the checks after the last
+    milestone, the last run has one record `proof` for each group (`full checks`,
+    `hidden scenarios`, `release checks`), with the commit of `HEAD`, the checksum of
+    `run_report.package_checksum` and the requirement IDs of the passed cases.
+  - `test_rel_001_group_with_a_fault_that_is_left_gives_no_proof`
+  - `test_rel_001_round_of_fixes_gives_the_proofs_of_its_commit`: after the round of fixes, the
+    proofs name the commit of `HEAD` after the round.
+  - `test_rel_001_release_of_a_run_with_its_proofs_is_not_refused`: a run with no fault that is
+    left, then `release_problems` gives `[]`.
+- **Old tests:** none.
+- **Build:** the runner adds the records `proof` of DEC-152(1), with the checksum of DEC-155(1).
+  - The checks after the last milestone, and again the checks after the round of fixes (DEC-139),
+    keep the names of their passed cases for each group, not only their faults.
+  - A group with no fault that is left gets one record `proof`. A check that does not apply passes.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M42` pass.
 
 ### M26 — Documents
 

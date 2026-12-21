@@ -11,8 +11,8 @@ are the commit of the branch `version/<name>`.
    each group: the full checks, the hidden scenarios and the release checks. The proofs must have
    one checksum, and it must be the checksum of the package now. Each requirement of the spec must
    be in the name of a passed test of a proof, or have a human test that passed on that package.
-   With no command `build`, the checksum is `""` for all files, so only a human test of the last
-   run counts (DEC-154). `--without ID` releases with no proof of that requirement, and the row
+   With no package file, the checksum is `""` for all files, so only a human test of the last
+   run counts (DEC-155). `--without ID` releases with no proof of that requirement, and the row
    of the release records the ID (REL-002). A finding of a review or of the use of the software,
    a decision and a mutant that survived refuse nothing: they give evidence, not a proof. With a
    missing proof, the script prints the list, ends with the exit code 1, and changes nothing.
@@ -26,7 +26,6 @@ A step that fails prints its reason and ends with the exit code 1. A bad argumen
 """
 
 import argparse
-import hashlib
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -36,8 +35,7 @@ from typing import Any, Final
 
 import check
 
-from sherpa import commands, documents, records, repository
-from sherpa.run_report import last_run
+from sherpa import commands, documents, records, repository, run_report
 from sherpa.version_checks import requirement_ids
 
 ROOT: Final = Path(__file__).resolve().parent.parent
@@ -105,25 +103,20 @@ def main_rows(root: Path) -> list[dict[str, str]]:
 
 
 def package_checksum(root: Path) -> str:
-    """Return the SHA-256 of the package now (DEC-105(1)), or "" with no command `build`.
+    """Return the checksum of the package now: the one of `run_report.package_checksum` (DEC-155).
 
-    The package is the file that the Report cell of the row `build` names. A file that is not
-    there gives a value that no proof has.
+    A row `build` with a command whose file is not there gives a value that no proof has.
     """
     row = documents.tools(root).get(BUILD)
-    if row is None or not row.command:
-        return ""
-    path = root / row.report
-    return (
-        hashlib.sha256(path.read_bytes()).hexdigest() if row.report and path.is_file() else NO_FILE
-    )
+    if row is not None and row.command and not (row.report and (root / row.report).is_file()):
+        return NO_FILE
+    return run_report.package_checksum(root)
 
 
 def counted_proofs(root: Path, commit: str) -> list[dict[str, Any]]:
     """Return the records `proof` that count: of the last run, which ended, for the last files."""
-    run = last_run(root)
-    ended = any(record.get("event") == "end" for record in records.read(root, "run", run))
-    if not run or not ended:
+    run = run_report.last_run(root)
+    if not run or not run_report.run_ended(root):
         return []
     return [record for record in records.read(root, "proof", run) if record.get("commit") == commit]
 
@@ -137,11 +130,11 @@ def one_checksum(proofs: list[dict[str, Any]]) -> str | None:
 def human_passed(root: Path, sha256: str | None) -> set[str]:
     """Return each requirement whose last human test on the package `sha256` passed.
 
-    With the checksum `""` (no command `build`), the checksum does not tell which files the human
+    With the checksum `""` (no package file), the checksum does not tell which files the human
     tested, so only the records of the last run count (DEC-154).
     """
     last: dict[str, str] = {}
-    run = last_run(root) if sha256 == "" else ""
+    run = run_report.last_run(root) if sha256 == "" else ""
     for record in records.read(root, "human", run):
         if sha256 is not None and record.get("sha256") == sha256:
             for name in documents.ids_in([str(record.get("requirement", ""))]):
@@ -271,7 +264,7 @@ def publish(root: Path, release: Release) -> None:
     """Run the command of the row `publish` one time for the package, and record it.
 
     The step is done when the log has a record `published` with the checksum of the package and
-    the commit of the version (DEC-154): with no command `build`, each version has the checksum
+    the commit of the version (DEC-154): with no package file, each version has the checksum
     `""`. The release never builds the package again.
 
     Raises:
@@ -298,7 +291,8 @@ def merge(root: Path, release: Release) -> None:
     The step is done when the commit of the version is in `main`.
 
     Raises:
-        StepError: If git cannot merge. The merge stops, and `main` stays as it was.
+        StepError: If git cannot merge. The merge stops, `main` stays as it was, and the root
+            goes back to the branch of the version, so a second call reads its spec (DEC-155).
     """
     check.git(root, "checkout", "--quiet", MAIN)
     if is_in(root, release.commit, MAIN):
@@ -308,6 +302,7 @@ def merge(root: Path, release: Release) -> None:
     done = check.run_git(root, "merge", "--no-ff", "--no-edit", branch, codes=range(256))
     if done.returncode != 0:
         check.run_git(root, "merge", "--abort", codes=range(256))
+        check.run_git(root, "checkout", "--quiet", branch, codes=range(256))
         error = done.stderr.decode("utf-8", errors="replace").strip()
         raise StepError(f"git cannot merge {branch} into {MAIN}: {error}")
     print(f"Merge: {branch} is in {MAIN}.")
