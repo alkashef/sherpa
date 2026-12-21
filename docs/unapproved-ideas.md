@@ -59,6 +59,11 @@ plan, test or build from this file.
   says that the build session repairs a fault that a tool finds. The last review of M22 found the
   same fault for a check after the round, and the approval of M22 repairs only that case. No case
   occurred. A repair must not make a milestone for a fault that no session can repair.
+- 2026-12-21: a `missing test` fault keeps the HEAD line and the old text of its mutant from the
+  time of the check (DEC-147). When an earlier fix milestone of the same round changes or moves
+  that line, `mutants.is_killed` raises `ValueError`, and the fault becomes a `tool` fault, not a
+  kill check (`kill_problems`, `fixes.py`). The review of M40 found it, and no case occurred. DEC-147
+  says that `kill_problems` does not change.
 
 ## Causes from the rig
 

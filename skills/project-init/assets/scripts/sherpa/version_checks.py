@@ -518,6 +518,18 @@ def shown_line(review: Review, changed: Changed, name: str, line: int) -> int:
     return review.lines.get(name, {}).get(place, 0)
 
 
+def _shown_survivors(review: Review, changed: Changed) -> list[tuple[str, Mutant]]:
+    """Return each mutant that survived on a line of the review, with its shown `<file>:<line>`.
+
+    The prompt of the review and `survivor_of` use these places, so the two always agree.
+    """
+    return [
+        (f"{mutant.file}:{shown}", mutant)
+        for mutant in changed.survived
+        if (shown := shown_line(review, changed, mutant.file, mutant.line))
+    ]
+
+
 def review_facts(review: Review, changed: Changed) -> tuple[list[str], list[str]]:
     """Return the lines with no test and the mutants that survived on the lines of the review."""
     untested = [
@@ -527,9 +539,7 @@ def review_facts(review: Review, changed: Changed) -> tuple[list[str], list[str]
         if (shown := shown_line(review, changed, name, line))
     ]
     survived = [
-        f"{mutant.file}:{shown}: {mutant.new.strip()}"
-        for mutant in changed.survived
-        if (shown := shown_line(review, changed, mutant.file, mutant.line))
+        f"{place}: {mutant.new.strip()}" for place, mutant in _shown_survivors(review, changed)
     ]
     return untested, survived
 
@@ -561,7 +571,8 @@ def review_prompt(review: Review, changed: Changed) -> str:
             "DEC-NNN of docs/design.md, or one of the words production-level, correct, readable, "
             "tested, maintainable or spec gap. The runner refuses each other finding.",
             "When a mutant of the list changes a behavior of the spec, report a missing test: the "
-            "requirement ID, then the <file>:<line> of the mutant as the list gives it, then a "
+            "requirement ID, then only the <file>:<line> of the mutant as the list gives it, with "
+            "no changed line, then a "
             "fault that starts with `Missing test:` and says the behavior that no test examines, "
             "with no text of the code.",
             "FINDING: <what it breaks> | <file:line> | <fault> | <simplest repair>",
@@ -598,11 +609,8 @@ def survivor_of(review: Review, changed: Changed, parts: Sequence[str]) -> Mutan
     if len(parts) <= FAULT_PART or not parts[FAULT_PART].strip().lower().startswith(MISSING_TEST):
         return None
     place = parts[PLACE_PART].strip()
-    for mutant in changed.survived:
-        shown = shown_line(review, changed, mutant.file, mutant.line)
-        if shown and place == f"{mutant.file}:{shown}":
-            return mutant
-    return None
+    found = (mutant for shown, mutant in _shown_survivors(review, changed) if shown == place)
+    return next(found, None)
 
 
 def finding_fault(root: Path, review: Review, parts: Sequence[str], changed: Changed) -> Fault:
