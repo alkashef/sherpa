@@ -47,7 +47,7 @@ from pathlib import Path
 
 import check
 
-from sherpa import guard, lanes, package, records, repository, scenarios, start_checks
+from sherpa import guard, lanes, measures, package, records, repository, scenarios, start_checks
 from sherpa.documents import Milestone, add_milestone, milestones, read_plan, tools
 from sherpa.faults import Fault
 from sherpa.fixes import on_version, run_round
@@ -489,7 +489,7 @@ def run_started(root: Path) -> int:
     The hidden scenarios are written before the first session (DEC-131). Give the exit code.
     """
     run = os.environ[repository.RUN_VARIABLE]
-    records.add(root, "run", event="start")
+    records.add(root, "run", event="start", **measures.versions(root))
     early = start_scenarios(root)
     outcomes = run_lanes(root)
     if outcomes is not None:

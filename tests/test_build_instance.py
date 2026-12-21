@@ -12,6 +12,7 @@ from pathlib import Path
 from helpers import ASSETS, PLUGIN, SCRIPTS, Sandbox, build, is_not_yet, run, text_files
 
 SHARED_MODULES = ("commands.py", "documents.py", "records.py")
+VERSION_FORM = re.compile(r"unreleased|\d{4}\.\d{2}\.\d{2}")  # the file `sherpa/VERSION` (point 49)
 OLD_SCRIPTS = ("live_checks.py",)  # M19 makes a new one; the new runner is there since M12
 # The words of NFR-001: the tools of a language, which no file of a new project names.
 LANGUAGE_WORDS = ("pytest", "ruff", "mypy", "npm", "eslint", "tsc", "playwright", "conda")
@@ -242,11 +243,12 @@ def test_a_target_is_needed_to_build() -> None:
 def check_shared_folder(sandbox: Sandbox) -> list[str]:
     """Check that the project has the folder `scripts/sherpa` of the skill, and give its files.
 
-    The folder is a copy: the same Python files, committed, and no other file (EX-001).
+    The folder is a copy: each file of the folder of the skill (`*.py` and the file `VERSION`, M25),
+    with the same lines, committed, and no other file (EX-001).
     """
     shipped = ASSETS / "scripts" / "sherpa"
     copied = sandbox.folder / "scripts" / "sherpa"
-    names = sorted(path.name for path in shipped.glob("*.py"))
+    names = sorted(path.name for path in shipped.iterdir() if path.is_file())
     assert [name for name in SHARED_MODULES if name not in names] == []
     assert copied.is_dir()
     assert sorted(path.name for path in copied.iterdir()) == names
@@ -256,6 +258,23 @@ def check_shared_folder(sandbox: Sandbox) -> list[str]:
     tracked = sandbox.git("ls-files", "scripts/sherpa").splitlines()
     assert tracked == [f"scripts/sherpa/{name}" for name in names]
     return names
+
+
+def test_init_003_new_project_has_the_version_of_sherpa(sandbox: Sandbox) -> None:
+    """EX-080: the project holds the version of Sherpa, the file of the skill."""
+    shipped = ASSETS / "scripts" / "sherpa" / "VERSION"
+    assert shipped.is_file(), f"{shipped} is missing"
+    version = shipped.read_text(encoding="utf-8").strip()
+    # One line: the date of the last release (`YYYY.MM.DD`), or `unreleased` before the first one.
+    assert VERSION_FORM.fullmatch(version), version
+
+    result = sandbox.init()
+    assert result.returncode == 0, result.stderr
+
+    copied = sandbox.folder / "scripts" / "sherpa" / "VERSION"
+    assert copied.is_file(), "the project has no file scripts/sherpa/VERSION"
+    assert copied.read_text(encoding="utf-8").splitlines() == [version]
+    assert "scripts/sherpa/VERSION" in sandbox.git("ls-files").splitlines()
 
 
 def test_init_001_new_project_has_the_shared_modules(sandbox: Sandbox) -> None:

@@ -235,9 +235,8 @@ REMOVED_TEXTS = (
     "Time of each full check",
     "Budget",
     "check_budget_minutes",
-    # The part with the principles, with its measures.
+    # The part with the principles. The page `measures` shows the measures of point 41 (M25).
     "Principles",
-    "Measures",
     # The tables of times and tokens read CSV files that the runner no longer writes.
     "Time and tokens",
     "Stops and their causes",

@@ -55,6 +55,11 @@ human has the buttons Pass and Fail. A button sends a POST with the token of the
 of its test and the checksum of the package that the page showed. The answer is a record `human`
 with that checksum. An answer Fail also adds one fix milestone to the plan and commits the plan.
 
+The page Measures (MEAS-001, MEAS-002, DEC-156) is linked in the panel, not in the list of stages.
+It has one row for each measure of point 41 with its group, its target, its value in the last run
+and its trend, and one row for each cause of a stop with its count. A cause with a count of two or
+more has the mark "change to Sherpa". A measure with no data shows "no value", and not 0.
+
 Run:
     python scripts/dashboard.py [--port N] [--no-browser]   # serves the page on 127.0.0.1
     python scripts/dashboard.py --background   # starts the server alone, and prints its address
@@ -89,7 +94,7 @@ from typing import Any, cast
 
 import spec_coverage
 
-from sherpa import documents, guard, lanes, records, run_report
+from sherpa import documents, guard, lanes, measures, records, run_report
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
@@ -1158,6 +1163,69 @@ def stage_views(spec: Spec, design: Design, names: list[str], report: str) -> st
     )
 
 
+def shown_value(value: float | None) -> str:
+    """Return a measure as text: a whole number with no decimals, or `no value` for None."""
+    if value is None:
+        return "no value"
+    return str(int(value)) if value == int(value) else f"{value:.1f}"
+
+
+def measure_rows(found: dict[str, list[float | None]]) -> list[list[str]]:
+    """Return a row for each measure: group, name, target, the last value, and the trend.
+
+    The trend is the value of each run, the oldest first.
+    """
+    return [
+        [
+            measure.group,
+            measure.name,
+            measure.target,
+            shown_value(found[measure.name][-1]) if found[measure.name] else "no value",
+            " ".join(shown_value(value) for value in found[measure.name]) or "no run",
+        ]
+        for measure in measures.MEASURES
+    ]
+
+
+def cause_rows(counts: dict[str, int]) -> list[list[str]]:
+    """Return a row for each cause of a stop: its key, its count, and the mark of a repeat.
+
+    A cause that occurs two times or more is a change to Sherpa (MEAS-002).
+    """
+    return [
+        [key, str(count), "change to Sherpa" if count >= measures.REPEATED else ""]
+        for key, count in counts.items()
+    ]
+
+
+def measures_view() -> str:
+    """Return the page of the measures of point 41, and the count of each cause of a stop.
+
+    It reads only `.claude/logs/run.jsonl`, the commits and `docs/spec.md` (MEAS-001, MEAS-002).
+    """
+    try:
+        found, counts = measures.values(ROOT), measures.causes(ROOT)
+    except (OSError, ValueError) as error:
+        return parted("measures", "Measures", quiet(f"The measures cannot be read: {error}"), [])
+    note = quiet(
+        "One value for each run, from .claude/logs/run.jsonl. The trend starts with the oldest."
+    )
+    header = ["Group", "Measure", "Target", "Last run", "Trend"]
+    return parted(
+        "measures",
+        "Measures",
+        note,
+        [
+            ("table", "Measures", table(header, measure_rows(found), "No measure.")),
+            (
+                "causes",
+                f"Causes of the stops ({sum(counts.values())})",
+                table(["Cause", "Count", "Mark"], cause_rows(counts), "No run stopped."),
+            ),
+        ],
+    )
+
+
 def older_view(releases: list[Row], stages: list[Stage]) -> str:
     """Return the older versions: a part for each release, with its version name and its stages."""
     strip = "<div class='strip'>" + "".join(
@@ -1229,7 +1297,9 @@ def panel(version: Version, stages: list[Stage], current: str, releases: int) ->
         f"<div class='group'><span class='label'>{escape(title)}</span>"
         f"<div class='stages'>{stage_buttons(stages, current)}</div></div><div class='links'>"
         "<button type='button' class='link' data-go='older'><span>Older versions</span>"
-        f"<span class='count'>{releases}</span>{icon(GO)}</button></div>"
+        f"<span class='count'>{releases}</span>{icon(GO)}</button>"
+        f"<button type='button' class='link' data-go='measures'><span>Measures</span>{icon(GO)}"
+        "</button></div>"
         f"<div class='links'><span class='label'>Files</span>{files}</div></aside>"
     )
 
@@ -1267,6 +1337,7 @@ def app() -> str:
         spec_review_view(spec, names, approval_problems("spec")),
         design_review_view(design, spec, names, approval_problems("design")),
         older_view(releases, stages),
+        measures_view(),
     ]
     return (
         f"<div id='app' data-current='{current}'>"
