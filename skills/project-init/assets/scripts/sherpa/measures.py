@@ -9,6 +9,7 @@ a cause, which the dashboard counts (MEAS-002) and the run review reads (DEC-124
 """
 
 import json
+import math
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -40,7 +41,6 @@ REPEATED: Final = 2  # a cause that occurs this many times is a change to Sherpa
 PERCENT: Final = re.compile(r"(\d+(?:\.\d+)?)\s*%")
 LOCAL_CHECKS: Final = ("lint", "complexity")  # the values of point 27
 SHARED_CHECKS: Final = ("boundaries", "duplicates")  # the values of point 28
-RECORD: Final = "\x1e"  # starts a commit in the output of `git log`
 NUMSTAT: Final = 3  # the parts of a line of `--numstat`: added, deleted, path
 
 type Value = Callable[[Path, str], float | None]
@@ -62,11 +62,12 @@ def _true(value: object) -> bool:
 
 
 def _number(value: object) -> float:
-    """Return the number of a field of a record, or 0 when it is not a number."""
+    """Return the number of a field of a record, or 0 when it is not a finite number."""
     try:
-        return float(str(value))
+        number = float(str(value))
     except ValueError:
         return 0.0
+    return number if math.isfinite(number) else 0.0
 
 
 def _percent(part: int, whole: int) -> float | None:
@@ -209,10 +210,11 @@ def _commits(root: Path) -> list[tuple[str, int]]:
     A commit with no trailer `Sherpa-Run` is the work of a person: its run is "". A file that git
     gives as binary has no line.
     """
-    form = f"--format={RECORD}%(trailers:key={repository.RUN},valueonly)"
-    output = check.git(root, "log", "--reverse", "--numstat", "--no-renames", form, "HEAD")
+    form = f"--format={repository.RECORD}%(trailers:key={repository.RUN},valueonly)"
+    log = ("log", "--reverse", "--numstat", "--no-renames", form, "HEAD")
+    output = check.git(root, "-c", "core.quotePath=false", *log)
     found: list[tuple[str, int]] = []
-    for commit in output.decode("utf-8", errors="replace").split(RECORD)[1:]:
+    for commit in output.decode("utf-8", errors="replace").split(repository.RECORD)[1:]:
         head, *changes = commit.splitlines()
         found.append((head.strip(), _added(changes)))
     return found
@@ -231,12 +233,12 @@ def _added(changes: Iterable[str]) -> int:
 def lines_no_session_wrote(root: Path, run: str) -> float | None:
     """Return the lines that commits with no `Sherpa-Run` trailer add outside `docs/` (DEC-156).
 
-    The lines count from after the last commit of the run before this one (the first commit, for the
-    first run) up to the last commit of this run. The value is None when no commit has the trailer
-    of this run, and when git cannot read the history.
+    The lines count from after the last commit of the nearest earlier run that has a commit with its
+    trailer (the first commit, with none) up to the last commit of this run. The value is None when
+    no commit has the trailer of this run, and when git cannot read the history.
     """
     order = runs(root)
-    before = order[order.index(run) - 1] if run in order[1:] else ""
+    earlier = order[: order.index(run)] if run in order else []
     try:
         history = _commits(root)
     except check.CheckError:
@@ -244,8 +246,13 @@ def lines_no_session_wrote(root: Path, run: str) -> float | None:
     ends = [place for place, (name, _) in enumerate(history) if name == run]
     if not ends:
         return None
-    starts = [place for place, (name, _) in enumerate(history) if before and name == before]
-    window = history[(starts[-1] + 1 if starts else 0) : ends[-1]]
+    start = 0
+    for name in reversed(earlier):  # the nearest earlier run that has a commit with its trailer
+        places = [place for place, (each, _) in enumerate(history) if each == name]
+        if places:
+            start = places[-1] + 1
+            break
+    window = history[start : ends[-1]]
     return float(sum(added for name, added in window if not name))
 
 
@@ -339,7 +346,9 @@ def causes(root: Path) -> dict[str, int]:
     for record in records.read(root, "stop"):
         key = str(record.get("cause", "")).strip() or CAUSE_KEYS[-1]
         counts[key] = counts.get(key, 0) + 1
-    return dict(sorted(counts.items(), key=lambda item: (-item[1], item[0])))
+    unknown = len(CAUSE_KEYS)  # a key that is not in the list comes after the listed ones
+    order = {key: place for place, key in enumerate(CAUSE_KEYS)}
+    return dict(sorted(counts.items(), key=lambda i: (-i[1], order.get(i[0], unknown), i[0])))
 
 
 # --- the versions of a run ---------------------------------------------------------------------
