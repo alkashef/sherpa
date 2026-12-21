@@ -29,7 +29,7 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | approved |
+| **M22** One round of fixes | Each fault becomes a fix milestone, one time | opus | high | no | blocked |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
 | **M24** Release | The release refuses a package with no proof | opus | high | no | open |
 | **M25** Measures and causes | Each measure of point 41 has a value, and Sherpa has a version | sonnet | high | no | open |
@@ -134,6 +134,13 @@ python scripts/milestones-runner.py
       `Plan of the next run: M<n>` and `docs/plan.md` are as in the test above.
     - Change no other test. If the rule makes an assertion of an older test wrong, correct only
       that assertion.
+- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
+  - FINDING: high | tests/test_fixes.py:969 | LANE-003 / FIX-001 | `_round_work` (skills/project-init/assets/scripts/sherpa/fixes.py:558) gives numbers to all fix milestones (for example M10 and M11), then writes back the plan file with its old counter. When M10's build session gives a CANNOT line, `finish` calls `add_milestone(moved_milestone(...))`, and the counter gives the moved requirement M11. That commit goes into the version. Then `clean_branch` for the fix M11 finds an M11 already and adds no block, so the build session reads the block of the moved requirement, and `finish` removes the wrong milestone. Repair: give each fix milestone its number only on its own clean branch, just before its build (or keep the counter above the round's numbers). Add a test with two modules where the first fix milestone sends a CANNOT line, and assert that the moved milestone and the second fix milestone get different numbers. (requirement LANE-003 in docs/spec.md)
+  - FINDING: high | tests/test_fixes.py:947 | FIX-004 | No code makes a fault `Fault(kind="missing test", mutant=...)`. `version_checks.finding_kind` (skills/project-init/assets/scripts/sherpa/version_checks.py:574) gives only `behavior`, `quality` or `spec gap`, and a mutant that survives goes only into the review prompt. So `kill_problems` always gives `[]`, and point 31 ("the script checks that the new test kills the mutant") does not happen in a real run. `test_fix_004_new_test_must_kill_the_mutant_of_its_fault` makes the fault by hand, so it passes. Repair: turn a finding about a mutant that survived into a `missing test` fault that holds the `Mutant` (`finding_fault` / `mutation_tests`). Add a test that starts from a mutant that survived and goes through `run_round`, with no fault made by hand. (requirement FIX-004 in docs/spec.md)
+  - FINDING: high | tests/test_fixes.py:540 | PKG-001 | In `rows_again` (skills/project-init/assets/scripts/sherpa/fixes.py:434), when `build_package` fails after the round, `full_again(root, names)` still runs `e2e` or `ui` when their hash changed. They run with no `SHERPA_PACKAGE`, so `{folder}` is the root, not the installed package. The runner skips the full checks after a second fault of the package (DEC-116(1)). Repair: in the branch with no package, remove `check.CHANGED_ONLY` from `names`. Add a test with a build command that fails after the round and a changed `e2e` file, and assert that `e2e` does not run again. (requirement PKG-001 in docs/spec.md)
+  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
+    1. Merge it as it is: the finding is wrong, or it can wait.
+    2. Repair it in this way: <your instruction>.
 
 ### M23 — Run report
 
