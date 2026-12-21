@@ -692,6 +692,18 @@ def test_nfr_001_test_skill_names_no_tool_of_a_language() -> None:
     assert re.search(r"[a-z]+_\d{3}(?!\d)", skill_text("write-tests")), "no ID form"
 
 
+def test_nfr_001_release_script_names_no_tool_of_a_language() -> None:
+    # M24: the release script names no tool of a language. The archive of the old release held
+    # the installed versions of the packages, with the name of their tool. Its entry stays in
+    # NOT_YET until M26, so this test reads the file itself.
+    path = ASSETS / "scripts" / "release.py"
+    assert path.is_file()
+    words = "|".join(LANGUAGE_WORDS)
+    pattern = re.compile(rf"(?<![a-z0-9])({words})(?![a-z0-9])", re.IGNORECASE)
+    text = path.read_bytes().decode("utf-8", errors="replace")
+    assert sorted({match.group(1).lower() for match in pattern.finditer(text)}) == []
+
+
 def test_the_test_levels_are_the_same_everywhere() -> None:
     # The design gives each requirement a level, and the test session writes each test in that
     # level's folder. The plan names no test since M8 (point 14), so it groups no test name.

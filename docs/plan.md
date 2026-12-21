@@ -29,41 +29,11 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M24** Release | The release refuses a package with no proof | opus | high | no | open |
 | **M25** Measures and causes | Each measure of point 41 has a value, and Sherpa has a version | sonnet | high | no | open |
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 | **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
 
 ## Milestones
-
-### M24 — Release
-
-- **Refs:** REL-001, REL-002, REL-003, NFR-001
-- **Owner:** `S/release.py`
-- **Tests first:** in `tests/test_release.py`
-  - `test_rel_001_release_refuses_each_missing_proof`: one case for each proof of Build.
-  - `test_rel_001_review_findings_do_not_refuse_a_release`
-  - `test_rel_002_without_records_the_id_in_the_row`
-  - `test_rel_003_second_call_after_a_failed_push_does_not_publish_again`
-  - `test_rel_003_release_publishes_the_package_that_passed`
-  - In `tests/test_assets.py`, `test_nfr_001_release_script_names_no_tool_of_a_language`
-- **Old tests:** each older test of `tests/test_release.py` changes to the command with no `M<n>`,
-  or leaves when the new release has no such part (the archive, the versions of the packages, the
-  milestones in the commit titles). In `tests/test_dashboard.py`,
-  `test_the_other_pages_show_the_plan_the_build_and_the_release` and
-  `test_a_released_version_leads_to_the_next_version` change to the new command and the new row.
-- **Build:** write `S/release.py` again.
-  - It refuses, with a list, if a proof is not there for the last files: the full checks, the hidden
-    scenarios, the release checks, the checksum, and a test or a human test that passed for each
-    requirement.
-  - Then it publishes, merges into `main`, tags, pushes and adds the row to `docs/releases.md`. Each
-    step first looks if it is already done, so a second call continues after a failure.
-  - The command is `python scripts/release.py [--without ID ...]`, with no milestone.
-    `K/sherpa/SKILL.md`, `A/docs/releases.md`, `skills/project-init/SKILL.md` and the release page
-    of `S/dashboard.py` name it so. The row of a release has the cell Without, with the IDs of
-    `--without`.
-  - Its entry stays in `NOT_YET` until M26.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M24` pass.
 
 ### M25 — Measures and causes
 

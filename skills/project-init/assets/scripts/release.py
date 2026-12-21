@@ -1,226 +1,313 @@
-"""Cut a release at a finished milestone: an archive, a tag and a row in docs/releases.md.
+"""Release the last files of a version: first the proofs, then the steps (M24, DEC-152).
 
-The human starts it. It uses no AI session. `M<n>` is the last milestone of the release.
+The human starts it after the run report, with no milestone:
 
-It stops when git is not clean, or when HEAD reaches no commit whose message starts with `M<n>: `
-(a commit `M<n>: blocked` does not count). The newest such commit is the cut commit. It also stops
-when section 1 of docs/spec.md names no version, or when docs/releases.md already has a release of
-that name: one release ends a version, and a fix after it goes into the next version. Then:
+    python scripts/release.py [--without ID ...]
 
-1. It builds dist/<project>-<version>.zip with `git archive` from the cut commit. So the release
-   holds the exact files that passed the checks. <project> is the name of the root folder. It
-   adds the installed versions to the archive: versions/pip-freeze.txt (`pip freeze`) and, with a
-   package.json, versions/npm-ls.txt (`npm ls --all`). So the release can be installed again
-   with the same versions.
-2. It adds the annotated tag v<version> to the cut commit.
-3. It adds a row to docs/releases.md: version, name, date, last milestone, milestones with
-   titles. The name is the Name of the version block of docs/spec.md, such as v2.
-4. It commits docs/releases.md with the message `Release <version>`.
-5. It pushes the branch and the tag to origin.
+It uses no AI session. The version is the Name of section 1 of docs/spec.md, and the last files
+are the commit of the branch `version/<name>`.
 
-The version is the date of the release, YYYY.MM.DD. When the tag v<version> exists, the version
-gets `.2`, then `.3`. The milestones of the release are the milestone commits (`M<k>: <title>`)
-after the last release tag, up to the cut commit. Each milestone counts one time, with the title of
-its first commit. `blocked`, `review repairs` and `partial work` are not titles.
+1. The proofs (REL-001, point 43). The last run must have a record `proof` for the last files of
+   each group: the full checks, the hidden scenarios and the release checks. The proofs must have
+   one checksum, and it must be the checksum of the package now. Each requirement of the spec must
+   be in the name of a passed test of a proof, or have a human test that passed on that package.
+   `--without ID` releases with no proof of that requirement, and the row of the release records
+   the ID (REL-002). A finding of a review or of the use of the software, a decision and a mutant
+   that survived refuse nothing: they give evidence, not a proof. With a missing proof, the script
+   prints the list, ends with the exit code 1, and changes nothing.
+2. The steps (REL-003). It publishes the package that passed (the command of the row `publish`),
+   merges the version into `main`, adds the row of the release to docs/releases.md, tags the
+   commit of `main` with the date, and pushes `main` and the tag. Each step first looks if it is
+   done, so a second call after a failure continues and does not publish again.
 
-A step that fails stops the release. The script does not undo the steps before it.
-
-Run:
-    python scripts/release.py M<n> [--dry-run] [--date YYYY-MM-DD] [--root FOLDER]
-
-`--dry-run` prints what it would do and changes nothing. `--date` gives the date of the release
-(default: today).
+A step that fails prints its reason and ends with the exit code 1. A bad argument ends with 2.
 """
 
 import argparse
-import logging
-import re
-import shutil
-import subprocess
+import hashlib
 import sys
-import zipfile
-from collections.abc import Callable
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import Any, Final
 
-from sherpa import documents
+import check
 
-logger = logging.getLogger("release")
+from sherpa import commands, documents, records, repository
+from sherpa.run_report import last_run
+from sherpa.version_checks import requirement_ids
 
-ROOT = Path(__file__).resolve().parent.parent
-RELEASES_PATH = Path("docs") / "releases.md"
-RELEASES = RELEASES_PATH.as_posix()
-SPEC_PATH = Path("docs") / "spec.md"
-DIST_DIR = "dist"
-VERSIONS_DIR = "versions"  # in the archive: the installed versions, for a reinstall
-REMOTE = "origin"
-SHORT_ID_LENGTH = 7
-
-MILESTONE_ARGUMENT = re.compile(r"M(\d+)", re.IGNORECASE)
-MILESTONE_COMMIT = re.compile(r"M(\d+): (.+)")
-VERSION_NAME = re.compile(r"^- \*\*Name:\*\*\s*`?([^`<>]*?)`?\s*$")
-BLOCKED = "blocked"
-# What follows `M<k>: ` in a commit that does not carry the title of the milestone.
-NOT_TITLES = (BLOCKED, "review repairs", "partial work")
-# A release tag for `git describe --match`: v, then YYYY.MM.DD, then `.2` or more, if any.
-RELEASE_TAG_GLOB = "v[0-9][0-9][0-9][0-9].[0-9][0-9].[0-9][0-9]*"
-
-EXIT_OK = 0
-EXIT_STOPPED = 1
+ROOT: Final = Path(__file__).resolve().parent.parent
+GROUPS: Final = ("full checks", "hidden scenarios", "release checks")  # DEC-152(1)
+MAIN: Final = "main"
+REMOTE: Final = "origin"
+RELEASES: Final = "docs/releases.md"
+RELEASES_TITLE: Final = "Releases"  # the heading above the table of the releases
+COLUMNS: Final = ["Version", "Name", "Date", "Without"]
+BUILD: Final = "build"
+PUBLISH: Final = "publish"
+NO_FILE: Final = "no package file"  # the checksum of a package file that is not there
+NONE: Final = "none"  # the cell Without of a release with no `--without`
+RELEASE_TAGS: Final = "v[0-9]*"
+SHORT: Final = 7  # the characters of a short commit ID
+TAIL: Final = 2000  # the characters of the output of a failed command that the reason keeps
+EXIT_OK: Final = 0
+EXIT_STOPPED: Final = 1
 
 
-class ReleaseStoppedError(Exception):
-    """The release must stop. main() logs the message and returns the exit code 1."""
+class StepError(Exception):
+    """A step of the release failed. A second call continues after the steps that are done."""
 
 
 @dataclass(frozen=True)
 class Release:
-    """Holds what one release is: its version, its cut commit and its milestones."""
+    """What one release is: the version, the last files, the package that passed, the IDs."""
 
-    project: str
-    version: str
-    name: str
-    day: date
-    milestone: int
-    cut: str
-    branch: str
-    milestones: tuple[str, ...]
-
-    @property
-    def tag(self) -> str:
-        """Return the name of the release tag: v<version>."""
-        return f"v{self.version}"
-
-    @property
-    def short_cut(self) -> str:
-        """Return the short ID of the cut commit."""
-        return self.cut[:SHORT_ID_LENGTH]
+    name: str  # the Name of the version in docs/spec.md
+    commit: str  # the commit of the branch of the version: the last files
+    sha256: str  # the checksum of the package that passed, or "" with no command `build`
+    without: tuple[str, ...]  # the IDs of `--without`, sorted
 
 
-def git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """Run git in the project root and return its result. The caller checks the return code."""
-    program = shutil.which("git") or "git"
-    return subprocess.run(
-        [program, *args],
-        cwd=root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
+# --- what the release reads -----------------------------------------------------------------------
+
+
+def text_of(root: Path, *args: str) -> str:
+    """Run git in the root and return its output as text, with no spaces at its ends.
+
+    Raises:
+        check.CheckError: If git fails.
+    """
+    return check.git(root, *args).decode("utf-8", errors="replace").strip()
+
+
+def is_in(root: Path, commit: str, target: str) -> bool:
+    """Tell if the commit is the target or a commit before it."""
+    done = check.run_git(root, "merge-base", "--is-ancestor", commit, target, codes=(0, 1, 128))
+    return done.returncode == 0
+
+
+def table_rows(lines: list[str]) -> list[dict[str, str]]:
+    """Return the rows of the table of the releases, by the name of its column."""
+    found = documents.find(lines, RELEASES_TITLE)
+    return [dict(zip(found.header, row, strict=True)) for _, row in found.rows]
+
+
+def main_rows(root: Path) -> list[dict[str, str]]:
+    """Return the rows of docs/releases.md of the branch `main`, or none when it has no file."""
+    done = check.run_git(root, "show", f"{MAIN}:{RELEASES}", codes=(0, 128))
+    if done.returncode != 0:
+        return []
+    return table_rows(done.stdout.decode("utf-8-sig", errors="replace").splitlines())
+
+
+def package_checksum(root: Path) -> str:
+    """Return the SHA-256 of the package now (DEC-105(1)), or "" with no command `build`.
+
+    The package is the file that the Report cell of the row `build` names. A file that is not
+    there gives a value that no proof has.
+    """
+    row = documents.tools(root).get(BUILD)
+    if row is None or not row.command:
+        return ""
+    path = root / row.report
+    return (
+        hashlib.sha256(path.read_bytes()).hexdigest() if row.report and path.is_file() else NO_FILE
     )
 
 
-def git_output(root: Path, *args: str) -> str:
-    """Run git in the project root and return its output, without the space around it.
-
-    Args:
-        root: The project root.
-        *args: The arguments of git.
-
-    Returns:
-        The standard output of git.
-
-    Raises:
-        ReleaseStoppedError: If git fails. The message names the command and gives git's answer.
-    """
-    done = git(root, *args)
-    if done.returncode != 0:
-        answer = (done.stderr or done.stdout).strip()
-        raise ReleaseStoppedError(f"`git {' '.join(args)}` failed: {answer}")
-    return done.stdout.strip()
+def counted_proofs(root: Path, commit: str) -> list[dict[str, Any]]:
+    """Return the records `proof` that count: of the last run, which ended, for the last files."""
+    run = last_run(root)
+    ended = any(record.get("event") == "end" for record in records.read(root, "run", run))
+    if not run or not ended:
+        return []
+    return [record for record in records.read(root, "proof", run) if record.get("commit") == commit]
 
 
-def require_clean(root: Path) -> None:
-    """Stop the release when git has a changed, staged or untracked file."""
-    if git_output(root, "status", "--porcelain"):
-        raise ReleaseStoppedError(
-            "Git is not clean. Commit or remove the changes, then run the release again."
+def one_checksum(proofs: list[dict[str, Any]]) -> str | None:
+    """Return the checksum of the proofs when they have one, else None."""
+    sums = {str(record.get("sha256", "")) for record in proofs}
+    return sums.pop() if len(sums) == 1 else None
+
+
+def human_passed(root: Path, sha256: str | None) -> set[str]:
+    """Return each requirement whose last human test on the package `sha256` passed."""
+    last: dict[str, str] = {}
+    for record in records.read(root, "human"):
+        if sha256 is not None and record.get("sha256") == sha256:
+            for name in documents.ids_in([str(record.get("requirement", ""))]):
+                last[name] = str(record.get("state", ""))
+    return {name for name, state in last.items() if state == "passed"}
+
+
+# --- the proofs (REL-001, REL-002) ----------------------------------------------------------------
+
+
+def file_problems(root: Path) -> list[str]:
+    """Return the problems of the files: docs/releases.md, the branch `main` and the changes."""
+    lines: list[str] = []
+    path = documents.path_of(root, "releases")
+    if not path.is_file():
+        lines.append(f"{RELEASES} is not there. Put the file of the template back.")
+    elif documents.find(path.read_text("utf-8-sig").splitlines(), RELEASES_TITLE).header != COLUMNS:
+        lines.append(f"{RELEASES} has no table with the columns {', '.join(COLUMNS)}.")
+    if not repository.has_branch(root, MAIN):
+        lines.append(f"The project has no branch {MAIN}.")
+    status = check.git(root, "status", "--porcelain").decode("utf-8", errors="replace")
+    for change in status.splitlines():  # `XY path`: two signs of the state, a space, the path
+        lines.append(f"{change[3:]} is not committed. The proofs are for the committed files.")
+    return lines
+
+
+def unknown_ids(root: Path, without: Sequence[str]) -> list[str]:
+    """Return a problem for each ID of `--without` that is not a requirement of the spec."""
+    known = requirement_ids(root)
+    return [
+        f"--without {name}: docs/spec.md has no requirement {name}."
+        for name in without
+        if name not in known
+    ]
+
+
+def group_problems(proofs: list[dict[str, Any]], commit: str) -> list[str]:
+    """Return a problem for each group of checks with no proof that counts."""
+    names = {record.get("name") for record in proofs}
+    return [
+        f"{group}: the last run has no proof that they passed on the last files "
+        f"(commit {commit[:SHORT]})."
+        for group in GROUPS
+        if group not in names
+    ]
+
+
+def checksum_problems(root: Path, proofs: list[dict[str, Any]]) -> list[str]:
+    """Return a problem when the package now is not the one package that the proofs name."""
+    sha256 = one_checksum(proofs)
+    if sha256 is None:
+        return ["checksum: the proofs of the last run do not name one package."]
+    if sha256 != package_checksum(root):
+        return [
+            "checksum: the package now is not the package that passed the checks. "
+            "Run the checks again on this package."
+        ]
+    return []
+
+
+def requirement_problems(
+    root: Path, proofs: list[dict[str, Any]], without: Sequence[str]
+) -> list[str]:
+    """Return a problem for each requirement with no passed test and no passed human test."""
+    tested = set(documents.ids_in([str(record.get("requirements", "")) for record in proofs]))
+    proved = tested | human_passed(root, one_checksum(proofs))
+    return [
+        f"{name}: no test and no human test passed on the last files. "
+        f"Add `--without {name}` to release with no proof of it."
+        for name in sorted(requirement_ids(root))
+        if name not in proved and name not in without
+    ]
+
+
+def proof_problems(root: Path, name: str, without: Sequence[str]) -> list[str]:
+    """Return the problems of the proofs of the last files of the version `name`."""
+    branch = f"{repository.VERSION_PREFIX}{name}"
+    if not repository.has_branch(root, branch):
+        return [f"The branch {branch} of the version is not there."]
+    commit = repository.commit_of(root, branch)
+    lines: list[str] = []
+    if any(row.get("Name") == name for row in main_rows(root)) and not is_in(root, commit, MAIN):
+        lines.append(
+            f"Version {name} has a release. One release ends a version: a fix after it goes "
+            "into the next version."
         )
+    proofs = counted_proofs(root, commit)
+    lines += group_problems(proofs, commit)
+    lines += checksum_problems(root, proofs)
+    return lines + requirement_problems(root, proofs, without)
 
 
-def current_branch(root: Path) -> str:
-    """Return the name of the branch that HEAD is on, and stop the release when it is on none."""
-    done = git(root, "symbolic-ref", "--short", "-q", "HEAD")
+def release_problems(root: Path, without: Sequence[str]) -> list[str]:
+    """Return one line for each missing proof of the release, or [] when it can go on (REL-001).
+
+    Args:
+        root: The root of the project.
+        without: The requirement IDs of `--without`, which need no proof (REL-002).
+
+    Returns:
+        The problems. Each line names what is missing: a group of checks, the checksum, a
+        requirement ID, a file that is not committed, or a file of the release.
+    """
+    try:
+        lines = [*file_problems(root), *unknown_ids(root, without)]
+        try:
+            name = repository.version_name(root)
+        except ValueError as error:
+            return [*lines, str(error)]
+        return lines + proof_problems(root, name, without)
+    except (OSError, ValueError, check.CheckError) as error:
+        return [f"The release cannot read the project: {error}"]
+
+
+# --- the steps (REL-003) --------------------------------------------------------------------------
+
+
+def release_of(root: Path, without: Sequence[str]) -> Release:
+    """Return the release of the last files, after `release_problems` found no problem."""
+    name = repository.version_name(root)
+    commit = repository.commit_of(root, f"{repository.VERSION_PREFIX}{name}")
+    sha256 = one_checksum(counted_proofs(root, commit)) or ""
+    return Release(name, commit, sha256, tuple(sorted(set(without))))
+
+
+def publish(root: Path, release: Release) -> None:
+    """Run the command of the row `publish` one time for the package, and record it.
+
+    The step is done when the log has a record `published` with the checksum of the package. The
+    release never builds the package again.
+
+    Raises:
+        StepError: If the command fails.
+    """
+    if any(record.get("sha256") == release.sha256 for record in records.read(root, "published")):
+        print("Publish: done before.")
+        return
+    row = documents.tools(root).get(PUBLISH)
+    if row is None or not row.command:
+        print("Publish: the row publish has no command, so the release publishes nothing.")
+        return
+    done = commands.run(row.command, root, check.CHECK_SECONDS)
+    if done.code != 0 or done.timed_out:
+        raise StepError(f"Publish failed (exit code {done.code}):\n{done.output[-TAIL:]}")
+    records.add(root, "published", sha256=release.sha256)
+    print("Publish: done.")
+
+
+def merge(root: Path, release: Release) -> None:
+    """Check out `main`, and merge the branch of the version into it with a merge commit.
+
+    The step is done when the commit of the version is in `main`.
+
+    Raises:
+        StepError: If git cannot merge. The merge stops, and `main` stays as it was.
+    """
+    check.git(root, "checkout", "--quiet", MAIN)
+    if is_in(root, release.commit, MAIN):
+        print(f"Merge: {MAIN} has the version before.")
+        return
+    branch = f"{repository.VERSION_PREFIX}{release.name}"
+    done = check.run_git(root, "merge", "--no-ff", "--no-edit", branch, codes=range(256))
     if done.returncode != 0:
-        raise ReleaseStoppedError("HEAD is not on a branch. Check out the branch to release.")
-    return done.stdout.strip()
+        check.run_git(root, "merge", "--abort", codes=range(256))
+        error = done.stderr.decode("utf-8", errors="replace").strip()
+        raise StepError(f"git cannot merge {branch} into {MAIN}: {error}")
+    print(f"Merge: {branch} is in {MAIN}.")
 
 
-def cut_commit(root: Path, milestone: int) -> str:
-    """Return the ID of the cut commit: the newest commit of the milestone that HEAD can reach.
-
-    Args:
-        root: The project root.
-        milestone: The number of the last milestone of the release.
-
-    Returns:
-        The full ID of the commit.
-
-    Raises:
-        ReleaseStoppedError: If no commit message starts with `M<n>: `, other than a blocked one.
-    """
-    start = f"M{milestone}: "
-    for line in git_output(root, "log", "--format=%H %s", "HEAD").splitlines():
-        commit, _, subject = line.partition(" ")
-        if subject.startswith(start) and subject.strip() != start + BLOCKED:
-            return commit
-    raise ReleaseStoppedError(
-        f"HEAD reaches no commit whose message starts with `{start}`. Finish M{milestone} first."
-    )
-
-
-def last_release_tag(root: Path) -> str | None:
-    """Return the nearest release tag that HEAD can reach, or None when it reaches none."""
-    done = git(root, "describe", "--tags", "--abbrev=0", "--match", RELEASE_TAG_GLOB, "HEAD")
-    return done.stdout.strip() if done.returncode == 0 else None
-
-
-def milestone_titles(subjects: list[str]) -> list[str]:
-    """Return `M<k>: <title>` one time for each milestone of the commit messages, in their order.
-
-    A milestone gets the title of its first commit. A blocked commit, review repairs and partial
-    work carry no title.
-    """
-    titles: dict[int, str] = {}
-    for subject in subjects:
-        match = MILESTONE_COMMIT.fullmatch(subject.strip())
-        if match is not None and match[2] not in NOT_TITLES:
-            titles.setdefault(int(match[1]), match[0])
-    return list(titles.values())
-
-
-def new_milestones(root: Path, cut: str, milestone: int) -> list[str]:
-    """Return the milestones of the release: those after the last release tag, up to the cut commit.
-
-    Args:
-        root: The project root.
-        cut: The ID of the cut commit.
-        milestone: The number of the last milestone of the release.
-
-    Returns:
-        One `M<k>: <title>` for each milestone, oldest first.
-
-    Raises:
-        ReleaseStoppedError: If the last release already holds each milestone up to the cut commit.
-    """
-    tag = last_release_tag(root)
-    commits = cut if tag is None else f"{tag}..{cut}"
-    subjects = git_output(root, "log", "--reverse", "--format=%s", commits).splitlines()
-    titles = milestone_titles(subjects)
-    if not titles:
-        since = "the first commit" if tag is None else f"the tag {tag}"
-        raise ReleaseStoppedError(
-            f"Nothing to release. No milestone is new from {since} to the cut commit of "
-            f"M{milestone}."
-        )
-    return titles
-
-
-def next_version(day: date, tags: set[str]) -> str:
-    """Return YYYY.MM.DD for the day, with `.2`, then `.3`, while the tag of the version exists."""
+def free_version(root: Path, day: date) -> str:
+    """Return the version of a release on the day: YYYY.MM.DD, with `.2`, `.3` for a used tag."""
     base = day.strftime("%Y.%m.%d")
+    tags = set(text_of(root, "tag", "--list").split())
     version, count = base, 1
     while f"v{version}" in tags:
         count += 1
@@ -228,266 +315,131 @@ def next_version(day: date, tags: set[str]) -> str:
     return version
 
 
+def row_text(release: Release, version: str, day: date) -> str:
+    """Return the row of the release: Version, Name, Date and Without."""
+    cells = [version, release.name, day.isoformat(), ", ".join(release.without) or NONE]
+    return "| " + " | ".join(cell.replace("|", "\\|") for cell in cells) + " |"
+
+
 def table_end(lines: list[str]) -> int:
-    """Return the index after the last table line, and stop the release when no line is one."""
-    rows = [index for index, line in enumerate(lines) if line.lstrip().startswith("|")]
-    if not rows:
-        raise ReleaseStoppedError(f"{RELEASES} has no table. Put the table of the template back.")
-    return rows[-1] + 1
+    """Return the index after the last line of the table of the releases."""
+    start = documents.section(lines, RELEASES_TITLE).start
+    index = next(i for i in range(start, len(lines)) if lines[i].lstrip().startswith("|"))
+    while index < len(lines) and lines[index].lstrip().startswith("|"):
+        index += 1
+    return index
 
 
-def require_table(root: Path) -> None:
-    """Stop the release when docs/releases.md is missing or holds no table."""
-    path = root / RELEASES_PATH
-    if not path.is_file():
-        raise ReleaseStoppedError(f"{RELEASES} is missing in {root}.")
-    table_end(path.read_text(encoding="utf-8").splitlines())
+def add_row(root: Path, release: Release, day: date) -> str:
+    """Add the row of the release to docs/releases.md of `main`, commit it, and give its Version.
 
-
-def version_name(root: Path) -> str:
-    """Return the Name of the version block of docs/spec.md, and stop when it has none."""
-    path = root / SPEC_PATH
-    lines = path.read_text(encoding="utf-8-sig").splitlines() if path.is_file() else []
-    names = [match[1] for match in map(VERSION_NAME.match, lines) if match and match[1]]
-    if not names:
-        raise ReleaseStoppedError(
-            f"{SPEC_PATH.as_posix()} names no version. Fill in Name in section 1 of the spec "
-            "(/write-spec), then run the release again."
-        )
-    return names[0]
-
-
-def require_new_name(root: Path, name: str) -> None:
-    """Stop the release when docs/releases.md already has a release of the version name."""
-    for row in documents.table(root, "releases", "Releases"):
-        if row.get("Name") == name:
-            raise ReleaseStoppedError(
-                f"Version {name} already has the release {next(iter(row.values()))}. "
-                "One release ends a version: "
-                "a fix after it goes into the next version. Write the next version in section 1 "
-                "of docs/spec.md (/write-spec)."
-            )
-
-
-def plan_release(root: Path, milestone: int, day: date) -> Release:
-    """Check that the release can start, and return what it holds. It only reads.
-
-    Args:
-        root: The project root.
-        milestone: The number of the last milestone of the release.
-        day: The date of the release.
-
-    Returns:
-        The release, with its version, its cut commit and its milestones.
-    """
-    require_clean(root)
-    cut = cut_commit(root, milestone)
-    branch = current_branch(root)
-    require_table(root)
-    name = version_name(root)
-    require_new_name(root, name)
-    milestones = new_milestones(root, cut, milestone)
-    tags = set(git_output(root, "tag", "--list").splitlines())
-    version = next_version(day, tags)
-    return Release(root.name, version, name, day, milestone, cut, branch, tuple(milestones))
-
-
-def archive_path(release: Release) -> Path:
-    """Return the path of the archive, from the project root: dist/<project>-<version>.zip."""
-    return Path(DIST_DIR) / f"{release.project}-{release.version}.zip"
-
-
-def tool_output(command: list[str], root: Path) -> str:
-    """Return the standard output of a tool, or why it could not run."""
-    if shutil.which(command[0]) is None:
-        return f"{command[0]} is not installed.\n"
-    done = subprocess.run(
-        command,
-        cwd=root,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    return done.stdout
-
-
-def installed_versions(root: Path) -> dict[str, str]:
-    """Return the installed versions: pip freeze, and npm ls --all with a package.json."""
-    files = {"pip-freeze.txt": tool_output([sys.executable, "-m", "pip", "freeze"], root)}
-    if (root / "package.json").is_file():
-        npm = shutil.which("npm") or "npm"
-        files["npm-ls.txt"] = tool_output([npm, "ls", "--all"], root)
-    return files
-
-
-def build_archive(root: Path, release: Release) -> None:
-    """Build the archive from the files of the cut commit, then add the installed versions."""
-    path = archive_path(release)
-    (root / path.parent).mkdir(exist_ok=True)
-    git_output(root, "archive", "--format=zip", f"--output={path.as_posix()}", release.cut)
-    with zipfile.ZipFile(root / path, "a") as archive:
-        for name, text in installed_versions(root).items():
-            archive.writestr(f"{VERSIONS_DIR}/{name}", text)
-
-
-def add_tag(root: Path, release: Release) -> None:
-    """Add the annotated tag v<version> to the cut commit."""
-    message = f"--message=Release {release.version}"
-    git_output(root, "tag", "--annotate", message, release.tag, release.cut)
-
-
-def table_row(release: Release) -> str:
-    """Return the row of the release: version, name, date, last milestone, milestones."""
-    milestones = "<br>".join(release.milestones).replace("|", "\\|")
-    name = release.name.replace("|", "\\|")
-    cells = [release.version, name, release.day.isoformat(), f"M{release.milestone}", milestones]
-    return f"| {' | '.join(cells)} |"
-
-
-def add_row(root: Path, release: Release) -> None:
-    """Add the row of the release after the last row of the table in docs/releases.md."""
-    path = root / RELEASES_PATH
-    lines = path.read_text(encoding="utf-8").splitlines()
-    lines.insert(table_end(lines), table_row(release))
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-
-
-def commit_row(root: Path, release: Release) -> None:
-    """Commit docs/releases.md alone, with the message `Release <version>`."""
-    git_output(root, "add", "--", RELEASES)
-    git_output(root, "commit", f"--message=Release {release.version}")
-
-
-def push(root: Path, release: Release) -> None:
-    """Push the branch and the tag to origin.
-
-    Args:
-        root: The project root.
-        release: The release, with its branch and its tag.
+    The step is done when the table of `main` has a row with the name of the version.
 
     Raises:
-        ReleaseStoppedError: If the push fails. The tag and the commit stay on this machine.
+        StepError: If git refuses the commit (`commit_row`).
     """
-    done = git(root, "push", REMOTE, release.branch, release.tag)
-    if done.returncode != 0:
-        answer = (done.stderr or done.stdout).strip()
-        raise ReleaseStoppedError(
-            f"The push failed: {answer}\n"
-            f"The tag {release.tag} and the commit `Release {release.version}` stay on this "
-            f"machine. Run `git push {REMOTE} {release.branch} {release.tag}` to finish the "
-            "release."
-        )
+    for row in main_rows(root):
+        if row.get("Name") == release.name:
+            print(f"Row: {RELEASES} has the release before.")
+            return row.get("Version", "")
+    version = free_version(root, day)
+    path = documents.path_of(root, "releases")
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    lines.insert(table_end(lines), row_text(release, version, day))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    commit_row(root, version)
+    print(f"Row: the release {version} is in {RELEASES}.")
+    return version
 
 
-def release_steps(release: Release) -> list[tuple[str, Callable[[Path, Release], None]]]:
-    """Return the steps of the release in their order: what each step does, and its function."""
-    archive = archive_path(release).as_posix()
-    message = f"`Release {release.version}`"
-    return [
-        (f"build {archive} from commit {release.short_cut}", build_archive),
-        (f"add the tag {release.tag} to commit {release.short_cut}", add_tag),
-        (f"add a row to {RELEASES}", add_row),
-        (f"commit {RELEASES} with the message {message}", commit_row),
-        (f"push the branch {release.branch} and the tag {release.tag} to {REMOTE}", push),
-    ]
+def commit_row(root: Path, version: str) -> None:
+    """Commit docs/releases.md alone, with the message `Release <version>`.
 
-
-def log_release(release: Release) -> None:
-    """Log the version, the last milestone, the cut commit and each milestone of the release."""
-    logger.info(
-        "Release %s of version %s. Last milestone: M%d. Cut commit: %s.",
-        release.version,
-        release.name,
-        release.milestone,
-        release.short_cut,
-    )
-    for milestone in release.milestones:
-        logger.info("  %s", milestone)
-
-
-def run_release(root: Path, release: Release, dry_run: bool) -> None:
-    """Do each step of the release and log it, or only log what each step would do.
-
-    Args:
-        root: The project root.
-        release: The release to cut.
-        dry_run: True to change nothing.
+    Raises:
+        StepError: If git refuses the commit. The file then gets back its text.
     """
-    log_release(release)
-    for text, step in release_steps(release):
-        if dry_run:
-            logger.info("Would %s.", text)
-        else:
-            step(root, release)
-            logger.info("Done: %s.", text)
-    if dry_run:
-        logger.info("Dry run: nothing changed.")
-    else:
-        logger.info("Archive: %s", root / archive_path(release))
-
-
-def report_stop(stop: ReleaseStoppedError) -> int:
-    """Log why the release stopped, and return the exit code of a stopped release."""
-    logger.error("%s", stop)
-    return EXIT_STOPPED
-
-
-def milestone_number(text: str) -> int:
-    """Return the number of a milestone argument such as M3. argparse refuses any other text."""
-    match = MILESTONE_ARGUMENT.fullmatch(text)
-    if match is None:
-        raise argparse.ArgumentTypeError(f"'{text}' is not a milestone. Give M<n>, such as M3.")
-    return int(match[1])
-
-
-def release_date(text: str) -> date:
-    """Return the date of a YYYY-MM-DD argument. argparse refuses any other text."""
     try:
-        return date.fromisoformat(text)
-    except ValueError as err:
-        raise argparse.ArgumentTypeError(f"'{text}' is not a date. Give YYYY-MM-DD.") from err
+        check.git(root, "add", "--", RELEASES)
+        check.git(root, "commit", "--quiet", "-m", f"Release {version}", "--", RELEASES)
+    except check.CheckError as error:
+        check.run_git(root, "reset", "--quiet", "--", RELEASES, codes=range(256))
+        check.run_git(root, "checkout", "--", RELEASES, codes=range(256))
+        raise StepError(str(error)) from error
 
 
-def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    """Read the command line: the last milestone (M<n>), and the options."""
+def add_tag(root: Path, version: str) -> str:
+    """Tag the commit of `main` as v<version>, and give the tag.
+
+    The step is done when a tag `v[0-9]*` names that commit.
+    """
+    head = repository.commit_of(root, MAIN)
+    named = text_of(root, "tag", "--points-at", head, "--list", RELEASE_TAGS).split()
+    tag = f"v{version}"
+    if named:
+        print(f"Tag: {MAIN} has a tag before.")
+        return tag if tag in named else named[0]
+    check.git(root, "tag", "--annotate", "-m", f"Release {version}", tag, head)
+    print(f"Tag: {tag}.")
+    return tag
+
+
+def push(root: Path, tag: str) -> None:
+    """Push `main` and the tag to origin. A push that has nothing new changes nothing.
+
+    Raises:
+        StepError: If the push fails.
+    """
+    done = check.run_git(root, "push", "--quiet", REMOTE, MAIN, tag, codes=range(256))
+    if done.returncode != 0:
+        error = done.stderr.decode("utf-8", errors="replace").strip()
+        raise StepError(
+            f"The push failed: {error}\nStart the release again: it continues with the push."
+        )
+    print(f"Push: {MAIN} and {tag} are on {REMOTE}.")
+
+
+def run_steps(root: Path, release: Release, day: date) -> None:
+    """Do the steps of the release in their order: publish, merge, row, tag and push."""
+    publish(root, release)
+    merge(root, release)
+    version = add_row(root, release, day)
+    push(root, add_tag(root, version))
+
+
+# --- the command line -----------------------------------------------------------------------------
+
+
+def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
+    """Read the command line: only `--without ID`. Another argument ends with the exit code 2."""
     parser = argparse.ArgumentParser(
-        description="Cut a release at a finished milestone: an archive, a tag and a row."
+        description="Release the last files of the version, when the last run proved them."
     )
     parser.add_argument(
-        "milestone", type=milestone_number, help="the last milestone of the release, such as M3"
-    )
-    parser.add_argument(
-        "--dry-run", action="store_true", help="print what it would do, and change nothing"
-    )
-    parser.add_argument(
-        "--date", type=release_date, help="the date of the release, YYYY-MM-DD (default: today)"
-    )
-    parser.add_argument(
-        "--root", type=Path, default=ROOT, help="the project folder (default: above scripts/)"
+        "--without",
+        action="extend",
+        nargs="+",
+        default=[],
+        metavar="ID",
+        help="a requirement to release with no proof; the row of the release records it",
     )
     return parser.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> int:
-    """Cut the release, or only print its steps with --dry-run. Return the exit code.
-
-    Args:
-        argv: The command-line arguments. None means sys.argv.
-
-    Returns:
-        0 when the release is done, 1 when it stopped. argparse exits with 2 for a bad argument.
-    """
-    arguments = parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
-    root = arguments.root.resolve()
-    day = arguments.date or date.today()
+def main(argv: Sequence[str] | None = None) -> int:
+    """Refuse the release with a list, or do its steps. Return the exit code."""
+    without = sorted(set(parse_args(argv).without))
+    problems = release_problems(ROOT, without)
+    if problems:
+        print("The release is refused. These proofs are missing:")
+        for line in problems:
+            print(f"- {line}")
+        return EXIT_STOPPED
     try:
-        release = plan_release(root, arguments.milestone, day)
-        run_release(root, release, arguments.dry_run)
-    except ReleaseStoppedError as stop:
-        return report_stop(stop)
+        run_steps(ROOT, release_of(ROOT, without), date.today())
+    except (StepError, OSError, ValueError, check.CheckError) as error:
+        print(f"The release stopped: {error}")
+        return EXIT_STOPPED
+    print("The release is done.")
     return EXIT_OK
 
 

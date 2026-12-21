@@ -465,18 +465,22 @@ def test_the_other_pages_show_the_plan_the_build_and_the_release(project: Sandbo
     build = visible(view_of(page, "build"))
     assert "milestone M1 in plan.md: Pay Records a payment sonnet low no blocked" in build
     assert "Known bugs From docs/bugs.md. No known bug." in build
+    # M24: the release page names the command with no milestone (DEC-152), and the list of the
+    # milestones since the last release left with the milestones in the commit titles.
     release = visible(view_of(page, "release"))
-    assert "python scripts/release.py M2" in release
-    assert "Milestones done since the last release milestone M2 in plan.md: Limit" in release
+    assert "python scripts/release.py" in release
+    assert "--without" in release
+    assert re.search(r"release\.py\s+M\d", release) is None, release
+    assert "Milestones done since the last release" not in release
     design = visible(view_of(page, "design"))
     assert "Proposed decisions design decision DEC-002 in design.md" in design
 
 
 def test_a_released_version_leads_to_the_next_version(project: Sandbox) -> None:
     releases = project.folder / "docs" / "releases.md"
-    insert_after(
-        releases, "| Version | Name |", "| 2026.11.20 | v1 | 2026-11-20 | M2 | M2: Limit |\n"
-    )
+    # M24: the row of a release has the columns Version, Name, Date and Without (DEC-152).
+    assert "| Version | Name | Date | Without |" in releases.read_text(encoding="utf-8")
+    insert_after(releases, "| Version | Name |", "| 2026.11.20 | v1 | 2026-11-20 | none |\n")
     page = page_html(project)
     assert "data-current='version'" in page
     assert "Next version" in page

@@ -106,8 +106,9 @@ user to put a Python 3.12 or later on the PATH.
      stage. The reviews of the spec and the design are pages of it, and Refresh reads the files
      again. After a restart of the machine, `python scripts/dashboard.py --background` starts it
      again (`/sherpa` does it too).
-   - `python scripts/release.py M<n>` makes the one release of the version, with every milestone
-     up to M<n>. Its version is the date, and `docs/releases.md` records it with the version name.
+   - `python scripts/release.py [--without ID ...]` makes the one release of the version, when
+     the last run proved the last files. Its version is the date, and `docs/releases.md` records
+     it with the version name and the IDs of `--without`.
    - Open `docs/workflow.html` in a browser: it shows this loop as a diagram. Click a step to see
      who does it, what it produces, and what enforces it. The rules themselves are in
      `docs/workflow.md`.

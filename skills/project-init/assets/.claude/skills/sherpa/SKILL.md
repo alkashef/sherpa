@@ -134,8 +134,10 @@ unapproved ideas, and the next command.
   The user runs it in a terminal; it handles retries, timeouts and logs. A milestone is not built
   in a chat: its test session (`/write-tests`), its build session and its review session
   (`/code-review-sherpa`) each run alone, with the runner.
-- **When the user asks for a release:** give the command `python scripts/release.py M<n>`, where
-  M<n> is the last milestone of the release. The user runs it in a terminal.
+- **When the user asks for a release:** give the command
+  `python scripts/release.py [--without ID ...]`. The user runs it in a terminal. It refuses the
+  release, with a list, when a proof of the last run is missing. `--without ID` releases with no
+  proof of that requirement, and the row of the release records the ID.
 
 ## 5. Stop
 

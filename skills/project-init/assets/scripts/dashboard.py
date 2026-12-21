@@ -1059,8 +1059,6 @@ def stage_views(spec: Spec, design: Design, names: list[str], report: str) -> st
         named(row.get("ID", "")) for row in design.decisions if row.get("Status") == "Proposed"
     ]
     rows, problems = plan_rows(), consistency_problems()
-    commits = milestone_commits()
-    last = commits[0][1] if commits else "M<n>"
     plan_header = ["Milestone", "Description", "Model", "Effort", "Human test", "Status"]
     plan_table = table(plan_header, rows, "No milestone is planned.")
     problem_part = (
@@ -1068,7 +1066,6 @@ def stage_views(spec: Spec, design: Design, names: list[str], report: str) -> st
         f"Problems that stop the runner ({len(problems)})",
         items(problems, "None."),
     )
-    done = [with_names(subject) for _, _, subject in commits]
     return "".join(
         [
             parted(
@@ -1149,13 +1146,11 @@ def stage_views(spec: Spec, design: Design, names: list[str], report: str) -> st
                         "command",
                         "The release",
                         f"<p>One release ends version {escape(version.name)}: "
-                        f"<code>python scripts/release.py {escape(last)}</code>. A fix after the "
-                        "release goes into the next version.</p>",
-                    ),
-                    (
-                        "done",
-                        f"Milestones done since the last release ({len(done)})",
-                        items(done, "None yet."),
+                        "<code>python scripts/release.py [--without ID ...]</code>. The release "
+                        "refuses the last files when a proof is missing. Name a requirement with "
+                        "<code>--without</code> to release with no proof of it: the row of the "
+                        "release records its ID. A fix after the release goes into the next "
+                        "version.</p>",
                     ),
                 ],
             ),
