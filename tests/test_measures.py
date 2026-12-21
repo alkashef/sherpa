@@ -8,6 +8,7 @@ from a real run with the fakes of `claude` and `gh`, because the runner writes i
 """
 
 import html
+import json
 import re
 import sys
 from pathlib import Path
@@ -16,6 +17,7 @@ import pytest
 from helpers import SHIPPED, Sandbox, run, run_spec
 from test_runner import PRODUCT_BUILD, TOTAL_BUILD, make_run
 
+from sherpa.documents import milestones
 from sherpa.measures import CAUSE_KEYS, MEASURES, values
 from sherpa.records import add, read
 
@@ -218,12 +220,14 @@ def new_project(sandbox: Sandbox) -> Sandbox:
     """Make a new project whose history has two commits of a person and one of each run.
 
     The commits of the person add 3 and 4 lines. The commit of `run-1` comes before the second
-    commit of the person, and the commit of `run-2` after it.
+    commit of the person, and the commit of `run-2` after it. A third commit of the person, between
+    the two runs, adds 7 lines of a file below `docs/`: it counts not.
     """
     done = sandbox.init("--no-github")
     assert done.returncode == 0, done.stderr
     commit_file(sandbox, "src/hand.py", 3, "A person writes")
     commit_file(sandbox, "src/made_one.py", 5, "M1: Total", run_id="run-1")
+    commit_file(sandbox, "docs/notes.md", 7, "A person writes a note")
     commit_file(sandbox, "src/hand_again.py", 4, "A person writes again")
     commit_file(sandbox, "src/made_two.py", 6, "M2: Product", run_id="run-2")
     return sandbox
@@ -361,7 +365,8 @@ def check_values(found: dict[str, Series]) -> None:
     for start, wanted in EXPECTED.items():
         assert series(found, start) == pytest.approx(wanted), start
     # The commits of the person add 3 lines before the run 1 (and the lines of the new project), and
-    # 4 lines between the run 1 and the run 2. The commits of a run, and `docs/`, count not.
+    # 4 lines between the run 1 and the run 2, besides the 7 lines of `docs/notes.md` that were
+    # committed in the same window. The commits of a run, and the files below `docs/`, count not.
     lines = series(found, "Lines that no session wrote")
     assert lines[0] is not None
     assert lines[0] >= 3.0, lines
@@ -380,11 +385,32 @@ def test_meas_001_measure_with_no_data_shows_no_value(
 
     assert series(values(project.folder), "Mutation score") == [None]
     row = row_of(measures_rows(page_of(project)), "Mutation score")
+    check_no_value(row, ("Mutation score", "80% or more", "High-quality: tested"))
+
+
+def check_no_value(row: str, cells: tuple[str, ...]) -> None:
+    """The row says `no value`, and has no number besides the text of its own cells."""
     rest = row
-    for part in ("Mutation score", "80% or more", "High-quality: tested"):
+    for part in cells:
         rest = rest.replace(part, "")
     assert "no value" in rest, row
     assert re.search(r"\d", rest) is None, row
+
+
+def test_meas_001_lines_have_no_value_when_no_commit_has_the_trailer_of_the_run(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-156(2): a run with records, and no commit with its `Sherpa-Run`. The lines that no session
+    # wrote have no value, and the value is not 0.0.
+    done = sandbox.init("--no-github")
+    assert done.returncode == 0, done.stderr
+    commit_file(sandbox, "src/hand.py", 3, "A person writes")
+    commit_file(sandbox, "src/made_other.py", 5, "M1: Total", run_id="run-other")
+    write_run(sandbox.folder, monkeypatch, "run-1", RUN_2)
+
+    assert series(values(sandbox.folder), "Lines that no session wrote") == [None]
+    row = row_of(measures_rows(page_of(sandbox)), "Lines that no session wrote")
+    check_no_value(row, ("Lines that no session wrote", "Zero lines of code", "0"))
 
 
 # --- MEAS-002: the causes of the stops -----------------------------------------------------------
@@ -442,10 +468,11 @@ def test_meas_003_run_record_has_the_version_of_sherpa(
 ) -> None:
     # EX-081: a run with Sherpa of the version 2027.01.15. The scripts of the project hold the
     # file `sherpa/VERSION`, and the record `run` of the start has its first line (DEC-156(4)).
-    shipped = SHIPPED / "sherpa" / "VERSION"
-    assert shipped.is_file(), f"{shipped} is missing"
-    assert VERSION_FORM.fullmatch(shipped.read_text(encoding="utf-8").strip())
+    check_shipped_version()
     made = make_run(tmp_path, monkeypatch, [TOTAL_BUILD, PRODUCT_BUILD])
+    plugin_version = plugin_version_of(made.root)
+    plan_models = sorted({each.model for each in milestones(made.root)})
+    assert plan_models, "the plan of the sample has no model"
     version = made.root / "scripts" / "sherpa" / "VERSION"
     assert version.is_file(), "the scripts of the project have no file sherpa/VERSION"
     version.write_text("2027.01.15\n", encoding="utf-8")
@@ -453,8 +480,34 @@ def test_meas_003_run_record_has_the_version_of_sherpa(
 
     done = made.start()
 
-    starts = [record for record in read(made.root, "run") if record.get("event") == "start"]
-    assert len(starts) == 1, done.stdout + done.stderr
-    assert starts[0].get("sherpa") == "2027.01.15", starts[0]
-    assert "plugin" in starts[0], starts[0]
-    assert "models" in starts[0], starts[0]
+    start = start_record(made.root, done.stdout + done.stderr)
+    assert start.get("sherpa") == "2027.01.15", start
+    # The plugin has the version of its manifest, and the models are those of the plan, sorted.
+    assert start.get("plugin") == plugin_version, start
+    assert models_of(start) == plan_models, start
+
+
+def check_shipped_version() -> None:
+    """The scripts that the skill ships hold the file `sherpa/VERSION`, in the form of a version."""
+    shipped = SHIPPED / "sherpa" / "VERSION"
+    assert shipped.is_file(), f"{shipped} is missing"
+    assert VERSION_FORM.fullmatch(shipped.read_text(encoding="utf-8").strip())
+
+
+def models_of(start: dict[str, object]) -> list[str]:
+    """Return the sorted models that the record of the start names."""
+    return sorted({each for each in re.split(r"[,\s]+", str(start.get("models"))) if each})
+
+
+def plugin_version_of(root: Path) -> str:
+    """Return the version in the manifest of the plugin `build` of the project."""
+    manifest = root / ".claude" / "plugins" / "build" / ".claude-plugin" / "plugin.json"
+    assert manifest.is_file(), "the plugin of the project has no .claude-plugin/plugin.json"
+    return str(json.loads(manifest.read_text(encoding="utf-8"))["version"])
+
+
+def start_record(root: Path, output: str) -> dict[str, object]:
+    """Return the one record `run` of the start of the run."""
+    starts = [record for record in read(root, "run") if record.get("event") == "start"]
+    assert len(starts) == 1, output
+    return starts[0]
