@@ -111,7 +111,8 @@ next step starts.
     number in `.claude/logs/run.jsonl`, and the list of cause keys. It finds each cause of a stop
     and of a block by the last review, and it writes one `CAUSE` line for each cause. It changes no
     file. A script counts the causes in the section "Causes from the runs" of
-    `docs/unapproved-ideas.md`, with one line for each key. A key that is not in the list counts as
+    `docs/unapproved-ideas.md`, with one line for each key, and the runner commits that file alone.
+    A key that is not in the list counts as
     `other`. A line with the count 1 proposes no change. From the count 2, the line proposes one
     change: a requirement for the spec, or a check for a tool. A fault in the code is not a cause:
     a fix milestone repairs it. The run review changes no spec, no design and no plan. A review that
@@ -119,7 +120,8 @@ next step starts.
     --review-run RUN` reviews the run `RUN` only.
 11. **Release:** Before the release, the human approves or rejects each change that the cause list
     proposes. The next version builds an approved change, through `/write-spec` or
-    `/write-design`. Then the human runs `python scripts/release.py [--without ID ...]`. The script
+    `/write-design`, and after the release that has it, the human deletes its line from the cause
+    list. Then the human runs `python scripts/release.py [--without ID ...]`. The script
     refuses the release, with a list, when a proof of the last run is missing. Else it publishes
     the package that passed, merges the version into `main`, adds a row to `docs/releases.md`, tags
     the release with its date and pushes. `--without ID` releases with no proof of that

@@ -109,8 +109,10 @@ the design approves the two texts.
    the spec or the design. Then send the user to the approval of that document, in row 3 or 7.
    Tell the user the stops, the milestones that stay with their reasons, the decisions and the
    human tests. A human test answers Pass or Fail with the buttons of that page. Then see 4.
-10. **Release:** no milestone row, and milestone commits since the last release tag: see 4. The
-    command is `scripts/release.py`.
+10. **Release:** no milestone row, and milestone commits since the last release tag. First show
+    each line of "Causes from the runs" in `docs/unapproved-ideas.md` that proposes a change (the
+    run review writes it, and the runner commits it), and ask the user to approve or reject each
+    change (`docs/workflow.md`, Release). Then see 4. The command is `scripts/release.py`.
 
 If the request skips a step (for example, "build X" when X is not in the spec), say which step
 comes first and why, and route there.

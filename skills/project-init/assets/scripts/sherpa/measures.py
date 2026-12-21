@@ -81,6 +81,19 @@ def runs(root: Path) -> list[str]:
     return list(dict.fromkeys(run for run in found if run))
 
 
+def _read(root: Path, kind: str = "", run: str = "") -> list[dict[str, Any]]:
+    """Return the records of the run, of the kind if it is given, up to the end of the run.
+
+    The end is the record `run` with the event `end`. The records after it are those of the run
+    review (DEC-126), so they are no part of the measures of the run (DEC-165).
+    """
+    found = records.read(root, run=run)
+    ends = [i for i, r in enumerate(found) if r.get("kind") == "run" and r.get("event") == "end"]
+    if run and ends:
+        found = found[: ends[-1] + 1]
+    return [r for r in found if not kind or r.get("kind") == kind]
+
+
 # --- the measures that count records -----------------------------------------------------------
 
 
@@ -88,7 +101,7 @@ def _count(kind: str, **match: str) -> Value:
     """Return the measure that counts the records of a kind with these fields, 0 with no record."""
 
     def count(root: Path, run: str) -> float | None:
-        found = records.read(root, kind, run)
+        found = _read(root, kind, run)
         return float(sum(all(str(r.get(k)) == v for k, v in match.items()) for r in found))
 
     return count
@@ -98,7 +111,7 @@ def _true_count(kind: str, field: str) -> Value:
     """Return the measure that counts the records of a kind whose field is true."""
 
     def count(root: Path, run: str) -> float | None:
-        return float(sum(_true(r.get(field)) for r in records.read(root, kind, run)))
+        return float(sum(_true(r.get(field)) for r in _read(root, kind, run)))
 
     return count
 
@@ -107,7 +120,7 @@ def _sum(kind: str, field: str, *, none_if_empty: bool = False) -> Value:
     """Return the measure that adds a field of the records of a kind."""
 
     def total(root: Path, run: str) -> float | None:
-        found = records.read(root, kind, run)
+        found = _read(root, kind, run)
         if none_if_empty and not found:
             return None
         return sum(_number(r.get(field)) for r in found)
@@ -123,7 +136,7 @@ def _failed_checks(names: Iterable[str] = ()) -> Value:
     wanted = tuple(names)
 
     def count(root: Path, run: str) -> float | None:
-        found = records.read(root, "check", run)
+        found = _read(root, "check", run)
         found = [r for r in found if not wanted or r.get("name") in wanted]
         return float(sum(r.get("state") == "failed" for r in found)) if found else None
 
@@ -132,21 +145,21 @@ def _failed_checks(names: Iterable[str] = ()) -> Value:
 
 def change_failure_rate(root: Path, run: str) -> float | None:
     """Return the percent of the milestones that failed, among those that passed or failed."""
-    states = [r.get("state") for r in records.read(root, "milestone", run)]
+    states = [r.get("state") for r in _read(root, "milestone", run)]
     failed = states.count("failed")
     return _percent(failed, failed + states.count("passed"))
 
 
 def mutation_score(root: Path, run: str) -> float | None:
     """Return the percent of the mutants that a test killed, among those that it killed or not."""
-    states = [r.get("state") for r in records.read(root, "mutant", run)]
+    states = [r.get("state") for r in _read(root, "mutant", run)]
     killed = states.count("killed")
     return _percent(killed, killed + states.count("survived"))
 
 
 def branch_coverage(root: Path, run: str) -> float | None:
     """Return the number before `%` in the detail of the last check `coverage` of the run."""
-    found = [r for r in records.read(root, "check", run) if r.get("name") == "coverage"]
+    found = [r for r in _read(root, "check", run) if r.get("name") == "coverage"]
     match = PERCENT.search(str(found[-1].get("detail", ""))) if found else None
     return float(match[1]) if match else None
 
@@ -157,8 +170,8 @@ def tokens(root: Path, run: str) -> float | None:
 
 
 def time_of_run(root: Path, run: str) -> float | None:
-    """Return the seconds from the first record of the run to its last, or None with no record."""
-    times = [datetime.fromisoformat(str(r["at"])) for r in records.read(root, run=run) if "at" in r]
+    """Return the seconds from the first record of the run to its end, or None with no record."""
+    times = [datetime.fromisoformat(str(r["at"])) for r in _read(root, run=run) if "at" in r]
     return (times[-1] - times[0]).total_seconds() if times else None
 
 
@@ -167,10 +180,10 @@ def second_tries(root: Path, run: str) -> float | None:
 
     A second try is a try of a milestone above the first.
     """
-    found = records.read(root, "milestone", run)
+    found = _read(root, "milestone", run)
     tries = sum(max(int(_number(r.get("tries"))) - 1, 0) for r in found)
     failed = sum(r.get("state") == "failed" for r in found)
-    wrong = records.read(root, "fault", run)
+    wrong = _read(root, "fault", run)
     return float(tries + failed + sum(r.get("fault") == "wrong test" for r in wrong))
 
 
@@ -197,7 +210,7 @@ def requirement_coverage(root: Path, run: str) -> float | None:
     """Return the percent of the requirements of the spec that a record `proof` of the run names."""
     lines = spec_coverage.read_lines(documents.path_of(root, "spec"))
     wanted = spec_coverage.spec_ids_of(lines)
-    proofs = records.read(root, "proof", run)
+    proofs = _read(root, "proof", run)
     if not wanted or not proofs:
         return None
     named = {part.strip() for p in proofs for part in str(p.get("requirements", "")).split(",")}

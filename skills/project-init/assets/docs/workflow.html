@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The spec-driven development workflow of this project: who does each step, what it makes, and which check proves it.">
-<meta name="workflow-md-sha256" content="784675b023b35aa2dbd4a6258f9b047367b4910f9ff03048bb030d91d0f0033c">
+<meta name="workflow-md-sha256" content="f8843cdb2c25f39d07627b391d4acd096f4cb513dffa6f2688dfa3e94dff46c9">
 <title>Sherpa SDD workflow</title>
 <style>
   /* Layout: three slim bars and five rows of cards. The /sherpa bar is the way into the steps before
@@ -1073,7 +1073,8 @@
           ol([
             'At the end of each run, the runner starts one fresh session of the role `run-review`. It gets the records of the run, each with its line number in the log, and the list of cause keys.',
             'The session finds each cause of a stop and of a block by the last review. It writes one `CAUSE` line for each cause, and it changes no file.',
-            'A script, not the AI, counts the causes in the section "Causes from the runs" of `docs/unapproved-ideas.md`, with one line for each key. A key that is not in the list counts as `other`.'
+            'A script, not the AI, counts the causes in the section "Causes from the runs" of `docs/unapproved-ideas.md`, with one line for each key. A key that is not in the list counts as `other`.',
+            'The runner commits that file alone.'
           ]),
           p('`python scripts/milestones-runner.py --review-run RUN` reviews the run `RUN` only.')],
         ['The cause list',
@@ -1087,7 +1088,8 @@
         ['What the human does next',
           ul([
             'Before the release, the human approves or rejects each change that the cause list proposes.',
-            'The next version builds an approved change, through `/write-spec` or `/write-design`.'
+            'The next version builds an approved change, through `/write-spec` or `/write-design`.',
+            'After the release that has the change, the human deletes its line from the cause list.'
           ])]
       ]
     },

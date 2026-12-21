@@ -677,11 +677,23 @@ def review(root: Path, run: str) -> bool:
 def review_only(root: Path, run: str) -> int:
     """Run the run review of the run `run` only, as `--review-run RUN` asks (DEC-126).
 
-    The records of the review belong to that run. A run with no record in the log gets no session.
+    The records of the review belong to that run. An empty RUN, a run with no record in the log, a
+    run that the cause list already names, and a lock that names another runner that works, get no
+    session (DEC-165).
 
     Returns:
         The exit code: 0 when the review wrote its causes, else 1.
     """
+    if not run.strip():
+        lanes.say("--review-run needs the ID of a run. No run review starts.")
+        return EXIT_FAILED
+    other = guard.working_runner(root)
+    if other is not None and other != os.getpid():
+        lanes.say(f"Another run works in this project (process {other}). No run review starts.")
+        return EXIT_FAILED
+    if run_review.reviewed(root, run):
+        lanes.say(f"The cause list already counts the run {run}. No run review starts.")
+        return EXIT_FAILED
     if not run_review.numbered_records(root, run):
         lanes.say(f"The log has no record of the run {run}. No run review starts.")
         return EXIT_FAILED
@@ -739,7 +751,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     options.add_argument(
         "--review-run",
         metavar="RUN",
-        default="",
+        default=None,
         help="start the run review of the run RUN only, and count its causes (DEC-126)",
     )
     return parser.parse_args(argv)
@@ -753,7 +765,7 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8")
     if arguments.questions:
         return run_questions(Path.cwd())
-    if arguments.review_run:
+    if arguments.review_run is not None:
         return review_only(Path.cwd(), arguments.review_run)
     try:
         return run_version(Path.cwd())

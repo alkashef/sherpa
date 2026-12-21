@@ -107,7 +107,7 @@ class SessionReport:
 
     The state is `finished`, `failed` or `timed out`. The lines are by the word before the colon,
     each one as its parts. Refused holds the paths of the changes that the guard refused. Text is
-    the whole report of the last start, for a reader of a line of another form (DEC-164).
+    the whole report of the last start, for a reader of a line of another form (DEC-165).
     """
 
     state: str

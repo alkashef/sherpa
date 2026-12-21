@@ -4,7 +4,8 @@ After the run report, one fresh session of the role `run-review` gets the record
 with the number of its line in `run.jsonl`, and the cause keys of `measures.CAUSE_KEYS` (DEC-123,
 DEC-124, DEC-163). The session changes no file. It answers one `CAUSE` line for each cause. The
 script, not the model, reads these lines and writes one line for each key into the section "Causes
-from the runs" of `docs/unapproved-ideas.md` (DEC-125). A cause with the count 1 proposes no change,
+from the runs" of `docs/unapproved-ideas.md` (DEC-125), and commits that file alone (DEC-165), so
+the proofs of the run still count for the release. A cause with the count 1 proposes no change,
 and from the count 2 its line proposes one change (LEARN-002, LEARN-003). The review changes no
 spec, no design and no plan (LEARN-004). A session that fails is a record `fault` with the source
 `run-review`, not a stop (LEARN-005, DEC-126).
@@ -12,12 +13,14 @@ spec, no design and no plan (LEARN-004). A session that fails is a record `fault
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Final
 
-from sherpa import records, sessions
+import check
+
+from sherpa import records, run_report, sessions
 from sherpa.measures import CAUSE_KEYS
 
 ROLE: Final = "run-review"  # the role of the session, and the source of its fault (DEC-126)
@@ -30,9 +33,6 @@ NO_CHANGE: Final = "none yet"  # the change of a line with the count 1 (LEARN-00
 SPEC_CHANGE: Final = "a requirement for the spec that prevents this cause"
 REPEATED: Final = 2  # from this count, a line proposes one change (LEARN-003)
 CAUSE_PARTS: Final = 4  # the parts after the word CAUSE: key, records, cause, prevented by
-MARKS: Final = " \t*`"  # the spaces and the marks of Markdown that a part loses at its two ends
-# The kinds of the records that hold a cause: a stop, and a fault of a check or of a review.
-CAUSE_KINDS: Final = ("stop", "fault")
 # A CAUSE line: the word, then `|` or `:`, then the parts. Marks such as `- ` or `**` can come
 # before the word and after it (as DEC-053 says for the other lines of a report).
 CAUSE_LINE: Final = re.compile(r"^\W*CAUSE[\s*`]*[|:](.*)$")
@@ -88,7 +88,7 @@ class Entry:
 
 def _numbers(text: str) -> tuple[int, ...] | None:
     """Return the record numbers of a part split at `,`, or None if one is not a whole number."""
-    found = [part.strip(MARKS) for part in text.split(",")]
+    found = [part.strip(sessions.MARKS) for part in text.split(",")]
     if not found or not all(part.isascii() and part.isdigit() for part in found):
         return None
     return tuple(int(part) for part in found)
@@ -102,14 +102,11 @@ def cause_of(line: str) -> Cause | None:
     match = CAUSE_LINE.match(line.strip())
     if match is None:
         return None
-    parts = [part.strip(MARKS) for part in match[1].split("|")]
-    if len(parts) < CAUSE_PARTS or not all(parts):
+    parts = sessions.parts_of(match[1], CAUSE_PARTS)
+    numbers = _numbers(parts[1]) if parts is not None else None
+    if parts is None or numbers is None:
         return None
-    numbers = _numbers(parts[1])
-    if numbers is None:
-        return None
-    rest = " | ".join(parts[CAUSE_PARTS - 1 :])
-    return Cause(key=parts[0], records=numbers, text=parts[2], prevented_by=rest)
+    return Cause(key=parts[0], records=numbers, text=parts[2], prevented_by=parts[3])
 
 
 def causes_of(report: str) -> list[Cause]:
@@ -302,6 +299,34 @@ def add_causes(root: Path, found: Sequence[Cause], run: str, day: str) -> None:
     path.write_bytes(updated(text, found, run, day).encode("utf-8"))
 
 
+def reviewed(root: Path, run: str) -> bool:
+    """Tell if a line of the cause list names the run `run`: its causes are counted (DEC-165)."""
+    path = root / IDEAS
+    if not path.is_file():
+        return False
+    lines = path.read_bytes().decode("utf-8").splitlines(keepends=True)
+    place = section_of(lines)
+    if place is None:
+        return False
+    entries = (entry_of(lines[index]) for index in range(place[0] + 1, place[1]))
+    return any(entry is not None and run in entry.runs for entry in entries)
+
+
+def _commit(root: Path, run: str) -> str:
+    """Commit the cause list alone, and give "" or why git did not commit it (DEC-125, DEC-165).
+
+    Git keeps the counts, and the next run starts on a clean tree.
+    """
+    path = IDEAS.as_posix()
+    try:
+        check.git(root, "add", "--", path)
+        check.git(root, "commit", "--quiet", "-m", f"Run review of {run}", "--", path)
+    except check.CheckError as error:
+        reason = " ".join(str(error).split())
+        return f"git did not commit {path} after the run review of {run}: {reason} Commit it."
+    return ""
+
+
 # --- the session ---------------------------------------------------------------------------------
 
 
@@ -346,9 +371,13 @@ def prompt_of(run: str, numbered: Sequence[tuple[int, str]]) -> str:
 
 
 def has_cause(root: Path, run: str) -> bool:
-    """Tell if the run has a record of a cause: a stop, or a fault of another source."""
+    """Tell if the run has a record of a cause: a stop, or a fault of a review (DEC-165).
+
+    A fault in the code, such as a fault of the checks, is not a cause: a fix milestone repairs it.
+    """
     return any(
-        record.get("kind") in CAUSE_KINDS and record.get("source") != ROLE
+        record.get("kind") == "stop"
+        or (record.get("kind") == "fault" and record.get("source") in run_report.FINDING_SOURCES)
         for record in records.read(root, run=run)
     )
 
@@ -367,21 +396,41 @@ def record_failure(root: Path, text: str) -> None:
     )
 
 
-def _failure(root: Path, run: str, report: sessions.SessionReport) -> str:
+def _failure(root: Path, run: str, report: sessions.SessionReport, found: Sequence[Cause]) -> str:
     """Return why a finished or failed session gives no cause to count, or "" when it gives one."""
     if report.state != "finished":
         return f"The session of the run review of {run} ended as {report.state}."
-    if not causes_of(report.text) and has_cause(root, run):
+    if not found and has_cause(root, run):
         return f"The session of the run review of {run} gave no valid CAUSE line."
     return ""
+
+
+def _own_causes(root: Path, found: Sequence[Cause], run: str, numbers: set[int]) -> list[Cause]:
+    """Keep in each cause only the numbers of the records of the run (EX-082, DEC-165).
+
+    Each cause with a number of another record gives a record `broken`. A cause with no number of
+    the run is no cause.
+    """
+    kept: list[Cause] = []
+    for cause in found:
+        own = tuple(number for number in cause.records if number in numbers)
+        other = [str(number) for number in cause.records if number not in numbers]
+        if other:
+            text = f"CAUSE {cause.key}: the records {', '.join(other)} are not records of {run}."
+            records.add(root, "broken", milestone=0, text=text)
+        if own:
+            kept.append(replace(cause, records=own))
+    return kept
 
 
 def run_review(root: Path, run: str) -> bool:
     """Start the session of the run review of the run `run`, and count its causes (LEARN-001).
 
-    Each CAUSE line with too few parts gives a record `broken`. A session that does not finish, or
-    that gives no valid CAUSE line for a run with a stop or a fault, gives one record `fault` with
-    the source `run-review` and changes no file (LEARN-005, DEC-126). It is not started again.
+    Each CAUSE line with too few parts, or with a number that is not a record of the run, gives a
+    record `broken`. A session that does not finish, or that gives no valid CAUSE line for a run
+    with a stop or a fault of a review, gives one record `fault` with the source `run-review` and
+    changes no file (LEARN-005, DEC-126). It is not started again. The cause list that changes is
+    committed alone; when git refuses the commit, the review gives that record `fault` too.
 
     Returns:
         True when the causes are in the cause list, and False when the review failed.
@@ -390,9 +439,12 @@ def run_review(root: Path, run: str) -> bool:
     report = sessions.run_session(root, ROLE, prompt_of(run, numbered), None)
     for text in broken_lines(report.text):
         records.add(root, "broken", milestone=0, text=text)
-    failure = _failure(root, run, report)
+    found = _own_causes(root, causes_of(report.text), run, {number for number, _ in numbered})
+    failure = _failure(root, run, report, found)
+    if not failure and found:
+        add_causes(root, found, run, date.today().isoformat())
+        failure = _commit(root, run)
     if failure:
         record_failure(root, failure)
         return False
-    add_causes(root, causes_of(report.text), run, date.today().isoformat())
     return True

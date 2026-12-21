@@ -35,7 +35,7 @@ from typing import Any, Final
 
 import check
 
-from sherpa import commands, documents, records, repository, run_report
+from sherpa import commands, documents, records, repository, run_report, run_review
 from sherpa.version_checks import requirement_ids
 
 ROOT: Final = Path(__file__).resolve().parent.parent
@@ -43,6 +43,7 @@ GROUPS: Final = run_report.PROOF_GROUPS  # DEC-152(1)
 MAIN: Final = "main"
 REMOTE: Final = "origin"
 RELEASES: Final = "docs/releases.md"
+IDEAS: Final = run_review.IDEAS.as_posix()  # the cause list, which the run review commits alone
 RELEASES_TITLE: Final = "Releases"  # the heading above the table of the releases
 COLUMNS: Final = ["Version", "Name", "Date", "Without"]
 BUILD: Final = "build"
@@ -113,12 +114,37 @@ def package_checksum(root: Path) -> str:
     return run_report.package_checksum(root)
 
 
+def _same_files(root: Path, commit: str) -> list[str]:
+    """Return the commit, then each commit below it while the one above changes only the cause list.
+
+    The run review commits `docs/unapproved-ideas.md` alone after the proofs (DEC-165), so the
+    proofs of a commit below such a commit hold for it too. The newest commit comes first.
+    """
+    found = [commit]
+    while True:
+        parents = text_of(root, "rev-list", "--parents", "--max-count=1", found[-1]).split()[1:]
+        if len(parents) != 1:
+            return found
+        changed = text_of(root, "diff", "--name-only", parents[0], found[-1]).splitlines()
+        if changed != [IDEAS]:
+            return found
+        found.append(parents[0])
+
+
 def counted_proofs(root: Path, commit: str) -> list[dict[str, Any]]:
-    """Return the records `proof` that count: of the last run, which ended, for the last files."""
+    """Return the records `proof` that count: of the last run, which ended, for the last files.
+
+    They are the proofs of the newest commit of `_same_files` that has one.
+    """
     run = run_report.last_run(root)
     if not run or not run_report.run_ended(root):
         return []
-    return [record for record in records.read(root, "proof", run) if record.get("commit") == commit]
+    proofs = records.read(root, "proof", run)
+    for same in _same_files(root, commit):
+        found = [record for record in proofs if record.get("commit") == same]
+        if found:
+            return found
+    return []
 
 
 def one_checksum(proofs: list[dict[str, Any]]) -> str | None:
