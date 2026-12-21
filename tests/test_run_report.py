@@ -549,6 +549,27 @@ def test_rep_002_unknown_test_gets_404_and_nothing_is_written(served: Served, li
     assert state_of(served) == before
 
 
+@pytest.mark.parametrize("answer", ["pass", "fail"])
+def test_rep_002_answer_before_the_run_ends_gets_409_and_nothing_is_written(
+    served: Served, monkeypatch: pytest.MonkeyPatch, answer: str
+) -> None:
+    # DEC-151(2): the runner may still work on the plan, so an answer while the run has not ended
+    # (the last record `run` is `start`) gets 409. No record, no milestone and no commit is written.
+    page = served.page()
+    found = buttons(view_of(page, "report"))
+    token = token_of(page)
+    put(served.root, monkeypatch, "run-1", "run", **START)  # the runner starts again
+    plan_file = served.root / "docs" / "plan.md"
+    text = plan_file.read_bytes()
+    before = state_of(served)
+
+    status = post(served.port, answer, found[answer], token=token, package=found[answer]["package"])
+
+    assert status == 409
+    assert state_of(served) == before
+    assert plan_file.read_bytes() == text
+
+
 @pytest.mark.parametrize("second", ["pass", "fail"])
 def test_rep_002_second_answer_for_the_same_package_gets_409(served: Served, second: str) -> None:
     # The test is no longer open for that package: a second answer, of the same kind or not, gets
