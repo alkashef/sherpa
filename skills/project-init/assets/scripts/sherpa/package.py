@@ -20,6 +20,9 @@ version to `origin` (RUN-002), waits for the run of the workflow `clean.yml` of 
 command `update` after the first release: it installs the last release, lets it write data and
 installs the new package. Then the package starts in that folder, and the `e2e` tests read the
 data while it works (UPD-001).
+
+Each test run of these checks also keeps the names of its passed cases, by its source
+(`keep_passed`). The runner takes them after the checks for the records `proof` (M42, DEC-158).
 """
 
 import contextlib
@@ -28,8 +31,9 @@ import json
 import os
 import shutil
 import tempfile
+import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -60,6 +64,11 @@ RUN_POLL = 10.0  # seconds between two looks for the run of the pushed commit; r
 RUN_APPEAR = 900.0  # seconds: the longest wait for that run to appear; read at each call
 TAIL: Final = 2000  # the last characters of an output that a fault holds
 REAL_SERVICES: Final = "real-services"
+PASSED_CASE: Final = "passed"  # the state of a passed case in a JUnit report
+# The names of the passed cases of each source since the last `taken_passes` (DEC-158). The threads
+# of the checks add to it at the same time, so the lock guards it.
+_PASSES: dict[str, list[str]] = {}
+_PASSES_LOCK: Final = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -433,6 +442,25 @@ def case_name(case: reports.CaseResult) -> str:
     return f"{case.classname}::{case.name}" if case.classname else case.name
 
 
+def keep_passed(source: str, cases: Sequence[reports.CaseResult]) -> None:
+    """Keep the names of the passed cases of a run of the source, for its proof (DEC-158).
+
+    The names of more runs of one source join. A source with no passed case is kept too, so the
+    runner sees that it ran.
+    """
+    names = [case.name for case in cases if case.state == PASSED_CASE]
+    with _PASSES_LOCK:
+        _PASSES[source] = list(dict.fromkeys([*_PASSES.get(source, []), *names]))
+
+
+def taken_passes() -> dict[str, tuple[str, ...]]:
+    """Give the names that `keep_passed` kept since the last call, by source, and forget them."""
+    with _PASSES_LOCK:
+        taken = {source: tuple(names) for source, names in _PASSES.items()}
+        _PASSES.clear()
+    return taken
+
+
 def case_faults(ran: CasesRun, source: str, where: str) -> list[Fault]:
     """Return a fault for each test of the run that failed or has an error.
 
@@ -451,7 +479,9 @@ def unproved_faults(ran: CasesRun, source: str, where: str) -> list[Fault]:
 
     A run proves nothing when it has no case that ran (CHK-003), or when a command failed and its
     reports have no failed test. A failed test is not looked at here: `case_faults` gives it.
+    Each run that comes here also keeps the names of its passed cases (`keep_passed`).
     """
+    keep_passed(source, ran.cases)
     bad = any(case.state in check.BAD_CASES for case in ran.cases)
     if all(case.state == "skipped" for case in ran.cases):  # also no case at all
         text = f"The tests {where} gave no report with a test that ran (CHK-003)."

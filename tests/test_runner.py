@@ -17,6 +17,16 @@ The review of M17 adds four cases. LANE-002 with START-003 (DEC-099, DEC-100): a
 whose build sessions fail ends as `failed` with no commit and no stop. GUARD-004: a second start
 while a run works changes nothing. RUN-001: after a crash that follows `first_fix`, the next start
 continues, also when the lock names a process that started after the lock was written (DEC-101).
+
+M42 adds REL-001 (EX-075), point 43, DEC-152(1) and DEC-155(1): the proofs of a release. A whole
+run of the sample has the row `random`, the workflow `clean.yml` and an empty table of releases,
+and `main` is on a local bare remote that the fake `gh` knows. The clean machine of the fake gives
+the JUnit report that a test chooses. After the checks after the last milestone, and again after
+the round of fixes, the runner adds one record `proof` for each group of checks (`full checks`,
+`hidden scenarios`, `release checks`) with no fault that is left, with the commit of `HEAD`, the
+checksum of `run_report.package_checksum` and the requirement IDs of the passed cases. The sample
+has no row `e2e` or `ui` with a command, so the hidden scenarios do not apply and pass, and it has
+no command `build`, so the checksum is that of no package.
 """
 
 import html
@@ -31,6 +41,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import quoteattr
 
 import pytest
 from helpers import (
@@ -47,10 +58,19 @@ from helpers import (
     run,
     shim,
 )
-from test_lanes import PRODUCT_CODE, PRODUCT_FILE, PRODUCT_TEST, TOTAL_CODE, TOTAL_FILE, TOTAL_TEST
+from release import release_problems
+from test_lanes import (
+    PRODUCT_CODE,
+    PRODUCT_FILE,
+    PRODUCT_TEST,
+    TOTAL_CODE,
+    TOTAL_FILE,
+    TOTAL_TEST,
+)
 
 from sherpa.documents import Milestone, approve, milestones
 from sherpa.records import add, read
+from sherpa.run_report import package_checksum
 from sherpa.start_checks import start_problems
 
 VERSION = "version/v1"  # the name of the version in the spec of the sample project is `v1`
@@ -832,3 +852,341 @@ def check_trial(folder: Path) -> None:
     assert origin, "the trial has no remote `origin`"
     bare = run([git_path(), "--git-dir", origin, "rev-parse", "--is-bare-repository"], folder)
     assert bare.stdout.strip() == "true", (origin, bare.stderr)
+
+
+# --- REL-001: the proofs of a release (M42) -------------------------------------------------------
+
+GROUPS = ("full checks", "hidden scenarios", "release checks")  # the names of DEC-152(1)
+STAYS = (True, "true")  # the value `stays` of a record `fault` that is left after the round
+NO_TOOL = "not applicable: the sample has no such tool"  # the cell of `run_design` with no tool
+NO_RANDOM = f"| random | {NO_TOOL} |  |  |\n"
+NO_SECURITY = f"| security | {NO_TOOL} |  |  |\n"
+CLEAN_WORKFLOW = ".github/workflows/clean.yml"
+# The workflow of the clean machine, as the plan step writes it (DEC-012, DEC-112(5)). The fake
+# `gh` plays its runs.
+CLEAN_YML = """name: clean
+on:
+  push:
+    branches: ["version/**"]
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python scripts/check.py --clean
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clean-reports
+          path: .reports/random.xml
+"""
+# The table of releases with no release yet: the columns of DEC-153(2).
+RELEASES = """# Releases
+
+| Version | Name | Date | Without |
+| --- | --- | --- | --- |
+"""
+# The cases of the clean machine, each with the message of its failure or "". A passed case of
+# CALC-003 runs there, so the release checks prove CALC-003.
+CLEAN_PASSED = {"test_add": "", "test_calc_003_product_of_two_numbers": ""}
+CLEAN_PLAIN = {"test_add": "", "test_same": ""}  # passed cases that name no requirement
+LOCAL_TEST = "test_reads_the_notes_of_the_developer"  # it passes only on the developer's machine
+CLEAN_FAILED = {"test_add": "", LOCAL_TEST: "FileNotFoundError: C:/Users/developer/notes.txt"}
+TWO_STEPS: dict[str, list[Step]] = {"test": TEST_STEPS, "build": [TOTAL_BUILD, PRODUCT_BUILD]}
+
+
+def clean_report(cases: dict[str, str]) -> str:
+    """Return the JUnit XML report of the clean machine with these cases. "" is a passed case."""
+    body = ""
+    for name, message in cases.items():
+        failure = f"<failure message={quoteattr(message)}/>" if message else ""
+        body += f'<testcase classname="tests.test_calc" name={quoteattr(name)}>{failure}</testcase>'
+    return (
+        f'<?xml version="1.0" encoding="utf-8"?>\n'
+        f'<testsuite name="random" tests="{len(cases)}">{body}</testsuite>\n'
+    )
+
+
+def with_random_row(design: str) -> str:
+    """Give the design with a command in the row `random`: that of `unit`, with its own reports."""
+    assert NO_RANDOM in design, design
+    unit = next(line for line in design.splitlines() if line.startswith("| unit |"))
+    random = unit.replace("| unit |", "| random |").replace(".reports/unit.", ".reports/random.")
+    return design.replace(NO_RANDOM, random + "\n")
+
+
+def make_proof_run(
+    tmp_path: Path,
+    patch: pytest.MonkeyPatch,
+    steps: dict[str, list[Step]],
+    cases: dict[str, str],
+    *,
+    plan: str = "",
+) -> Run:
+    """Make a sample project of a whole run with the plan `plan` (with none, M1 and M2), the row
+    `random`, `clean.yml` and an empty table of releases. Put the fakes in place with these steps,
+    and let the clean machine give a report of these cases."""
+    project = make_run_project(tmp_path, plan=plan)
+    use_fakes(tmp_path, project, patch, steps)
+    design = (project.root / "docs" / "design.md").read_text(encoding="utf-8")
+    project.write("docs/design.md", with_random_row(design))
+    project.write(CLEAN_WORKFLOW, CLEAN_YML)
+    project.write("docs/releases.md", RELEASES)
+    project.commit("The clean machine and the table of releases")
+    report = tmp_path / "clean.xml"
+    report.write_text(clean_report(cases), encoding="utf-8")
+    patch.setenv("FAKE_GH_REMOTE", str(tmp_path / "remote.git"))
+    patch.setenv("FAKE_GH_JUNIT", str(report))
+    return Run(project, tmp_path / "fake")
+
+
+def start_proof_run(made: Run) -> subprocess.CompletedProcess[str]:
+    """Approve the spec and the design, push `main` to the local remote, and run the runner of the
+    project until it ends."""
+    approve(made.root, "spec")
+    approve(made.root, "design")
+    add_remote(made, made.logs.parent / "remote.git")
+    return made.start()
+
+
+def last_proofs(root: Path) -> list[dict[str, Any]]:
+    """Return each record `proof` of the last run (the run of the last record `run`), in order."""
+    runs = read(root, "run")
+    assert runs, "the log has no record `run`"
+    last = runs[-1].get("run")
+    return [record for record in read(root, "proof") if record.get("run") == last]
+
+
+def left_faults(root: Path) -> list[dict[str, Any]]:
+    """Return each record `fault` that is left after the round: a question."""
+    return [record for record in read(root, "fault") if record.get("stays") in STAYS]
+
+
+@dataclass(frozen=True)
+class Proved:
+    """A whole run of two milestones with no fault that is left, and the output of its runner."""
+
+    made: Run
+    done: subprocess.CompletedProcess[str]
+
+    def output(self) -> str:
+        """Return the output of the runner, for the message of a failed assertion."""
+        return self.done.stdout + self.done.stderr
+
+
+@pytest.fixture(scope="module")
+def proved_run(tmp_path_factory: pytest.TempPathFactory) -> Proved:
+    """One run of M1 and M2 that pass, whose checks after the last milestone find no fault: the
+    full checks pass, no hidden scenario applies, and the clean machine passes CLEAN_PASSED."""
+    tmp_path = tmp_path_factory.mktemp("proved-run")
+    with pytest.MonkeyPatch.context() as patch:
+        made = make_proof_run(tmp_path, patch, TWO_STEPS, CLEAN_PASSED)
+        return Proved(made, start_proof_run(made))
+
+
+def check_no_fault_left(ran: Proved) -> None:
+    """The run ended with the exit code 0, M1 and M2 passed, and no fault is left."""
+    assert ran.done.returncode == 0, ran.output()
+    assert ran.made.ended() == [(1, "passed"), (2, "passed")], ran.output()
+    assert left_faults(ran.made.root) == [], f"{read(ran.made.root, 'fault')}\n{ran.output()}"
+
+
+def test_rel_001_checks_that_pass_give_a_proof_for_each_group(proved_run: Proved) -> None:
+    # DEC-152(1) and DEC-155(1): after the checks after the last milestone, the last run has one
+    # record `proof` for each group. Each one names the commit of `HEAD` that the checks read (the
+    # commit of the version) and the checksum of `run_report.package_checksum`. `requirements` is
+    # the requirement IDs that the names of the passed cases of the group hold, sorted and joined
+    # with `, `: the `unit` tests of the total and the product, no hidden scenario (no row `e2e`
+    # or `ui` applies, so the group passes with no case), and the case of CALC-003 on the clean
+    # machine.
+    check_no_fault_left(proved_run)
+    root = proved_run.made.root
+    proofs = last_proofs(root)
+    assert sorted(str(proof.get("name")) for proof in proofs) == sorted(GROUPS), proofs
+    head = proved_run.made.project.git("rev-parse", VERSION)
+    checksum = package_checksum(root)
+    for proof in proofs:
+        assert proof.get("commit") == head, (head, proof)
+        assert proof.get("sha256") == checksum, (checksum, proof)
+    found = {str(proof["name"]): proof.get("requirements") for proof in proofs}
+    assert found == {
+        "full checks": "CALC-001, CALC-003",
+        "hidden scenarios": "",
+        "release checks": "CALC-003",
+    }
+
+
+def test_rel_001_release_of_a_run_with_its_proofs_is_not_refused(proved_run: Proved) -> None:
+    # REL-001 with DEC-152(2) and DEC-155(2): a run with no fault that is left gives the proofs of
+    # its three groups for the commit of the version, and they prove CALC-001 and CALC-003. The
+    # last record `run` has the event `end`, the tree has no change, and the table of releases has
+    # no row. So the release finds no problem.
+    check_no_fault_left(proved_run)
+
+    problems = release_problems(proved_run.made.root, [])
+
+    assert problems == [], f"{problems}\n{last_proofs(proved_run.made.root)}"
+
+
+# The source of the fault that is left in each group.
+LEFT_SOURCE = {"full checks": "security", "release checks": "clean"}
+
+
+def make_left_fault_run(tmp_path: Path, patch: pytest.MonkeyPatch, group: str) -> Run:
+    """Make the project of a whole run of M1 and M2 whose checks after the last milestone leave a
+    fault in the group. `full checks`: the scan `security` reads `config/settings.txt` and always
+    fails. `release checks`: a test fails on the clean machine. Neither fault has a module, so the
+    round builds no milestone for it, and it is left (DEC-139(1) and (5), DEC-143(1))."""
+    cases = CLEAN_FAILED if group == "release checks" else CLEAN_PASSED
+    made = make_proof_run(tmp_path, patch, TWO_STEPS, cases)
+    if group == "full checks":
+        project = made.project
+        design = (made.root / "docs" / "design.md").read_text(encoding="utf-8")
+        assert NO_SECURITY in design, design
+        failing = f"| security | {project.tool('exit', 'security', '1')} | config/*.txt |  |\n"
+        project.write("docs/design.md", design.replace(NO_SECURITY, failing))
+        project.write("config/settings.txt", "level 1\n")
+        project.commit("A scan that fails")
+    return made
+
+
+@pytest.mark.parametrize("group", ["full checks", "release checks"])
+def test_rel_001_group_with_a_fault_that_is_left_gives_no_proof(
+    group: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-152(1): a group with a fault that is left gets no record `proof`, and each other group
+    # still gets its proof. `full checks`: the scan `security` fails after the last milestone.
+    # `release checks`: LOCAL_TEST fails on the clean machine. The round builds no milestone, so
+    # each fault is one record `fault` that stays: a question of the run report.
+    made = make_left_fault_run(tmp_path, monkeypatch, group)
+
+    done = start_proof_run(made)
+
+    output = done.stdout + done.stderr
+    causes = [record.get("cause") for record in read(made.root, "stop")]
+    assert "unexpected-error" not in causes, output
+    assert made.ended()[:2] == [(1, "passed"), (2, "passed")], output
+    left = [each for each in left_faults(made.root) if each.get("source") == LEFT_SOURCE[group]]
+    assert left, f"{read(made.root, 'fault')}\n{output}"
+    names = {str(proof.get("name")) for proof in last_proofs(made.root)}
+    assert group not in names, last_proofs(made.root)
+    assert names == set(GROUPS) - {group}, f"{last_proofs(made.root)}\n{output}"
+
+
+# --- REL-001 after the round of fixes ---
+
+# A plan of one milestone: M1, the total. So the version checks have two reviews: of M1 and of the
+# version (DEC-114, DEC-115(4)).
+ONE_PLAN = """# Plan
+
+The milestones of the version, in their order.
+
+## Milestones at a glance
+
+| Milestone | Description | Model | Effort | Human test | Status |
+| --- | --- | --- | --- | --- | --- |
+| **M1** Total | Total | sonnet | high | no | open |
+
+## Milestones
+
+### M1 — Total
+
+- **Refs:** CALC-001, EX-001
+- **Module:** `src/total.py`
+- **Depends on:** none
+- **Build:** Add the total of two numbers.
+"""
+PRODUCT_ROW = (
+    "| CALC-003 | When the user gives two numbers, Calc shall give their product. | Point 1 | "
+    "EX-003 |\n"
+)
+PRODUCT_EXAMPLE = "| EX-003 | CALC-003 | The numbers 2 and 3 | 6 |\n"
+LEVELS = "| CALC-001, CALC-003 | unit | None |"  # the test levels of `run_design`
+ONE_LEVEL = "| CALC-001 | unit | None |"
+# The code of M1: the total, but 5 for the numbers 2 and 2. The test of M1 (1 and 3 give 4) passes.
+TWO_AND_TWO_CODE = (
+    '"""The total."""\n\n\n'
+    "def total(a: int, b: int) -> int:\n"
+    '    """Give the total of the two numbers."""\n'
+    "    if a == b == 2:\n"
+    "        return 5\n"
+    "    return a + b\n"
+)
+TWO_FILE = "tests/test_calc_001_two.py"
+# The test of the round: it fails on TWO_AND_TWO_CODE with a wrong result.
+TWO_TEST = (
+    "from total import total\n\n\n"
+    "def test_calc_001_total_of_two_and_two() -> None:\n"
+    "    # The numbers 2 and 2 give 4.\n"
+    "    assert total(2, 2) == 4\n"
+)
+# A valid finding of CALC-001 (REV-003), in the form of docs/design.md, section 3.4.
+TWO_FINDING = (
+    "FINDING: CALC-001 | src/total.py:7 | The total of 2 and 2 is 5. | Add the two numbers."
+)
+# The test sessions of CALC-001: of M1, then of the fix milestone of the round. The build sessions:
+# of M1, then of the fix milestone. The two reviews of the version checks find the fault, and the
+# review of the round finds none.
+ROUND_STEPS: dict[str, list[Step]] = {
+    "test": [
+        {"changes": {TOTAL_FILE: TOTAL_TEST}, "when": "CALC-001"},
+        {"changes": {TWO_FILE: TWO_TEST}, "when": "CALC-001"},
+    ],
+    "build": [{"changes": {"src/total.py": TWO_AND_TWO_CODE}}, TOTAL_BUILD],
+    "review": [{"report": TWO_FINDING}, {"report": TWO_FINDING}, {"report": "Done."}],
+}
+
+
+def replace_parts(project: CheckProject, name: str, parts: dict[str, str]) -> None:
+    """Replace each part of a file of the project with its new text. Fail if a part is not there."""
+    text = (project.root / name).read_text(encoding="utf-8")
+    for old, new in parts.items():
+        assert old in text, old
+        text = text.replace(old, new)
+    project.write(name, text)
+
+
+def make_round_run(tmp_path: Path, patch: pytest.MonkeyPatch) -> Run:
+    """Make the project of a whole run of M1 alone, whose spec has only CALC-001, with the fakes of
+    ROUND_STEPS and a clean machine that passes."""
+    made = make_proof_run(tmp_path, patch, ROUND_STEPS, CLEAN_PLAIN, plan=ONE_PLAN)
+    replace_parts(made.project, "docs/spec.md", {PRODUCT_ROW: "", PRODUCT_EXAMPLE: ""})
+    replace_parts(made.project, "docs/design.md", {LEVELS: ONE_LEVEL})
+    made.project.commit("Only the total")
+    return made
+
+
+def check_repaired(made: Run, output: str) -> None:
+    """M1 passed, a fix milestone of the round passed, the version has the repair and the test of
+    the round, and no fault is left."""
+    ended = made.ended()
+    assert ended[:1] == [(1, "passed")], output
+    assert [state for number, state in ended if number > 1 and state == "passed"], output
+    assert made.in_version("src/total.py") == TOTAL_CODE, output
+    assert made.in_version(TWO_FILE) == TWO_TEST, output
+    assert left_faults(made.root) == [], f"{read(made.root, 'fault')}\n{output}"
+
+
+def test_rel_001_round_of_fixes_gives_the_proofs_of_its_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-152(1) with DEC-139: the reviews after M1 find that 2 and 2 give 5, so the round builds
+    # a fix milestone of the total: a test of 2 and 2, and the repair. The checks after the round
+    # pass. So, after the round, the last proof of each group names the commit of `HEAD` after
+    # the round (the commit of the version, with the repair), not the commit that the checks
+    # after the last milestone read. The full checks of the round keep the names of their passed
+    # cases: they prove CALC-001.
+    made = make_round_run(tmp_path, monkeypatch)
+
+    done = start_proof_run(made)
+
+    output = done.stdout + done.stderr
+    check_repaired(made, output)
+    head = made.project.git("rev-parse", VERSION)
+    proofs = last_proofs(made.root)
+    for group in GROUPS:
+        named = [proof for proof in proofs if proof.get("name") == group]
+        assert named, f"no proof of the {group}: {proofs}\n{output}"
+        assert named[-1].get("commit") == head, (group, head, named)
+    full = [proof for proof in proofs if proof.get("name") == "full checks"]
+    assert full[-1].get("requirements") == "CALC-001", full

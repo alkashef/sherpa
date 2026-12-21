@@ -29,45 +29,11 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M42** Proofs of a release | The runner records each group of checks that passed, so that a version can be released | opus | high | no | approved |
 | **M43** Proof of the hidden scenarios | A stop of the writing of the hidden scenarios gives no proof of that group | opus | high | no | open |
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 | **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
 
 ## Milestones
-
-### M42 — Proofs of a release
-
-- **Refs:** REL-001
-- **Owner:** `S/milestones-runner.py` and `S/sherpa/fixes.py`
-- **Tests first:** in `tests/test_runner.py`
-  - `test_rel_001_checks_that_pass_give_a_proof_for_each_group`: after the checks after the last
-    milestone, the last run has one record `proof` for each group (`full checks`,
-    `hidden scenarios`, `release checks`), with the commit of `HEAD`, the checksum of
-    `run_report.package_checksum` and the requirement IDs of the passed cases.
-  - `test_rel_001_group_with_a_fault_that_is_left_gives_no_proof`
-  - `test_rel_001_round_of_fixes_gives_the_proofs_of_its_commit`: after the round of fixes, the
-    proofs name the commit of `HEAD` after the round.
-  - `test_rel_001_release_of_a_run_with_its_proofs_is_not_refused`: a run with no fault that is
-    left, then `release_problems` gives `[]`.
-- **Old tests:** none.
-- **Build:** the runner adds the records `proof` of DEC-152(1), with the checksum of DEC-155(1).
-  - The checks after the last milestone, and again the checks after the round of fixes (DEC-139),
-    keep the names of their passed cases for each group, not only their faults.
-  - A group with no fault that is left gets one record `proof`. A check that does not apply passes.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M42` pass.
-- **Blocked:** The last review found a fault that blocks the merge (docs/workflow.md, Execute, step 9).
-  - FINDING: high | skills/project-init/assets/scripts/milestones-runner.py:491 | REL-001, DEC-158(2): with a package, `Proofs(scenarios=True)` is set even when no hidden scenario ran. For example, `start_scenarios` stops on an unexpected error and returns `[]` with no fault, so `runnable` is empty, `scenario_faults` gives `[]`, and the `hidden scenarios` group gets a proof without any scenario having run | Set `scenarios` true only when `scenarios.SOURCE` is in `proofs.passed`, or when no scenario was due (no `e2e`/`ui` row selects one). Make the stop in `start_scenarios` also give a `scenarios` fault. (requirement REL-001 in docs/spec.md)
-  - FINDING: high | tests/test_runner.py:1178 | REL-001: no test catches a `hidden scenarios` proof when the project has a command `build` but no scenario ran | Add a test: a package project whose scenario writer stops, or writes no scenario. Assert that the last run has no `hidden scenarios` proof, and that `release_problems` names that group. (requirement REL-001 in docs/spec.md)
-  - The code and the tests are kept in the milestone branch. To continue, approve one of these:
-    1. Merge it as it is: the finding is wrong, or it can wait.
-    2. Repair it in this way: <your instruction>.
-- **Approval:** 1. Merge it as it is (the user chose this on December 21, 2026). The milestone had
-  its round of repair, so the two findings do not block the merge. Finding 1 is a real fault of
-  REL-001: a release can pass with no hidden scenario run. Finding 2 is the test that is missing for
-  that fault. No later milestone of the plan repairs them, so the fix milestone M43 below runs
-  next. It does not turn the stop of `start_scenarios` into a fault, because DEC-143(3) says that
-  this stop gives no fault. In that run, the group `hidden scenarios` gets no proof instead.
 
 ### M43 — Proof of the hidden scenarios
 

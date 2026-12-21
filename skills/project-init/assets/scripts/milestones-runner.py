@@ -26,6 +26,11 @@ session of the run (SCEN-001, DEC-131).
 Then the one round of fixes builds a fix milestone for the faults of each module (FIX-001 to
 FIX-004, DEC-139). Each fault that is left is a question of the run report.
 
+After these checks, and again after the round, each group of checks with no fault gets one record
+`proof` for the commit of `HEAD` (REL-001, DEC-152(1), DEC-155(1), DEC-158): the full checks, the
+hidden scenarios and the release checks. The proof holds the checksum of the package and the
+requirement IDs that the names of the passed cases of the group hold. `release.py` reads them.
+
 `--questions` is the question gate (GATE-001, DEC-067). It starts a fresh session that lists each
 probable cause of a stop, and it prints the `QUESTION` lines of that session, one for each line. A
 version of fix milestones only has no new requirement, so it needs no gate (DEC-010): the option
@@ -42,16 +47,29 @@ import sys
 import time
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Final
 
 import check
 
-from sherpa import guard, lanes, measures, package, records, repository, scenarios, start_checks
+from sherpa import (
+    guard,
+    lanes,
+    measures,
+    new_tests,
+    package,
+    records,
+    repository,
+    run_report,
+    scenarios,
+    start_checks,
+    version_checks,
+)
 from sherpa.documents import Milestone, add_milestone, milestones, read_plan, tools
 from sherpa.faults import Fault
-from sherpa.fixes import on_version, run_round
-from sherpa.live_checks import live_faults
+from sherpa.fixes import keep_cases, on_version, run_round
+from sherpa.live_checks import LIVE, live_faults
 from sherpa.package import (
     Package,
     build_package,
@@ -75,6 +93,28 @@ AWAKE = (
     "The run keeps the machine awake until it ends. Keep the lid open: a closed lid still makes "
     "the machine sleep."
 )
+FULL_GROUP: Final = "full checks"
+SCENARIOS_GROUP: Final = "hidden scenarios"
+RELEASE_GROUP: Final = "release checks"
+GROUPS: Final = (FULL_GROUP, SCENARIOS_GROUP, RELEASE_GROUP)  # the groups of a proof (DEC-152(1))
+RELEASE_SOURCES: Final = (package.CLEAN, package.UPDATE, LIVE)
+# The sources of the evidence: their faults refuse no release (point 43).
+EVIDENCE: Final = (version_checks.ROLE, version_checks.USE_ROLE, version_checks.MUTATION)
+SHORT: Final = 12  # the characters of a commit in a line of the terminal
+
+
+@dataclass
+class Proofs:
+    """What the checks after the last milestone and after the round proved, by source (DEC-158).
+
+    `passed` holds each source that ran, with the names of its passed cases. `failed` holds each
+    source with a fault. A later run of a source takes the place of the earlier one.
+    """
+
+    full: bool  # the full checks ran
+    scenarios: bool  # the hidden scenarios ran on the package, or do not apply (no command `build`)
+    passed: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    failed: set[str] = field(default_factory=set)
 
 
 def needs_gate(plan: list[Milestone]) -> bool:
@@ -224,10 +264,12 @@ def full_checks(root: Path, folder: Path | None) -> list[Fault]:
     The caller sets SHERPA_PACKAGE to the folder (`package_setting`). Each check gives a record
     `check` with the milestone 0, and the terminal gets one line. Give a fault of the kind `tool`
     for each check that failed, with the name of the check as its source, as after the round of
-    fixes (DEC-143).
+    fixes (DEC-143). The names of the passed cases are kept for the proof (`keep_cases`), before
+    the update writes the report of `e2e` again.
     """
     results = check.checks_of_mode(root, check.FULL)
     lanes.record_checks(root, 0, results)
+    keep_cases(root, results)
     failed = [result for result in results if result.state == lanes.FAILED]
     where = "on the installed package" if folder is not None else "on the files of the project"
     names = ", ".join(result.name for result in failed)
@@ -434,36 +476,124 @@ def proved_package(root: Path) -> tuple[Package | None, list[lanes.Outcome]]:
     return None, [outcome]
 
 
-def checked_faults(root: Path) -> tuple[list[Fault], list[lanes.Outcome]]:
+def checked_faults(root: Path) -> tuple[list[Fault], list[lanes.Outcome], Proofs | None]:
     """Build the package, and run the full checks with the `e2e` and `ui` tests on it (PKG-001).
 
     With no command `build`, the project has no package, and the full checks run on the files of
     the project (DEC-021). A package that does not build, install or start gets one fix milestone
-    before the full checks (PKG-002). Give the faults of the checks, and the outcome of that fix
-    milestone, if any.
+    before the full checks (PKG-002). Give the faults of the checks, the outcome of that fix
+    milestone, if any, and what the checks can prove: nothing when no check ran (DEC-158).
     """
     tool = tools(root).get(package.BUILD)
     if tool is None or not tool.command:
-        return checks_at_once(root, None, None), []
+        return checks_at_once(root, None, None), [], Proofs(full=True, scenarios=True)
     built, outcomes = proved_package(root)
     if built is not None:
         with installed(root, built) as folder:
-            return checks_at_once(root, built, folder), outcomes
-    if on_version(root):  # a second fault of the package
-        return checks_at_once(root, None, None, full=False), outcomes
-    return [], outcomes
+            return checks_at_once(root, built, folder), outcomes, Proofs(full=True, scenarios=True)
+    if on_version(root):  # a second fault of the package: no full check and no scenario ran
+        faults = checks_at_once(root, None, None, full=False)
+        return faults, outcomes, Proofs(full=False, scenarios=False)
+    return [], outcomes, None
+
+
+# The proofs of a release (REL-001, DEC-152(1), DEC-155(1), DEC-158).
+
+
+def group_of(source: str) -> str:
+    """Return the group of checks of a source of a fault or of a pass, or "" for no group."""
+    if source in check.FULL:
+        return FULL_GROUP
+    if source == scenarios.SOURCE:
+        return SCENARIOS_GROUP
+    return RELEASE_GROUP if source in RELEASE_SOURCES else ""
+
+
+def proved_groups(proofs: Proofs, faults: Sequence[Fault]) -> list[str]:
+    """Return each group of checks that ran or does not apply, with no fault, in the order GROUPS.
+
+    The clean machine always applies, so the release checks need its pass. A fault of no group and
+    of no evidence, such as a package that does not build or an error of the round, gives no group.
+    """
+    if any(not group_of(fault.source) and fault.source not in EVIDENCE for fault in faults):
+        return []
+    bad = {group_of(source) for source in proofs.failed}
+    ran = {
+        FULL_GROUP: proofs.full,
+        SCENARIOS_GROUP: proofs.scenarios,
+        RELEASE_GROUP: package.CLEAN in proofs.passed,
+    }
+    return [group for group in GROUPS if ran[group] and group not in bad]
+
+
+def proved_ids(root: Path, proofs: Proofs, group: str) -> str:
+    """Return the requirement IDs that the names of the passed cases of the group hold (DEC-004).
+
+    The IDs are sorted and joined with `, `, or "" with none.
+    """
+    names = [
+        name
+        for source, found in proofs.passed.items()
+        if group_of(source) == group
+        for name in found
+    ]
+    ids = version_checks.requirement_ids(root)
+    held = [item for item in ids if any(new_tests.id_pattern(item).search(name) for name in names)]
+    return ", ".join(sorted(held))
+
+
+def write_proofs(root: Path, proofs: Proofs, faults: Sequence[Fault]) -> None:
+    """Add one record `proof` for each group with no fault, for the commit of `HEAD` now.
+
+    First the passes that the checks kept take the place of the earlier ones, and the source of
+    each fault fails. `faults` are the faults of the checks, or the faults that are left after the
+    round. A proof that the run already has is not added again.
+    """
+    for source, names in package.taken_passes().items():
+        proofs.passed[source] = names
+        proofs.failed.discard(source)
+    proofs.failed.update(fault.source for fault in faults)
+    commit = repository.commit_of(root, "HEAD")
+    sha256 = run_report.package_checksum(root)
+    run = os.environ.get(repository.RUN_VARIABLE, "")
+    known = [
+        (item.get("name"), item.get("commit"), item.get("sha256"), item.get("requirements"))
+        for item in records.read(root, "proof", run)
+    ]
+    for group in proved_groups(proofs, faults):
+        ids = proved_ids(root, proofs, group)
+        if (group, commit, sha256, ids) not in known:
+            records.add(root, "proof", name=group, commit=commit, sha256=sha256, requirements=ids)
+            lanes.say(f"Proof: the {group} passed on the commit {commit[:SHORT]}.")
+
+
+def add_proofs(root: Path, proofs: Proofs | None, faults: Sequence[Fault]) -> None:
+    """Write the proofs on the branch of the version. A fault of the files writes none.
+
+    A missing proof is safe: the release then refuses, and says which group has no proof.
+    """
+    if proofs is None or not on_version(root):
+        return
+    try:
+        write_proofs(root, proofs, faults)
+    except (OSError, ValueError, check.CheckError) as error:
+        lanes.say(f"The proofs cannot be written: {lanes.one_line(str(error))}")
 
 
 def check_versions(root: Path, early: Sequence[Fault]) -> list[lanes.Outcome]:
     """Run the checks after the last milestone, then the one round of fixes (FIX-001 to FIX-004).
 
     The round gets the faults of the hidden scenarios of the start (`early`) and of the checks. It
-    runs after the package of the checks stops, on the branch of the version (DEC-139). Give the
+    runs after the package of the checks stops, on the branch of the version (DEC-139). After the
+    checks, and again after the round, each group with no fault gets its proof (DEC-158). Give the
     outcome of the fix milestone of the package, if any.
     """
-    faults, outcomes = checked_faults(root)
+    package.taken_passes()  # a pass from before these checks proves nothing
+    faults, outcomes, proofs = checked_faults(root)
+    add_proofs(root, proofs, [*early, *faults])
     if on_version(root):
-        run_round(root, [*early, *faults])
+        left = run_round(root, [*early, *faults])
+        add_proofs(root, proofs, left)
     return outcomes
 
 

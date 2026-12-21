@@ -12,7 +12,7 @@ kills the mutant of the fault (`is_killed`). After the round, a check runs again
 that it reads changed. The mutation tests run on the lines of the round, and one review reads its
 diff. A run has one round: each fault that is left is a record `fault` that stays, which is a
 question of the run report, and a fault of a check after the round is a fix milestone of the next
-run.
+run. The full checks keep the names of their passed cases for the proofs of the runner (DEC-158).
 """
 
 import contextlib
@@ -45,6 +45,7 @@ from sherpa.package import (
     build_package,
     clean_machine_faults,
     installed,
+    keep_passed,
     package_setting,
     update_faults,
 )
@@ -386,13 +387,28 @@ def on_version(root: Path) -> bool:
     return branch == repository.start_version(root)
 
 
+def keep_cases(root: Path, results: Sequence[check.CheckResult]) -> None:
+    """Keep the names of the passed cases of each full check of the results (DEC-158).
+
+    A test check reads its JUnit report, also for a pass that is cached, as the gate does. Each
+    other check is kept with no name, so the runner sees that it ran.
+    """
+    table = documents.tools(root)
+    for result in results:
+        keep_passed(result.name, lanes.cases_of(root, table, [result]))
+
+
 def full_again(root: Path, names: Sequence[str]) -> list[Fault]:
-    """Run the full checks among the names again, and give a fault for each one that fails."""
+    """Run the full checks among the names again, and give a fault for each one that fails.
+
+    The names of their passed cases are kept for the proof of the full checks (`keep_cases`).
+    """
     chosen = [name for name in check.FULL if name in names]
     if not chosen:
         return []
     results = check.run_checks(root, chosen)
     lanes.record_checks(root, 0, results)
+    keep_cases(root, results)
     start = "failed after the round of fixes:"
     return [
         Fault(TOOL_KIND, f"The check {item.name} {start} {lanes.one_line(item.detail)}", item.name)
