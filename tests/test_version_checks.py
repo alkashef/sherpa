@@ -37,10 +37,14 @@ and reads the faults with the source `use`: one for each valid finding, and none
 that names nothing. One test makes each start of the package fail (SAMPLE_BREAK_START) after the
 proof of the package: one fault of the kind `tool`, and no session `use`.
 
-M40: FIX-004 (EX-072) and points 31 and 33. One test calls `version_faults` of the small project
-with the code whose mutant `a != b` survives. Each review reports three findings of CALC-001: a
-`Missing test` at the mutant that survived, a `Missing test` at a line with no survivor, and a
-behavior at the mutant. Only the first gives a fault of the kind `missing test` with its mutant.
+M40: FIX-004 (EX-072), points 31 and 33, and DEC-147. One test calls `version_faults` of the small
+project with the code whose mutant `a != b` survives. Each review reports four findings: of
+CALC-001, a `Missing test` at the mutant that survived, a `Missing test` at a line with no survivor
+and a behavior at the mutant; and a `Missing test` of the quality word `tested` at the mutant. Only
+the first gives a fault of the kind `missing test` with its mutant. One test adds a second milestone
+that moves the lines of `src/total.py`: a finding is a missing test only at the line that the
+prompt of its review shows for the mutant, and the review of a milestone that does not show the
+mutant gives none.
 """
 
 import json
@@ -1362,16 +1366,21 @@ RETURN_LINE = 8  # the line `    return a + b` of SURVIVOR_CODE: TOTAL_TEST kill
 EQUAL_TEXT = "two equal numbers"  # the fault of the finding at the mutant of IF_LINE
 LARGE_TEXT = "two large numbers"  # the fault of the finding at RETURN_LINE, which has no survivor
 WRONG_TEXT = "The total of 2 and 2 is 5."  # the fault of the finding with no `Missing test`
-# The report of a review: three findings of CALC-001 (docs/design.md, section 3.4). The first is at
-# the mutant of IF_LINE that survives, and its fault starts with `Missing test:`. The second also
-# starts with `Missing test:`, but no mutant of its line survives. The third is at the mutant that
-# survives, but its fault is a behavior.
+QUALITY_TEXT = "two numbers in the other order"  # the fault of the finding of a quality word
+# The report of a review: three findings of CALC-001 and one of `tested` (docs/design.md, section
+# 3.4). The first is at the mutant of IF_LINE that survives, and its fault starts with
+# `Missing test:`. The second also starts with `Missing test:`, but no mutant of its line survives.
+# The third is at the mutant that survives, but its fault is a behavior. The fourth is at the mutant
+# that survives and starts with `Missing test:`, but its first part is a quality word, not a
+# requirement ID (DEC-147(1)).
 MISSING_REPORT = (
     f"FINDING: CALC-001 | src/total.py:{IF_LINE} | Missing test: no test gives the total of "
     f"{EQUAL_TEXT}. | Add a test of the numbers 2 and 2.\n"
     f"FINDING: CALC-001 | src/total.py:{RETURN_LINE} | Missing test: no test gives the total of "
     f"{LARGE_TEXT}. | Add a test of two large numbers.\n"
     f"FINDING: CALC-001 | src/total.py:{IF_LINE} | {WRONG_TEXT} | Add the two numbers.\n"
+    f"FINDING: tested | src/total.py:{IF_LINE} | Missing test: no test gives the total of "
+    f"{QUALITY_TEXT}. | Add a test of 3 and 1.\n"
 )
 
 
@@ -1387,9 +1396,11 @@ def test_fix_004_finding_at_a_mutant_that_survived_is_a_missing_test(
     # mutant in its field `mutant`. Its text, its source and its module are as they are now. Each
     # other finding gives the fault that it gives now.
     # The mutant `a != b` of IF_LINE survives, and no mutant of RETURN_LINE does. Each review gives
-    # the three findings of MISSING_REPORT. The first is a missing test with that mutant. The
+    # the four findings of MISSING_REPORT. The first is a missing test with that mutant. The
     # second names no mutant that survived, and the third does not start with `Missing test`, so
-    # each one is a `behavior` with no mutant.
+    # each one is a `behavior` with no mutant. The fourth names the mutant and starts with
+    # `Missing test`, but its first part `tested` is no requirement ID, so it is a `quality` with
+    # no mutant (DEC-147(1)).
     made, package = make_version(
         tmp_path, monkeypatch, [SURVIVOR_MILESTONE], {"review": [{"report": MISSING_REPORT}]}
     )
@@ -1403,8 +1414,9 @@ def test_fix_004_finding_at_a_mutant_that_survived_is_a_missing_test(
 
 def check_missing_and_behaviors(reviewed: Sequence[Fault]) -> None:
     """Each fault of the finding of EQUAL_TEXT is a missing test of CALC-001 with the mutant of
-    IF_LINE, and each fault of LARGE_TEXT or WRONG_TEXT is a behavior of CALC-001 with no mutant.
-    Each of the three has one fault or more."""
+    IF_LINE, each fault of LARGE_TEXT or WRONG_TEXT is a behavior of CALC-001 with no mutant, and
+    each fault of QUALITY_TEXT is a quality with no mutant. Each of the four has one fault or
+    more."""
     equal = [fault for fault in reviewed if EQUAL_TEXT in fault.text]
     assert equal != [], reviewed
     for fault in equal:
@@ -1418,3 +1430,94 @@ def check_missing_and_behaviors(reviewed: Sequence[Fault]) -> None:
         for fault in found:
             assert (fault.kind, fault.requirement) == ("behavior", "CALC-001"), fault
             assert fault.mutant is None, fault
+    quality = [fault for fault in reviewed if QUALITY_TEXT in fault.text]
+    assert quality != [], reviewed
+    for fault in quality:
+        assert fault.kind == "quality", fault
+        assert fault.mutant is None, fault
+
+
+# M40 with lines that move: the second milestone adds two comment lines at the top of `src/total.py`
+# (it also builds the product, its own module). So the line `if a == b:` is IF_LINE in the commit of
+# M1 and SHIFTED_IF_LINE in HEAD, where the mutants run. The review of M1 shows the mutant at
+# IF_LINE, the review of the version at SHIFTED_IF_LINE, and the review of M2 does not show it: the
+# line is not a line of M2 (DEC-118(1), DEC-147(3)).
+SHIFT = "# The total of two whole numbers.\n# The order of the numbers does not change it.\n"
+SHIFTED_CODE = SURVIVOR_CODE.replace('"""The total."""\n', '"""The total."""\n' + SHIFT, 1)
+SHIFTED_IF_LINE = IF_LINE + 2
+SHIFT_MILESTONE: Milestone = (
+    "Product",
+    "CALC-003",
+    {"src/product.py": PRODUCT_CODE, PRODUCT_FILE: PRODUCT_TEST, "src/total.py": SHIFTED_CODE},
+)
+MILESTONE_KEY = f"src/total.py:{IF_LINE}"  # in the prompt of the review of M1 only
+VERSION_KEY = f"src/total.py:{SHIFTED_IF_LINE}"  # in the prompt of the review of the version only
+
+
+def shift_report(review: str) -> str:
+    """Give the report of a review: two findings `Missing test` of CALC-001, at IF_LINE and at
+    SHIFTED_IF_LINE. The text of each one ends with `(<review> <line>)`, so a test finds it."""
+    return "".join(
+        f"FINDING: CALC-001 | src/total.py:{line} | Missing test: no test gives the total of "
+        f"{EQUAL_TEXT} ({review} {line}). | Add a test of the numbers 2 and 2.\n"
+        for line in (IF_LINE, SHIFTED_IF_LINE)
+    )
+
+
+# For each review and each line of a finding: True when the finding is a missing test.
+SHIFT_KINDS = {
+    ("milestone", IF_LINE): True,
+    ("milestone", SHIFTED_IF_LINE): False,
+    ("version", SHIFTED_IF_LINE): True,
+    ("version", IF_LINE): False,
+    ("other", IF_LINE): False,
+    ("other", SHIFTED_IF_LINE): False,
+}
+
+
+def test_fix_004_missing_test_is_matched_at_the_line_that_the_review_shows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-147(3): the place of the finding is matched with the `<file>:<line>` of the mutant as the
+    # prompt of this review shows it (`shown_line`), not with the line of the mutant in HEAD. M1
+    # writes SURVIVOR_CODE, and M2 moves its lines down by two. The mutant `a != b` survives on
+    # SHIFTED_IF_LINE of HEAD. Each review reports a `Missing test` at IF_LINE and one at
+    # SHIFTED_IF_LINE. The review of M1 shows the mutant at IF_LINE: only its finding there is a
+    # missing test, and its finding at the line of HEAD is a behavior. The review of the version
+    # shows it at SHIFTED_IF_LINE. The review of M2 does not show it (shown line 0), so its two
+    # findings are behaviors. Each missing test has the mutant, with its line in HEAD.
+    steps = {
+        "review": [
+            {"when": MILESTONE_KEY, "report": shift_report("milestone")},
+            {"when": VERSION_KEY, "report": shift_report("version")},
+            {"report": shift_report("other")},
+        ]
+    }
+    made, package = make_version(
+        tmp_path, monkeypatch, [SURVIVOR_MILESTONE, SHIFT_MILESTONE], steps
+    )
+    faults = version_faults(made.root, package)
+    survived = [r["state"] for r in mutants_on(made.root, "src/total.py", SHIFTED_IF_LINE)]
+    assert "survived" in survived, survived
+    old = [r["state"] for r in mutants_on(made.root, "src/total.py", IF_LINE)]
+    assert "survived" not in old, old
+    keys = sorted(str(review.get("key", "")) for review in made.sessions("review"))
+    assert keys == sorted(["", MILESTONE_KEY, VERSION_KEY]), keys
+    check_shift_faults([fault for fault in faults if fault.source == "review"])
+
+
+def check_shift_faults(reviewed: Sequence[Fault]) -> None:
+    """Each finding of SHIFT_KINDS gives one fault or more. A missing test is of CALC-001, with the
+    mutant `a != b` at its line in HEAD. Each other one is a behavior of CALC-001 with no mutant."""
+    for (review, line), missing in SHIFT_KINDS.items():
+        found = [fault for fault in reviewed if f"({review} {line})" in fault.text]
+        assert found != [], (review, line, reviewed)
+        for fault in found:
+            if not missing:
+                assert (fault.kind, fault.requirement) == ("behavior", "CALC-001"), fault
+                assert fault.mutant is None, fault
+                continue
+            assert (fault.kind, fault.requirement) == ("missing test", "CALC-001"), fault
+            assert fault.mutant is not None, fault
+            assert (fault.mutant.file, fault.mutant.line) == ("src/total.py", SHIFTED_IF_LINE)
+            assert MUTANT_TEXT in fault.mutant.new, fault
