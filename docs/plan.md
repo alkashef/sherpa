@@ -23,13 +23,14 @@ python scripts/milestones-runner.py
 - A `blocked` milestone has a question in its block. `workflow.md` says how to answer it.
 - You can change a model or an effort in the table before a run.
 
-**Next milestone number: M44**
+**Next milestone number: M45**
 
 ## Milestones at a glance
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | blocked |
+| **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | approved |
+| **M44** Run review with no way back to the version | An error of the way back to the branch of the version does not end the run before its run review and its last line | opus | high | no | open |
 
 ## Milestones
 
@@ -105,6 +106,53 @@ python scripts/milestones-runner.py
   - The code and the tests are kept in the milestone branch. To continue, approve one of these:
     1. Merge it as it is: the finding is wrong, or it can wait.
     2. Repair it in this way: <your instruction>.
+- **Approval:** 1. Merge it as it is. The milestone had its round of repair (`docs/workflow.md`,
+  The decider), and the finding can wait. The finding is real: in `run_started`, `recover` can
+  raise `ValueError` or `OSError`, and then the run ends with a traceback, with no run review and
+  no last line. It needs a root on `milestone/M<n>` and a spec that names no version, so it is
+  rare. The fix milestone M44 repairs it, with a test that fails while the fault is there.
+
+### M44 — Run review with no way back to the version
+
+- **Refs:** LEARN-001; DEC-009, DEC-126
+- **Fixes:** M37
+- **Owner:** `S/milestones-runner.py`
+- **Tests first:** in `tests/test_run_review.py`, with the helpers of that file. Write the rule of
+  Build in the comment of the test.
+  - `test_learn_001_run_review_runs_when_the_root_cannot_go_back_to_the_version`: one test with
+    the parameter `error`, for `ValueError` and for `OSError`.
+    - The project is `make_run` with the builds `[TOTAL_BUILD, PRODUCT_BUILD]`. The session of the
+      run review gets the step `UNEXPECTED_REVIEW`, as `start_with_gate_error` gives it.
+    - A driver as `GATE_ERROR` runs the runner until it ends. At its first call, the gate of the
+      driver writes the mark. Then it puts a function that raises `error` in the place of
+      `version_name`, in each module of `sherpa` that has it, as `GATE_ERROR` does for the gate.
+      Then it raises the `KeyError`. So M1 stops on its branch `milestone/M1`, no later milestone
+      starts a branch, and `recover` raises `error` at the end of the run.
+    - The test asserts these. The mark is there. One session of the role `run-review` started.
+      The output has the text `The run ended:`. The output has the text
+      `cannot go back to the branch of the version`.
+    - The test does not assert that the output has no traceback: each record `stop` writes one on
+      the error output. It asserts nothing on the cause list and nothing on the records of the
+      run review, because the root is not on the branch of the version.
+- **Old tests:** none.
+- **Build:** an error of the way back to the version does not end the run before its run review.
+  - The fault: `run_started` suppresses only `check.CheckError` around `recover(root)`. `recover`
+    calls `version_branch`, and `repository.version_name` raises `ValueError` for a spec that
+    names no version. The read of the spec can raise `OSError`. Then the runner ends with a
+    traceback: the run has no run review and no last line (LEARN-001), and the comment "the
+    review still runs" is wrong.
+  - The rule: in `run_started`, an error `check.CheckError`, `ValueError` or `OSError` of
+    `recover(root)` does not end the run. The runner says one line,
+    `The root cannot go back to the branch of the version: <the error on one line>`. Then it
+    starts the run review and says the last line of the run, as it does with no error. The error
+    gives no record, and the count of the stops and the exit code do not change.
+  - Change only `run_started` and its comment. `recover`, `enter_version` and `review` do not
+    change. No step of the workflow changes, so `A/docs/workflow.md` and `A/docs/workflow.html`
+    do not change.
+  - Design: add one row to the table Decisions of `docs/design.md`, with the next free number and
+    the Status `Proposed`. Its text is the rule above, as an addition to the decision of the
+    details of M37. Its Why is the fault above, and it ends with `auto-decided for M37`.
+- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M44` pass.
 
 ## Trial projects
 
