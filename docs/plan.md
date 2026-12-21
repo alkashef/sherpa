@@ -29,7 +29,6 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M40** Missing test of a mutant | A finding at a mutant that survived is a missing test with its mutant | opus | high | no | open |
 | **M41** No package after the round | The e2e and ui checks do not run again when the package does not build | opus | high | no | open |
 | **M23** Run report | One page has all that needs the human | sonnet | high | no | open |
 | **M24** Release | The release refuses a package with no proof | opus | high | no | open |
@@ -38,81 +37,6 @@ python scripts/milestones-runner.py
 | **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
 
 ## Milestones
-
-### M40 — Missing test of a mutant
-
-- **Refs:** FIX-004
-- **Fixes:** M22
-- **Owner:** `S/sherpa/version_checks.py` and `S/sherpa/fixes.py`
-- **Tests first:** in `tests/test_version_checks.py` and `tests/test_fixes.py`. Write the rule of
-  Build in the comment of each test. A finding below is one line of a report, in the form of the
-  constant `FINDINGS_REPORT` of `tests/test_version_checks.py`, with four parts.
-  - In `tests/test_version_checks.py`,
-    `test_fix_004_finding_at_a_mutant_that_survived_is_a_missing_test`:
-    - The project is `make_version` with `SURVIVOR_MILESTONE`, and the call is
-      `version_faults(made.root, package)`. The mutant of line 6 of `src/total.py` (`IF_LINE`,
-      `MUTANT_TEXT`) survives, and the mutant of line 8 does not.
-    - The one step of the role `review` reports three findings, each with the first part
-      `CALC-001`. The first: `src/total.py:6`, then
-      `Missing test: no test gives the total of two equal numbers.`, then
-      `Add a test of the numbers 2 and 2.`. The second: `src/total.py:8`, then
-      `Missing test: no test gives the total of two large numbers.`, then
-      `Add a test of two large numbers.`. The third: `src/total.py:6`, then
-      `The total of 2 and 2 is 5.`, then `Add the two numbers.`.
-    - The test asserts these, for the faults with the source `review`. One or more faults hold
-      `two equal numbers` in their text. Each one has the kind `missing test`, the requirement
-      `CALC-001`, and a mutant with the file `src/total.py`, the line 6 and `MUTANT_TEXT` in its
-      new line. One or more faults hold `two large numbers`, and one or more hold
-      `The total of 2 and 2 is 5.`. Each of these has the kind `behavior`, the requirement
-      `CALC-001` and no mutant.
-  - In `tests/test_fixes.py`, `test_fix_004_missing_test_of_a_review_must_kill_its_mutant`, with
-    the two cases `weak` and `strong`. No fault is made by hand.
-    - The project is `make_project` with `LANE_SPEC` and one built milestone: M1, Total, with the
-      refs `CALC-001, EX-001`, the module `src/total.py`, and two files: `src/total.py` with
-      `TOTAL_CODE`, and `tests/test_calc_001_zero.py` with one test, which asserts
-      `total(2, 0) == 2`. So the mutant of line 6 (`return a - b`) survives.
-    - The steps of the role `review` are three. The first and the second report one finding:
-      `CALC-001`, then `src/total.py:6`, then
-      `Missing test: no test gives the total of two numbers above 0.`, then
-      `Add a test of the numbers 1 and 3.`. The third reports `Done.`, for the review of the
-      round.
-    - The one step of the role `test` writes `TOTAL_FILE`. `strong`: with `TOTAL_TEST`, which
-      kills the mutant. `weak`: with one test of CALC-001 that asserts `total(5, 0) == 5`, which
-      passes on the mutant.
-    - The test first calls `version_faults(made.root, None)` and asserts: one or more faults have
-      the source `review`, and each one has the kind `missing test`, the requirement `CALC-001`,
-      and a mutant with the file `src/total.py`, the line 6 and `a - b` in its new line. Then it
-      calls `run_round` with these faults.
-    - Then it asserts these. The prompt of the first test session holds
-      `no test gives the total of two numbers above 0` and does not hold `a - b`, and its folder
-      has no file below `src/`. `strong`: `TOTAL_FILE` in the version holds `TOTAL_TEST`, and no
-      fault of CALC-001 is left. `weak`: `TOTAL_FILE` is not in the version, and one or more
-      faults of CALC-001 are left, each with the kind `missing test`.
-- **Old tests:** none.
-- **Build:** a finding of a review at a mutant that survived becomes a `missing test` fault that
-  holds the mutant.
-  - The fault: no code makes a fault of the kind `missing test` with its mutant. `finding_fault`
-    gives only `behavior`, `quality` or `spec gap`, so `kill_problems` of `fixes.py` checks no new
-    test on a mutant in a real run (point 31).
-  - The rule: a valid finding of a review is a `missing test` when these three are true. (1) Its
-    first part is a requirement ID. (2) Its third part starts with the words `missing test`, in
-    any case, after its spaces. (3) Its second part, with no space at its ends, is the
-    `<file>:<line>` of a mutant that survived, as the prompt of this review shows it
-    (`shown_line`). Then the fault has the kind `missing test`, the requirement of the first
-    part, and that mutant in its field `mutant`. Its text, its source and its module are as they
-    are now. Each other finding gives the fault that it gives now.
-  - Code: in `version_checks.py`, `finding_fault` gets the `Changed` of `run_reviews` and applies
-    the rule. `review_prompt` gets one more line, which tells the review how to report a mutant
-    that changes a behavior of the spec: the requirement ID, then the `<file>:<line>` of the
-    mutant from the list of the prompt, then a fault that starts with `Missing test:` and says
-    the behavior that no test examines, with no text of the code. `version_checks.py` and
-    `fixes.py` use one constant for the kind. `kill_problems` and the round do not change.
-    Change no skill file.
-  - Design: add one row to the table Decisions of `docs/design.md`, with the next free number
-    and the Status `Proposed`. Its text is the rule above, as an addition to the decision that
-    gives the kind of a finding (`finding_kind`) and to DEC-139(3). Its Why is the fault above,
-    and it ends with `auto-decided for M22`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M40` pass.
 
 ### M41 — No package after the round
 

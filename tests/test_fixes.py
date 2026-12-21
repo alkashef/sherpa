@@ -43,6 +43,10 @@ M39 adds LANE-003 (EX-050) and point 35 in the round: two fix milestones, the to
 product, and the build session of the first one cannot build CALC-002. The milestone of the moved
 requirement stays in the plan of the version, and the second fix milestone gets a number of its
 own (the rule of M39, an addition to DEC-141(2)).
+
+M40 adds FIX-004 from the review to the round, with no fault made by hand: the version checks
+(`version_faults` with no package) give the missing test of a review at a mutant that survived, and
+the round gives it to a test session. The new test counts only if it kills that mutant.
 """
 
 import re
@@ -97,6 +101,7 @@ from sherpa.faults import Fault
 from sherpa.fixes import fix_milestones, run_round
 from sherpa.mutants import Mutant
 from sherpa.records import read
+from sherpa.version_checks import version_faults
 
 RUN_ID = "run-m22"
 VERSION = "version/v1"  # the name of the version in the two specs is `v1`
@@ -975,6 +980,114 @@ def test_fix_004_new_test_must_kill_the_mutant_of_its_fault(
     else:
         assert made.in_version(TOTAL_FILE) is None
         assert [fault.kind for fault in missing] == ["missing test"], left
+
+
+# M40: the test of M1 gives 2 and 0, so the mutant `return a - b` of line 6 of TOTAL_CODE survives.
+ZERO_FILE = "tests/test_calc_001_zero.py"
+ZERO_TEST = (
+    "from total import total\n\n\n"
+    "def test_calc_001_total_with_zero() -> None:\n"
+    "    # The numbers 2 and 0 give 2.\n"
+    "    assert total(2, 0) == 2\n"
+)
+SURVIVOR = "a - b"  # the text of the mutant of line 6 that survives
+ABOVE_ZERO = "no test gives the total of two numbers above 0"
+# A valid finding of CALC-001 at the mutant that survived, with a fault that starts with `Missing
+# test:` and says the behavior with no text of the code (docs/design.md, section 3.4).
+MISSING_FINDING = (
+    f"FINDING: CALC-001 | src/total.py:6 | Missing test: {ABOVE_ZERO}. | "
+    "Add a test of the numbers 1 and 3."
+)
+# A new test of CALC-001 that passes on the code and on the mutant: 5 and 0 give 5 also with `-`.
+ZERO_WEAK_TEST = (
+    "from total import total\n\n\n"
+    "def test_calc_001_total_of_five_and_zero() -> None:\n"
+    "    # The numbers 5 and 0 give 5.\n"
+    "    assert total(5, 0) == 5\n"
+)
+
+
+def is_missing_at_the_survivor(fault: Fault) -> bool:
+    """Tell if the fault is a missing test of CALC-001 with the mutant `a - b` of line 6 of the
+    total."""
+    mutant = fault.mutant
+    return (
+        (fault.kind, fault.requirement) == ("missing test", "CALC-001")
+        and mutant is not None
+        and (mutant.file, mutant.line) == ("src/total.py", 6)
+        and SURVIVOR in mutant.new
+    )
+
+
+def make_zero_total(tmp_path: Path, patch: pytest.MonkeyPatch, text: str) -> Run:
+    """Make the project of the build lane with M1 (CALC-001) built in `src/total.py` with
+    TOTAL_CODE and the test of 2 and 0. The first two review sessions report MISSING_FINDING, and
+    the third, the review of the round, reports `Done.`. The test session writes TOTAL_FILE with
+    this text."""
+    steps: dict[str, list[Step]] = {
+        "test": [{"changes": {TOTAL_FILE: text}}],
+        "review": [{"report": MISSING_FINDING}, {"report": MISSING_FINDING}, {"report": "Done."}],
+    }
+    files = {"src/total.py": TOTAL_CODE, ZERO_FILE: ZERO_TEST}
+    built: list[Built] = [(1, "Total", "CALC-001, EX-001", "src/total.py", files)]
+    return make_project(tmp_path, patch, LANE_SPEC, built, steps=steps)
+
+
+def review_faults(made: Run) -> list[Fault]:
+    """Run the version checks with no package, and give their faults. One fault or more has the
+    source `review`, and each one is the missing test of CALC-001 at the mutant `a - b`."""
+    faults = without_error(lambda: version_faults(made.root, None), "version_faults")
+    reviewed = [fault for fault in faults if fault.source == "review"]
+    assert reviewed != [], faults
+    assert [fault for fault in reviewed if not is_missing_at_the_survivor(fault)] == [], reviewed
+    return faults
+
+
+def check_behavior_of_the_review(made: Run) -> None:
+    """The prompt of the first test session of the round has the behavior of the finding and no
+    text of its mutant, and its folder has no code (point 22)."""
+    tests = made.sessions("test")
+    assert tests != [], "the round started no test session"
+    first = tests[0]
+    assert ABOVE_ZERO in first["prompt"], first["prompt"]
+    assert SURVIVOR not in first["prompt"], first["prompt"]
+    assert [name for name in first["files"] if name.startswith("src/")] == [], first["files"]
+
+
+@pytest.mark.parametrize("written", ["weak", "strong"])
+def test_fix_004_missing_test_of_a_review_must_kill_its_mutant(
+    written: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # FIX-004 (EX-072), points 31 and 33, and the rule of M40 (an addition to the kind of a finding
+    # and to DEC-139(3)): a valid finding of a review is a `missing test` when these three are
+    # true. (1) Its first part is a requirement ID. (2) Its third part starts with the words
+    # `missing test`, in any case, after its spaces. (3) Its second part, with no space at its
+    # ends, is the `<file>:<line>` of a mutant that survived, as the prompt of this review shows it.
+    # Then the fault has the kind `missing test`, the requirement of the first part, and that
+    # mutant in its field `mutant`. Its text, its source and its module are as they are now. Each
+    # other finding gives the fault that it gives now.
+    # No fault is made by hand: the two reviews of the version checks (M1 and the version) report
+    # the missing test at the mutant `a - b`, which survives the test of 2 and 0. The round gives
+    # the behavior to a test session, with no text of the mutant and no code (point 22). `strong`:
+    # the new test (EX-001: 1 and 3 give 4) kills the mutant, so it counts, and no fault of
+    # CALC-001 is left. `weak`: the new test (5 and 0 give 5) passes on the mutant, so it is
+    # refused (DEC-139(3), DEC-140(2)), and the missing test is left.
+    text = TOTAL_TEST if written == "strong" else ZERO_WEAK_TEST
+    made = make_zero_total(tmp_path, monkeypatch, text)
+
+    faults = review_faults(made)
+
+    left = without_error(lambda: run_round(made.root, faults), "run_round")
+
+    check_behavior_of_the_review(made)
+    total = [fault for fault in left if fault.requirement == "CALC-001"]
+    if written == "strong":
+        assert made.in_version(TOTAL_FILE) == TOTAL_TEST
+        assert total == [], left
+    else:
+        assert made.in_version(TOTAL_FILE) is None
+        assert total != [], left
+        assert {fault.kind for fault in total} == {"missing test"}, left
 
 
 # --- LANE-003 in the round: a requirement that moves keeps its milestone (M39) -------------------

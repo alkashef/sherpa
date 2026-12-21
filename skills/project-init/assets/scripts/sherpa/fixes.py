@@ -53,7 +53,7 @@ from sherpa.start_checks import FIX_EFFORT, FIX_MODEL
 
 SPEC_GAP: Final = "spec gap"
 BEHAVIOR: Final = "behavior"
-MISSING_TEST: Final = "missing test"
+MISSING_TEST: Final = version_checks.MISSING_TEST  # one constant for the kind (DEC-147)
 TESTED: Final = (BEHAVIOR, MISSING_TEST, "wrong test", "wrong fake")  # they get a test session
 NEEDS_TEST: Final = (BEHAVIOR, MISSING_TEST)  # the test session must write or change a test
 FINDINGS: Final = ("review", "use")  # the sources of a finding (DEC-140(6))

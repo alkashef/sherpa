@@ -36,6 +36,11 @@ M38: the faults of the session `use` (DEC-130, DEC-134). One test gives the sess
 and reads the faults with the source `use`: one for each valid finding, and none for the finding
 that names nothing. One test makes each start of the package fail (SAMPLE_BREAK_START) after the
 proof of the package: one fault of the kind `tool`, and no session `use`.
+
+M40: FIX-004 (EX-072) and points 31 and 33. One test calls `version_faults` of the small project
+with the code whose mutant `a != b` survives. Each review reports three findings of CALC-001: a
+`Missing test` at the mutant that survived, a `Missing test` at a line with no survivor, and a
+behavior at the mutant. Only the first gives a fault of the kind `missing test` with its mutant.
 """
 
 import json
@@ -101,6 +106,7 @@ from test_runner import (
 
 from sherpa import mutants, version_checks
 from sherpa.documents import approve
+from sherpa.faults import Fault
 from sherpa.package import Package, build_package, installed
 from sherpa.records import read
 from sherpa.version_checks import is_valid_finding, version_faults
@@ -1348,3 +1354,67 @@ def test_rev_003_finding_with_an_unknown_id_is_refused(tmp_path: Path) -> None:
         assert is_valid_finding(root, (known, *REST)) is True, known
     for unknown in ("CALC-009", "PAY-001", "NFR-009", "DEC-002", "EX-001"):
         assert is_valid_finding(root, (unknown, *REST)) is False, unknown
+
+
+# --- M40: a finding at a mutant that survived is a missing test (FIX-004) ------------------------
+
+RETURN_LINE = 8  # the line `    return a + b` of SURVIVOR_CODE: TOTAL_TEST kills its mutants
+EQUAL_TEXT = "two equal numbers"  # the fault of the finding at the mutant of IF_LINE
+LARGE_TEXT = "two large numbers"  # the fault of the finding at RETURN_LINE, which has no survivor
+WRONG_TEXT = "The total of 2 and 2 is 5."  # the fault of the finding with no `Missing test`
+# The report of a review: three findings of CALC-001 (docs/design.md, section 3.4). The first is at
+# the mutant of IF_LINE that survives, and its fault starts with `Missing test:`. The second also
+# starts with `Missing test:`, but no mutant of its line survives. The third is at the mutant that
+# survives, but its fault is a behavior.
+MISSING_REPORT = (
+    f"FINDING: CALC-001 | src/total.py:{IF_LINE} | Missing test: no test gives the total of "
+    f"{EQUAL_TEXT}. | Add a test of the numbers 2 and 2.\n"
+    f"FINDING: CALC-001 | src/total.py:{RETURN_LINE} | Missing test: no test gives the total of "
+    f"{LARGE_TEXT}. | Add a test of two large numbers.\n"
+    f"FINDING: CALC-001 | src/total.py:{IF_LINE} | {WRONG_TEXT} | Add the two numbers.\n"
+)
+
+
+def test_fix_004_finding_at_a_mutant_that_survived_is_a_missing_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # FIX-004 (EX-072), points 31 and 33, and the rule of M40 (an addition to the kind of a finding
+    # and to DEC-139(3)): a valid finding of a review is a `missing test` when these three are
+    # true. (1) Its first part is a requirement ID. (2) Its third part starts with the words
+    # `missing test`, in any case, after its spaces. (3) Its second part, with no space at its
+    # ends, is the `<file>:<line>` of a mutant that survived, as the prompt of this review shows it.
+    # Then the fault has the kind `missing test`, the requirement of the first part, and that
+    # mutant in its field `mutant`. Its text, its source and its module are as they are now. Each
+    # other finding gives the fault that it gives now.
+    # The mutant `a != b` of IF_LINE survives, and no mutant of RETURN_LINE does. Each review gives
+    # the three findings of MISSING_REPORT. The first is a missing test with that mutant. The
+    # second names no mutant that survived, and the third does not start with `Missing test`, so
+    # each one is a `behavior` with no mutant.
+    made, package = make_version(
+        tmp_path, monkeypatch, [SURVIVOR_MILESTONE], {"review": [{"report": MISSING_REPORT}]}
+    )
+    faults = version_faults(made.root, package)
+    survived = [record["state"] for record in mutants_on(made.root, "src/total.py", IF_LINE)]
+    assert "survived" in survived, survived
+    returned = [record["state"] for record in mutants_on(made.root, "src/total.py", RETURN_LINE)]
+    assert "survived" not in returned, returned
+    check_missing_and_behaviors([fault for fault in faults if fault.source == "review"])
+
+
+def check_missing_and_behaviors(reviewed: Sequence[Fault]) -> None:
+    """Each fault of the finding of EQUAL_TEXT is a missing test of CALC-001 with the mutant of
+    IF_LINE, and each fault of LARGE_TEXT or WRONG_TEXT is a behavior of CALC-001 with no mutant.
+    Each of the three has one fault or more."""
+    equal = [fault for fault in reviewed if EQUAL_TEXT in fault.text]
+    assert equal != [], reviewed
+    for fault in equal:
+        assert (fault.kind, fault.requirement) == ("missing test", "CALC-001"), fault
+        assert fault.mutant is not None, fault
+        assert (fault.mutant.file, fault.mutant.line) == ("src/total.py", IF_LINE), fault
+        assert MUTANT_TEXT in fault.mutant.new, fault
+    for text in (LARGE_TEXT, WRONG_TEXT):
+        found = [fault for fault in reviewed if text in fault.text]
+        assert found != [], (text, reviewed)
+        for fault in found:
+            assert (fault.kind, fault.requirement) == ("behavior", "CALC-001"), fault
+            assert fault.mutant is None, fault

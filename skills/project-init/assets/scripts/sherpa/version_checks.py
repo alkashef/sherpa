@@ -22,7 +22,8 @@ prompt of a review gives the lines with no test and the mutants that survived on
 milestone: for a milestone that stayed, the lines of each of its commits (DEC-118).
 
 A finding counts only when its first part names what the code breaks (`is_valid_finding`). Each
-other finding is refused.
+other finding is refused. A finding of a requirement at a mutant that survived, whose fault starts
+with `Missing test`, gives a fault of the kind `missing test` with that mutant (FIX-004, DEC-147).
 
 Then, with a package, one session of the role `use` uses the installed software as a user does
 (USE-001, point 45, DEC-134). It gets the folder of the installed package (the install of the
@@ -70,6 +71,11 @@ SPEC_GAP: Final = "spec gap"
 # The words that can start a finding, after a requirement ID and a DEC-NNN (point 32).
 NAMES: Final = ("production-level", "correct", "readable", "tested", "maintainable", SPEC_GAP)
 BEHAVIOR: Final = "behavior"  # a finding that names a requirement
+# A finding of a requirement at a mutant that survived, whose fault starts with these words
+# (FIX-004, DEC-147). fixes.py uses this constant for the kind too.
+MISSING_TEST: Final = "missing test"
+PLACE_PART: Final = 1  # the part of a finding with its `<file>:<line>` (section 3.4)
+FAULT_PART: Final = 2  # the part of a finding with its fault
 QUALITY: Final = "quality"  # a finding that names a decision or a part of high quality
 DECISIONS: Final = "Decisions"
 MUTATION: Final = "mutation tests"  # the source of a fault of the run of the tests at HEAD
@@ -554,6 +560,10 @@ def review_prompt(review: Review, changed: Changed) -> str:
             "Start each finding with what the code breaks: a requirement ID of docs/spec.md, a "
             "DEC-NNN of docs/design.md, or one of the words production-level, correct, readable, "
             "tested, maintainable or spec gap. The runner refuses each other finding.",
+            "When a mutant of the list changes a behavior of the spec, report a missing test: the "
+            "requirement ID, then the <file>:<line> of the mutant as the list gives it, then a "
+            "fault that starts with `Missing test:` and says the behavior that no test examines, "
+            "with no text of the code.",
             "FINDING: <what it breaks> | <file:line> | <fault> | <simplest repair>",
         ]
     )
@@ -578,21 +588,49 @@ def finding_kind(root: Path, first: str) -> str:
     return BEHAVIOR if first in requirement_ids(root) else QUALITY
 
 
-def finding_fault(root: Path, review: Review, parts: Sequence[str]) -> Fault:
-    """Return the fault of a valid finding of a review (DEC-115)."""
+def survivor_of(review: Review, changed: Changed, parts: Sequence[str]) -> Mutant | None:
+    """Return the mutant that survived of a finding that reports a missing test, or None.
+
+    The third part of the finding starts with the words `missing test`, in any case, after its
+    spaces. The second part, with no space at its ends, is the `<file>:<line>` of a mutant that
+    survived, as the prompt of the review shows it (`shown_line`, DEC-147).
+    """
+    if len(parts) <= FAULT_PART or not parts[FAULT_PART].strip().lower().startswith(MISSING_TEST):
+        return None
+    place = parts[PLACE_PART].strip()
+    for mutant in changed.survived:
+        shown = shown_line(review, changed, mutant.file, mutant.line)
+        if shown and place == f"{mutant.file}:{shown}":
+            return mutant
+    return None
+
+
+def finding_fault(root: Path, review: Review, parts: Sequence[str], changed: Changed) -> Fault:
+    """Return the fault of a valid finding of a review (DEC-115).
+
+    A finding of a requirement at a mutant that survived, whose fault starts with `missing test`,
+    gives a `missing test` with that mutant (FIX-004, DEC-147). Each other finding of a requirement
+    gives a `behavior`.
+    """
     first = parts[0].strip()
     kind = finding_kind(root, first)
     milestone = review.milestone
     label = f"M{milestone.id}" if milestone is not None else "the version"
     text = f"The review of {label}: {' | '.join(parts)}"
     module = milestone.module if milestone is not None else ""
-    return Fault(kind, text, ROLE, first if kind == BEHAVIOR else "", module)
+    if kind != BEHAVIOR:
+        return Fault(kind, text, ROLE, "", module)
+    mutant = survivor_of(review, changed, parts)
+    if mutant is None:
+        return Fault(BEHAVIOR, text, ROLE, first, module)
+    return Fault(MISSING_TEST, text, ROLE, first, module, mutant)
 
 
 def run_reviews(root: Path, reviews: Sequence[Review], changed: Changed) -> list[Fault]:
     """Run the reviews at the same time, three sessions at most, each in a worktree of its commit.
 
-    Give the fault of each valid finding. Each other finding is refused (REV-003).
+    Give the fault of each valid finding. Each other finding is refused (REV-003). A finding at a
+    mutant that survived can be a missing test with that mutant (DEC-147).
     """
     table = documents.tools(root)
     with contextlib.ExitStack() as stack:
@@ -606,7 +644,7 @@ def run_reviews(root: Path, reviews: Sequence[Review], changed: Changed) -> list
             ]
             found = [future.result() for future in started]
     return [
-        finding_fault(root, item, parts)
+        finding_fault(root, item, parts, changed)
         for item, findings in zip(reviews, found, strict=True)
         for parts in findings
         if is_valid_finding(root, parts)
