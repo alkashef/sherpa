@@ -96,7 +96,7 @@ None planned.
 """
 # The tool of the rows `build` and `publish`: `tool.py LOG ACTION PACKAGE`. Each call adds one JSON
 # line to LOG with the action and the SHA-256 of the package after the call. `build` writes a new
-# package first.
+# package first. The action `fail` ends with the exit code 1.
 TOOL = """import hashlib
 import json
 import sys
@@ -108,6 +108,7 @@ if action == "build":
 digest = hashlib.sha256(package.read_bytes()).hexdigest() if package.is_file() else ""
 with log.open("a", encoding="utf-8") as file:
     file.write(json.dumps({"action": action, "sha256": digest}) + "\\n")
+sys.exit(1 if action == "fail" else 0)
 """
 
 
@@ -165,15 +166,21 @@ class Project:
         self.git("commit", "-m", message)
         return self.git("rev-parse", "HEAD")
 
+    def redesign(self, *, build: bool = True, publish: str = "publish") -> None:
+        """Commit a design whose Tools table has the rows of `tools_design`, on the branch."""
+        text = tools_design(self.root.parent / "tool.py", self.log, build=build, publish=publish)
+        self.commit("docs/design.md", text, "Change the tools")
 
-def tools_design(tool: Path, log: Path) -> str:
-    """Give a design whose Tools table has the rows `build` and `publish` of the tool."""
+
+def tools_design(tool: Path, log: Path, *, build: bool = True, publish: str = "publish") -> str:
+    """Give a design whose Tools table has the rows `build` and `publish` of the tool.
+
+    With `build` false, the table has no row `build`. `publish` is the action of the row `publish`.
+    """
     programs = (Path(sys.executable), tool, log)
     command = " ".join(f'"{path.as_posix()}"' for path in programs)
-    rows = (
-        f"| build | {command} build {PACKAGE_FILE} | | {PACKAGE_FILE} |\n"
-        f"| publish | {command} publish {PACKAGE_FILE} | | |\n"
-    )
+    rows = f"| build | {command} build {PACKAGE_FILE} | | {PACKAGE_FILE} |\n" if build else ""
+    rows += f"| publish | {command} {publish} {PACKAGE_FILE} | | |\n"
     return f"# Design of Pay\n\n## 2. Architecture\n\n### 2.6 Tools\n\n{TOOLS_HEADER}{rows}\n"
 
 
@@ -217,7 +224,7 @@ def project(sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch) -> Project:
     return made
 
 
-def proofs(project: Project, missing: str, package: bytes, branch: str) -> list[Fields]:
+def proofs(project: Project, missing: str, checksum: str, branch: str) -> list[Fields]:
     """Give the records `proof` of the last run, with no proof of `missing`.
 
     `missing` is a group, or an ID that no passed test names. The hidden scenarios that are
@@ -226,7 +233,7 @@ def proofs(project: Project, missing: str, package: bytes, branch: str) -> list[
     head = project.version(branch)
     tested = ", ".join(each for each in TESTED if each != missing)
     made: list[Fields] = [
-        {"name": name, "commit": head, "sha256": sha256_of(package), "requirements": tested}
+        {"name": name, "commit": head, "sha256": checksum, "requirements": tested}
         for name in GROUPS
         if name != missing
     ]
@@ -244,23 +251,32 @@ def prove(
     package: bytes = PACKAGE,
     branch: str = VERSION_BRANCH,
     extra: Sequence[tuple[str, Fields]] = (),
+    checksum: str | None = None,
+    human: bool = True,
+    ended: bool = True,
 ) -> None:
     """Write the records of a run that ended with each proof of the release but `missing`.
 
     `missing` can also be `checksum` (a new build after the checks) or PAY-002 (the human test
-    passed on an older package). `extra` are more records of the run.
+    passed on an older package). `extra` are more records of the run. `checksum` is the `sha256`
+    of the proofs and of the answer: `""` with no command `build`, else the SHA-256 of `package`.
+    With `human` false, the run has no human test of PAY-002. With `ended` false, the run has no
+    record `run` with the event `end`.
     """
+    checksum = sha256_of(package) if checksum is None else checksum
     (project.root / PACKAGE_FILE).write_bytes(package)
     project.put(run_id, "run", **START)
-    for fields in proofs(project, missing, package, branch):
+    for fields in proofs(project, missing, checksum, branch):
         project.put(run_id, "proof", **fields)
-    project.put(run_id, "human", requirement=HUMAN, state="open", steps=STEPS, sha256="")
+    if human:
+        project.put(run_id, "human", requirement=HUMAN, state="open", steps=STEPS, sha256="")
     for kind, fields in extra:
         project.put(run_id, kind, **fields)
-    project.put(run_id, "run", **END)
-    tested = OLDER if missing == HUMAN else package
-    answer = {"requirement": HUMAN, "state": "passed", "steps": STEPS, "sha256": sha256_of(tested)}
-    project.put(run_id, "human", **answer)
+    if ended:
+        project.put(run_id, "run", **END)
+    if human:
+        tested = sha256_of(OLDER) if missing == HUMAN else checksum
+        project.put(run_id, "human", requirement=HUMAN, state="passed", steps=STEPS, sha256=tested)
     if missing == "checksum":
         (project.root / PACKAGE_FILE).write_bytes(REBUILT)
 
@@ -367,6 +383,60 @@ def test_rel_001_release_refuses_each_missing_proof(project: Project, missing: s
     assert missing.lower() in problems[0].lower(), problems
     output = check_refused(project)
     assert problems[0] in output, output
+
+
+def test_rel_001_human_test_of_an_older_run_does_not_prove_new_files(project: Project) -> None:
+    # Point 43 and DEC-152(2), with no command `build`: each answer has the checksum `""`. The
+    # human test of PAY-002 passed in the first run. Then the version gets a new commit, and the
+    # last run proves it with no human test of PAY-002. The answer of the older run is for other
+    # files, so it does not prove PAY-002: the list has one line, which names PAY-002.
+    project.redesign(build=False)
+    prove(project, checksum="")
+    assert release_problems(project.root, ()) == []
+    project.commit("src/total.py", "TOTAL = 1\n", "Change the total")
+    prove(project, run_id="run-2", checksum="", human=False)
+
+    problems = release_problems(project.root, ())
+
+    assert len(problems) == 1, problems
+    assert HUMAN in problems[0], problems
+    assert problems[0] in check_refused(project)
+
+
+def test_rel_001_proofs_of_a_run_that_did_not_end_count_not(project: Project) -> None:
+    # DEC-152(2): a proof counts only when its run has a record `run` with the event `end`.
+    prove(project, ended=False)
+
+    problems = release_problems(project.root, ())
+
+    for group in GROUPS:
+        assert any(group in line.lower() for line in problems), (group, problems)
+    check_refused(project)
+
+
+def test_rel_001_proofs_of_an_older_run_count_not(project: Project) -> None:
+    # DEC-152(2): a proof counts only when it is a record of the last run. The first run proved
+    # the version, and a later run ended with no proof.
+    prove(project)
+    project.put("run-2", "run", **START)
+    project.put("run-2", "run", **END)
+
+    problems = release_problems(project.root, ())
+
+    for group in GROUPS:
+        assert any(group in line.lower() for line in problems), (group, problems)
+    check_refused(project)
+
+
+def test_rel_001_without_an_id_that_the_spec_has_not_refuses(project: Project) -> None:
+    # DEC-152(2): an ID of `--without` that is not a requirement of the spec gives a line.
+    prove(project)
+
+    problems = release_problems(project.root, ("PAY-009",))
+
+    assert len(problems) == 1, problems
+    assert "PAY-009" in problems[0], problems
+    assert "PAY-009" in check_refused(project, ["--without", "PAY-009"])
 
 
 def test_rel_001_review_findings_do_not_refuse_a_release(project: Project) -> None:
@@ -570,3 +640,54 @@ def test_rel_003_second_release_on_the_same_day_gets_2(project: Project) -> None
     first, second = check_released(project, days), check_released(project, days, "version/v2")
     assert second == f"{first}.2" or second[:11] != first[:11], (first, second)
     assert published(project) == [sha256_of(PACKAGE), sha256_of(REBUILT)]
+
+
+def release_with_no_build(project: Project) -> None:
+    """Remove the row `build`, prove v1 with the checksum `""`, and release it: one publish."""
+    project.redesign(build=False)
+    prove(project, checksum="")
+    code, output = project.release()
+    assert code == 0, output
+    assert [call["action"] for call in project.calls()] == ["publish"]
+
+
+def test_rel_003_with_no_command_build_each_version_is_published(project: Project) -> None:
+    # Point 43 and DEC-152(4), with no command `build`: each version has the checksum `""`, so the
+    # checksum alone does not tell that the package of v2 is published. The release of v1 publishes
+    # it one time. The push of v2 fails, and the human starts the command again: v2 is published
+    # one time too, and the second call publishes nothing.
+    days = {date.today()}
+    release_with_no_build(project)
+    project.git("switch", "-c", "version/v2", "main")
+    project.commit("docs/spec.md", SPEC.format(name="v2"), "Version v2")
+    prove(project, run_id="run-2", branch="version/v2", checksum="")
+    project.git("remote", "set-url", "origin", str(project.root.parent / "no-remote.git"))
+    code, output = project.release()
+    assert code == 1, output
+    assert [call["action"] for call in project.calls()] == ["publish", "publish"], output
+
+    project.git("remote", "set-url", "origin", str(project.sandbox.remote))
+    code, output = project.release()
+
+    days.add(date.today())
+    assert code == 0, output
+    assert [call["action"] for call in project.calls()] == ["publish", "publish"], output
+    check_released(project, days, "version/v2")
+
+
+def test_rel_003_failed_publish_stops_before_the_merge(project: Project) -> None:
+    # DEC-152(4): a step that fails ends with the exit code 1 and does no later step. The command
+    # of the row `publish` fails: no record `published`, no merge, no tag and no push.
+    project.redesign(publish="fail")
+    prove(project)
+    main, remote = project.git("rev-parse", "main"), project.sandbox.remote_head()
+
+    code, output = project.release()
+
+    assert code == 1, output
+    assert [call["action"] for call in project.calls()] == ["fail"], output
+    assert read(project.root, "published") == [], output
+    assert project.git("rev-parse", "main") == main, output
+    assert not is_in(project, project.version(), "main"), output
+    assert project.git("tag", "--list") == "", output
+    assert (project.sandbox.remote_head(), remote_tags(project)) == (remote, []), output

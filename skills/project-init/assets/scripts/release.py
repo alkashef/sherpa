@@ -11,14 +11,16 @@ are the commit of the branch `version/<name>`.
    each group: the full checks, the hidden scenarios and the release checks. The proofs must have
    one checksum, and it must be the checksum of the package now. Each requirement of the spec must
    be in the name of a passed test of a proof, or have a human test that passed on that package.
-   `--without ID` releases with no proof of that requirement, and the row of the release records
-   the ID (REL-002). A finding of a review or of the use of the software, a decision and a mutant
-   that survived refuse nothing: they give evidence, not a proof. With a missing proof, the script
-   prints the list, ends with the exit code 1, and changes nothing.
+   With no command `build`, the checksum is `""` for all files, so only a human test of the last
+   run counts (DEC-154). `--without ID` releases with no proof of that requirement, and the row
+   of the release records the ID (REL-002). A finding of a review or of the use of the software,
+   a decision and a mutant that survived refuse nothing: they give evidence, not a proof. With a
+   missing proof, the script prints the list, ends with the exit code 1, and changes nothing.
 2. The steps (REL-003). It publishes the package that passed (the command of the row `publish`),
    merges the version into `main`, adds the row of the release to docs/releases.md, tags the
    commit of `main` with the date, and pushes `main` and the tag. Each step first looks if it is
-   done, so a second call after a failure continues and does not publish again.
+   done, so a second call after a failure continues and does not publish again. The publish is
+   done when a record `published` has the checksum and the commit of the version (DEC-154).
 
 A step that fails prints its reason and ends with the exit code 1. A bad argument ends with 2.
 """
@@ -133,9 +135,14 @@ def one_checksum(proofs: list[dict[str, Any]]) -> str | None:
 
 
 def human_passed(root: Path, sha256: str | None) -> set[str]:
-    """Return each requirement whose last human test on the package `sha256` passed."""
+    """Return each requirement whose last human test on the package `sha256` passed.
+
+    With the checksum `""` (no command `build`), the checksum does not tell which files the human
+    tested, so only the records of the last run count (DEC-154).
+    """
     last: dict[str, str] = {}
-    for record in records.read(root, "human"):
+    run = last_run(root) if sha256 == "" else ""
+    for record in records.read(root, "human", run):
         if sha256 is not None and record.get("sha256") == sha256:
             for name in documents.ids_in([str(record.get("requirement", ""))]):
                 last[name] = str(record.get("state", ""))
@@ -263,23 +270,25 @@ def release_of(root: Path, without: Sequence[str]) -> Release:
 def publish(root: Path, release: Release) -> None:
     """Run the command of the row `publish` one time for the package, and record it.
 
-    The step is done when the log has a record `published` with the checksum of the package. The
-    release never builds the package again.
+    The step is done when the log has a record `published` with the checksum of the package and
+    the commit of the version (DEC-154): with no command `build`, each version has the checksum
+    `""`. The release never builds the package again.
 
     Raises:
         StepError: If the command fails.
     """
-    if any(record.get("sha256") == release.sha256 for record in records.read(root, "published")):
+    done = records.read(root, "published")
+    if any(r.get("sha256") == release.sha256 and r.get("commit") == release.commit for r in done):
         print("Publish: done before.")
         return
     row = documents.tools(root).get(PUBLISH)
     if row is None or not row.command:
         print("Publish: the row publish has no command, so the release publishes nothing.")
         return
-    done = commands.run(row.command, root, check.CHECK_SECONDS)
-    if done.code != 0 or done.timed_out:
-        raise StepError(f"Publish failed (exit code {done.code}):\n{done.output[-TAIL:]}")
-    records.add(root, "published", sha256=release.sha256)
+    ran = commands.run(row.command, root, check.CHECK_SECONDS)
+    if ran.code != 0 or ran.timed_out:
+        raise StepError(f"Publish failed (exit code {ran.code}):\n{ran.output[-TAIL:]}")
+    records.add(root, "published", sha256=release.sha256, commit=release.commit)
     print("Publish: done.")
 
 
