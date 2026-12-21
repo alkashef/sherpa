@@ -156,3 +156,10 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
   The Refs of M42 named DEC-152 (`Superseded`) and DEC-155 (`Proposed`). The review repair of M24
   wrote the row (commit 542a4ce). The Refs of M42 now name only REL-001. Prevented by none. The
   first time.
+- 2026-12-21, M42: the run stopped at the block of M42, because git refused the commit of the
+  blocked plan on `rebuild` (the pre-commit hook runs `check.py`). The log has no output of the
+  hook, and `check.py` passes on the same commit afterward. The cause is not known. Prevented by
+  none. The first time.
+- 2026-12-21, M42: the last review found a fault after the round of repair: a release could pass
+  with no hidden scenario run. The user merged M42 as it is, and M43 repairs the fault. Prevented
+  by none. It is the cause of the entry of 2026-12-20 (the faults that the last review finds).
