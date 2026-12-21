@@ -37,7 +37,7 @@ python scripts/milestones-runner.py
 
 ### M42 — Proofs of a release
 
-- **Refs:** REL-001; DEC-152, DEC-155
+- **Refs:** REL-001
 - **Owner:** `S/milestones-runner.py` and `S/sherpa/fixes.py`
 - **Tests first:** in `tests/test_runner.py`
   - `test_rel_001_checks_that_pass_give_a_proof_for_each_group`: after the checks after the last

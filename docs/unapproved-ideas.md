@@ -64,6 +64,11 @@ plan, test or build from this file.
   that line, `mutants.is_killed` raises `ValueError`, and the fault becomes a `tool` fault, not a
   kill check (`kill_problems`, `fixes.py`). The review of M40 found it, and no case occurred. DEC-147
   says that `kill_problems` does not change.
+- 2026-12-21: the decider of a review repair can plan a fix milestone whose Refs name a decision
+  with the Status `Superseded` or `Proposed`. The check `spec_coverage.py --consistency` refuses
+  such a row at the next start, so M42 stopped the start with `--resume`. `fix_plan_problem` does
+  not check the Refs. One case occurred. A new check must not make the decider stop for a decision
+  that is `Proposed` because the run made it.
 
 ## Causes from the rig
 
@@ -144,3 +149,10 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
   approval named. The test sessions and the repair sessions do not catch these faults. Prevented
   by none: REV-001 and FIX-001 limit the stops, but they do not prevent the faults. This cause
   occurs more than two times, so it needs a change to Sherpa (point 40).
+- 2026-12-21, M42: the run ended after the test session of M42. The log has no record `stop`, and
+  the file `.claude/logs/runner.lock` kept a process ID that was dead. The runner process was gone
+  at 09:47. The cause is not known. Prevented by none. The first time.
+- 2026-12-21, M42: the start with `--resume` stopped at the check `spec_coverage.py --consistency`.
+  The Refs of M42 named DEC-152 (`Superseded`) and DEC-155 (`Proposed`). The review repair of M24
+  wrote the row (commit 542a4ce). The Refs of M42 now name only REL-001. Prevented by none. The
+  first time.
