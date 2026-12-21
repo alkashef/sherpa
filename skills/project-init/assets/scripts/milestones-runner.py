@@ -30,6 +30,8 @@ After these checks, and again after the round, each group of checks with no faul
 `proof` for the commit of `HEAD` (REL-001, DEC-152(1), DEC-155(1), DEC-158): the full checks, the
 hidden scenarios and the release checks. The proof holds the checksum of the package and the
 requirement IDs that the names of the passed cases of the group hold. `release.py` reads them.
+When the writing of the hidden scenarios stops on an error that nobody expects, no scenario ran, so
+the hidden scenarios get no proof (DEC-161).
 
 `--questions` is the question gate (GATE-001, DEC-067). It starts a fresh session that lists each
 probable cause of a stop, and it prints the `QUESTION` lines of that session, one for each line. A
@@ -318,13 +320,14 @@ def record_faults(root: Path, faults: Sequence[Fault]) -> None:
     lanes.say(f"The version and release checks ended: {counted(len(faults), 'fault')}.")
 
 
-def start_scenarios(root: Path) -> list[Fault]:
+def start_scenarios(root: Path) -> list[Fault] | None:
     """Write the hidden scenarios of the milestones of the plan, before the first session.
 
     Each fault gets a record `fault` and goes into the round of fixes (DEC-131, DEC-140(7)). A
     fault that stops the writing, such as a Tools table that cannot be read, is a fault of the kind
     `tool` with the source `scenarios`, and the run continues. An error that nobody expects is a
-    record `stop`, and the run continues with no fault of the scenarios (DEC-143).
+    record `stop`, and the run continues with no fault of the scenarios (DEC-143). It then gives
+    None, so the run has no proof of the hidden scenarios (DEC-161).
     """
     began = time.monotonic()
     try:
@@ -334,7 +337,7 @@ def start_scenarios(root: Path) -> list[Fault]:
         faults = [Fault(package.TOOL_KIND, text, scenarios.SOURCE)]
     except Exception as error:  # noqa: BLE001 (a stop, not a traceback, and the run continues)
         lanes.stopped(root, "the writing of the hidden scenarios", error, began)
-        return []
+        return None
     add_faults(root, faults)
     return faults
 
@@ -583,24 +586,29 @@ def add_proofs(root: Path, proofs: Proofs | None, faults: Sequence[Fault]) -> No
         lanes.say(f"The proofs cannot be written: {lanes.one_line(str(error))}")
 
 
-def check_versions(root: Path, early: Sequence[Fault]) -> list[lanes.Outcome]:
+def check_versions(root: Path, early: Sequence[Fault] | None) -> list[lanes.Outcome]:
     """Run the checks after the last milestone, then the one round of fixes (FIX-001 to FIX-004).
 
     The round gets the faults of the hidden scenarios of the start (`early`) and of the checks. It
     runs after the package of the checks stops, on the branch of the version (DEC-139). After the
-    checks, and again after the round, each group with no fault gets its proof (DEC-158). Give the
-    outcome of the fix milestone of the package, if any.
+    checks, and again after the round, each group with no fault gets its proof (DEC-158). When the
+    writing of the hidden scenarios stopped (`early` is None), no scenario ran, so that group gets
+    no proof, after the checks and after the round (DEC-161). Give the outcome of the fix
+    milestone of the package, if any.
     """
     package.taken_passes()  # a pass from before these checks proves nothing
     faults, outcomes, proofs = checked_faults(root)
-    add_proofs(root, proofs, [*early, *faults])
+    if early is None and proofs is not None:
+        proofs.scenarios = False
+    found = [*(early or []), *faults]
+    add_proofs(root, proofs, found)
     if on_version(root):
-        left = run_round(root, [*early, *faults])
+        left = run_round(root, found)
         add_proofs(root, proofs, left)
     return outcomes
 
 
-def after_milestones(root: Path, early: Sequence[Fault]) -> list[lanes.Outcome]:
+def after_milestones(root: Path, early: Sequence[Fault] | None) -> list[lanes.Outcome]:
     """Run the checks after the last milestone on the branch of the version (DEC-105).
 
     An error that nobody expects is a record `stop`. When the root is not on the branch of the

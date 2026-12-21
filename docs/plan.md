@@ -29,46 +29,10 @@ python scripts/milestones-runner.py
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M43** Proof of the hidden scenarios | A stop of the writing of the hidden scenarios gives no proof of that group | opus | high | no | open |
 | **M26** Documents | The shipped docs show the new workflow | sonnet | high | no | open |
 | **M37** Run review | After each run, a session finds the causes of the stops and the blocks, and a script counts them in the cause list | opus | high | no | open |
 
 ## Milestones
-
-### M43 — Proof of the hidden scenarios
-
-- **Refs:** REL-001
-- **Fixes:** M42
-- **Owner:** `S/milestones-runner.py`
-- **Tests first:** in `tests/test_runner.py`. Write the rule of Build in the comment of each test.
-  - `test_rel_001_scenario_writer_that_stops_gives_no_hidden_scenarios_proof`:
-    - The project is `make_package_proof_run` with the total `total 4\n`, as in the test of the
-      checksum of the package file. The session that writes the hidden scenarios stops on an error
-      that nobody expects (DEC-143(3)), so no scenario is written.
-    - The test asserts these. The log has one record `stop` with the cause `unexpected-error`. The
-      last run has a record `proof` for `full checks` and for `release checks`, and none for
-      `hidden scenarios`, after the checks and after the round of fixes. `release_problems` gives
-      a line that names `hidden scenarios`.
-  - `test_rel_001_package_with_no_scenario_to_write_keeps_its_hidden_scenarios_proof`: the project
-    is the same package sample with no row `e2e` and no row `ui` that has a command, so no
-    scenario is due. The last run has one record `proof` for each of the three groups.
-- **Old tests:** none.
-- **Build:** a stop of the writing of the hidden scenarios gives no proof of that group.
-  - The fault: `checked_faults` gives `Proofs(full=True, scenarios=True)` after a package builds.
-    When the writing stops on an error that nobody expects, `start_scenarios` returns `[]`. Then
-    `scenario_faults` has no scenario to run and gives `[]`, so the group `hidden scenarios` gets a
-    proof, but no scenario ran (REL-001, DEC-158(2)).
-  - The rule: when `start_scenarios` stops, the run has no proof of the group `hidden scenarios`,
-    after the checks and after the round. The stop gives no fault, so the round and DEC-143(3) do
-    not change, and the stop stays a record `stop`. The release then refuses and names the group.
-    A package with no scenario to write, and a project with no command `build`, still get the
-    proof (DEC-158(2)).
-  - The stop has no fault, so the runner needs another sign of it for `checked_faults`. Change only
-    the runner.
-  - Design: add one row to the table Decisions of `docs/design.md`, with the next free number and
-    the Status `Proposed`. Its text is the rule above, as an addition to DEC-158(2) and
-    DEC-143(3). Its Why is the fault above, and it ends with `auto-decided for M42`.
-- **Gate:** `python scripts/check.py` and `python scripts/spec_coverage.py M43` pass.
 
 ### M26 — Documents
 

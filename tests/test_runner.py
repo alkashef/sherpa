@@ -32,6 +32,11 @@ CALC-001 (as tests/test_scenarios.py has it): the proofs have the SHA-256 of the
 a package with no `app/total.txt` leaves a fault in the group `hidden scenarios`. A last case
 runs the runner of that sample through a driver whose `package.update_faults` raises after the
 round of fixes (no real local part raises there): no group gets a proof of the round's commit.
+
+M43 runs the runner of the package sample through a driver whose `scenarios.write_scenarios`
+raises an error that nobody expects (DEC-143(3)): the run has no proof of the group `hidden
+scenarios`, and the release names that group. The same sample with no row `e2e` or `ui` has no
+scenario to write, and it keeps the proof of each group.
 """
 
 import hashlib
@@ -1073,9 +1078,10 @@ def package_tool(log: Path, *arguments: str) -> str:
     return " ".join([*(f'"{path.as_posix()}"' for path in programs), *arguments])
 
 
-def with_package(design: str, log: Path) -> str:
+def with_package(design: str, log: Path, *, tests: bool = True) -> str:
     """Give the design with the rows of the package and of its `e2e` and `ui` tests in place of
-    their `not applicable` rows. The package tool logs into the folder `log`."""
+    their `not applicable` rows. The package tool logs into the folder `log`. With no `tests`, the
+    rows `e2e` and `ui` stay `not applicable`, so no hidden scenario is due."""
     e2e = package_tool(log, "check", "e2e", ".reports/e2e.xml", "{folder}", "{files}")
     ui = package_tool(log, "check", "ui", ".reports/ui.xml", "{folder}", "{files}")
     rows = {
@@ -1085,6 +1091,8 @@ def with_package(design: str, log: Path) -> str:
         "e2e": (e2e, "tests/e2e_*.py", ".reports/e2e.xml"),
         "ui": (ui, "tests/ui_*.py", ".reports/ui.xml"),
     }
+    if not tests:
+        rows = {name: row for name, row in rows.items() if name not in ("e2e", "ui")}
     for name, (command, files, report) in rows.items():
         absent = f"| {name} | {NO_TOOL} |  |  |\n"
         assert absent in design, design
@@ -1101,15 +1109,17 @@ def make_package_proof_run(tmp_path: Path, patch: pytest.MonkeyPatch, total: str
     return made
 
 
-def add_package(made: Run, log: Path, total: str) -> None:
+def add_package(made: Run, log: Path, total: str, *, tests: bool = True) -> None:
     """Commit the rows of the package (its tool logs into the folder `log`), the app, and its `e2e`
-    and `ui` tests. `total` is the text of `app/total.txt` in the package, or "" for none."""
+    and `ui` tests. `total` is the text of `app/total.txt` in the package, or "" for none. With no
+    `tests`, the project has no row `e2e` or `ui` with a command, and no `e2e` or `ui` test."""
     project = made.project
     design = (made.root / "docs" / "design.md").read_text(encoding="utf-8")
-    project.write("docs/design.md", with_package(design, log))
+    project.write("docs/design.md", with_package(design, log, tests=tests))
     ignored = (made.root / ".gitignore").read_text(encoding="utf-8")
     project.write(".gitignore", f"{ignored.rstrip()}\ndist/\n")
-    app = {**PACKAGE_APP, "app/MANIFEST": PACKAGE_MANIFEST}
+    shipped = {name: text for name, text in PACKAGE_APP.items() if tests or name.startswith("app/")}
+    app = {**shipped, "app/MANIFEST": PACKAGE_MANIFEST}
     if total:
         app.update({"app/total.txt": total, "app/MANIFEST": f"{PACKAGE_MANIFEST}app/total.txt\n"})
     for name, text in app.items():
@@ -1409,3 +1419,112 @@ def test_rel_001_round_error_gives_no_proof(
     assert after == [], f"a group has a proof after the error of the round: {after}\n{text}"
     before = {str(proof.get("name")) for proof in proofs}
     assert {"full checks", "release checks"} <= before, f"{proofs}\n{text}"
+
+
+# --- REL-001 when the writing of the hidden scenarios stops (M43) ---
+
+# The runner of a project, run in this process, whose `scenarios.write_scenarios` raises a
+# `KeyError` at once: an error that nobody expects while the runner writes the hidden scenarios
+# (DEC-143(3)), so the session writes no scenario. No real local part raises there. Each raise
+# adds a line to the mark. The arguments are the runner and the mark.
+SCENARIO_STOP = """import runpy
+import sys
+from pathlib import Path
+
+RUNNER, MARK = Path(sys.argv[1]), Path(sys.argv[2])
+sys.path.insert(0, str(RUNNER.parent))
+sys.argv = [str(RUNNER)]
+
+from sherpa import scenarios
+
+ORIGINAL = scenarios.write_scenarios
+
+
+def write_scenarios(*args, **named):
+    with MARK.open("a", encoding="utf-8") as mark:
+        mark.write("write_scenarios\\n")
+    raise KeyError("the session of the hidden scenarios lost its folder")
+
+
+for name, module in list(sys.modules.items()):
+    if name == "sherpa" or name.startswith("sherpa."):
+        for key, value in list(vars(module).items()):
+            if value is ORIGINAL:
+                setattr(module, key, write_scenarios)
+runpy.run_path(str(RUNNER), run_name="__main__")
+"""
+
+
+def start_with_scenario_stop(made: Run, folder: Path) -> str:
+    """Approve the spec and the design, push `main` to the local remote, and run the runner with
+    SCENARIO_STOP until it ends. Give its output. Fail if `write_scenarios` did not raise."""
+    approve(made.root, "spec")
+    approve(made.root, "design")
+    add_remote(made, folder / "remote.git")
+    driver, mark, output = folder / "scenario_stop.py", folder / "stopped.mark", folder / "out.txt"
+    driver.write_text(SCENARIO_STOP, encoding="utf-8")
+    run_to_the_end([sys.executable, str(driver), str(made.script()), str(mark)], made.root, output)
+    text = without_errors(output.read_text("utf-8", errors="replace"))
+    assert mark.is_file(), f"the runner did not write the hidden scenarios\n{text}"
+    return text
+
+
+# A line of the output of the runner that names an error or is a part of a traceback.
+ERROR_LINE = re.compile(r"Error\b|Exception\b|Traceback|^\s+File \"|^\s*\^+\s*$")
+
+
+def without_errors(text: str) -> str:
+    """Return the output of the runner with no line of an error or of a traceback.
+
+    The driver raises `KeyError` on purpose, and the runner can print it. A failed assertion
+    that holds that text reads as an error of the test, not as a wrong result (TEST-003), so the
+    messages of the test get the other lines only.
+    """
+    return "\n".join(line for line in text.splitlines() if not ERROR_LINE.search(line))
+
+
+def test_rel_001_scenario_writer_that_stops_gives_no_hidden_scenarios_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The rule of the build of M43: when `start_scenarios` stops, the run has no proof of the group
+    # `hidden scenarios`, after the checks and after the round. The stop gives no fault, so the
+    # round and DEC-143(3) do not change, and the stop stays a record `stop`. The release then
+    # refuses and names the group. The sample of make_package_proof_run with `total 4`, but the
+    # writing of the scenarios stops on an error that nobody expects, so no scenario is written.
+    # Its test steps have no step of a scenario: no session writes one, so the test session of M1
+    # gets the first step of CALC-001.
+    made = make_proof_run(tmp_path, monkeypatch, TWO_STEPS, CLEAN_PASSED)
+    add_package(made, tmp_path / "package.log.d", "total 4\n")
+
+    text = start_with_scenario_stop(made, tmp_path)
+
+    causes = [record.get("cause") for record in read(made.root, "stop")]
+    assert causes.count("unexpected-error") == 1, f"{causes}\n{text}"
+    assert made.ended()[:2] == [(1, "passed"), (2, "passed")], text
+    proofs = last_proofs(made.root)
+    names = {str(proof.get("name")) for proof in proofs}
+    assert {"full checks", "release checks"} <= names, f"{proofs}\n{text}"
+    assert "hidden scenarios" not in names, f"{proofs}\n{text}"
+    problems = release_problems(made.root, [])
+    assert [line for line in problems if "hidden scenarios" in line], problems
+
+
+def test_rel_001_package_with_no_scenario_to_write_keeps_its_hidden_scenarios_proof(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The rule of the build of M43: a stop of `start_scenarios` takes the proof of the group
+    # `hidden scenarios`, but a package with no scenario to write, and a project with no command
+    # `build`, still get the proof (DEC-158(2)). The package sample of make_package_proof_run with
+    # no row `e2e` and no row `ui` that has a command, so no scenario is due and no session writes
+    # one (DEC-129(7)). The last run has one record `proof` for each of the three groups.
+    made = make_proof_run(tmp_path, monkeypatch, TWO_STEPS, CLEAN_PASSED)
+    add_package(made, tmp_path / "package.log.d", "total 4\n", tests=False)
+
+    ran = Proved(made, start_proof_run(made))
+
+    check_no_fault_left(ran)
+    assert (made.root / PACKAGE_FILE).is_file(), f"the run built no package\n{ran.output()}"
+    causes = [record.get("cause") for record in read(made.root, "stop")]
+    assert "unexpected-error" not in causes, ran.output()
+    names = sorted(str(proof.get("name")) for proof in last_proofs(made.root))
+    assert names == sorted(GROUPS), f"{last_proofs(made.root)}\n{ran.output()}"
