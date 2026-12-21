@@ -46,6 +46,7 @@ needs no `SHERPA_RUN`.
 """
 
 import argparse
+import contextlib
 import ctypes
 import io
 import os
@@ -637,7 +638,9 @@ def after_milestones(root: Path, early: Sequence[Fault] | None) -> list[lanes.Ou
 def run_started(root: Path) -> int:
     """Run the milestones after the start checks passed, then the checks and the round of fixes.
 
-    The hidden scenarios are written before the first session (DEC-131). Give the exit code.
+    The hidden scenarios are written before the first session (DEC-131). Before the run review,
+    a root that a milestone left on `milestone/M<n>` goes back to the branch of the version
+    (DEC-009), so the commit of the cause list stays (LEARN-001). Give the exit code.
     """
     run = os.environ[repository.RUN_VARIABLE]
     records.add(root, "run", event="start", **measures.versions(root))
@@ -647,6 +650,8 @@ def run_started(root: Path) -> int:
         outcomes += after_milestones(root, early)
     records.add(root, "run", event="end")
     stops = len(records.read(root, "stop", run))
+    with contextlib.suppress(check.CheckError):  # the review still runs, as it did before
+        recover(root)
     review(root, run)
     lanes.say(last_line(outcomes or [], stops))
     return EXIT_OK if stops == 0 else EXIT_FAILED

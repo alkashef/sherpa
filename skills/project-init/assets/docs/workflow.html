@@ -1074,7 +1074,7 @@
             'At the end of each run, the runner starts one fresh session of the role `run-review`. It gets the records of the run, each with its line number in the log, and the list of cause keys.',
             'The session finds each cause of a stop and of a block by the last review. It writes one `CAUSE` line for each cause, and it changes no file.',
             'A script, not the AI, counts the causes in the section "Causes from the runs" of `docs/unapproved-ideas.md`, with one line for each key. A key that is not in the list counts as `other`.',
-            'The runner commits that file alone.'
+            'The runner commits that file alone, on the branch of the version.'
           ]),
           p('`python scripts/milestones-runner.py --review-run RUN` reviews the run `RUN` only.')],
         ['The cause list',
