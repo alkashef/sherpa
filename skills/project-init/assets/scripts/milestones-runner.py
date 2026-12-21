@@ -30,8 +30,8 @@ After these checks, and again after the round, each group of checks with no faul
 `proof` for the commit of `HEAD` (REL-001, DEC-152(1), DEC-155(1), DEC-158): the full checks, the
 hidden scenarios and the release checks. The proof holds the checksum of the package and the
 requirement IDs that the names of the passed cases of the group hold. `release.py` reads them.
-When the writing of the hidden scenarios stops on an error that nobody expects, no scenario ran, so
-the hidden scenarios get no proof (DEC-161).
+When the writing of the hidden scenarios stops on an error that nobody expects, the scenarios of
+this run were not written, so the hidden scenarios get no proof (DEC-161).
 
 `--questions` is the question gate (GATE-001, DEC-067). It starts a fresh session that lists each
 probable cause of a stop, and it prints the `QUESTION` lines of that session, one for each line. A
@@ -327,7 +327,8 @@ def start_scenarios(root: Path) -> list[Fault] | None:
     fault that stops the writing, such as a Tools table that cannot be read, is a fault of the kind
     `tool` with the source `scenarios`, and the run continues. An error that nobody expects is a
     record `stop`, and the run continues with no fault of the scenarios (DEC-143). It then gives
-    None, so the run has no proof of the hidden scenarios (DEC-161).
+    None: the scenarios of this run were not written, so the run has no proof of the hidden
+    scenarios (DEC-161).
     """
     began = time.monotonic()
     try:
@@ -593,9 +594,10 @@ def check_versions(root: Path, early: Sequence[Fault] | None) -> list[lanes.Outc
     runs after the package of the checks stops, on the branch of the version (DEC-139). After the
     checks, and again after the round, each group with no fault gets its proof (DEC-158). When the
     writing of the hidden scenarios stopped (`early` is None) and the project has a command
-    `build`, no scenario ran, so that group gets no proof, after the checks and after the round.
-    With no command `build`, the hidden scenarios do not apply, and the group keeps its proof
-    (DEC-161, DEC-158(2)). Give the outcome of the fix milestone of the package, if any.
+    `build`, the scenarios of this run were not written, so that group gets no proof, after the
+    checks and after the round. With no command `build`, the hidden scenarios do not apply, and
+    the group keeps its proof (DEC-161, DEC-158(2)). Give the outcome of the fix milestone of the
+    package, if any.
     """
     package.taken_passes()  # a pass from before these checks proves nothing
     faults, outcomes, proofs = checked_faults(root)
