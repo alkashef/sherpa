@@ -12,7 +12,10 @@ files). The other tests use a project with git, the shipped scripts, a log of fa
 writes, and the fake `claude` (as tests/test_questions.py has it). The tests of LEARN-005 also start
 a whole run of the sample of tests/test_runner.py, whose run review fails: with an error, or at the
 usage limit or an outage after all its waits (DEC-164(2)). For the waits, a small driver makes
-`sessions.WAITS` short and then runs the runner, as the drivers of tests/test_runner.py do.
+`sessions.WAITS` short and then runs the runner, as the drivers of tests/test_runner.py do. A run
+whose root cannot go back to the branch of the version at its end still starts its run review and
+says its last line, with the exit code and the stops of the same run with no such error, and its
+review does not commit the cause list on the branch of the milestone (M44, DEC-167).
 """
 
 import json
@@ -27,7 +30,15 @@ from typing import Any
 
 import pytest
 from helpers import FAKE_CLAUDE, IDENTITY, SHIPPED, git_path, run, shim
-from test_runner import PRODUCT_BUILD, TEST_STEPS, TOTAL_BUILD, Run, make_run
+from test_runner import (
+    PRODUCT_BUILD,
+    TEST_STEPS,
+    TOTAL_BUILD,
+    VERSION,
+    Run,
+    make_run,
+    without_errors,
+)
 
 from sherpa import sessions
 from sherpa.measures import CAUSE_KEYS
@@ -563,17 +574,27 @@ def log_lines_with(root: Path, text: str) -> set[str]:
     return {str(number) for number, line in enumerate(lines, start=1) if text in line}
 
 
-def start_with_gate_error(made: Run, folder: Path, patch: pytest.MonkeyPatch) -> str:
-    """Give the session of the run review the step UNEXPECTED_REVIEW, run the runner with
-    GATE_ERROR until it ends, and give its output. Fail if the gate did not raise."""
+def start_with_gate_error(
+    made: Run,
+    folder: Path,
+    patch: pytest.MonkeyPatch,
+    *,
+    driver_text: str = GATE_ERROR,
+    extra: tuple[str, ...] = (),
+) -> subprocess.CompletedProcess[str]:
+    """Give the session of the run review the step UNEXPECTED_REVIEW, run the runner with the
+    driver (GATE_ERROR, or another driver whose gate raises in the same way, with the extra
+    arguments after the runner and the mark) until it ends, and give the ended process. Fail if
+    the gate did not raise."""
     steps = {"test": TEST_STEPS, "build": [TOTAL_BUILD, PRODUCT_BUILD]}
     patch.setenv("FAKE_CLAUDE_STEPS", json.dumps({**steps, "run-review": [UNEXPECTED_REVIEW]}))
+    folder.mkdir(parents=True, exist_ok=True)
     driver, mark = folder / "gate_error.py", folder / "raised.mark"
-    driver.write_text(GATE_ERROR, encoding="utf-8")
-    done = run([sys.executable, str(driver), str(made.script()), str(mark)], made.root)
-    output = done.stdout + done.stderr
-    assert mark.is_file(), f"the gate did not run\n{output}"
-    return output
+    driver.write_text(driver_text, encoding="utf-8")
+    done = run([sys.executable, str(driver), str(made.script()), str(mark), *extra], made.root)
+    shown = without_errors(done.stdout + done.stderr)  # the KeyError of the run is no test error
+    assert mark.is_file(), f"the gate did not run\n{shown}"
+    return done
 
 
 def check_version_line(made: Run, run_id: str, output: str) -> None:
@@ -598,8 +619,9 @@ def test_learn_001_run_that_stops_on_an_unexpected_error_commits_its_line_to_the
     assert UNEXPECTED in CAUSE_KEYS  # DEC-124: the keys of a stop
     made = make_run(tmp_path / "run", monkeypatch, [TOTAL_BUILD, PRODUCT_BUILD])
 
-    output = start_with_gate_error(made, tmp_path, monkeypatch)
+    done = start_with_gate_error(made, tmp_path, monkeypatch)
 
+    output = done.stdout + done.stderr
     causes = [record.get("cause") for record in read(made.root, "stop")]
     assert causes.count(UNEXPECTED) == 1, f"{causes}\n{output}"
     reviews = made.sessions("run-review")
@@ -607,6 +629,178 @@ def test_learn_001_run_that_stops_on_an_unexpected_error_commits_its_line_to_the
     check_version_line(made, str(reviews[0]["run"]), output)
     faults = [record for record in read(made.root, "fault") if record.get("source") == "run-review"]
     assert faults == [], f"{faults}\n{output}"
+
+
+# The errors of the way back to the branch of the version (M44, DEC-167): `ValueError`, `OSError`,
+# or `CheckError` of the module `check` beside the package `sherpa`, and the text of the error.
+VERSION_ERRORS = ("ValueError", "OSError", "CheckError")  # DEC-167
+VERSION_LOST = "the test took the name of the version away"  # the text of the error
+# A gate that raises the `KeyError` at each call and never calls the real gate, plus no way back to
+# the branch of the version in `recover` alone (M44, DEC-009 and DEC-167). So M1 and M2 stop, each
+# on its branch, and the root is on `milestone/M2` at the end of the run. At its first call, the
+# gate writes the mark and, when argv[3] names an error, puts a wrapper in the place of `recover` in
+# each module of `sherpa` and in the runner. The wrapper runs the real `recover` with a
+# `version_name` that raises the error of argv[3] in each of those modules, and then gives back the
+# real `version_name`. So only `recover` raises the error at the end of the run: the other steps of
+# the run read the name of the version as in the run with no argv[3], and give its stops. The run
+# with no argv[3] has no error of the way back: it is the run to compare.
+RECOVER_ERROR = f"""import builtins
+import runpy
+import sys
+from pathlib import Path
+
+RUNNER, MARK = Path(sys.argv[1]), Path(sys.argv[2])
+NAME = "".join(sys.argv[3:4])
+sys.path.insert(0, str(RUNNER.parent))
+sys.argv = [str(RUNNER)]
+
+import check
+from sherpa import lanes
+
+ERROR = getattr(builtins, NAME, None) or getattr(check, NAME, None)
+ORIGINAL = lanes.gate
+
+
+def version_name(*args, **named):
+    raise ERROR({VERSION_LOST!r})
+
+
+def sherpa_modules():
+    for name, module in list(sys.modules.items()):
+        if module is not None and (name == "sherpa" or name.startswith("sherpa.")):
+            yield module
+
+
+def run_modules():
+    yield from sherpa_modules()
+    main = sys.modules.get("__main__")  # the globals of the runner while runpy runs it
+    if main is not None:
+        yield main
+
+
+def swap(name, value):
+    taken = []
+    for module in run_modules():
+        if name in vars(module):
+            taken.append((module, vars(module)[name]))
+            setattr(module, name, value)
+    return taken
+
+
+def without_the_version(real):
+    def recover(*args, **named):
+        taken = swap("version_name", version_name)
+        try:
+            return real(*args, **named)
+        finally:
+            for module, value in reversed(taken):
+                setattr(module, "version_name", value)
+
+    return recover
+
+
+def gate(*args, **named):
+    if not MARK.is_file():
+        MARK.write_text("gate\\n", encoding="utf-8")
+        if ERROR is not None:
+            for module in run_modules():
+                real = vars(module).get("recover")
+                if callable(real):
+                    setattr(module, "recover", without_the_version(real))
+    raise KeyError("the gate lost its milestone")
+
+
+for module in sherpa_modules():
+    for key, value in list(vars(module).items()):
+        if value is ORIGINAL:
+            setattr(module, key, gate)
+runpy.run_path(str(RUNNER), run_name="__main__")
+"""
+
+
+def start_with_version_error(
+    folder: Path, patch: pytest.MonkeyPatch, error: str
+) -> tuple[Run, subprocess.CompletedProcess[str], str]:
+    """Make a whole run below the folder, run it with the driver RECOVER_ERROR and the error of
+    this name until it ends, and give the run, the ended process and its output with no line of an
+    error (the error of the run, made on purpose, is no error of the test: TEST-003)."""
+    made = make_run(folder / "run", patch, [TOTAL_BUILD, PRODUCT_BUILD])
+    done = start_with_gate_error(made, folder, patch, driver_text=RECOVER_ERROR, extra=(error,))
+    return made, done, without_errors(done.stdout + done.stderr)
+
+
+def review_run_id(made: Run, shown: str) -> str:
+    """Give the run of the one session of the run review. Fail with no session or with two."""
+    reviews = made.sessions("run-review")
+    roles = [session.get("role") for session in made.sessions()]
+    assert len(reviews) == 1, f"{shown}\nthe sessions of the run: {roles}"
+    return str(reviews[0]["run"])
+
+
+@pytest.mark.parametrize("error", VERSION_ERRORS)
+def test_learn_001_run_review_runs_when_the_root_cannot_go_back_to_the_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: str
+) -> None:
+    # LEARN-001, DEC-009 and DEC-126 (M44): an error of the way back to the version does not end
+    # the run before its run review. In `run_started`, an error `check.CheckError`, `ValueError` or
+    # `OSError` of `recover(root)` does not end the run. The runner says one line,
+    # `The root cannot go back to the branch of the version: <the error on one line>`. Then it
+    # starts the run review and says the last line of the run, as it does with no error. The error
+    # gives no record, and the count of the stops and the exit code do not change (DEC-167).
+    # Here M1 and M2 stop on an error that nobody expects, the root is on `milestone/M2` at the end
+    # of the run, and `recover` alone raises `error` there (RECOVER_ERROR): the other steps that
+    # read the name of the version work, so they give the stops of the same run with no error of
+    # the way back. That run (RECOVER_ERROR with no error) gives the exit code and the count of the
+    # stops to compare. Each record `stop` writes a traceback on the error output, so the test
+    # asserts nothing about a traceback.
+    same = make_run(tmp_path / "same" / "run", monkeypatch, [TOTAL_BUILD, PRODUCT_BUILD])
+    expected = start_with_gate_error(
+        same, tmp_path / "same", monkeypatch, driver_text=RECOVER_ERROR
+    )
+    stops = len(read(same.root, "stop"))
+
+    made, done, shown = start_with_version_error(tmp_path / "lost", monkeypatch, error)
+
+    review_run_id(made, shown)
+    lines = (done.stdout + done.stderr).splitlines()
+    assert any("The run ended:" in line for line in lines), f"{shown}\nno last line of the run"
+    said = [line for line in lines if "cannot go back to the branch of the version:" in line]
+    assert len(said) == 1, f"{shown}\nno one line on the way back to the version"
+    assert VERSION_LOST in said[0], f"{shown}\nthe line does not hold the error"
+    assert done.returncode == expected.returncode, f"{shown}\nexit code {done.returncode}"
+    assert len(read(made.root, "stop")) == stops, f"{shown}\n{read(made.root, 'stop')}"
+    named = [
+        record
+        for record in read(made.root)
+        if VERSION_LOST in json.dumps(record) and record.get("source") != "run-review"
+    ]
+    assert named == [], f"{shown}\nthe error of the way back gave records: {named}"
+
+
+def test_learn_001_cause_list_is_not_lost_on_the_milestone_branch_when_the_root_cannot_go_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # LEARN-001, DEC-165(8) and DEC-167 (M44): the root cannot go back to the branch of the version
+    # at the end of the run, so it stays on `milestone/M2`. The run review must not commit the cause
+    # list there: no commit that the branch of the version lacks changes the cause list, since
+    # such a commit is lost with the branch of the milestone. The cause of the run is not lost with
+    # no word either: the branch of the version holds its line, or the log has the record `fault`
+    # of the run review in the run (DEC-165(4), as when git refuses the commit).
+    made, _, shown = start_with_version_error(tmp_path, monkeypatch, "ValueError")
+
+    run_id = review_run_id(made, shown)
+    ideas = IDEAS_FILE.as_posix()
+    outside = made.project.git("log", "--all", "--not", VERSION, "--format=%h %s", "--", ideas)
+    assert outside == "", f"{shown}\ncommits of the cause list outside {VERSION}:\n{outside}"
+    text = made.in_version(ideas)
+    listed = text is not None and HEADING.search(text) is not None
+    kept = listed and UNEXPECTED in cause_lines_of(str(text))
+    faults = [
+        record
+        for record in read(made.root, "fault")
+        if record.get("source") == "run-review" and record.get("run") == run_id
+    ]
+    assert kept or len(faults) == 1, f"{shown}\nthe cause is lost: no line in {VERSION}, {faults}"
 
 
 # --- LEARN-004: no change of the spec, the design or the plan ------------------------------------

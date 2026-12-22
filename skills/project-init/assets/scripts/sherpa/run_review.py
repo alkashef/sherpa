@@ -20,7 +20,7 @@ from typing import Final
 
 import check
 
-from sherpa import records, run_report, sessions
+from sherpa import records, repository, run_report, sessions
 from sherpa.measures import CAUSE_KEYS
 
 ROLE: Final = "run-review"  # the role of the session, and the source of its fault (DEC-126)
@@ -327,6 +327,24 @@ def _commit(root: Path, run: str) -> str:
     return ""
 
 
+def _off_version(root: Path, run: str, found: Sequence[Cause]) -> str:
+    """Give why the review does not write its causes on a branch of a milestone, or "" (DEC-167).
+
+    A commit on `milestone/M<n>` is lost with that branch, so the cause list does not change there.
+    The text keeps each cause, so the causes are not lost with no word.
+    """
+    done = check.run_git(root, "symbolic-ref", "--quiet", "--short", "HEAD", codes=(0, 1))
+    branch = done.stdout.decode("utf-8", errors="replace").strip()
+    if not branch.startswith(repository.MILESTONE_PREFIX):
+        return ""
+    causes = "; ".join(f"{cause.key} ({cause.text})" for cause in found)
+    return (
+        f"The root is on {branch}, not on the branch of the version, so the run review of {run} "
+        f"did not write its causes into {IDEAS.as_posix()}: {causes}. Run --review-run {run} on "
+        "the branch of the version."
+    )
+
+
 # --- the session ---------------------------------------------------------------------------------
 
 
@@ -430,7 +448,8 @@ def run_review(root: Path, run: str) -> bool:
     record `broken`. A session that does not finish, or that gives no valid CAUSE line for a run
     with a stop or a fault of a review, gives one record `fault` with the source `run-review` and
     changes no file (LEARN-005, DEC-126). It is not started again. The cause list that changes is
-    committed alone; when git refuses the commit, the review gives that record `fault` too. A run
+    committed alone; when git refuses the commit, or the root is on a branch of a milestone, where
+    a commit is lost (DEC-167), the review writes nothing and gives that record `fault` too. A run
     with no stop and no fault of a review has no cause: its review writes nothing (DEC-165(4)).
 
     Returns:
@@ -444,6 +463,8 @@ def run_review(root: Path, run: str) -> bool:
     if not has_cause(root, run):
         found = []  # a run with no stop and no block has no cause: its review writes nothing
     failure = _failure(root, run, report, found)
+    if not failure and found:
+        failure = _off_version(root, run, found)
     if not failure and found:
         add_causes(root, found, run, date.today().isoformat())
         failure = _commit(root, run)

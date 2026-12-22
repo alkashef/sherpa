@@ -46,7 +46,6 @@ needs no `SHERPA_RUN`.
 """
 
 import argparse
-import contextlib
 import ctypes
 import io
 import os
@@ -640,7 +639,10 @@ def run_started(root: Path) -> int:
 
     The hidden scenarios are written before the first session (DEC-131). Before the run review,
     a root that a milestone left on `milestone/M<n>` goes back to the branch of the version
-    (DEC-009), so the commit of the cause list stays (LEARN-001). Give the exit code.
+    (DEC-009), so the commit of the cause list stays (LEARN-001). An error of git, of the name of
+    the version or of a read on that way back does not end the run: the runner says it on one
+    line, and the run review and the last line come as with no error. It gives no record, and the
+    stops and the exit code do not change (DEC-167). Give the exit code.
     """
     run = os.environ[repository.RUN_VARIABLE]
     records.add(root, "run", event="start", **measures.versions(root))
@@ -650,8 +652,10 @@ def run_started(root: Path) -> int:
         outcomes += after_milestones(root, early)
     records.add(root, "run", event="end")
     stops = len(records.read(root, "stop", run))
-    with contextlib.suppress(check.CheckError):  # the review still runs, as it did before
+    try:
         recover(root)
+    except (check.CheckError, ValueError, OSError) as error:
+        lanes.say(lanes.one_line(f"The root cannot go back to the branch of the version: {error}"))
     review(root, run)
     lanes.say(last_line(outcomes or [], stops))
     return EXIT_OK if stops == 0 else EXIT_FAILED
