@@ -64,19 +64,24 @@ def commit_file(rig: Sandbox, name: str, message: str) -> None:
     rig.git("commit", "--quiet", "--message", message)
 
 
+def write_files(root: Path) -> None:
+    """Write the skill with no release in its VERSION, the old rig, and update_rig.py."""
+    skill = root / "skills" / "project-init"
+    shutil.copytree(ASSETS.parent, skill, ignore=shutil.ignore_patterns("__pycache__"))
+    (root / update_rig.VERSION_FILE).write_text("unreleased\n", encoding="utf-8")
+    for name, text in OLD_RIG.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+    shutil.copyfile(REPO / "scripts" / "update_rig.py", root / "scripts" / "update_rig.py")
+
+
 @pytest.fixture
 def rig(sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch) -> Sandbox:
     """A repository with the skill, an old rig, the tag OLD_TAG, and a remote with both."""
     for key, value in sandbox.env.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(update_rig, "run_checks", no_check)
-    root = sandbox.folder
-    skill = root / "skills" / "project-init"
-    shutil.copytree(ASSETS.parent, skill, ignore=shutil.ignore_patterns("__pycache__"))
-    for name, text in OLD_RIG.items():
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text, encoding="utf-8")
-    shutil.copyfile(REPO / "scripts" / "update_rig.py", root / "scripts" / "update_rig.py")
+    write_files(sandbox.folder)
     sandbox.git("init", "--quiet", "-b", "main")
     sandbox.git("add", "--all")
     sandbox.git("commit", "--quiet", "--message", "Start")
@@ -156,6 +161,31 @@ def test_release_tags_the_date_moves_main_and_updates_the_rig(rig: Sandbox) -> N
     assert refs["refs/heads/main"] == released
     assert refs["refs/tags/v2026.12.22"] == released
     assert refs["refs/heads/rebuild"] == rig.git("rev-parse", "HEAD")
+
+
+def released_version(rig: Sandbox, tag: bool) -> str:
+    """Commit the version 2026.12.22 on the branch rebuild, as a release that stopped before its
+    push does, with its tag or with none. Return the commit."""
+    rig.git("switch", "--quiet", "-c", "rebuild")
+    (rig.folder / update_rig.VERSION_FILE).write_text("2026.12.22\n", encoding="utf-8")
+    rig.git("commit", "--quiet", "--all", "--message", "Release Sherpa 2026.12.22")
+    if tag:
+        rig.git("tag", "--annotate", "v2026.12.22", "--message", "Sherpa 2026.12.22")
+    return rig.git("rev-parse", "HEAD")
+
+
+@pytest.mark.parametrize("tag", [True, False], ids=["stopped-at-the-push", "stopped-at-the-tag"])
+def test_release_that_stopped_goes_on_with_its_version(rig: Sandbox, tag: bool) -> None:
+    released = released_version(rig, tag)
+
+    assert update_rig.release(rig.folder, date(2026, 12, 22)) == 0
+
+    assert rig.git("rev-parse", "v2026.12.22^{commit}") == released
+    assert rig.git("tag", "--list", "v2026.12.22.*") == ""
+    assert rig.git("log", "--format=%s", "--grep", "Release Sherpa").splitlines() == [
+        "Release Sherpa 2026.12.22"
+    ]
+    assert remote_refs(rig)["refs/tags/v2026.12.22"] == released
 
 
 def test_second_release_of_a_day_gets_a_number(rig: Sandbox) -> None:

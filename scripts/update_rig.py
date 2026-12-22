@@ -16,7 +16,8 @@ goes away, but `scripts/update_rig.py` stays. Then the fast checks run in the wo
 `--release` writes the date (`YYYY.MM.DD`, then `.2` for a second release of the same day) into
 `skills/project-init/assets/scripts/sherpa/VERSION`, runs the fast checks, commits, and tags the
 commit `v<version>`. It moves `main` to the commit (fast-forward only) and pushes the branch,
-`main` and the tag in one push. Then it updates the rig.
+`main` and the tag in one push. Then it updates the rig. After a stop, a second call goes on: a
+VERSION that HEAD already has is not committed again, and a release tag on HEAD is not made again.
 
 Uncommitted files or a HEAD that is not on a branch stop each mode. The exit code is 0 when the
 work is done, or 1 when a step stopped it, with the reason.
@@ -99,12 +100,15 @@ def run(command: Sequence[str], folder: Path, env: dict[str, str] | None = None)
 
 
 def git(folder: Path, *args: str) -> str:
-    """Run git in the folder and return its output.
+    """Run git in the folder, with the PATH of the checks, and return its output.
+
+    The commit hook runs the command `versions` of the Tools table, so it must find the same
+    `python` as the fast checks, or the hook finds no pass.
 
     Raises:
         RigError: If git fails.
     """
-    return run([program("git"), *args], folder)
+    return run([program("git"), *args], folder, check_env())
 
 
 def check_env() -> dict[str, str]:
@@ -160,6 +164,12 @@ def newest_tag(root: Path) -> str:
     if not tags:
         raise RigError("the repository has no release tag v<date>.")
     return tags[0]
+
+
+def head_tag(root: Path) -> str | None:
+    """Return the newest release tag of HEAD, or None: a release that stopped before its push."""
+    tags = git(root, "tag", "--points-at", "HEAD", "--list", RELEASE_TAGS, "--sort=-v:refname")
+    return tags.split()[0] if tags else None
 
 
 def next_version(root: Path, today: date) -> str:
@@ -292,10 +302,16 @@ def publish_refs(root: Path, branch: str, tag: str) -> list[str]:
 def commit_version(root: Path, version: str) -> None:
     """Write the version into VERSION, run the fast checks, and commit the file.
 
+    When HEAD already has the version, such as after a release that stopped at its tag or its push,
+    nothing changes, so that a second call goes on.
+
     Raises:
         RigError: If a check or git fails. VERSION then gets its text back.
     """
-    (root / VERSION_FILE).write_text(f"{version}\n", encoding="utf-8", newline="\n")
+    path = root / VERSION_FILE
+    if path.is_file() and path.read_text(encoding="utf-8") == f"{version}\n":
+        return
+    path.write_text(f"{version}\n", encoding="utf-8", newline="\n")
     try:
         run_checks(root)
     except RigError:
@@ -312,12 +328,14 @@ def release(root: Path, today: date) -> int:
     """
     branch = current_branch(root)
     require_main_below(root, branch)
-    version = next_version(root, today)
-    tag = f"v{version}"
-    commit_version(root, version)
-    git(root, "tag", "--annotate", tag, "--message", f"Sherpa {version}")
+    tag = head_tag(root)
+    if tag is None:
+        version = next_version(root, today)
+        tag = f"v{version}"
+        commit_version(root, version)
+        git(root, "tag", "--annotate", tag, "--message", f"Sherpa {version}")
     git(root, "push", "--atomic", "--quiet", REMOTE, *publish_refs(root, branch, tag))
-    print(f"Sherpa {version} is released: tag {tag}, on {branch} and {MAIN}, pushed.")
+    print(f"Sherpa {tag} is released: on {branch} and {MAIN}, pushed.")
     return update(root)
 
 
