@@ -404,7 +404,7 @@ def block(number: int, hard: bool = False) -> int:
     return 0
 
 
-def test_path(number: int) -> Path:
+def milestone_test_path(number: int) -> Path:
     """Return the test file of a milestone."""
     return Path(f"tests/unit/test_m{number}.py")
 
@@ -415,7 +415,7 @@ def write_test(number: int) -> None:
         f"from src.m{number} import value\n\n\n"
         f"def test_m{number}_value() -> None:\n    assert value() == {number}\n"
     )
-    test_path(number).write_text(text, encoding="utf-8")
+    milestone_test_path(number).write_text(text, encoding="utf-8")
 
 
 def write_bad_test(number: int) -> None:
@@ -424,7 +424,7 @@ def write_bad_test(number: int) -> None:
         f"from tests.unit.helpers_m{number} import expected_value\n\n\n"
         f"def test_m{number}_value() -> None:\n    assert expected_value() == {number}\n"
     )
-    test_path(number).write_text(text, encoding="utf-8")
+    milestone_test_path(number).write_text(text, encoding="utf-8")
 
 
 def add_second_test(number: int) -> None:
@@ -432,26 +432,26 @@ def add_second_test(number: int) -> None:
 
     The new lines keep the line ends of the file: a file that git checked out has LF.
     """
-    if "value_is_an_int" in test_path(number).read_text("utf-8"):
+    if "value_is_an_int" in milestone_test_path(number).read_text("utf-8"):
         return
-    newline = "\r\n" if b"\r\n" in test_path(number).read_bytes() else "\n"
-    with test_path(number).open("a", encoding="utf-8", newline=newline) as test:
+    newline = "\r\n" if b"\r\n" in milestone_test_path(number).read_bytes() else "\n"
+    with milestone_test_path(number).open("a", encoding="utf-8", newline=newline) as test:
         test.write(f"\n\ndef test_m{number}_value_is_an_int() -> None:\n")
         test.write("    assert isinstance(value(), int)\n")
 
 
 def add_sign_test(number: int) -> None:
     """Add a test that the value of src/m<n>.py is positive to the test file of the milestone."""
-    newline = "\r\n" if b"\r\n" in test_path(number).read_bytes() else "\n"
-    with test_path(number).open("a", encoding="utf-8", newline=newline) as test:
+    newline = "\r\n" if b"\r\n" in milestone_test_path(number).read_bytes() else "\n"
+    with milestone_test_path(number).open("a", encoding="utf-8", newline=newline) as test:
         test.write(f"\n\ndef test_m{number}_value_is_positive() -> None:\n")
         test.write("    assert value() > 0\n")
 
 
 def weaken_test(number: int) -> None:
     """Change the test of a milestone, as a session that may not do so."""
-    weaker = test_path(number).read_text("utf-8").replace("==", ">=")
-    test_path(number).write_text(weaker, encoding="utf-8")
+    weaker = milestone_test_path(number).read_text("utf-8").replace("==", ">=")
+    milestone_test_path(number).write_text(weaker, encoding="utf-8")
 
 
 def write_code(number: int, note: str = "") -> None:

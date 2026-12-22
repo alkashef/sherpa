@@ -17,12 +17,14 @@ copied into a new project.
 
 - **sherpa**: the product, `skills/project-init/`, with the docs that describe it
   (`docs/references/sherpa-design/`, `docs/spec.md`, `docs/design.md`, `docs/plan.md`).
-- **the rig**: the tools that build sherpa, `scripts/` and `docs/workflow.md`
+- **the rig**: the tools that build sherpa: the last release of sherpa, which
+  `scripts/update_rig.py` sets up in `scripts/`, `.githooks/`, `.claude/` and `docs/workflow.md`
   (`design-choices.md`, points 49 and 50).
 
 Use the two names in each reply and each text. "The workflow" or "the runner" alone is not clear:
-write "the rig workflow" or "the sherpa workflow". After each run of the rig, record its stops in
-`docs/unapproved-ideas.md` (`docs/workflow.md`, After a run).
+write "the rig workflow" or "the sherpa workflow". After each run, the run review of the rig writes
+the causes of its stops and faults into `docs/unapproved-ideas.md` (`docs/workflow.md`, Run review).
+Read them before the next release.
 
 ## Objectives
 
@@ -91,18 +93,19 @@ workflow of the clean machine of a new project runs `check.py` on Linux.
   2026. They are not approved, and `design-choices.md` holds what was taken from them.
 - `docs/references/sent-out-v1/`: the SDD report, presentation and demo of the first workflow.
 - `docs/`: the execution of the agreed design, with the files that each sherpa project has.
-  `workflow.md` is the rig workflow: how sherpa itself is built. `spec.md` holds the requirements,
+  `workflow.md` is the rig workflow, copied from the last release: how sherpa itself is built. `spec.md` holds the requirements,
   each with the point that it comes from. `design.md` holds the decisions, files, formats,
   interfaces and test design. `plan.md` holds the milestones that `scripts/milestones-runner.py`
-  builds on the branch `rebuild`: a milestone leaves it in the commit that finishes it.
-  `unapproved-ideas.md` holds the open ideas and the causes from the rig. Never implement an idea
+  builds on the branch of the version (`version/<name>`, with the name of section 1 of `spec.md`):
+  a milestone leaves it in the commit that finishes it.
+  `unapproved-ideas.md` holds the open ideas and the causes from the runs. Never implement an idea
   without the user's approval.
   What is finished, decided or rejected leaves the plan and the ideas. The git history keeps it (the
   completion plan, the status table, the audit and `v2/` to `v5/` are there, up to the tag
   `v2026.12.02`).
-- `scripts/`: the rig, not a part of the skill: the runner, the rules of its
-  sessions, `check.py` and `spec_coverage.py`. No milestone changes them. During a run, do not edit
-  the repository.
+- `scripts/`: the rig, not a part of the skill: the scripts of the last release, and
+  `update_rig.py`, which copies them. Do not edit a copied file: change the skill, release it, and
+  update the rig (Release, below). During a run, do not edit the repository.
 - `README.md`: the full description, usage, contribution and test guide. Read it before changing
   what new projects get.
 
@@ -114,9 +117,11 @@ repository. Do not use `base`, another project's environment, or the system Pyth
 Run commands in it with `conda run -n sherpa <command>`, for example
 `conda run -n sherpa python -m pytest` (the suite) or
 `conda run -n sherpa python skills/project-init/scripts/build_instance.py <folder> --dry-run`.
-`python scripts/check.py` runs the linters, the type checks and the suite, and the commit hook runs
-it too (`git config core.hooksPath .githooks`). The tools are pinned in `requirements-dev.txt`. At
-each push, `.github/workflows/suite.yml` runs the same script on a clean Windows machine of GitHub.
+`python scripts/check.py --fast` runs the checks of the table Tools of `docs/design.md` (section
+2.9): the linters, the type checks and the suite. The commit hook (`git config core.hooksPath
+.githooks`) refuses staged files that have no fast pass. The tools are pinned in
+`requirements-dev.txt`. At each push, `.github/workflows/suite.yml` runs the same checks on a clean
+Windows machine of GitHub.
 
 ## Rules for changing the skill
 
@@ -134,9 +139,18 @@ each push, `.github/workflows/suite.yml` runs the same script on a clean Windows
   `workflow-md-sha256` stamp, and a test fails when that file changes. Read the page and correct
   it first; only then write the hash that the test prints into the stamp.
 - Do not edit `assets/CLAUDE_GOLDEN.md.646`. It is a reference copy that nothing reads.
-- Run the test suite before every commit. There is one exception: a commit that changes only
-  files in `docs/`. For that commit, do not run the suite, and put `[skip ci]` in its message, so
-  that GitHub does not run it. No test reads that folder.
+- Run `python scripts/check.py --fast` before every commit. There is one exception: a commit that
+  changes only files in `docs/`. For that commit, do not run the checks, and put `[skip ci]` in its
+  message, so that GitHub does not run them. No test reads that folder. The hook passes it when
+  the code has a fast pass. If it refuses, run the fast checks one time.
+
+## Release
+
+On a clean tree, in the environment `sherpa`, run `python scripts/update_rig.py --release`. It
+writes the date into `skills/project-init/assets/scripts/sherpa/VERSION`, runs the fast checks,
+commits, tags the commit `v<date>`, moves `main` to it and pushes. Then it puts the release in
+place of the rig, with the same checks. Then copy `skills/project-init/` to
+`~/.claude/skills/project-init/`, so that the next new project gets the release.
 
 ## Rules for changing the docs
 

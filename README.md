@@ -131,14 +131,13 @@ CLAUDE.md                       instructions for working on this repository
 .github/workflows/suite.yml     runs the suite and the checks on a clean Windows machine
 requirements-dev.txt            the pinned tools for the suite and the checks
 ruff.toml, mypy.ini, pytest.ini the configs of sherpa itself
-.githooks/pre-commit            runs scripts/check.py before each commit
+.githooks/pre-commit            the commit hook of the rig (copied from the last release)
+.claude/                        the settings, skills and plugins of the rig (copied from the last release)
 scripts/                        the rig, which builds sherpa: no part of the skill
-  milestones-runner.py          builds the milestones of docs/plan.md unattended
-  run-settings.json             the rules of its sessions
-  check.py                      the linters, the type checks and the suite
-  spec_coverage.py              checks docs/plan.md, and the tests of a milestone
+  update_rig.py                 puts the last release of sherpa in place of the rig
+  (the other files)             the scripts of the last release: runner, checks, release
 docs/
-  workflow.md                   how sherpa itself is built: the files, the loop, the run
+  workflow.md                   the workflow of the rig (copied from the last release)
   spec.md                       what sherpa must do: requirements with IDs, and examples
   design.md                     how to build it: decisions, files, formats, interfaces, test design
   plan.md                       the milestones that are left
@@ -500,27 +499,39 @@ system that sherpa supports (Approach, "Which system").
 From the repository root, in the environment `sherpa`:
 
 ```bash
-python scripts/check.py
+python scripts/check.py --fast
 ```
 
-It runs ruff (lint and format) and mypy on `scripts/`, on the scripts of the skill, on the scripts
-in `assets/` and on `tests/`, all at the same time. If they pass, it runs the suite with
-`pytest-xdist`. A pass counts for the same files and the same packages, so a second call runs
-nothing. The configs are `ruff.toml`, `mypy.ini` and `pytest.ini` at the root. A new project gets
-no tool config: its design selects its tools.
+It runs the checks of the table Tools of `docs/design.md` (section 2.9): ruff (lint and format)
+and mypy on `scripts/update_rig.py`, on the scripts of the skill, on the scripts in `assets/` and
+on `tests/`, all at the same time. If they pass, it runs the suite with `pytest-xdist`. A pass
+counts for the same files and the same packages, so a second call runs nothing. The configs are
+`ruff.toml`, `mypy.ini` and `pytest.ini` at the root. A new project gets no tool config: its
+design selects its tools.
 
-The commit hook runs the same script. Turn it on one time in a clone:
+The commit hook refuses staged files that have no pass of the fast checks. Turn it on one time in
+a clone:
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
-### The runner of the rebuild
+### The rig
 
-`scripts/milestones-runner.py` builds the milestones of `docs/plan.md` on the branch `rebuild`. It is
-a copy of the runner that a new project gets, and the top of the file lists the differences. Its
-sessions get the rules of `scripts/run-settings.json`. `scripts/spec_coverage.py` checks the plan
-before a run, and the tests of each milestone after its test session. `docs/plan.md` says how to
+The rig is the last release of sherpa, set up in this repository as in a project that the skill
+makes: `scripts/`, `.githooks/`, `.claude/` (settings, skills and plugins) and `docs/workflow.md`
+with its page. `scripts/update_rig.py` writes these files: it builds a new project from the skill
+of the newest tag `v*`, copies the parts into a second worktree, runs the fast checks there, and
+commits and pushes only when they pass. Do not edit these files by hand: change the skill, release
+it, and update the rig.
+
+```bash
+python scripts/update_rig.py --release   # write the date into VERSION, tag, move main, push, update
+python scripts/update_rig.py             # update the rig to the newest tag
+```
+
+`scripts/milestones-runner.py` builds the milestones of `docs/plan.md` on the branch of the version
+(`version/<name>`, with the name of section 1 of `docs/spec.md`). `docs/workflow.md` says how to
 start a run.
 
 ### Checked in real Claude Code sessions

@@ -60,7 +60,7 @@ def fix(files: list[Path]) -> int:
     return 0
 
 
-def test(label: str, report: Path, mode: str, files: list[Path]) -> int:
+def run_tests(label: str, report: Path, mode: str, files: list[Path]) -> int:
     """Run one test for each file, and write the report that the mode asks for."""
     skipped = mode == "skipped"
     failed = [] if skipped else [f for f in files if "FAIL" in f.read_text(encoding="utf-8")]
@@ -93,7 +93,7 @@ def main(arguments: list[str]) -> int:
     entry = folder / f"{time.time_ns():020d}-{os.getpid()}.json"
     entry.write_text(json.dumps({"label": label, "action": action, "args": rest}), "utf-8")
     if action == "test":
-        return test(label, Path(rest[0]), rest[1], expand(rest[2:]))
+        return run_tests(label, Path(rest[0]), rest[1], expand(rest[2:]))
     simple: dict[str, Callable[[], int]] = {
         "versions": lambda: sys.stdout.write(Path(rest[0]).read_text(encoding="utf-8")) and 0,
         "lint": lambda: lint(expand(rest)),

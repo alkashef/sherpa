@@ -1,6 +1,6 @@
 # The suite, the lint checks and the type checks of sherpa itself, at each push, on a clean
-# Windows machine. The command is that of README, "How to test". Windows only: Linux and macOS
-# are out of the scope of sherpa (CLAUDE.md, Approach).
+# Windows machine: the full checks of the table Tools of docs/design.md (section 2.9). Windows
+# only: Linux and macOS are out of the scope of sherpa (CLAUDE.md, Approach).
 name: Suite
 
 on:
@@ -44,4 +44,4 @@ jobs:
           python -m pip install -r requirements-dev.txt
 
       - name: The linters, the type checks and the suite
-        run: python scripts/check.py
+        run: python scripts/check.py --full

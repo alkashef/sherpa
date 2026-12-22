@@ -198,7 +198,7 @@ def method_test(kind: type, name: str) -> Callable[[], object]:
     return test
 
 
-def tests_of(module: ModuleType, dotted: str) -> list[tuple[str, str, Callable[[], object]]]:
+def cases_of(module: ModuleType, dotted: str) -> list[tuple[str, str, Callable[[], object]]]:
     """Give the class of the report, the name and the test of each test of a module, in order.
 
     A function whose name starts with `test_` has the class `dotted`. A method whose name starts
@@ -272,7 +272,7 @@ def run_file(path: Path, cwd: Path) -> list[Case]:
         message = f"{type(error).__name__}: {error}"
         sys.stdout.write(message + "\n")
         return [Case(classname, path.stem, "error", message)]
-    return [run_test(kind, name, test) for kind, name, test in tests_of(module, classname)]
+    return [run_test(kind, name, test) for kind, name, test in cases_of(module, classname)]
 
 
 def run_pytest_file(path: Path, cwd: Path) -> list[Case]:
@@ -287,7 +287,7 @@ def run_pytest_file(path: Path, cwd: Path) -> list[Case]:
     except (SyntaxError, *ERRORS) as error:
         text = "".join(traceback.format_exception(error))
         return [Case("", dotted, "error", "collection failure", text)]
-    return [run_pytest_test(kind, name, test) for kind, name, test in tests_of(module, dotted)]
+    return [run_pytest_test(kind, name, test) for kind, name, test in cases_of(module, dotted)]
 
 
 def element(case: Case, pytest: bool, bare: bool) -> str:

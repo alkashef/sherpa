@@ -5,9 +5,18 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
+# The reports of the checks (the Tools table of docs/design.md writes them)
+.reports/
+
 # Claude Code and editor
 .claude/settings.local.json
 .claude/logs/
+
+# The rig: the tests that wait for the next run, the copies of the guard, and the dashboard
+.claude/pending-tests/
+*.before-*
+dashboard.html
+.claude/dashboard.json
 # Root only: the leading slash keeps skills/project-init/assets/.vscode/ tracked.
 /.vscode/
 
