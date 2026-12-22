@@ -1,0 +1,1225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="The spec-driven development workflow of this project: who does each step, what it makes, and which check proves it.">
+<meta name="workflow-md-sha256" content="f8843cdb2c25f39d07627b391d4acd096f4cb513dffa6f2688dfa3e94dff46c9">
+<title>Sherpa SDD workflow</title>
+<style>
+  /* Layout: three slim bars and five rows of cards. The /sherpa bar is the way into the steps before
+     the run. Rows 1 and 2 are those steps: left to right (Project start, Spec, Spec approval,
+     Design), then right to left (Plan, Question gate, Design approval, Start checks). The Runner bar
+     drives the run. Row 3 is the milestone loop in its two lanes, left to right (Tests, then Test
+     check, Build, Fast checks). Row 4 goes right to left after the last milestone (Version checks,
+     Review, Release checks, Round of fixes). Row 5 is the end of a run (Run report, Run review,
+     Release).
+     The Measures bar is the last one. A card opens a docked right panel. The text follows
+     docs/workflow.md, which owns the rules. */
+  :root {
+    --bg: #f3f5f8;
+    --card: #ffffff;
+    --ink: #1b2a3a;
+    --muted: #5d6b7a;
+    --faint: #8a97a5;
+    --line: #d6dee7;
+    --rule: #aebccb;
+    --head: #0f2a47;
+    --accent: #2f6fae;
+    --tint: #e4edf7;
+    --shadow: rgba(15, 42, 71, .18);
+    --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Consolas, "Liberation Mono", monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0d1520; --card: #152131; --ink: #e3ebf4; --muted: #9fb0c2; --faint: #7488a0;
+      --line: #28394d; --rule: #3d526b; --head: #d4e5f8; --accent: #6aa7e0; --tint: #1b2e45;
+      --shadow: rgba(0, 0, 0, .5);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0d1520; --card: #152131; --ink: #e3ebf4; --muted: #9fb0c2; --faint: #7488a0;
+    --line: #28394d; --rule: #3d526b; --head: #d4e5f8; --accent: #6aa7e0; --tint: #1b2e45;
+    --shadow: rgba(0, 0, 0, .5);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 14px;
+    line-height: 1.45;
+    padding-block: 0 8px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  main { width: 100%; }
+  h1 { display: flex; align-items: center; gap: 12px; min-height: 52px; margin: 0 0 6px; font-size: clamp(1.2rem, 2vw, 1.5rem); line-height: 1.15; color: var(--head); text-wrap: balance; position: sticky; top: 0; z-index: 5; background: var(--bg); }
+  button { font: inherit; color: inherit; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-bottom: 10px; color: var(--muted); font-size: .82rem; }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+
+  .icon { display: block; width: 1.3rem; height: 1.3rem; color: var(--faint); fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .icon .dot { fill: currentColor; stroke: none; }
+  .legend .icon { width: 1.1rem; height: 1.1rem; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 32px; align-items: start; }
+
+  .flow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 84px minmax(0, 1fr) 84px minmax(0, 1fr) 84px minmax(0, 1fr);
+    grid-template-areas:
+      ".       .       sherpa  sherpa  sherpa  sherpa  sherpa"
+      ".       .       r1      .       r2      .       r3"
+      "start   a1      spec    a2      sok     a3      des"
+      ".       .       .       .       .       .       d1"
+      "gate    a6      dok     a5      ask     a4      plan"
+      "d2      .       .       .       .       .       ."
+      "runner  runner  runner  runner  runner  runner  runner"
+      "q1      .       q2      .       q3      .       q4"
+      "tests   a7      tchk    a8      build   a9      fast"
+      "f1      .       .       .       .       .       d3"
+      "fix     a12     rchk    a11     review  a10     ver"
+      "d4      .       .       .       .       .       ."
+      "report  a13     rrev    a14     release release release"
+      "m1      .       .       .       m2      .       ."
+      "measure measure measure measure measure measure measure";
+    grid-template-rows: auto 12px auto 30px auto 30px auto 28px auto 48px auto 32px auto 12px auto;
+    row-gap: 10px;
+    align-items: center;
+    min-width: 0;
+    container-type: inline-size;
+  }
+
+  .node {
+    position: relative;
+    align-self: stretch;
+    min-width: 0;
+    min-height: 0;
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 3px;
+    padding: 8px 12px;
+    text-align: left;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    cursor: pointer;
+    z-index: 1;
+    transition: border-color .15s, box-shadow .15s, background-color .15s, opacity .15s;
+  }
+  .node:hover { border-color: var(--accent); }
+  .node:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .node[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  /* The title size follows the width of the flow, not of the window: the flow gets narrower when
+     the panel docks beside it. The padding keeps the title clear of one icon, of two (.duo) or of
+     three (.trio). */
+  .node b { font-size: clamp(.9rem, 1.25cqw, 1.02rem); line-height: 1.15; color: var(--head); text-wrap: balance; padding-right: 2.3rem; }
+  .node.duo b { padding-right: 3.6rem; }
+  .node.trio b { padding-right: 5.2rem; }
+  .node .note { margin-top: 0; color: var(--muted); font-size: .76rem; line-height: 1.25; }
+  .who { position: absolute; top: 8px; right: 10px; display: flex; gap: 4px; }
+
+  /* The three bars: /sherpa is the way into each step before the run, the runner drives the run,
+     and the measures show how each run went. */
+  .node.bar { min-height: 0; flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 2px 12px; padding: 7px 52px 7px 14px; }
+  .node.bar.duo { padding-right: 76px; }
+  .node.bar b { padding-right: 0; font-family: var(--font-mono); font-size: clamp(.95rem, 1.2vw, 1.05rem); }
+  .node.bar.plain b { font-family: var(--font-body); }
+  .node.bar .desc { color: var(--muted); font-size: .82rem; line-height: 1.3; }
+  .node.bar .who { top: 50%; transform: translateY(-50%); }
+
+  .arrow { position: relative; justify-self: center; font-size: 1.4rem; font-weight: 700; line-height: 1; color: var(--accent); transition: opacity .15s; }
+  .arrow.route { font-size: 1rem; font-weight: 600; color: var(--faint); }
+  .tag { position: absolute; left: 50%; bottom: calc(100% + 6px); transform: translateX(-50%); white-space: nowrap; font-size: .62rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .arrow .tag { padding: 1px 6px; border: 1px solid var(--accent); border-radius: 999px; background: var(--tint); color: var(--accent); font-size: .7rem; font-weight: 600; letter-spacing: 0; text-transform: none; bottom: calc(100% + 4px); }
+  .arrow.down .tag { left: auto; right: calc(100% + 10px); bottom: auto; top: 50%; transform: translateY(-50%); }
+  .arrow.down.after .tag { right: auto; left: calc(100% + 10px); }
+  .arrow.up .tag { left: calc(100% + 10px); bottom: auto; top: 50%; transform: translateY(-50%); }
+
+  /* A dashed box marks the steps that run at the same time: the two lanes of the milestone loop, and
+     the checks after the last milestone. The name sits on the top edge. */
+  .bracket { align-self: stretch; margin: -7px; border: 1.5px dashed var(--rule); border-radius: 12px; pointer-events: none; position: relative; z-index: 0; transition: opacity .15s; }
+  .bracket.test { grid-area: 9 / 1 / 10 / 2; }
+  .bracket.build { grid-area: 9 / 3 / 10 / 8; }
+  .bracket.deep { grid-area: 11 / 3 / 12 / 8; }
+  .bracket .tag { left: 14px; bottom: auto; top: 0; transform: translateY(-50%); padding: 0 6px; background: var(--bg); }
+
+  /* The way back to the next milestone: from Fast checks, under the row, up to Tests. A node column is
+     (100% - 252px) / 4 wide: the flow less its three arrow columns. The line starts at 10% of the
+     last column and ends at 90% of the first one, so it crosses no arrow. */
+  .loop { --col: calc((100% - 252px) / 4); grid-area: 10 / 1 / 11 / 8; align-self: stretch; position: relative; pointer-events: none; z-index: 2; transition: opacity .15s; }
+  .loop::before { content: ""; position: absolute; left: calc(var(--col) * .9); right: calc(var(--col) * .9); top: 0; bottom: 50%; border: 2px solid var(--accent); border-top: 0; border-radius: 0 0 16px 16px; }
+  .loop::after { content: ""; position: absolute; left: calc(var(--col) * .9 - 5px); top: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 9px solid var(--accent); }
+  .loop .tag { left: 50%; bottom: 50%; transform: translate(-50%, 50%); padding: 0 10px; background: var(--bg); }
+
+  .src { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--faint); font-size: .76rem; }
+  code { font-family: var(--font-mono); font-size: .86em; color: var(--muted); overflow-wrap: anywhere; }
+
+  /* Right panel: docked beside the flow on wide screens, a drawer over it on narrow ones. */
+  .panel { display: none; }
+  .panel-inner { display: flex; flex-direction: column; gap: 18px; }
+  .panel header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .eyebrow { font-size: .72rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  .panel h2 { margin-top: 4px; font-size: 1.35rem; line-height: 1.2; color: var(--head); }
+  .panel h2:focus { outline: none; }
+  .close { flex: none; width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--muted); font-size: 1.2rem; line-height: 1; cursor: pointer; }
+  .close:hover { border-color: var(--accent); color: var(--head); }
+  .close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .actors { display: flex; flex-direction: column; gap: 8px; }
+  .actor { display: flex; align-items: center; gap: 10px; font-size: .92rem; color: var(--ink); }
+  .actor .icon { width: 1.4rem; height: 1.4rem; }
+  /* Each section of the panel folds. The first one is open when a card opens the panel. */
+  .p-body { display: flex; flex-direction: column; }
+  .panel details { border-top: 1px solid var(--line); }
+  .panel details:last-child { border-bottom: 1px solid var(--line); }
+  .panel summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 4px 11px 0; border-radius: 6px; cursor: pointer; list-style: none; }
+  .panel summary::-webkit-details-marker { display: none; }
+  .panel summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: -4px 4px 0; border: solid var(--faint); border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); transition: transform .15s; }
+  .panel details[open] > summary::after { margin-top: 4px; transform: rotate(-135deg); }
+  .panel summary:hover h3 { color: var(--head); }
+  .panel summary:hover::after { border-color: var(--accent); }
+  .panel summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .panel summary h3 { font-size: .72rem; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .panel details[open] > summary h3 { color: var(--head); }
+  .fold { padding-bottom: 14px; }
+  .fold :is(p, ol, ul) { font-size: .95rem; max-width: 62ch; }
+  .fold :is(p, ol, ul) + :is(p, ol, ul) { margin-top: 8px; }
+  .fold :is(ol, ul) { padding-left: 1.4em; }
+  .fold li + li { margin-top: 4px; }
+  .fold li::marker { color: var(--accent); }
+  .fold ol li::marker { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .backdrop { display: none; border: 0; padding: 0; cursor: default; }
+
+  .layout.open .panel {
+    display: block;
+    position: fixed; z-index: 20; top: 0; right: 0; bottom: 0;
+    width: min(100%, 420px);
+    overflow-y: auto;
+    padding: calc(22px + env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) 22px;
+    background: var(--card);
+    border-left: 1px solid var(--line);
+    box-shadow: -12px 0 32px var(--shadow);
+  }
+  .layout.open .backdrop { display: block; position: fixed; inset: 0; z-index: 15; background: var(--shadow); }
+
+  @media (min-width: 1200px) {
+    .layout.open { grid-template-columns: minmax(0, 1fr) 380px; }
+    .layout.open .panel {
+      position: sticky; top: 58px; z-index: 1; align-self: start; width: auto; max-height: calc(100vh - 74px);
+      padding: 22px; border: 1px solid var(--line); border-radius: 12px; box-shadow: none;
+    }
+    .layout.open .backdrop { display: none; }
+  }
+
+  /* Narrow cards (a small window, or the panel docked): the icons go under the title. */
+  @container (max-width: 1000px) {
+    .node:not(.bar) { padding: 8px 12px; }
+    .node:not(.bar) b { padding-right: 0; }
+    .node:not(.bar) .who { position: static; }
+  }
+
+  @media (max-width: 900px) {
+    .node:not(.bar) b { padding-right: 4.4rem; }
+    .node.trio:not(.bar) b { padding-right: 6.2rem; }
+    .node:not(.bar) .who { position: absolute; }
+    .flow {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "start" "a1" "sherpa" "r1" "spec" "a2" "sok" "a3" "des" "d1" "plan" "a4" "ask" "a5" "dok" "a6" "gate" "d2" "runner" "q1" "tests" "a7" "tchk" "a8" "build" "a9" "fast" "d3" "ver" "a10" "review" "a11" "rchk" "a12" "fix" "d4" "report" "a13" "rrev" "a14" "release" "m1" "measure";
+      grid-template-rows: none;
+      row-gap: 8px;
+    }
+    .bracket, .loop, .tag, .route.extra, .arrow.up { display: none; }
+    .arrow.right { transform: rotate(90deg); }
+    .arrow.left { transform: rotate(-90deg); }
+    .arrow.route { font-size: 2rem; font-weight: 700; color: var(--accent); }
+    .node { min-height: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) { .node, .flow > *, .panel summary::after { transition: none; } }
+
+  /* A short window: the whole diagram shrinks to keep it in one screen. */
+  @media (min-width: 901px) and (max-height: 890px) { .flow { zoom: .93; } }
+  @media (min-width: 901px) and (max-height: 840px) { .flow { zoom: .86; } }
+  @media (min-width: 901px) and (max-height: 790px) { .flow { zoom: .79; } }
+  @media (min-width: 901px) and (max-height: 740px) { .flow { zoom: .72; } }
+  @media (min-width: 901px) and (max-height: 690px) { .flow { zoom: .66; } }
+  @media (min-width: 901px) and (max-height: 640px) { .flow { zoom: .6; } }
+  @media (min-width: 901px) and (max-height: 590px) { .flow { zoom: .54; } }
+
+  /* The arrows between the cards: the style of the way-back line. */
+  .arrow .ar { display: block; position: relative; }
+  .arrow .ar::before, .arrow .ar::after { content: ""; position: absolute; }
+  /* Across: it fills the column between two cards, from edge to edge. */
+  .arrow.right, .arrow.left { justify-self: stretch; }
+  .arrow.right .ar, .arrow.left .ar { width: 100%; height: 12px; }
+  .arrow.right .ar::before, .arrow.left .ar::before { left: 0; right: 9px; top: 5px; height: 2px; background: currentColor; }
+  .arrow.right .ar::after, .arrow.left .ar::after { right: 0; top: 0; border-block: 6px solid transparent; border-left: 10px solid currentColor; }
+  .arrow.left .ar { transform: scaleX(-1); }
+  /* Down and up: they fill the row and the two gaps around it, from edge to edge. */
+  .flow > .arrow.down, .flow > .arrow.up { align-self: stretch; margin-block: -10px; }
+  .flow > .arrow.down.off { justify-self: end; margin-right: 12%; }
+  .flow > .arrow.up { justify-self: start; margin-left: 12%; }
+  .arrow.down .ar, .arrow.up .ar { width: 12px; height: 100%; }
+  .arrow.down .ar::before, .arrow.up .ar::before { top: 0; bottom: 9px; left: 5px; width: 2px; background: currentColor; }
+  .arrow.down .ar::after, .arrow.up .ar::after { bottom: 0; left: 0; border-inline: 6px solid transparent; border-top: 10px solid currentColor; }
+  .arrow.up .ar { transform: scaleY(-1); }
+  /* A narrow window: one column, and each arrow points down. */
+  @media (max-width: 900px) {
+    .arrow.right, .arrow.left, .flow > .arrow.down, .flow > .arrow.down.off { justify-self: center; align-self: stretch; margin-block: -8px; margin-right: 0; transform: none; }
+    .arrow.right .ar, .arrow.left .ar { width: 12px; height: 28px; transform: none; }
+    .arrow.right .ar::before, .arrow.left .ar::before { left: 5px; right: auto; top: 0; bottom: 9px; width: 2px; height: auto; }
+    .arrow.right .ar::after, .arrow.left .ar::after { right: auto; top: auto; bottom: 0; left: 0; border: 0; border-inline: 6px solid transparent; border-top: 10px solid currentColor; }
+    .arrow.down .ar { height: 28px; }
+  }
+
+  /* Human boxes: the cards where the human acts are pale yellow. */
+  :root { --human: #fffbe9; --human-line: #ebe3b4; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --human: #28251a; --human-line: #4a4426; } }
+  :root[data-theme="dark"] { --human: #28251a; --human-line: #4a4426; }
+  .node.human { background: var(--human); border-color: var(--human-line); }
+  .node.human:hover, .node.human[aria-pressed="true"] { border-color: var(--accent); }
+  /* The unit switch: it sits at the right end of the legend row. A unit lights its own steps and dims the rest. */
+  :root { --on-accent: #ffffff; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --on-accent: #0d1520; } }
+  :root[data-theme="dark"] { --on-accent: #0d1520; }
+  .legend .units { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; padding: 1px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; }
+  .unit-btn { padding: 0 11px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font-size: .95em; line-height: 1.3; cursor: pointer; }
+  .unit-btn:hover { color: var(--head); background: var(--tint); }
+  .unit-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .unit-btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .flow.f-m > :not(.um), .flow.f-v > :not(.uv), .flow.f-r > :not(.ur) { opacity: .4; }
+  .flow.f-m > .node:hover, .flow.f-v > .node:hover, .flow.f-r > .node:hover, .flow > .node:focus-visible { opacity: 1; }
+  .legend .human .icon { box-sizing: content-box; padding: 1px; background: var(--human); border: 1px solid var(--human-line); border-radius: 6px; }
+  /* The Sherpa mark. The line and two of the facets follow the theme. */
+  :root { --logo-line: #1b2768; --logo-p: #c4f4ff; --logo-w: #ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --logo-line: #e8f6ff; --logo-p: #3a6bc4; --logo-w: #27389a; }
+  }
+  :root[data-theme="dark"] { --logo-line: #e8f6ff; --logo-p: #3a6bc4; --logo-w: #27389a; }
+  .logo { display: block; flex: none; width: 56px; height: auto; }
+  .logo g { stroke: var(--logo-line); stroke-width: 3.2; stroke-linejoin: round; stroke-linecap: round; }
+  .logo .base { fill: none; }
+  .logo .g { fill: #5eb6e4; }
+  .logo .i { fill: #7fe7ff; }
+  .logo .p { fill: var(--logo-p); }
+  .logo .w { fill: var(--logo-w); }
+
+  /* A selected unit raises its own boxes. The boxes do not move, so the arrows still touch them. */
+  :root { --lift: 0 1px 3px rgba(15, 42, 71, .16), 0 8px 20px rgba(15, 42, 71, .20); }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --lift: 0 0 0 1px var(--rule), 0 8px 22px rgba(0, 0, 0, .85); } }
+  :root[data-theme="dark"] { --lift: 0 0 0 1px var(--rule), 0 8px 22px rgba(0, 0, 0, .85); }
+  .flow.f-m > .node.um, .flow.f-v > .node.uv, .flow.f-r > .node.ur { box-shadow: var(--lift); }
+  .flow.f-m > .node.um[aria-pressed="true"], .flow.f-v > .node.uv[aria-pressed="true"], .flow.f-r > .node.ur[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent), var(--lift); }
+
+  /* The page has no framework: a hidden element stays hidden. */
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1><svg class="logo" viewBox="0 0 244 152" aria-hidden="true"><g><polygon class="g" points="10,120 40,82 56,94 56,120"/><polygon class="i" points="56,94 84,50 70,100"/><polygon class="p" points="56,94 70,100 92,120 56,120"/><polygon class="g" points="84,50 98,64 112,92 70,100"/><polygon class="i" points="70,100 112,92 92,120"/><polygon class="p" points="98,64 130,12 122,50 112,92"/><polygon class="g" points="130,12 160,54 146,70 122,50"/><polygon class="w" points="122,50 146,70 128,120 112,92"/><polygon class="i" points="112,92 128,120 92,120"/><polygon class="i" points="160,54 188,40 172,84 146,70"/><polygon class="g" points="146,70 172,84 166,120 128,120"/><polygon class="p" points="188,40 232,120 204,120 172,84"/><polygon class="w" points="172,84 204,120 166,120"/><path class="base" d="M2 120H242M30 131H88M100 131H214M64 142H132M144 142H184"/></g></svg>Sherpa SDD workflow</h1>
+
+  <div class="legend" aria-label="Who does the step">
+    <span class="human"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>Human decides and approves</span>
+    <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>AI writes and reviews</span>
+    <span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>Script or hook proves and enforces</span>
+    <div class="units" role="group" aria-label="Show the steps of one unit"><button type="button" class="unit-btn" title="A set of sessions that builds a few requirements, with their tests and code. Done: the fast checks pass." data-unit="milestone" aria-pressed="false">Milestone</button><button type="button" class="unit-btn" title="A set of milestones that builds one approved scope of the spec. Done: the full checks pass, run one time." data-unit="version" aria-pressed="false">Version</button><button type="button" class="unit-btn" title="A set of versions that the users get. Done: the real-world checks pass, and the human gives a go." data-unit="release" aria-pressed="false">Release</button><button type="button" class="unit-btn" title="Show every step." data-unit="all" aria-pressed="true">All</button></div>
+  </div>
+
+  <div class="layout" id="layout">
+    <div class="flow" id="flow" role="group" aria-label="Project start, then the steps of each version before the run: Spec, Spec approval, Design, Plan, Question gate and Design approval. /sherpa is the way into each step. The human starts the run, and the runner does the start checks. Then the runner drives the run with no human. For each milestone, in its own branch: a test session writes the tests, the runner checks and locks them, a build session writes the code, and the runner runs the fast checks. The test lane and the build lane work at the same time. After the last milestone come the version checks, the reviews and the release checks. All their faults go into one round of fixes, which uses the milestone loop. Then comes the run report, where the human answers, does the human tests and gives the go. The run review counts the causes of the stops and the blocks, and the human approves or rejects each change that it proposes. Then comes the release. The dashboard shows the measures of each run.">
+
+      <button type="button" class="node bar duo human" data-step="sherpa" aria-pressed="false" aria-controls="panel" style="grid-area: sherpa">
+        <b>/sherpa</b>
+        <span class="desc">The way in. It reads the state of the docs and what the human asks, names the next step, and starts the skill of that step.</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
+      </button>
+      <div class="arrow route uv" style="grid-area: r1" aria-hidden="true">↓</div>
+      <div class="arrow route extra uv" style="grid-area: r2" aria-hidden="true">↓</div>
+      <div class="arrow route extra uv" style="grid-area: r3" aria-hidden="true">↓</div>
+
+      <button type="button" class="node" data-step="start" aria-pressed="false" aria-controls="panel" style="grid-area: start">
+        <b>Project start</b>
+        <span class="note">One time for each project</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
+      </button>
+      <div class="arrow right uv" style="grid-area: a1" aria-hidden="true"><span class="ar"></span></div>
+      <button type="button" class="node trio human uv" data-step="spec" aria-pressed="false" aria-controls="panel" style="grid-area: spec">
+        <b>Spec</b>
+        <span class="note">What must the software do?</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+      <div class="arrow right uv" style="grid-area: a2" aria-hidden="true"><span class="ar"></span><span class="tag">Draft</span></div>
+      <button type="button" class="node human uv" data-step="specok" aria-pressed="false" aria-controls="panel" style="grid-area: sok">
+        <b>Spec approval</b>
+        <span class="note">On the dashboard</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
+      </button>
+      <div class="arrow right uv" style="grid-area: a3" aria-hidden="true"><span class="ar"></span><span class="tag">Approved</span></div>
+      <button type="button" class="node duo human uv" data-step="design" aria-pressed="false" aria-controls="panel" style="grid-area: des">
+        <b>Design</b>
+        <span class="note">How does the AI build it?</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
+      </button>
+      <div class="arrow down uv" style="grid-area: d1" aria-hidden="true"><span class="ar"></span><span class="tag">Draft</span></div>
+
+      <button type="button" class="node uv" data-step="plan" aria-pressed="false" aria-controls="panel" style="grid-area: plan">
+        <b>Plan</b>
+        <span class="note">In which order?</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
+      </button>
+      <div class="arrow left uv" style="grid-area: a4" aria-hidden="true"><span class="ar"></span></div>
+      <button type="button" class="node duo human uv" data-step="ask" aria-pressed="false" aria-controls="panel" style="grid-area: ask">
+        <b>Question gate</b>
+        <span class="note">A fresh session asks all the questions</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
+      </button>
+      <div class="arrow left uv" style="grid-area: a5" aria-hidden="true"><span class="ar"></span><span class="tag">Answers</span></div>
+      <button type="button" class="node human uv" data-step="designok" aria-pressed="false" aria-controls="panel" style="grid-area: dok">
+        <b>Design approval</b>
+        <span class="note">With the changes of the answers</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
+      </button>
+      <div class="arrow left uv" style="grid-area: a6" aria-hidden="true"><span class="ar"></span><span class="tag">Human starts</span></div>
+      <button type="button" class="node duo human uv" data-step="gate" aria-pressed="false" aria-controls="panel" style="grid-area: gate">
+        <b>Start checks</b>
+        <span class="note">All the problems at one time</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+      <div class="arrow down after uv" style="grid-area: d2" aria-hidden="true"><span class="ar"></span><span class="tag">All pass: the human can leave</span></div>
+
+      <button type="button" class="node bar plain" data-step="runner" aria-pressed="false" aria-controls="panel" style="grid-area: runner">
+        <b>Runner</b>
+        <span class="desc">The script that drives the run. It starts each session, runs each check itself, and reads the exit code. No session checks its own work.</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+      <div class="arrow route um" style="grid-area: q1" aria-hidden="true">↓</div>
+      <div class="arrow route extra um" style="grid-area: q2" aria-hidden="true">↓</div>
+      <div class="arrow route extra um" style="grid-area: q3" aria-hidden="true">↓</div>
+      <div class="arrow route extra um" style="grid-area: q4" aria-hidden="true">↓</div>
+
+      <button type="button" class="node um" data-step="tests" aria-pressed="false" aria-controls="panel" style="grid-area: tests">
+        <b>Tests</b>
+        <span class="note">What shows that the code is right?</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
+      </button>
+      <div class="arrow right um" style="grid-area: a7" aria-hidden="true"><span class="ar"></span></div>
+      <button type="button" class="node um" data-step="testcheck" aria-pressed="false" aria-controls="panel" style="grid-area: tchk">
+        <b>Test check</b>
+        <span class="note">Each new test fails first</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+      <div class="arrow right um" style="grid-area: a8" aria-hidden="true"><span class="ar"></span><span class="tag">Locked</span></div>
+      <button type="button" class="node um" data-step="build" aria-pressed="false" aria-controls="panel" style="grid-area: build">
+        <b>Build</b>
+        <span class="note">Which code passes the tests?</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
+      </button>
+      <div class="arrow right um" style="grid-area: a9" aria-hidden="true"><span class="ar"></span></div>
+      <button type="button" class="node um" data-step="fast" aria-pressed="false" aria-controls="panel" style="grid-area: fast">
+        <b>Fast checks</b>
+        <span class="note">The gate: then the runner merges</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+      <div class="arrow down off um uv" style="grid-area: d3" aria-hidden="true"><span class="ar"></span><span class="tag">Last milestone</span></div>
+
+      <button type="button" class="node uv" data-step="version" aria-pressed="false" aria-controls="panel" style="grid-area: ver">
+        <b>Version checks</b>
+        <span class="note">All tests on the installed package, hidden scenarios, mutation tests, security scan</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+      <div class="arrow left uv" style="grid-area: a10" aria-hidden="true"><span class="ar"></span></div>
+      <button type="button" class="node uv" data-step="review" aria-pressed="false" aria-controls="panel" style="grid-area: review">
+        <b>Review</b>
+        <span class="note">What did the tests miss?</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
+      </button>
+      <div class="arrow left uv ur" style="grid-area: a11" aria-hidden="true"><span class="ar"></span></div>
+      <button type="button" class="node ur" data-step="relcheck" aria-pressed="false" aria-controls="panel" style="grid-area: rchk">
+        <b>Release checks</b>
+        <span class="note">Clean machines, update, live services</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+      <div class="arrow left uv ur" style="grid-area: a12" aria-hidden="true"><span class="ar"></span><span class="tag">Faults</span></div>
+      <button type="button" class="node duo uv ur" data-step="fix" aria-pressed="false" aria-controls="panel" style="grid-area: fix">
+        <b>Round of fixes</b>
+        <span class="note">One fix milestone for each module</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+      <div class="arrow up um uv ur" style="grid-area: f1" aria-hidden="true"><span class="ar"></span><span class="tag">One round</span></div>
+      <div class="arrow down after ur" style="grid-area: d4" aria-hidden="true"><span class="ar"></span><span class="tag">No fault, or after the round</span></div>
+
+      <button type="button" class="node duo human ur" data-step="report" aria-pressed="false" aria-controls="panel" style="grid-area: report">
+        <b>Run report</b>
+        <span class="note">One page: the human answers, does the human tests and gives the go, all at one time</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Human"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg></span>
+      </button>
+      <div class="arrow right ur" style="grid-area: a13" aria-hidden="true"><span class="ar"></span><span class="tag">End of the run</span></div>
+      <button type="button" class="node duo ur" data-step="runreview" aria-pressed="false" aria-controls="panel" style="grid-area: rrev">
+        <b>Run review</b>
+        <span class="note">A fresh session finds the causes of the stops and the blocks, and a script counts them</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+      <div class="arrow right ur" style="grid-area: a14" aria-hidden="true"><span class="ar"></span><span class="tag">Human go</span></div>
+      <button type="button" class="node ur" data-step="release" aria-pressed="false" aria-controls="panel" style="grid-area: release">
+        <b>Release</b>
+        <span class="note">A script publishes the package that passed</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+      <div class="arrow route ur" style="grid-area: m1" aria-hidden="true">↓</div>
+      <div class="arrow route extra ur" style="grid-area: m2" aria-hidden="true">↓</div>
+
+      <button type="button" class="node bar plain" data-step="measure" aria-pressed="false" aria-controls="panel" style="grid-area: measure">
+        <b>Measures</b>
+        <span class="desc">Each run records its stops, its faults, its time and its tokens. The dashboard shows the value and the trend of each measure.</span>
+        <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="Script"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg></span>
+      </button>
+
+      <div class="bracket test um" aria-hidden="true"><span class="tag">Test lane</span></div>
+      <div class="bracket build um" aria-hidden="true"><span class="tag">Build lane</span></div>
+      <div class="bracket deep uv ur" aria-hidden="true"><span class="tag">After the last milestone</span></div>
+      <div class="loop um" aria-hidden="true"><span class="tag">Next milestone · new sessions, its own branch</span></div>
+    </div>
+
+    <aside class="panel" id="panel" aria-label="Step details" hidden>
+      <div class="panel-inner">
+        <header>
+          <div>
+            <div class="eyebrow" id="p-eyebrow"></div>
+            <h2 id="p-title" tabindex="-1"></h2>
+          </div>
+          <button type="button" class="close" id="p-close" aria-label="Close details">&times;</button>
+        </header>
+        <div class="actors" id="p-actors"></div>
+        <div class="p-body" id="p-body"></div>
+      </div>
+    </aside>
+    <div class="backdrop" id="backdrop" aria-hidden="true"></div>
+  </div>
+
+  <p class="src">This page shows the workflow of <code>docs/workflow.md</code>, which owns the rules. If the page and the file disagree, the file is right.</p>
+</main>
+
+<script>
+(function () {
+  var ICONS = {
+    human: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>',
+    ai: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg>',
+    script: '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12.5 15H17"/></svg>'
+  };
+
+  // The panel text. A section is a title, then its parts: p() is a paragraph, ol() a numbered list
+  // and ul() a bullet list. Use ol() only where the order matters. A pair of backticks marks code.
+  function fmt(text) { return text.replace(/`([^`]+)`/g, '<code>$1</code>'); }
+  function p(text) { return '<p>' + fmt(text) + '</p>'; }
+  function list(tag, items) { return '<' + tag + '><li>' + items.map(fmt).join('</li><li>') + '</li></' + tag + '>'; }
+  function ol(items) { return list('ol', items); }
+  function ul(items) { return list('ul', items); }
+
+  var STEPS = {
+    sherpa: {
+      eyebrow: 'Every request · the way in',
+      title: '/sherpa',
+      actors: [['ai', 'reads the state and names the next step'], ['human', 'asks']],
+      sections: [
+        ['One way in',
+          ol([
+            'One skill, `/sherpa`, reads the state of the docs and what the human asks.',
+            'It names the next step.',
+            'It starts the skill of that step.'
+          ])],
+        ['Three documents',
+          ul([
+            'The spec says what to build.',
+            'The design says how.',
+            'The plan gives the order.',
+            'Each fact is in one file only.',
+            'Git keeps the finished work, not the docs.'
+          ])],
+        ['New wishes wait for the next version',
+          ul([
+            'Before its approval, a document changes as frequently as the human wants.',
+            'After its approval, a new wish does not open it again.',
+            'The wish goes in one line to `docs/unapproved-ideas.md`.',
+            'The next version goes through the spec, the design and the plan again.',
+            'An idea becomes work only through the spec step or the design step, with the approval of that step.',
+            'Only a fix of a behavior that the spec states goes directly to the plan.'
+          ])]
+      ]
+    },
+    start: {
+      eyebrow: 'One time for each project · before the run',
+      title: 'Project start',
+      actors: [['ai', 'a skill sets up the folder']],
+      sections: [
+        ['What happens',
+          ul([
+            'A skill sets up an empty folder as a new project.',
+            'It writes the rules, the docs, the skills, the runner and the dashboard.',
+            'These files are the same in every project.',
+            'It creates a GitHub repository.'
+          ])],
+        ['Each language and each type of software',
+          ul([
+            'The skill writes no file for a language or for a type of software.',
+            'The design selects the language and its tools.',
+            'Thus a business application, a mobile app and a game use the same workflow.'
+          ])]
+      ]
+    },
+    spec: {
+      eyebrow: 'Each version · before the run',
+      title: 'Spec',
+      actors: [['ai', 'interviews the human and writes the spec'], ['human', 'gives the intent in answers'], ['script', 'refuses a spec with a missing example']],
+      sections: [
+        ['The question of the spec',
+          p('The spec (`spec.md`) answers one question: what must the software do?'),
+          p('The AI writes it from the answers of the human, and the human approves it.')],
+        ['Spec by interview, in EARS',
+          ul([
+            'The AI interviews the human, one question at a time.',
+            'Each requirement is one EARS statement that a test can check without the design.',
+            'Each functional requirement has one acceptance example or more, with the most likely case first.',
+            'A non-functional requirement states its limit, so it needs no example.',
+            'A glossary gives each term one name.',
+            'For software with screens (UI design `yes`), `/write-ui` designs the screens on the draft: one plain HTML file for each screen, and the index `ui.md`. The requirements that a screen needs go into the spec.'
+          ])],
+        ['Check',
+          p('Before the human approves the spec, a script refuses it if a functional requirement has no example.')],
+        ['Launch checklist',
+          p('The AI first asks three things: who depends on the software, what the pressure is, and what a failure costs. The pressure has these parts:'),
+          ul([
+            'Capacity and performance',
+            'Reliability and failover',
+            'Monitoring',
+            'Security',
+            'External dependencies',
+            'Release and rollback'
+          ]),
+          p('The AI also asks about these parts:'),
+          ul([
+            'How the software explains itself, and how it fails',
+            'The input and the machine of the user',
+            'The operation for months or years',
+            'How the data of the user survives a crash and an update'
+          ]),
+          p('Each answer becomes a requirement, with a number where a number is possible, or "not applicable" with a reason.')],
+        ['Stable IDs',
+          ul([
+            'Each requirement has an ID: `AREA-NNN` or `NFR-NNN`.',
+            'Each acceptance example has an `EX-NNN`, and each design decision a `DEC-NNN`.',
+            'Nobody renumbers or reuses an ID.',
+            'The plan and the tests name these IDs.'
+          ])]
+      ]
+    },
+    specok: {
+      eyebrow: 'Each version · before the run · the human approves',
+      title: 'Spec approval',
+      actors: [['human', 'approves the whole spec one time']],
+      sections: [
+        ['One approval',
+          ul([
+            'The human approves the whole spec one time, on a local page (the dashboard).',
+            'The button `Approve` writes the hash of the text into `docs/approvals.json` and commits it.',
+            'A spec, or a change to it, counts only after the human approves it.'
+          ])],
+        ['After the approval',
+          ul([
+            'A new wish does not open the spec again. It waits for the next version.',
+            'Only an answer of the human at the question gate or after the run report changes the spec. The human approves that change.'
+          ])]
+      ]
+    },
+    design: {
+      eyebrow: 'Each version · before the run',
+      title: 'Design',
+      actors: [['ai', 'writes the design'], ['human', 'takes the decisions']],
+      sections: [
+        ['The question of the design',
+          p('The design (`design.md`) answers one question: how does the AI build the software?'),
+          p('The AI writes it from the decisions of the human, and the human approves it.')],
+        ['Design with named parts',
+          p('The design shows the components and their interfaces, the data model and the module boundaries. It has three tables:'),
+          ul([
+            'Approved parts: each library, external service and permission that the run needs, with a budget ceiling for each service that costs money. A row is the approval of the human.',
+            'Test levels: for each requirement, the lowest level that can prove it.',
+            'Tools: the tool that does each check in the language of the project. If no tool exists, the row says "not applicable" with a reason, and the review looks for the faults of that check. The table also names the commands that build, install, start and publish the package. The scripts of the project read each command from it.'
+          ])],
+        ['The four test levels',
+          ul([
+            '`unit`: the code alone, with no other dependency. All of them run at each milestone.',
+            '`e2e`: the software with its real local parts and its fakes, through an interface with no screen.',
+            '`ui`: the started software, through its screens.',
+            '`live`: the installed software with the real external services. They run at the release checks.'
+          ]),
+          p('A new or changed `e2e` or `ui` test runs at its milestone. All of them run at the version.')]
+      ]
+    },
+    ask: {
+      eyebrow: 'Each version · before the run',
+      title: 'Question gate',
+      actors: [['ai', 'a fresh session lists each probable cause of a stop'], ['human', 'answers the list one time']],
+      sections: [
+        ['All the questions before the run',
+          p('A fresh session that wrote none of the three documents reads the spec, the design and the plan. It lists each probable cause of a stop:'),
+          ul([
+            'An unclear requirement',
+            'A missing dependency',
+            'A decision that a session must take alone'
+          ]),
+          ol([
+            'The human answers the list one time.',
+            'The AI writes each answer into the spec or the design, and updates the plan.',
+            'The human approves these changes together with the design, and can start the run immediately.'
+          ])],
+        ['Why here',
+          ul([
+            'The human takes all decisions for a run before it starts.',
+            'The gate comes before the approval of the design, so one approval covers the design and the answers.',
+            'A version with only fix milestones needs no gate.'
+          ])]
+      ]
+    },
+    designok: {
+      eyebrow: 'Each version · before the run · the human approves',
+      title: 'Design approval',
+      actors: [['human', 'approves the whole design one time']],
+      sections: [
+        ['One approval',
+          ul([
+            'The human approves the whole design one time, on the dashboard.',
+            'The page also shows each change that an answer of the question gate made in the spec.',
+            'One approval covers the design and these changes.'
+          ])],
+        ['What the approval includes',
+          ul([
+            'Each library, external service and permission that the run needs',
+            'The budget ceiling of each service that costs money'
+          ])]
+      ]
+    },
+    plan: {
+      eyebrow: 'Each version · before the run',
+      title: 'Plan',
+      actors: [['ai', 'writes the plan and the configuration of each tool']],
+      sections: [
+        ['The question of the plan',
+          p('The plan (`plan.md`) answers one question: in which order does the AI build the software?'),
+          p('The plan holds only the work that is left, and it ends with its version.')],
+        ['Plan of milestones',
+          p('Each milestone names these items:'),
+          ul([
+            'Its requirement IDs and their acceptance examples',
+            'The module that owns the change',
+            'Its build steps',
+            'The requirement IDs that it depends on',
+            'The model and the effort of its sessions',
+            'A human test, only when no tool can prove the result'
+          ]),
+          p('The plan holds no test code. It names no gate, because the gate is the same for each milestone.')],
+        ['Each fix is a milestone',
+          ul([
+            'A fault that a check, a review or the human finds goes through the milestone loop.',
+            'A test fails while the fault is there, and then a build session repairs the code.',
+            'All the faults of one module go into one fix milestone.',
+            'A bug that a user finds after a release starts a new version, which can have only fix milestones.'
+          ])],
+        ['No approval',
+          p('The plan needs no approval. The start of the run is the go.')]
+      ]
+    },
+    gate: {
+      eyebrow: 'Each run · the human starts it',
+      title: 'Start checks',
+      actors: [['human', 'starts the run'], ['script', 'the runner does all the start checks before the first session']],
+      sections: [
+        ['Start checks',
+          p('The runner installs each library of the design that is missing. Then it shows all the problems at one time, while the human is there. The run does not start in these cases:'),
+          ul([
+            'The spec or the design has an open question, or a change with no approval.',
+            'The spec, the design and the plan disagree on an ID.',
+            'A library, a service, a credential, a permission or a tool of the design is not available.',
+            'A device, a browser or an engine that the `ui` tests need does not start.',
+            'The machine has no Python for the scripts of Sherpa.'
+          ]),
+          p('The runner also does the fast checks on the branch of the version, if they did not pass on the same files and the same installed packages. A failure there becomes the first fix milestone of the run.')],
+        ['After the start',
+          ul([
+            'The workflow has no step that interrupts the human.',
+            'The build never waits for a human.'
+          ])]
+      ]
+    },
+    runner: {
+      eyebrow: 'Each run · the driver',
+      title: 'Runner',
+      actors: [['script', 'starts each session, runs each check and does the git work']],
+      sections: [
+        ['The runner is the driver',
+          ul([
+            'The runner is the script `scripts/milestones-runner.py`.',
+            'A script, and not an AI, starts each session and sets its time limit.',
+            'The script runs each check and reads its exit code.',
+            'The dashboard shows a live table of the run.'
+          ])],
+        ['Two lanes at the same time',
+          ul([
+            'Test lane: the test sessions write the tests of the milestones, in the order of the plan.',
+            'Build lane: for each milestone with tests, the runner checks the tests, starts the build session and runs the fast checks.',
+            'The proof is the same as with one lane. A test session does not see the code, so it does not have to wait for it.'
+          ])],
+        ['The git work',
+          ul([
+            'A session does not commit, push, merge or publish.',
+            'Each milestone has its own branch.',
+            'The runner merges that branch into the branch of the version when the gate passes.',
+            'The run does not change `main`. Only the release does that, after the go of the human.',
+            'The runner pushes only for a check on a different machine.'
+          ])],
+        ['Zero stops',
+          ul([
+            'A session does not ask a question. It selects the most conservative option and records the decision.',
+            'The record holds the decision, the reason and the cost if it is wrong.',
+            'A session that fails, or a milestone whose gate fails, gets one more try in a fresh session.',
+            'If that try also fails, the milestone stays in the plan with the reason. Only the milestones that depend on its requirements wait with it.',
+            'A requirement that needs a thing that the session cannot get moves to a new milestone of the plan. It delays only itself.',
+            'The usage limit of the AI service or an outage is not a try. The runner waits, then starts the same session again. After six hours, the run ends as a stop.'
+          ])],
+        ['Guard rails',
+          ul([
+            'A session can change only the files of its role.',
+            'Permission rules refuse a forbidden action, a way around the hooks and a read of the secrets file.',
+            'They also refuse an install of a library that the design does not name.',
+            'A session loads only the settings and the servers of the project.',
+            'A hook refuses an edit in a chat while a run works.'
+          ])],
+        ['Skills of the plugin of the build session',
+          ul([
+            '`systematic-debugging` in a build session, for each failure',
+            '`verification-before-completion` in a build session, before its report'
+          ]),
+          p('The runner gives each session only the skills of its role. Each project holds one pinned version of the plugin.')]
+      ]
+    },
+    tests: {
+      eyebrow: 'Each milestone · during the run',
+      title: 'Tests',
+      actors: [['ai', 'the test session writes the tests and the fakes']],
+      sections: [
+        ['The question of the tests',
+          p('The test step answers one question: what shows that the code is right?')],
+        ['Test session without the code',
+          ul([
+            'A session writes the tests of a milestone from the spec and the design, before the code.',
+            'It works in a temporary folder that holds the spec, the design and the earlier tests.',
+            'The folder does not hold the code or the git history.',
+            'The runner gives it the requirement IDs and the acceptance examples, and never the build steps.'
+          ])],
+        ['Real local parts and fakes',
+          ul([
+            'A test uses the real local parts, such as a data file in a temporary folder.',
+            'It uses a fake only for an external service. The test session writes each fake.',
+            'No milestone calls a live service or uses real user data.'
+          ])],
+        ['The test lane',
+          p('The test session of the next milestone does not wait for the build of this one.')]
+      ]
+    },
+    testcheck: {
+      eyebrow: 'Each milestone · during the run',
+      title: 'Test check',
+      actors: [['script', 'checks the tests before the build and locks them']],
+      sections: [
+        ['Tests checked before the build',
+          ul([
+            'Each requirement and each acceptance example of the milestone has a test, or a human test in the plan. The name of a test holds the ID.',
+            'Each new or changed test fails for a valid reason: a wrong result, or a part of the design that does not exist yet.',
+            'A test of a behavior that exists passes immediately. It counts only if it fails on a mutant of the code that it runs.',
+            'A test with a fault goes back to the test session one time.',
+            'The other tests do not run here, because they passed on the same code at the last milestone.'
+          ])],
+        ['Locked files',
+          ul([
+            'A test session changes the tests and the fakes.',
+            'A build session changes the code and the docs for the user.',
+            'A review session changes nothing.',
+            'No session in a run changes the spec, the design, the plan or the configuration of a check. Only the runner changes the plan.',
+            'After each session, the runner compares the hash of each locked file. It restores each locked file that changed, removes each file that a session added outside its role, and records each refused change.'
+          ])]
+      ]
+    },
+    build: {
+      eyebrow: 'Each milestone · during the run',
+      title: 'Build',
+      actors: [['ai', 'the build session writes the code']],
+      sections: [
+        ['The question of the build',
+          p('The build step answers one question: which code passes the tests?'),
+          p('A second session writes the code, and it cannot change a test.')],
+        ['Build session',
+          ul([
+            'After each edit, the linter repairs the file and reports the rest.',
+            'While it works, the session runs only the tests of its milestone.',
+            'The session uses `systematic-debugging` for each failure, and `verification-before-completion` before its report.',
+            'The report of a session is not a result. Only the checks of the runner count.'
+          ])],
+        ['A fault in a test',
+          ul([
+            'The build session reports the fault and ends. It cannot change the test.',
+            'A test session decides one time, from the spec.',
+            'Then a fresh build session continues. The first report in a milestone does not count as a try, and a second one does.'
+          ])],
+        ['When the session cannot continue',
+          ul([
+            'A requirement can need a thing that the session cannot get, such as a library that does not install.',
+            'The session records the reason and builds the other requirements.',
+            'The runner moves that requirement and its tests to a new milestone of the plan.'
+          ])]
+      ]
+    },
+    fast: {
+      eyebrow: 'Each milestone · during the run',
+      title: 'Fast checks',
+      actors: [['script', 'the runner runs the gate, commits and merges']],
+      sections: [
+        ['The gate of a milestone',
+          ul([
+            'The static checks',
+            'All `unit` tests',
+            'The `e2e` and `ui` tests that the milestone adds or changes'
+          ]),
+          p('The runner runs them on the last files of the milestone, and it commits only when they pass. A commit hook refuses files with no pass, and it does not run the tests again.')],
+        ['After the gate',
+          ul([
+            'Pass: the runner merges the milestone into the branch of the version.',
+            'Fail: one more try in a fresh session. Then the milestone stays in the plan.'
+          ])],
+        ['Limits for each function',
+          ul([
+            'A cyclomatic complexity of 8 or less',
+            'A cognitive complexity of 15 or less',
+            '4 parameters or fewer',
+            '20 lines or fewer',
+            'Correct names and documentation comments',
+            'No error handler that does nothing, and no import or variable that nothing uses'
+          ])],
+        ['Limits for the structure',
+          ul([
+            'No crossing of the module boundaries of the design',
+            'No import cycle',
+            'Duplicated lines: 3% or less'
+          ])],
+        ['Definition of done',
+          p('A milestone is done when the fast checks pass.')]
+      ]
+    },
+    version: {
+      eyebrow: 'Each version · during the run · after the last milestone',
+      title: 'Version checks',
+      actors: [['script', 'runs all tests, the scans, the hidden scenarios and the mutation tests']],
+      sections: [
+        ['Full checks',
+          ul([
+            'They run all tests. The `e2e` and `ui` tests use the installed package.',
+            'The clean machine of the release checks runs all tests a second time. A test with two different results is flaky, and that is a fault to repair.',
+            'They add a security scan by tools: a dependency audit, a secret scan and a static scan of the code.'
+          ])],
+        ['All the checks at the same time',
+          p('The version checks, the reviews and the release checks run at the same time. There is one exception: the reviews wait for the mutation tests, because they read the mutants that survived.')],
+        ['The installed package',
+          ol([
+            'The runner builds the package one time. It is what the user gets, such as an installer, an app bundle, a container or a site.',
+            'The runner installs it in a fresh environment as a user does, and starts it.',
+            'The `e2e` tests, the `ui` tests and the hidden scenarios run against it.'
+          ]),
+          p('Thus one run proves the behavior and the installation. If the package does not build, install or start, a fix milestone repairs that first.')],
+        ['Hidden scenarios',
+          ul([
+            'At the start of the run, a test session writes end-to-end scenarios from the spec, without the code.',
+            'The runner keeps them outside the project, so no build session sees them.',
+            'When a scenario fails, a test session compares it with the spec one time, and corrects a wrong scenario.',
+            'If the scenario is right, a fix milestone gets only the requirement ID and the symptom, never the scenario.',
+            'The session writes a second hidden scenario for the same requirement. After the fix, the two run.'
+          ])],
+        ['Mutation tests on the changed lines',
+          ol([
+            'A script runs mutation tests on the lines that the version changed, with a limit for each line and a time limit. Each mutant is a small change of the text of one line.',
+            'The review of the milestone gets each mutant that survives.',
+            'A test session writes the missing test from the spec.',
+            'The script checks that the new test kills the mutant.'
+          ]),
+          p('A low mutation score does not stop the run.')],
+        ['Definition of done',
+          p('A version is done when the full checks pass, run one time: all tests, and reviews by sessions that did not write the code.')]
+      ]
+    },
+    review: {
+      eyebrow: 'Each version · during the run',
+      title: 'Review',
+      actors: [['ai', 'one session reviews each milestone, one reviews the whole version, and one uses the software']],
+      sections: [
+        ['The question of the review',
+          p('The review step answers one question: what did the tests miss?')],
+        ['Reviews after the last milestone',
+          ul([
+            'Each milestone gets one review session, which wrote no test and no code.',
+            'All the reviews run at the same time, after the mutation tests. No build waits for a review.',
+            'Each one reads the diff of one milestone, because a small change gets a more thorough review.',
+            'One more session reads the diff of the whole version, for the faults between two milestones.',
+            'A review compares the code and the tests with the spec and the design.',
+            'It gives most attention to the lines that no test runs and to the mutants that survived.'
+          ])],
+        ['What no tool measures',
+          ul([
+            'Clever code, or a function that does two things',
+            'Logic that the project already has in a different form',
+            'An error that the code hides',
+            'Code or an abstraction that no requirement needs',
+            'A comment that disagrees with the code, or that only says what the code does'
+          ]),
+          p('Each finding names what the code breaks: a requirement, a design decision, or a part of production-level or of high-quality. It can also name a gap in the spec. A script refuses a finding with no such name.')],
+        ['Use of the started software',
+          ul([
+            'One session uses the installed software as a user does: through its screens, its interfaces and its stored data.',
+            'It does each acceptance example of the spec, then cases that the spec does not list.',
+            'Examples: wrong input, an interruption in the middle of a task, and a message that a user does not understand.',
+            'The software uses its fakes, not a live service.'
+          ])],
+        ['Evidence, not a proof',
+          p('A second review of the same result can give a different answer. Thus a review gives evidence, not a proof.')]
+      ]
+    },
+    relcheck: {
+      eyebrow: 'Each release · during the run · after the last milestone',
+      title: 'Release checks',
+      actors: [['script', 'proves the software on clean machines, after an update and with the live services']],
+      sections: [
+        ['Clean machines and the update',
+          ul([
+            'Clean machines: all tests run a second time, in a random order, on a clean machine of each type that the spec names. If the spec names no type, one clean Linux machine of GitHub does this.',
+            'This run proves that no result depends on the machine of the developer, on the order or on chance.',
+            'Update: after the first release, the last release writes data, and the new package updates it. A test proves that the data is still correct.',
+            'A checksum identifies the package that passed. A new build ends the proof.'
+          ])],
+        ['Live checks',
+          ul([
+            'The `live` tests use the real services with a test account, under the budget ceiling of the design.',
+            'They also compare each fake with its service. A difference is a fault of the fake.'
+          ])],
+        ['Why in the run',
+          ul([
+            'The human gets one report with all the results.',
+            'The go of the human comes after the checks, as the definition of done says.'
+          ])]
+      ]
+    },
+    fix: {
+      eyebrow: 'Each run · one time',
+      title: 'Round of fixes',
+      actors: [['script', 'puts the faults into fix milestones'], ['ai', 'test sessions and build sessions repair them']],
+      sections: [
+        ['One round',
+          p('The runner puts all the faults of the version checks and the release checks into fix milestones, one for each module. They go through the milestone loop.'),
+          ul([
+            'Behavior fault: the test session writes a test that fails. The build session repairs the code.',
+            'Missing test: the test session writes the test, and the test fails on a mutant.',
+            'Wrong test: the test session decides one time, from the spec.',
+            'Wrong fake: the test session corrects it from the recorded answer of the service.',
+            'Fault that a tool finds: the build session repairs it, and the same tool proves the repair.',
+            'Quality fault: the build session repairs the code, and the same tests still pass.',
+            'Spec gap: no session repairs it. It goes to the questions of the run report.'
+          ])],
+        ['After the round',
+          ul([
+            'A change to a file ends the proof. Thus each script of the version checks and the release checks runs again if a file that it reads changed. The mutation tests run only on the lines of the round.',
+            'One review session reads the diff of the round.',
+            'A check that still fails becomes a fix milestone of the next run. It also goes to the questions, because the human can change the spec or the design in its place.',
+            'A finding that stays gets a decision record.'
+          ])]
+      ]
+    },
+    report: {
+      eyebrow: 'Each run · after the run',
+      title: 'Run report',
+      actors: [['script', 'the runner makes the page'], ['human', 'answers, does the human tests and gives the go']],
+      sections: [
+        ['One page, one time',
+          ul([
+            'The three counts: the interruptions with their cause, the requirements that stay in the plan, and the questions',
+            'Each decision, and each finding that stays',
+            'One list of the human tests of all milestones, each with its steps and its expected result',
+            'The results of the version checks and the release checks'
+          ])],
+        ['What the human does next',
+          ul([
+            'The human gives the go for the release, or does not.',
+            'The AI writes each answer into the spec or the design, and the human approves that change. The next run of the same version builds it.',
+            'A human test that fails becomes a fix milestone.',
+            'The human does not repair a file by hand.'
+          ])]
+      ]
+    },
+    runreview: {
+      eyebrow: 'Each run · after the run report',
+      title: 'Run review',
+      actors: [['ai', 'one fresh session finds the causes'], ['script', 'counts them in the cause list']],
+      sections: [
+        ['What it does',
+          ol([
+            'At the end of each run, the runner starts one fresh session of the role `run-review`. It gets the records of the run, each with its line number in the log, and the list of cause keys.',
+            'The session finds each cause of a stop and of a block by the last review. It writes one `CAUSE` line for each cause, and it changes no file.',
+            'A script, not the AI, counts the causes in the section "Causes from the runs" of `docs/unapproved-ideas.md`, with one line for each key. A key that is not in the list counts as `other`.',
+            'The runner commits that file alone, on the branch of the version.'
+          ]),
+          p('`python scripts/milestones-runner.py --review-run RUN` reviews the run `RUN` only.')],
+        ['The cause list',
+          ul([
+            'A line with the count 1 proposes no change.',
+            'From the count 2, the line proposes one change: a requirement for the spec, or a check for a tool.',
+            'A fault in the code is not a cause: a fix milestone repairs it.',
+            'The run review changes no spec, no design and no plan.',
+            'A review that fails is a record in the log, not a stop.'
+          ])],
+        ['What the human does next',
+          ul([
+            'Before the release, the human approves or rejects each change that the cause list proposes.',
+            'The next version builds an approved change, through `/write-spec` or `/write-design`.',
+            'After the release that has the change, the human deletes its line from the cause list.'
+          ])]
+      ]
+    },
+    release: {
+      eyebrow: 'Each release · after the go of the human',
+      title: 'Release',
+      actors: [['script', 'publishes the package that passed']],
+      sections: [
+        ['Release',
+          p('Before the release, the human approves or rejects each change that the cause list of the run review proposes.'),
+          ol([
+            'A script publishes the package that passed. The checksum proves that it is the same one.',
+            'It merges the branch of the version into `main`.',
+            'It tags the release with the date and pushes it.',
+            'It adds a row to the list of releases.']),
+          p('One release ends one version.')],
+        ['When the script refuses',
+          ul([
+            'The full checks, the hidden scenarios or the release checks did not pass on the last files.',
+            'A requirement has no test that passes and no human test that passes. The human can release without it only by its ID in the command.'
+          ])],
+        ['Definition of done',
+          p('A release is done when the real-world checks pass (the installed package and the live services), and the human gives a go.')]
+      ]
+    },
+    measure: {
+      eyebrow: 'Each run · the measures',
+      title: 'Measures',
+      actors: [['script', 'the runner and the scripts record each number']],
+      sections: [
+        ['Table of measures',
+          p('A measure costs no session. The dashboard shows each measure with its value, its target and its trend.'),
+          p('Zero lines of code:'),
+          ul(['Lines that no session wrote: 0']),
+          p('Production-level:'),
+          ul([
+            'Launch coverage: 100%, as two numbers: the parts with a requirement, and the parts that are "not applicable"',
+            'Bugs after a release: falling',
+            'Change failure rate: under 10%'
+          ]),
+          p('High-quality:'),
+          ul([
+            'Correct: faults found after the gate of their milestone (falling), and faults that stay after the round of fixes (0)',
+            'Readable: the values of the limits for each function, in the limits',
+            'Tested: requirement coverage 100%, branch coverage 80% or more, mutation score 80% or more, flaky tests 0',
+            'Maintainable: the values of the limits for the structure, in the limits'
+          ]),
+          p('Run:'),
+          ul([
+            'Stops, with their causes: 0',
+            'Time that the run waits for the human: 0',
+            'Time of the run, and of each milestone, session and check: falling',
+            'Tokens of each session: falling',
+            'Second tries, reports of a wrong test, and requirements that stay in the plan: falling',
+            'Refused changes of a locked file: 0',
+            'Faults that each check and each review finds, with its time: no target'
+          ])],
+        ['Versions',
+          ul([
+            'Each run records the versions of Sherpa, of the plugin and of the models.',
+            'The dashboard shows each cause of a stop with its count.'
+          ])]
+      ]
+    }
+  };
+
+  // The state of the page: the open step and the unit.
+  var UNIT_CLASS = { milestone: 'f-m', version: 'f-v', release: 'f-r', all: '' };
+  var layout = document.getElementById('layout');
+  var flow = document.getElementById('flow');
+  var panel = document.getElementById('panel');
+  var title = document.getElementById('p-title');
+  var eyebrow = document.getElementById('p-eyebrow');
+  var actors = document.getElementById('p-actors');
+  var body = document.getElementById('p-body');
+  var nodes = Array.prototype.slice.call(document.querySelectorAll('.node'));
+  var unitButtons = Array.prototype.slice.call(document.querySelectorAll('.unit-btn'));
+  var state = { step: null, unit: 'all' };
+  var shown = null;
+
+  function fill(id) {
+    var s = STEPS[id];
+    eyebrow.textContent = s.eyebrow;
+    title.textContent = s.title;
+    actors.innerHTML = s.actors.map(function (a) {
+      return '<div class="actor">' + ICONS[a[0]] + '<span>' + a[1] + '</span></div>';
+    }).join('');
+    body.innerHTML = s.sections.map(function (sec, i) {
+      return '<details' + (i === 0 ? ' open' : '') + '><summary><h3>' + sec[0] + '</h3></summary>' +
+        '<div class="fold">' + sec.slice(1).join('') + '</div></details>';
+    }).join('');
+  }
+
+  function sync() {
+    unitButtons.forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.unit === state.unit ? 'true' : 'false'); });
+    flow.className = ('flow ' + UNIT_CLASS[state.unit]).trim();
+    nodes.forEach(function (n) { n.setAttribute('aria-pressed', n.dataset.step === state.step ? 'true' : 'false'); });
+    layout.classList.toggle('open', state.step !== null);
+    panel.hidden = state.step === null;
+    if (state.step !== shown) {
+      shown = state.step;
+      if (shown) { fill(shown); panel.scrollTop = 0; }
+    }
+  }
+
+  function setState(change) {
+    Object.keys(change).forEach(function (k) { state[k] = change[k]; });
+    sync();
+  }
+
+  function close(returnFocus) {
+    var node = nodes.find(function (n) { return n.dataset.step === state.step; });
+    setState({ step: null });
+    if (returnFocus && node) node.focus();
+  }
+
+  nodes.forEach(function (n) {
+    n.addEventListener('click', function () {
+      setState({ step: state.step === n.dataset.step ? null : n.dataset.step });
+    });
+  });
+  unitButtons.forEach(function (b) {
+    b.addEventListener('click', function () { setState({ unit: b.dataset.unit }); });
+  });
+  document.getElementById('p-close').addEventListener('click', function () { close(true); });
+  document.getElementById('backdrop').addEventListener('click', function () { close(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && state.step) close(true); });
+  sync();
+})();
+</script>
+
+</body>
+</html>

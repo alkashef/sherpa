@@ -1,12 +1,5 @@
 #!/bin/sh
-# Refuses the commit unless the checks of sherpa pass (scripts/check.py). A commit that changes only
-# docs/ needs no new run. Turned on by: git config core.hooksPath .githooks
-root=$(git rev-parse --show-toplevel)
-for python in "$CONDA_PREFIX/python.exe" "$HOME/AppData/Local/miniconda3/envs/sherpa/python.exe" \
-  "$HOME/miniconda3/envs/sherpa/python.exe" "$HOME/anaconda3/envs/sherpa/python.exe"; do
-  case "$python" in
-    *[/\\]sherpa/python.exe) [ -x "$python" ] && exec "$python" "$root/scripts/check.py" ;;
-  esac
-done
-echo "No Python of the conda environment sherpa was found (README, Set up the environment)." >&2
-exit 2
+# Refuses the commit unless the staged files have a pass of the fast checks (CHK-002). It runs no
+# check: `scripts/check.py --commit` compares the hash of the staged files with the last pass.
+# Turned on by `git config core.hooksPath .githooks`, which project-init runs.
+exec sh scripts/run-check.sh --commit

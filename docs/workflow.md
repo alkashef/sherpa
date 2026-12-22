@@ -1,147 +1,224 @@
-# Workflow of the rig
+# Workflow
 
-The rig is the set of tools that builds Sherpa: this file and `scripts/`. It is the older workflow,
-and it builds Sherpa until Sherpa can build itself (design choices, point 49). The rules of
-`CLAUDE.md` also apply. The workflow of Sherpa, which a new project gets, is a different file:
-`skills/project-init/assets/docs/workflow.md`.
+The same in every project. Project-specific rules are in `CLAUDE.md`. The page `docs/workflow.html`
+shows this workflow as a diagram.
 
 ## The files
 
-| File | Role | Who changes it |
+| File | What it holds | Who edits |
 | --- | --- | --- |
-| [references/sherpa-design/](references/sherpa-design/) | The agreed design of Sherpa and its reasons: `principles.md`, `design-choices.md` and the page `workflow.html`. The two files `sherpa-review-*.md` are proposals, not approved | The user decides. The AI changes it in a chat, with the approval of the user |
-| [spec.md](spec.md) | What Sherpa must do: requirements with IDs, and their examples | The same |
-| [design.md](design.md) | How to build it: decisions, files, formats, interfaces, test design | The AI. Only the user makes a decision `Decided` |
-| [plan.md](plan.md) | What is left: only the milestones that are not built | The AI. The user adds approvals |
-| [unapproved-ideas.md](unapproved-ideas.md) | Ideas that nobody approved | The user, and the AI when the user asks |
+| `docs/spec.md` | What to build: requirements with IDs, and their acceptance examples | The AI, with `/write-spec`. The human approves it |
+| `docs/reference/ui/` | The screens of software with a user interface: one plain HTML file for each screen, and the index `ui.md` | The AI, with `/write-ui` |
+| `docs/design.md` | How to build it: the components, the data, the interfaces, the decisions, and the tables Approved parts, Test levels and Tools | The AI, with `/write-design`. The human approves it |
+| `docs/plan.md` | What is left: the milestones of the version, and no finished milestone | The AI, with `/write-plan`. The runner removes a milestone that passed |
+| `docs/approvals.json` | The hash of each approved document | The dashboard, when the human presses `Approve` |
+| `docs/unapproved-ideas.md` | What may come later: ideas that nobody approved, and the cause list of the runs | The human. The AI adds one line when the human asks it. The run review writes the cause list |
+| `docs/releases.md` | What was released: one row for each release | `scripts/release.py` |
+| `.claude/logs/run.jsonl` | What each run did: its sessions, checks, decisions, stops and faults | The runner |
 
-- Each fact is in one file. The git history keeps what is finished.
-- If two files disagree, the reference is right, then the spec, then the design, then the plan.
-- A requirement has the ID `AREA-NNN` or `NFR-NNN`, an example `EX-NNN`, and a decision `DEC-NNN`.
-  An ID never changes, and no other item gets it later.
+Each fact is in one file. Git keeps the finished work, not the docs.
 
-## The loop of a milestone
+A requirement has an ID (`AREA-NNN`, or `NFR-NNN` for a non-functional one). An acceptance example
+has an `EX-NNN`, and a design decision has a `DEC-NNN`. Nobody renumbers or reuses an ID.
 
-The runner does these steps for each row of the plan, in order. Each session is a new one.
+`python scripts/dashboard.py --background` shows these facts on a local page in the browser: the
+spec review, the design review, the plan, the live table of a run, the run report, the measures and
+the release. The two review pages have the button `Approve`. The dashboard reads the files and git,
+and writes only `dashboard.html`, which git ignores.
 
-1. **Branch:** the runner makes `milestone/M<n>` from the branch where the run started.
-2. **Test session:** it writes the tests of the block in a folder that has no code. The name of each
-   test starts with the ID of its requirement.
-3. **Check of the tests:** each new test fails for a valid reason, and each older test passes. A
-   problem goes back one time.
-4. **Build session:** it makes the tests pass and changes no file in `tests/`. It deletes the row
-   and the block from the plan and commits. A test that goes against the spec is a `TESTFAULT`, and
-   a test session decides on it.
-5. **Check of the build:** the tests, the spec and the decisions of the user did not change, and
-   `python scripts/spec_coverage.py M<n>` finds each test.
-6. **Review session:** it reads the diff and changes nothing. A repair session repairs the findings,
-   and a last review reads the result.
-7. **Merge:** the runner merges with `--ff-only`, pushes and deletes the branch.
-8. **Human test:** only when the row says `yes`. A session of the decider (below) does the steps.
-   A failure becomes a fix milestone that runs next.
+## The steps
 
-## When a milestone is blocked
+`/sherpa` is the way in. It reads the state of the files and what the human asks, names the step
+below that comes next, and starts the skill of that step. It runs one step, then stops. A version
+goes through its steps in this order, and each step gets all its input from the human before the
+next step starts.
 
-A session stops its milestone only for one of these reasons:
+1. **Spec:** The human runs `/write-spec`. The AI writes the version in section 1 of `docs/spec.md`:
+   its name, UI design (`yes` or `no`), what is in scope and what is out of scope. Then it
+   interviews the human, one question at a time, and writes the whole spec as a draft. Each
+   requirement is one EARS statement that a test can check without the design. Each functional
+   requirement has an acceptance example, with the most likely case first. A glossary gives each
+   term one name. The AI also asks the ten parts of the launch checklist, from capacity and
+   performance to the data after a crash and an update. Each answer becomes a requirement, or
+   `not applicable` with a reason. `python scripts/spec_coverage.py --spec` refuses a spec with a
+   problem, such as a functional requirement with no example.
+2. **Screens:** For software with a user interface (UI design `yes`), `/write-ui` designs the
+   screens on the draft: one plain HTML file for each screen in `docs/reference/ui/`, and the index
+   `ui.md`. The requirements that a screen needs go into the draft.
+3. **Spec approval:** `/write-spec` commits the draft and gives the link of the spec review on the
+   dashboard. The human approves the whole spec one time, with the button `Approve`. The button
+   writes the hash of the text into `docs/approvals.json` and commits it. A change to the text after
+   that ends the approval.
+4. **Design:** After the approval, the human runs `/write-design`. The AI asks only what it cannot
+   decide. The design shows the components and their interfaces, the data model and the module
+   boundaries. The table Approved parts holds each library, service, permission and device that a
+   run needs, with a ceiling for each service that costs money. The table Test levels gives each
+   requirement a level: `unit`, `e2e`, `ui` or `live`. The table Tools holds the command of each
+   check in the language of the project, or `not applicable: <reason>` where no tool exists. The
+   human confirms each `Proposed` decision as `Decided`.
+   `python scripts/spec_coverage.py --consistency` refuses a design that disagrees with the spec.
+5. **Plan:** `/write-plan` turns the spec and the design into milestones in `docs/plan.md` (the
+   templates are below). It also writes the config of each tool of the design, the dependency files
+   and the workflow of the clean machine. A milestone has a human test only when no tool can prove
+   its result. The plan has no approval: the start of the run is the go. Before the run, the human
+   can change a model, an effort or a milestone.
+6. **Question gate:** Before the approval of the design, `/write-plan` runs
+   `python scripts/milestones-runner.py --questions`. A fresh session, which wrote none of the three
+   documents, lists each probable cause of a stop: an unclear requirement, a missing dependency, or
+   a decision that a session must take alone. The human answers the list one time. The AI writes
+   each answer into the spec or the design. A version with only fix milestones needs no gate.
+7. **Design approval:** The human approves the whole design one time, with the button `Approve` on
+   the design review. The page also shows each change that an answer of the gate made in the spec,
+   so one approval covers the design and the answers.
+8. **Run:** The human starts the run: `python scripts/milestones-runner.py`. After the start, no
+   step waits for the human.
+   - **Start checks:** The runner shows all the problems at one time, and the run does not start
+     while one remains: an open question, a document with no approval, an ID that the documents
+     disagree on, a part of the design that is not available, a change that is not committed, no
+     sign-in, or no Python 3.12 or later. It also runs the fast checks on the branch of the version. A
+     failure there becomes the first fix milestone of the run.
+   - **Milestone:** Each milestone has its own branch, `milestone/M<n>`. Two lanes work at the same
+     time. The test lane writes the tests of the milestones in the order of the plan. The build lane
+     takes each milestone that has tests.
+   - **Test session:** A session with the skill `/write-tests` writes the tests from the spec and
+     the design, in a temporary folder that has no code. The runner gives it the requirement IDs and
+     the acceptance examples, and never the build steps. The name of a test holds its ID.
+   - **Test check:** The runner checks the tests before the build. Each requirement and each
+     example has a test, or a human test. Each new test fails for a valid reason. A test that
+     passes at once counts only when it fails on a mutant. A problem goes back to the test session
+     one time. Then the runner locks the test files.
+   - **Build session:** A second session writes the smallest change that passes the tests. It
+     cannot change a test, a locked file or a document. A test that goes against the spec is a
+     test fault: the session reports it with a `TESTFAULT` line and a test session decides one time.
+   - **Gate:** The runner runs the fast checks: the static checks, all `unit` tests, and the `e2e`
+     and `ui` tests that the milestone adds or changes. When they pass, the runner commits and
+     merges the milestone into the branch `version/<name>`. A milestone that fails gets one more
+     try in a fresh session. Then it stays in the plan with its reason.
+   - **After the last milestone:** The runner builds the package and installs it in a fresh
+     folder. At the same time, it runs the version checks (all tests on the package, the hidden
+     scenarios, the mutation tests and the scans), the reviews (one for each milestone, one for the
+     version, and one session that uses the software), and the release checks (the clean machine,
+     the update and the live tests). All the faults go into one round of fixes, which uses the
+     milestone loop. The round runs the checks and one review again.
+9. **Run report:** The dashboard shows the report of the last run on one page: the stops, the
+   milestones that stay with their reasons, the questions, the decisions, the findings that stay,
+   the human tests and the results of the checks. The human answers each question, and the AI
+   writes the answer into the spec or the design. The human approves that change, and the next run
+   builds it. The human does each human test and presses Pass or Fail: a human test that fails
+   becomes a fix milestone. The human does not repair a file by hand.
+10. **Run review:** At the end of each run, after the run report, the runner starts one fresh
+    session of the role `run-review`. The session gets the records of the run, each with its line
+    number in `.claude/logs/run.jsonl`, and the list of cause keys. It finds each cause of a stop
+    and of a block by the last review, and it writes one `CAUSE` line for each cause. It changes no
+    file. A script counts the causes in the section "Causes from the runs" of
+    `docs/unapproved-ideas.md`, with one line for each key, and the runner commits that file alone.
+    A key that is not in the list counts as
+    `other`. A line with the count 1 proposes no change. From the count 2, the line proposes one
+    change: a requirement for the spec, or a check for a tool. A fault in the code is not a cause:
+    a fix milestone repairs it. The run review changes no spec, no design and no plan. A review that
+    fails is a record `fault` in the log, not a stop. `python scripts/milestones-runner.py
+    --review-run RUN` reviews the run `RUN` only.
+11. **Release:** Before the release, the human approves or rejects each change that the cause list
+    proposes. The next version builds an approved change, through `/write-spec` or
+    `/write-design`, and after the release that has it, the human deletes its line from the cause
+    list. Then the human runs `python scripts/release.py [--without ID ...]`. The script
+    refuses the release, with a list, when a proof of the last run is missing. Else it publishes
+    the package that passed, merges the version into `main`, adds a row to `docs/releases.md`, tags
+    the release with its date and pushes. `--without ID` releases with no proof of that
+    requirement, and the row records the ID. One release ends a version.
 
-- It needs a new or changed requirement.
-- It needs an action that `scripts/run-settings.json` refuses.
-- It needs a library or a service that the design does not name.
-- It finds real user data, or a secret in a committed file.
+## Sessions
 
-A test fault that a test session does not repair also stops it, and so does a serious finding of the
-last review. The runner keeps the work in the branch and writes the question into the block.
+A session has a role, and the runner gives the role to the hook that guards its tools.
 
-**The decider (December 19, 2026).** The user approved its decisions in advance, so that a run has
-zero stops. The decider is a session of a stronger model (`DECIDER_MODEL` in the runner). It reads
-the question, the spec, the design and the work of the branch. Then it writes the Approval entry
-and sets the Status to `approved`. It changes only `docs/plan.md`, `docs/spec.md`,
-`docs/design.md` and `docs/unapproved-ideas.md`. The runner checks the change, commits it, pushes
-it and continues. `.claude/logs/decisions.log` lists each decision.
+| Role | Files that it can change | Skills |
+| --- | --- | --- |
+| `test` | The test files | `/write-tests`, or `/write-scenarios` |
+| `build` | The code, and `docs/user/`. No test file, no locked file, no other document, and no file of the rules or of Sherpa | The two skills of the plugin of the role |
+| `review` | None | `/code-review-sherpa` |
+| `use` | None | `/use-software` |
+| `questions` | None | None |
+| `run-review` | None | None |
 
-- After one round of repair, the decider merges the milestone as it is. Each real fault that is
-  left becomes a fix milestone below it.
-- When a milestone fails after its retries, it runs again from its work, two times. The last time,
-  it uses the model of the decider.
-- The run stops only at a limit: four Approval entries in one block, two fix milestones for human
-  tests, or a decider that fails two times. `--no-auto-decide` turns the decider off.
+A session does not ask a question. It chooses the most conservative option and records it. The
+runner reads only these lines of its report:
 
-When the run stops at a blocked milestone:
-
-1. Read the entry **Blocked** in `docs/plan.md`.
-2. Write the entry `- **Approval:** <the decision>` below it, and set the Status to `approved`.
-   Claude can do this in a chat. For a block by the last review, an Approval that starts with `1.`
-   merges the milestone as it is, and no session runs.
-3. Commit, push and start the runner again. It continues from the work of the branch.
-
-For all other things, a session decides. It takes the most careful option, adds a `DEC-NNN` with the
-status `Proposed`, and reports a `DECISION:` line. The user reads these lines after the run.
-
-## The run
-
-```bash
-conda activate sherpa
-python scripts/milestones-runner.py [--start N] [--end N] [--resume] [--retries N] [--no-auto-decide]
+```text
+DECISION: <decision> | <reason> | <cost if it is wrong>
+TESTFAULT: <test> | <requirement ID> | <reason from the spec>
+CANNOT: <requirement ID> | <reason>
+FINDING: <what it breaks> | <file:line> | <fault> | <simplest repair>
+QUESTION: <question> | <document and ID> | <what can stop> | <best answer>
+CAUSE | <key> | <record numbers> | <the cause in one sentence> | <the requirement that should prevent it, or none>
 ```
 
-- The run works on the branch where it starts, and it pushes that branch. Use the branch `rebuild`.
-- Before the first session, the runner looks for problems: the environment, a clean tree, the commit
-  hook (`git config core.hooksPath .githooks`), documents that disagree, and the checks on the
-  branch.
-- At the usage limit, the run waits up to 24 hours and continues. The wait is not a try.
-- A push that fails runs again after a wait, five times.
-- Do not edit the repository during a run. Connect the charger and keep the lid open.
-- The logs and the times are in `.claude/logs/`.
-- No session calls a paid service, uses real user data, pushes or installs a package.
+The usage limit of the AI service, or an outage, is not a try. The runner waits and starts the same
+session again. After six hours, the run ends as a stop.
 
-## After a run
+## Approval
 
-Each run of the rig is a trial of Sherpa (design choices, point 50). When the runner stops:
+The approval of the human is the button `Approve` on a review page. No skill and no session sets it.
+The plan, the run and the release have no button: the start of the run and the command of the
+release are the go. A milestone that stays in the plan holds its reason in its entry Stays. The
+human answers it in the run report.
 
-1. Read the log of the run in `.claude/logs/` and each entry **Blocked** in `docs/plan.md`.
-2. For each stop and each fault, add one line to the section "Causes from the rig" of
-   `docs/unapproved-ideas.md`. Give the date, the milestone, the cause and the part of Sherpa that
-   prevents it, or "none".
-3. If the same cause is there two times, and no part of Sherpa prevents it, propose a change to
-   Sherpa to the user.
-4. Do not record a fault that is only in the code of the rig, for example a crash of the runner.
-   Repair it in `scripts/`.
+## Rules
 
-These steps are manual until the rig is a released Sherpa with the run review (design choices,
-point 51, and M37). Then the run review does steps 1 to 3, and the user approves its lines at the
-release. Before the first run review, give each line of "Causes from the rig" a cause key and a
-count in the form of DEC-125, and rename the section "Causes from the runs".
+- Never edit `docs/spec.md` without the approval of the human. A session of a run never changes the
+  spec, the design or the plan.
+- No going back: a step that the human approved does not open again for a new wish. A wish for new
+  or changed behavior goes to `docs/unapproved-ideas.md`, as one line, for the next version. Only a
+  real fault, which makes the work wrong or impossible, goes back to the human, as one question.
+- If the spec and the design disagree, the spec is right. In a milestone, fix the design and
+  record a decision (below). Outside a milestone, stop and ask.
+- A decision in a milestone: choose the most conservative option and go on. When it changes the
+  design, add a `DEC-NNN` (the next free number) to `docs/design.md` with the Status `Proposed`,
+  and write "auto-decided in M<n>, review" in its Why. When it replaces a `Decided` decision, set
+  that one to `Superseded` and change nothing else in its row: only the human makes a decision
+  `Decided`. Report each decision as a `DECISION` line.
+- A finding of a review is a `FINDING` line. It names the requirement, the decision or the part of
+  production-level or of high-quality that the code breaks. It names the file where the fix goes. A
+  review reports only a finding that it is sure of.
+- A test fault is a test that goes against the spec or against a `Decided` decision, or that no
+  right code can pass. An older test that fails because of a new requirement is a test fault too. A
+  decision never makes a test pass against the spec.
+- An idea in `docs/unapproved-ideas.md` is not a requirement and not a decision. Never design, plan,
+  test or build from it. The skill that takes an idea up deletes its line.
+- Never report a test as passed unless it ran. Show the failing output.
+- A run calls no live external service (an AI, a paid API, a production database) and uses no real
+  user data. A test uses a real local part where one exists (a database file in a temporary folder,
+  a server that the test starts on 127.0.0.1), and a fake only for an external service. A `live`
+  test runs only in the release checks, with a test account, under the ceiling of the design.
+- Every fix, however small, is a milestone. A fault that a check, a review or the human finds goes
+  through the milestone loop: a test fails while the fault is there, and then a build session
+  repairs the code.
+- A session does not commit, push, merge or publish. The runner commits each milestone, and it
+  pushes only the branch of the version, for the check on a clean machine. Only the release changes
+  `main`.
+- Do not edit the project in a chat while a run works. A hook refuses the edit.
 
-## Release of Sherpa
+## Milestone templates
 
-1. Write the date (`YYYY.MM.DD`) into `skills/project-init/assets/scripts/sherpa/VERSION`.
-2. Commit, tag the commit `v<date>`, and push the commit and the tag.
-3. Give the user the lines of the cause list that propose a change, with the go of the release.
-   Each change that the user approves goes into the reference and the spec of the next version.
-4. The switch (design choices, points 49 and 51): the released Sherpa becomes the rig. Set up this
-   repository to use its runner (step 6 of "Trial projects" in `docs/plan.md`). Then its run review
-   reviews the last run of the old rig, and a trial run builds the next milestone with it. If the
-   trial fails, the old rig builds that milestone from the tag, and each fault of the trial is a
-   cause.
-
-## Templates
-
-A row of the table Milestones at a glance, then its block:
+The table "Milestones at a glance" has the columns Milestone, Description, Model, Effort, Human
+test and Status. Model: `haiku`, `sonnet` or `opus` (the latest model of that family), or a full
+model ID such as `claude-sonnet-5-5` to stay on one version. Effort: `low`, `medium`, `high`,
+`xhigh` or `max`. Human test: `yes` or `no`. Status: `open`, or `stays` when the run kept the
+milestone.
 
 ```markdown
-| **M<n>** <title> | <what it delivers> | <haiku, sonnet or opus> | <effort> | <yes or no> | open |
-
-### M<n> — <title>
-
-- **Refs:** <requirement IDs>; <DEC-NNN>
-- **Owner:** <the files that own the change>
-- **Tests first:** <the file, then each test by its exact name>
-- **Old tests:** <the older tests that leave or change, or none>
-- **Build:** <the steps>
-- **Gate:** <the checks that pass>
-- **Human test:** <only when the row says yes: the steps and the expected result>
+| **M<n>** <title> | <one line: what it delivers> | <model> | <effort> | <yes or no> | open |
 ```
 
-- The effort is `low`, `medium`, `high`, `xhigh` or `max`.
-- The status is `open`, `blocked` or `approved`.
-- A fix is a milestone too, with a test that fails while the fault is there.
+A block under "Milestones":
+
+```markdown
+### M<n> — <title>
+
+- **Refs:** <requirement IDs, EX-NNN and DEC-NNN>
+- **Module:** <the module that owns the change>
+- **Depends on:** <requirement IDs, or none>
+- **Build:** <the steps>
+- **Human test:** <the steps and the expected result; only if no tool can prove it>
+- **Fixes:** <M-numbers; only in a fix milestone>
+- **Stays:** <the reason; only the runner writes it>
+```
