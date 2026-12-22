@@ -5,8 +5,11 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# The reports of the checks (the Tools table of docs/design.md writes them)
+# The reports of the checks (the Tools table of docs/design.md writes them), and the data of the
+# coverage of the unit tests
 .reports/
+.coverage
+.coverage.*
 
 # Claude Code and editor
 .claude/settings.local.json
