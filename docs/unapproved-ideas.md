@@ -169,3 +169,21 @@ idea: it needs no approval. A change to Sherpa that it starts needs the approval
 - 2026-12-21, M42: the last review found a fault after the round of repair: a release could pass
   with no hidden scenario run. The user merged M42 as it is, and M43 repairs the fault. Prevented
   by none. It is the cause of the entry of 2026-12-20 (the faults that the last review finds).
+- 2026-12-21, M37: the last review blocked the merge for the first time. The two findings were
+  real. `run_review` counted a CAUSE line for a run with no stop and no fault of a review
+  (LEARN-001), and no test covered `release._same_files` (REL-001). The decider repaired both, and
+  the run had no stop. Prevented by REV-001 and FIX-001 for the stop, and by none for the faults.
+  It is the cause of the entry of 2026-12-20 (the faults that the last review finds).
+- 2026-12-21, M37: the last review blocked the merge a second time, after the round of repair. In
+  `run_started`, the code hid only `check.CheckError` of `recover`. A `ValueError` or an `OSError`
+  ended the runner with a traceback, although the comment said that the review still runs
+  (LEARN-001). The decider merged M37 as it is, and the fix milestone M44 repairs the fault. The
+  run had no stop. Prevented by REV-001 and FIX-001 for the stop, and by none for the fault. The
+  same cause as the entry above.
+- 2026-12-22, M44: the rebuild session blocked the milestone at a test that looks wrong:
+  `test_learn_001_run_review_runs_when_the_root_cannot_go_back_to_the_version`. In that test, M2
+  builds and merges after M1 stops, so the run ends on `version/v1`, where `recover` rightly does
+  nothing (DEC-009). No right code could pass the test. The block came after 6105 seconds, and after
+  a build, a review, two rebuild sessions and a session for the test fault. The decider changed the
+  test, and the run had no stop. Prevented by none: the test session wrote the test, and the first
+  session that saw the fault was a rebuild session. The first time.
