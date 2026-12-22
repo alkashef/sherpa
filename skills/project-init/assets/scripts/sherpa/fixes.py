@@ -382,9 +382,7 @@ def code_changed(root: Path, commit: str) -> bool:
 
 def on_version(root: Path) -> bool:
     """Tell if HEAD of the root is on the branch of the version."""
-    done = check.run_git(root, "symbolic-ref", "--quiet", "--short", "HEAD", codes=(0, 1))
-    branch = done.stdout.decode("utf-8", errors="replace").strip()
-    return branch == repository.start_version(root)
+    return repository.current_branch(root) == repository.start_version(root)
 
 
 def keep_cases(root: Path, results: Sequence[check.CheckResult]) -> None:

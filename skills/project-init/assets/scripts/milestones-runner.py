@@ -188,12 +188,6 @@ def remove_lock(root: Path) -> None:
 # The start of a run (START-001, RUN-001, DEC-009).
 
 
-def current_branch(root: Path) -> str:
-    """Return the branch that HEAD names, or "" when HEAD names no branch."""
-    done = check.run_git(root, "symbolic-ref", "--quiet", "--short", "HEAD", codes=(0, 1))
-    return done.stdout.decode("utf-8", errors="replace").strip()
-
-
 def recover(root: Path) -> None:
     """After a crash in a milestone, put the root back on the branch of the version (DEC-009).
 
@@ -201,7 +195,7 @@ def recover(root: Path) -> None:
     its new files go away, so the milestone starts again from its tests. Another branch, and the
     files of a person, do not change.
     """
-    if not current_branch(root).startswith(repository.MILESTONE_PREFIX):
+    if not repository.current_branch(root).startswith(repository.MILESTONE_PREFIX):
         return
     version = version_branch(root)
     if repository.has_branch(root, version):
@@ -655,7 +649,9 @@ def run_started(root: Path) -> int:
     try:
         recover(root)
     except (check.CheckError, ValueError, OSError) as error:
-        lanes.say(lanes.one_line(f"The root cannot go back to the branch of the version: {error}"))
+        lanes.say(
+            f"The root cannot go back to the branch of the version: {lanes.one_line(str(error))}"
+        )
     review(root, run)
     lanes.say(last_line(outcomes or [], stops))
     return EXIT_OK if stops == 0 else EXIT_FAILED

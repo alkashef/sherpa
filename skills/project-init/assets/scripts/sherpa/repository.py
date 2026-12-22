@@ -85,6 +85,12 @@ def milestone_branch(number: int) -> str:
     return f"{MILESTONE_PREFIX}{number}"
 
 
+def current_branch(root: Path) -> str:
+    """Return the branch that HEAD names, or "" when HEAD names no branch (DEC-169)."""
+    done = check.run_git(root, "symbolic-ref", "--quiet", "--short", "HEAD", codes=(0, 1))
+    return done.stdout.decode("utf-8", errors="replace").strip()
+
+
 def has_branch(root: Path, branch: str) -> bool:
     """Tell if the root has this branch."""
     ref = f"refs/heads/{branch}"

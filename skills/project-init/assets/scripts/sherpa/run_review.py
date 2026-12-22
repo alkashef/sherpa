@@ -333,8 +333,7 @@ def _off_version(root: Path, run: str, found: Sequence[Cause]) -> str:
     A commit on `milestone/M<n>` is lost with that branch, so the cause list does not change there.
     The text keeps each cause, so the causes are not lost with no word.
     """
-    done = check.run_git(root, "symbolic-ref", "--quiet", "--short", "HEAD", codes=(0, 1))
-    branch = done.stdout.decode("utf-8", errors="replace").strip()
+    branch = repository.current_branch(root)
     if not branch.startswith(repository.MILESTONE_PREFIX):
         return ""
     causes = "; ".join(f"{cause.key} ({cause.text})" for cause in found)
@@ -448,8 +447,9 @@ def run_review(root: Path, run: str) -> bool:
     record `broken`. A session that does not finish, or that gives no valid CAUSE line for a run
     with a stop or a fault of a review, gives one record `fault` with the source `run-review` and
     changes no file (LEARN-005, DEC-126). It is not started again. The cause list that changes is
-    committed alone; when git refuses the commit, or the root is on a branch of a milestone, where
-    a commit is lost (DEC-167), the review writes nothing and gives that record `fault` too. A run
+    committed alone. When the root is on a branch of a milestone, where a commit is lost (DEC-167),
+    the review writes nothing and gives that record `fault` too. When git refuses the commit, the
+    cause list stays changed and not committed, and the review gives that record `fault` too. A run
     with no stop and no fault of a review has no cause: its review writes nothing (DEC-165(4)).
 
     Returns:
