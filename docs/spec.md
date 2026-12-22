@@ -10,7 +10,7 @@ Source gives the number of the point. If a requirement and its point disagree, t
 
 ## 1. Version
 
-- **Name:** v1 of the new workflow
+- **Name:** v1
 - **UI design:** no new screens. The dashboard keeps its look.
 - **In scope:**
   - The skill that starts a project, and all the files that a project gets.
@@ -386,3 +386,23 @@ None.
 - The user approved the reference, with the 13 decisions of `design.md`, on December 15, 2026.
 - A change of a requirement needs the approval of the user. Write it here, with its ID and its date.
 - The user approved the run review (point 51, LEARN-001 to LEARN-005) on December 20, 2026.
+- On December 22, 2026, the user approved the switch: the released Sherpa becomes the rig of this
+  repository (points 49 and 51). For it, the Name of section 1 is `v1`, so that it can be the name
+  of a branch, and section 10 holds the launch checklist that the new runner reads.
+
+## 10. Launch checklist
+
+Sherpa is a skill and its scripts. One developer runs them on one Windows machine.
+
+| Part | Requirements | Reason |
+| --- | --- | --- |
+| Capacity and performance | MEAS-001 | One developer runs Sherpa on one machine. The table of measures shows the run time of each milestone. |
+| Reliability and failover | RUN-001, SES-001, LANE-002 | A run continues after a crash, an outage of the AI service, or a session that fails. |
+| Monitoring | LOG-001, DASH-002, REP-001 | The log of the run, the live table and the run report show each event of a run. |
+| Security | GUARD-001, GUARD-002, GUARD-003, GUARD-004 | The permission rules and the guard limit what each session can change. |
+| External dependencies | START-001 | The start checks show each missing program, sign-in and approved part before the first session. |
+| Release and rollback | REL-001, REL-002, REL-003 | A release needs the proofs of the last files, and the tag of each release stays. |
+| Messages and failures | START-001, REP-001 | Each problem of the start and each stop of a run gives a line that names its cause. |
+| Input and machine of the user | not applicable | Sherpa supports Windows only (section 1, Out of scope), and its input is the documents of the project. |
+| Operation for years | LEARN-001, MEAS-002 | The run review counts each cause of a stop, and a cause that occurs two times proposes a change. |
+| Data after a crash and an update | RUN-001 | The work of a run is on the branch of the version, and git keeps it. Sherpa keeps no other data. |

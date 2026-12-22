@@ -310,6 +310,43 @@ No requirement asks for these parts, and the user approved their removal:
 - In the dashboard: the code map, the trace, the check budget and the part with the principles.
 - The IDs `SCN-NNN` in the spec.
 
+### 2.9 Tools
+
+The checks of this repository, which the rig runs: the released Sherpa reads them here (section
+3.1). They are the checks of the old rig: ruff, mypy and the suite of `requirements-dev.txt`, in the
+conda environment `sherpa`. `scripts/` is a copy of the shipped scripts of the last release, which
+their own checks passed, so only `scripts/update_rig.py` of that folder is checked here.
+
+| Check | Command | Files | Report |
+| --- | --- | --- | --- |
+| install | not applicable: the conda environment sherpa holds the pinned tools of requirements-dev.txt (README) | | |
+| versions | python -m pip freeze --all | | |
+| test-files | not applicable: a list of files | tests/*.py | |
+| locked-files | not applicable: a list of files | scripts, .githooks, .github, ruff.toml, mypy.ini, pytest.ini, requirements-dev.txt | |
+| missing-part | ModuleNotFoundError\|cannot import name | | |
+| wrong-result | AssertionError | | |
+| real-services | not applicable: the tests use the fake claude and the fake gh, and no real service | | |
+| fix | python -m ruff check --fix {files} | scripts/update_rig.py, skills/project-init/scripts/*.py, skills/project-init/assets/scripts/*.py, skills/project-init/assets/scripts/sherpa/*.py, tests/*.py | |
+| lint, complexity | python -m ruff check {files} | scripts/update_rig.py, skills/project-init/scripts/*.py, skills/project-init/assets/scripts/*.py, skills/project-init/assets/scripts/sherpa/*.py, tests/*.py | |
+| format | python -m ruff format --check {files} | scripts/update_rig.py, skills/project-init/scripts/*.py, skills/project-init/assets/scripts/*.py, skills/project-init/assets/scripts/sherpa/*.py | |
+| types | cmd /c "python -m mypy scripts/update_rig.py skills/project-init/scripts skills/project-init/assets/scripts && python -m mypy --disable-error-code no-any-return tests" | scripts/update_rig.py, skills/project-init/scripts/*.py, skills/project-init/assets/scripts/*.py, skills/project-init/assets/scripts/sherpa/*.py, tests/*.py | |
+| boundaries | not applicable: section 2.4 is text, and the review looks for an import that crosses it | | |
+| duplicates | not applicable: the old rig had no check of duplicated lines, and the review looks for them | | |
+| unit | python -m pytest -q -n auto --junitxml=.reports/unit.xml --cov=skills/project-init --cov-report=lcov:.reports/unit.lcov {files} | tests/test_*.py, scripts/update_rig.py, skills/project-init, README.md | .reports/unit.xml |
+| e2e | not applicable: the unit command runs all the tests, also those of the level e2e | | |
+| ui | not applicable: no requirement has the level ui (section 5.2) | | |
+| live | not applicable: no requirement has the level live (section 5.2) | | |
+| random | not applicable: the suite runs in parallel with xdist, and suite.yml runs it on a clean machine at each push | | |
+| coverage | not applicable: the unit command writes it | | .reports/unit.lcov |
+| dependencies | not applicable: the old rig had no dependency audit | | |
+| secrets | not applicable: the old rig had no secret scan | | |
+| security | not applicable: the lint command runs the security rules S of ruff | | |
+| build | not applicable: Sherpa ships as the folder skills/project-init, which the user copies (README) | | |
+| install-package | not applicable: Sherpa has no package | | |
+| start | not applicable: Sherpa has no package | | |
+| update | not applicable: Sherpa has no package | | |
+| publish | not applicable: Sherpa has no package | | |
+
 ## 3. Data and formats
 
 ### 3.1 The Tools table
@@ -670,7 +707,7 @@ def reviewed(root: Path, run: str) -> bool                        # a line names
   `test_nfr_001_...` reads the file. M26 removes the set and `is_not_yet`. In the same change, the
   two tests that call `is_not_yet` lose the call, so they fail with a wrong result until the build.
 
-### 5.2 Level of each requirement
+### 5.2 Test levels
 
 `unit` calls the code with its files and starts no other program. `e2e` runs a script, a program or
 a whole flow. No requirement needs a `ui` or a `live` test: the dashboard tests read the page as
