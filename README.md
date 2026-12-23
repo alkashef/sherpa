@@ -85,7 +85,11 @@ checked on Windows, and nothing checks them on Linux or macOS.
 2. `scripts/build_instance.py` writes each section of the master `assets/CLAUDE_GOLDEN.md` into a
    `CLAUDE.md` of fewer than 200 lines, and copies or fills in the other files from `assets/`. It
    writes the same files in every project, and no file for a language (INIT-001, DEC-025).
-3. `SKILL.md` tells Claude how to run it: what to ask, the command, how to handle failures.
+3. `scripts/update_project.py` updates a project that has an older Sherpa. It asks about each file of
+   Sherpa that the project changed (SUPD-002), and a step that fails changes nothing (SUPD-003).
+   `scripts/convert_docs.py` converts the spec, the design and the plan of a project of the old
+   workflow, and a check stops the update when a requirement is lost (SUPD-005).
+4. `SKILL.md` tells Claude how to run it: what to ask, the command, how to handle failures.
 
 ## What a new project gets, and why
 
@@ -155,6 +159,9 @@ skills/project-init/            the skill. Install by copying this folder.
     init_project.py             folder, git, GitHub: the entry point
     build_instance.py           writes the files, the same in every project
     project_files.py            the case of a folder, and the merge with an existing repository
+    update_project.py           the update of a project that has an older Sherpa
+    convert_docs.py             converts the documents of a project of the old workflow
+    releases.json               the hashes of the files of each release, for the update
   assets/                       everything a new project receives, laid out as in a project
     CLAUDE_GOLDEN.md            the master, in tagged sections. Never copied.
     CLAUDE_GOLDEN.md.646        the master before the cut to the line budget. Reference only.

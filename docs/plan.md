@@ -28,7 +28,6 @@ Stays.
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
 | **M46** Draft from the existing code | The shipped skills draft the spec and the design from the code of an adopted repository, and the skill and the workflow name the case | sonnet | medium | yes | stays |
-| **M49** The conversion of the old workflow | The update converts the spec, the design and the plan of the old workflow and keeps each requirement, and the skill and the workflow name the update | opus | high | no | open |
 
 ## Milestones
 
@@ -59,22 +58,6 @@ Stays.
   6. Approve the spec, and run `/sherpa` again for `/write-design`.
   7. Expected: the draft design names `add.py`.
 - **Stays:** The tests have problems after one repair: tests/test_assets.py::test_nfr_003_removed_parts_are_not_named: the test passes, and it fails on no mutant of the lines that it runs.
-
-### M49 — The conversion of the old workflow
-
-- **Refs:** SUPD-005, EX-094, DEC-181, DEC-182
-- **Module:** `skills/project-init/scripts/convert_docs.py`, `skills/project-init/scripts/update_project.py`
-- **Depends on:** SUPD-003
-- **Build:**
-  - Add `convert_docs.py` with `convert_spec`, `convert_design`, `convert_plan` and
-    `lost_requirements` (DEC-181).
-  - In `update`, convert the three documents of a project of a release of `OLD_WORKFLOW` in the
-    worktree, and stop the update when `lost_requirements` gives an ID.
-  - In `skills/project-init/SKILL.md`, give the steps of the case `sherpa`: run
-    `update_project.py`, ask about each `ASK` line, one in each message, run it again with the
-    answers, and then name `/sherpa` for the approval of the converted spec and design.
-  - Add the update of Sherpa to `A/docs/workflow.md`, and to its page `A/docs/workflow.html` in the
-    same change, with the new hash in its stamp (DEC-182).
 
 ## Trial projects
 

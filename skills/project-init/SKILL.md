@@ -1,6 +1,6 @@
 ---
 name: project-init
-description: Set up the current folder as a new project from the golden templates and push it to GitHub. Run it in a new, empty project folder that is open in VS Code. Writes CLAUDE.md, docs/ (workflow, spec, design, plan, unapproved ideas, releases), the /sherpa, /write-spec, /write-ui, /write-design, /write-plan, /write-tests and /code-review-sherpa skills, the settings, the git hook, the scripts and the dashboard, the same in every project, then commits, creates the GitHub repository and pushes. It writes no file for a language and makes no environment. Use whenever the user wants to start, init, bootstrap or scaffold a new project or repo, or says "new project", even if they do not mention GitHub or the docs. Not for adding files to an existing project.
+description: Set up the current folder as a new project from the golden templates and push it to GitHub. Run it in a new, empty project folder that is open in VS Code. Writes CLAUDE.md, docs/ (workflow, spec, design, plan, unapproved ideas, releases), the /sherpa, /write-spec, /write-ui, /write-design, /write-plan, /write-tests and /code-review-sherpa skills, the settings, the git hook, the scripts and the dashboard, the same in every project, then commits, creates the GitHub repository and pushes. It writes no file for a language and makes no environment. Use whenever the user wants to start, init, bootstrap or scaffold a new project or repo, or says "new project", even if they do not mention GitHub or the docs. Use it also in a project that has an older Sherpa, to update it to this release, when the user says "update Sherpa" or "upgrade Sherpa". Not for adding files to an existing project.
 ---
 
 # Project init
@@ -9,6 +9,7 @@ The user creates the project folder and opens it in VS Code first. This skill se
 (the current working directory). It is self-contained:
 
 - `scripts/init_project.py` runs the steps below. `scripts/build_instance.py` writes the files.
+- `scripts/update_project.py` updates a project that has an older Sherpa (Update, below).
 - `assets/` holds everything a new project receives, laid out as it is in a project, plus the
   master `CLAUDE_GOLDEN.md` that the builder turns into `CLAUDE.md`.
 
@@ -17,6 +18,9 @@ To change what new projects get, edit `assets/`, not this file.
 A new project gets the same files in every language. It gets no file for a language: no rules
 file, no tool config, no folder for the code or the tests, and no environment. The design of the
 project selects the language and its tools, and the plan writes their files.
+
+If the folder has `docs/workflow.md` or `scripts/milestones-runner.py`, the project has Sherpa
+already. Do not ask the questions of step 1: do the steps of Update, below.
 
 ## Steps
 
@@ -86,7 +90,8 @@ user to put a Python 3.12 or later on the PATH.
      `gh auth login`. Do not install it yourself.
    - The folder holds files that are not in a commit: the message names the git command that
      repairs it. Ask the user to run it, and do not commit the files of the user yourself.
-   - Exit code 2: the project already has Sherpa. The message gives the command of the update.
+   - Exit code 2 with "already has Sherpa": the message gives the command of the update. Do the
+     steps of Update, below.
    - The push failed: the project is committed locally. Fix the cause, then run the `git push`
      command that the message gives in the project folder.
    - Anything else: the script says what to change. Rerun
@@ -134,5 +139,35 @@ user to put a Python 3.12 or later on the PATH.
      idea becomes work only through `/sherpa`, with the user's approval.
    - Review the **Project** section of the new `CLAUDE.md`.
 
+## Update
+
+A project that has an older Sherpa gets the release of this skill. Use the Python of Steps.
+
+1. **Run the script** from the project folder with the PowerShell tool:
+
+   ```powershell
+   python "<this skill's folder>\scripts\update_project.py" "<the project folder>"
+   ```
+
+2. **Exit code 3** means that nothing has changed and that the script has questions. Each line
+   `ASK: <path> | <release of the project>` is a part of Sherpa that the project changed. The path
+   `CLAUDE.md#<heading>` is one section of `CLAUDE.md`. Ask the user about one line in each message:
+   keep the change of the project, or take the part of the new release? Show what the project has
+   there, if the user wants to see it. Never answer for the user.
+3. **Run the script again** with all the answers, one option for each: `--keep '<path>'` (the
+   project wins) or `--take '<path>'` (the new release wins). Copy the path as it is.
+4. **Exit code 1** means that a step stopped the update and that no file has changed. The line
+   `Stopped: <step>: <cause>` names what to repair, such as an open milestone, a change with no
+   commit, a failed check, or a requirement that the new spec would lose. Tell the user, and do not
+   repair or commit the files of the user yourself. Then run the script again.
+5. **Exit code 0**: report the line `Updated Sherpa from <old> to <new>`. Tell the user to start a
+   new Claude Code session in the folder, because the rules, the settings and the skills changed.
+   - From `2026.12.02` or `2026.12.03` (the old workflow), the script also converted `docs/spec.md`,
+     `docs/design.md` and `docs/plan.md`. Each requirement has the same ID and the same text. The new
+     spec and design have no approval, and the launch checklist and the table Tools are empty. Tell
+     the user to run `/sherpa` in the new session. It starts `/write-spec` and then `/write-design`,
+     which complete the two documents, and the user approves each one with the button `Approve`.
+   - From a later release, the documents and their approvals stay as they were.
+
 Do not edit the generated files or make more commits in this skill. Setting up the project is done
-when the script succeeds.
+when the script succeeds. An update is done when its script ends with exit code 0.

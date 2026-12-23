@@ -127,6 +127,25 @@ next step starts.
     the release with its date and pushes. `--without ID` releases with no proof of that
     requirement, and the row records the ID. One release ends a version.
 
+## The update of Sherpa
+
+Between two versions, the human can put the last release of Sherpa into the project. The human
+starts `/project-init` in the project, and the skill runs its script `update_project.py`.
+
+1. The script refuses while the plan has a milestone, while a run works, or while a change is not
+   committed.
+2. It compares each file of Sherpa, and each section of `CLAUDE.md`, with the release that the
+   project has. For each one that the project changed, the human decides: keep the change of the
+   project, or take the part of the new release. Nothing changes before the last answer.
+3. It makes the update in a separate worktree, runs the fast checks there, commits
+   `Update Sherpa to <version>` and pushes. Only then the branch of the project moves to that
+   commit. A step that fails stops the update, and each file stays as it was.
+4. For a project of the old workflow (the releases `2026.12.02` and `2026.12.03`), it also converts
+   the spec, the design and the plan into the formats of the new release. A check compares the ID
+   and the text of each requirement and of each example, and a lost one stops the update. The new
+   spec and design have no approval, and their launch checklist and table Tools are empty. The
+   human runs `/sherpa`, which completes the two documents, and approves each one on the dashboard.
+
 ## Sessions
 
 A session has a role, and the runner gives the role to the hook that guards its tools.

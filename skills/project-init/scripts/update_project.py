@@ -9,9 +9,10 @@ release (DEC-170, DEC-182). In order:
    project has. When the project changed one, it prints one line `ASK: <path> | <release>` for each
    one, and changes nothing (SUPD-002). Run it again with an answer for each one: --keep PATH (the
    project keeps its change) or --take PATH (the project gets the part of the new release).
-3. It puts the files of the new release into a separate worktree, runs the fast checks there,
-   commits and pushes. Only then the branch of the project moves to the commit, so a step that
-   fails changes no file of the project (SUPD-003, DEC-179).
+3. It puts the files of the new release into a separate worktree. There, it also converts the spec,
+   the design and the plan of a project of the old workflow (SUPD-005, DEC-181), runs the fast
+   checks, commits and pushes. Only then the branch of the project moves to the commit, so a step
+   that fails changes no file of the project (SUPD-003, DEC-179).
 
 Usage:
     python update_project.py [FOLDER] [--keep PATH ...] [--take PATH ...] [--releases FILE]
@@ -54,6 +55,14 @@ from project_files import (
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "assets" / "scripts"))
 
 from check import CheckError, printable
+from convert_docs import (
+    OLD_WORKFLOW,
+    convert_design,
+    convert_plan,
+    convert_spec,
+    lost_requirements,
+    project_name,
+)
 
 from sherpa import documents, guard, new_tests
 
@@ -63,6 +72,8 @@ VERSION_FILE = "scripts/sherpa/VERSION"
 PLAN_TABLE = "Milestones at a glance"
 WORKTREE_PREFIX = "sherpa-update-"  # the start of the name of the folder of a worktree
 REMOTE = "origin"
+SPEC = "docs/spec.md"
+CONVERSIONS = {SPEC: convert_spec, "docs/design.md": convert_design, "docs/plan.md": convert_plan}
 STOPPED = 1  # the exit codes of an update that changed nothing
 OPEN_QUESTIONS = 3
 
@@ -196,6 +207,7 @@ class Release:
     hashes: dict[str, str]  # as a row of releases.json, but only the parts that Sherpa owns
     files: dict[str, bytes]
     rules: dict[str, str]  # each section of CLAUDE.md, also one that the builder fills
+    templates: dict[str, str]  # the spec, the design and the plan, with their placeholders
 
 
 def _is_owned(name: str) -> bool:
@@ -213,6 +225,7 @@ def new_release(assets: Path, project: str) -> Release:
         hashes=hashes,
         files={name: (assets / name).read_bytes() for name in names},
         rules=sections(fill(golden, default_fills(project))),
+        templates={name: (assets / name).read_text(encoding="utf-8") for name in CONVERSIONS},
     )
 
 
@@ -331,14 +344,18 @@ def _new_rules(job: Job, text: str) -> str:
     return "\n\n".join(part for part in (*parts, *left.values()) if part) + "\n"
 
 
+def _with_line_ends(text: str, own: bytes) -> bytes:
+    """Return the content of a file with the line ends that the file of the project has."""
+    return (text.replace("\n", "\r\n") if b"\r\n" in own else text).encode("utf-8")
+
+
 def _files_to_write(job: Job) -> dict[str, bytes]:
     """Return the path and the new content of each file that the update writes."""
     files = {name: data for name, data in job.new.files.items() if name not in job.keep}
     rules = job.folder / RULES
     if rules.is_file():
         own = rules.read_bytes()
-        text = _new_rules(job, text_of(RULES, own))
-        files[RULES] = (text.replace("\n", "\r\n") if b"\r\n" in own else text).encode("utf-8")
+        files[RULES] = _with_line_ends(_new_rules(job, text_of(RULES, own)), own)
     return files
 
 
@@ -364,6 +381,32 @@ def _put_files(job: Job, tree: Path) -> None:
     _git(tree, "add", "--force", "--", *files)
     if scripts := [name for name in EXECUTABLES if name in files]:
         _git(tree, "update-index", "--chmod=+x", *scripts)
+
+
+# The documents of the old workflow, in the worktree (DEC-181).
+
+
+def _converted(job: Job, name: str, old: str) -> str:
+    """Return the text of a document in the format of the new release.
+
+    Raises:
+        ValueError: The document cannot be converted, or the new spec loses a requirement.
+    """
+    fills = default_fills(project_name(old, job.folder.name))
+    new = CONVERSIONS[name](old, fill(job.new.templates[name], fills))
+    if name == SPEC and (lost := lost_requirements(old, new)):
+        raise ValueError(f"the new {SPEC} does not have the same text for {', '.join(lost)}.")
+    return new
+
+
+def _convert_documents(job: Job, tree: Path) -> None:
+    """Convert the spec, the design and the plan of the project. A missing one stays missing."""
+    for name in CONVERSIONS:
+        check_place(tree, name)
+        if (tree / name).is_file():
+            own = (tree / name).read_bytes()
+            text = _converted(job, name, text_of(name, own))
+            (tree / name).write_bytes(_with_line_ends(text, own))
 
 
 # The worktree, the checks and the commit (DEC-179).
@@ -505,6 +548,9 @@ def _job_of(request: Request) -> Job:
 def _run_job(job: Job) -> None:
     """Make the update in a worktree, and move the project to it at the end."""
     with _worktree(job.folder) as tree:
+        if job.version in OLD_WORKFLOW:
+            with step("documents"):
+                _convert_documents(job, tree)
         with step("files"):
             _put_files(job, tree)
         _publish(job, _checked_commit(job, tree))
@@ -544,7 +590,7 @@ def _exit_code(request: Request) -> int:
 def update(
     folder: Path, keep: Collection[str], take: Collection[str], *, assets: Path | None = None
 ) -> int:
-    """Update the project to the new release, and return the exit code (SUPD-002 to SUPD-004).
+    """Update the project to the new release, and return the exit code (SUPD-002 to SUPD-005).
 
     Args:
         folder: The root of the project.
