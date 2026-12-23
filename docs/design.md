@@ -6,7 +6,7 @@ this file and the spec disagree, the spec is right.
 
 ## 1. Decisions
 
-The user approved these decisions on December 15, 2026.
+The user approved these decisions on December 15, 2026. The decisions of v2 start at DEC-170.
 
 | ID | Status | Decision | Why |
 | --- | --- | --- | --- |
@@ -178,6 +178,19 @@ The user approved these decisions on December 15, 2026.
 | DEC-166 | Proposed | `lanes.gate` gets the optional argument `cases: list[reports.CaseResult] \| None = None`: when it is a list, the gate adds to it the cases of the reports of the test checks that ran. The build lane runs the gate of a milestone through `gate`, so `gate` is the one name of the gate in a run. What the gate checks and its outcome do not change. | The build lane called a private helper of the gate to get the cases for the helpers of a change, so a test that replaces `lanes.gate` to stop a milestone on an error that nobody expects (DEC-089(7)) did not reach the gate of the run. auto-decided in M37, review |
 | DEC-167 | Proposed | An addition to the details of M37 (DEC-165(5)). In `run_started`, an error `check.CheckError`, `ValueError` or `OSError` of `recover(root)` does not end the run. The runner says one line, `The root cannot go back to the branch of the version: <the error on one line>`. Then it starts the run review and says the last line of the run, as it does with no error. The error gives no record, and the count of the stops and the exit code do not change. An addition to DEC-165(8): when HEAD is on a branch `milestone/M<n>`, the run review does not write or commit the cause list, because a commit there is lost with that branch. It gives the record `fault` of DEC-165(4), whose text names the branch, each cause, and `--review-run <run>` on the branch of the version. | `run_started` suppressed only `check.CheckError` around `recover(root)`. `recover` calls `version_branch`, and `repository.version_name` raises `ValueError` for a spec that names no version, and the read of the spec can raise `OSError`. Then the runner ended with a traceback: the run had no run review and no last line (LEARN-001), and the comment "the review still runs" was wrong. The review of M44 found that, with no way back, the run review committed the cause list on `milestone/M<n>`, so the cause was lost with that branch. auto-decided for M37; auto-decided in M44, review |
 | DEC-169 | Proposed | `repository.current_branch(root)` gives the branch that HEAD names, from `git symbolic-ref --quiet --short HEAD`, or `""` when HEAD names no branch. `recover` of the runner, `fixes.on_version` and the run review (DEC-167) read the branch through it. | The runner, `fixes.py` and `run_review.py` each had a copy of the same read of git. auto-decided in M44, review |
+| DEC-170 | Proposed | One skill serves three cases. `init_project.py` reads the folder with `project_files.project_state`: `empty` (no file but `.git`, `.claude` and `.vscode`: the steps of v1), `existing` (a git repository with one commit or more and no file of Sherpa: ADOPT-001 to ADOPT-003), or `sherpa` (the folder has `docs/workflow.md` or `scripts/milestones-runner.py`: the update, SUPD-001 to SUPD-005). In the case `sherpa`, the skill runs `update_project.py`. A folder with files and no commit is no case: the script stops and tells the human to commit the files first. The scripts of the update run from the installed skill, which is the new release, and never from `scripts/` of the project, which is the old release. | The human installs and starts one skill. The old scripts of a project cannot know the formats of a later release. Alternative: a second skill for the update. It is one more skill to install and to keep in step with the first one |
+| DEC-171 | Proposed | The start in an existing repository (ADOPT-002, ADOPT-003) merges each file of Sherpa that the repository already has, by its kind. (1) `.gitignore`: each line of Sherpa that the file does not have goes at its end. A line of Sherpa that ignores a file that git tracks is a conflict. (2) `.gitattributes`: as `.gitignore`. A line of the file with the same pattern and other attributes is a conflict. (3) `CLAUDE.md` and `README.md`: the text of the file stays. Each `## ` section of Sherpa whose heading the file does not have goes at its end. (4) JSON (`.claude/settings.json`, `config/sherpa.json`): each list gets the items of Sherpa that it does not have, and each missing key gets its value. A rule that is in a list `allow` in one file and in a list `deny` or `ask` in the other file is a conflict, and so is a key with two different values that are not lists. (5) Each other file (the documents of `docs/`, `scripts/`, `.githooks/`, `.claude/skills/`, `.claude/plugins/`): a file with other text is a conflict of the whole file. The answer `take` moves the file of the repository to `docs/reference/before-sherpa/<path>`, so each line stays in the repository, and writes the file of Sherpa. The answer `keep` stops the start with no change, and the message names the path that Sherpa needs. A file with the same text gives no conflict. | ADOPT-002 keeps each line, and ADOPT-003 asks about each disagreement. A script can find these conflicts with no AI. A tracked file that a new ignore line hides is a disagreement that the human does not see in the text (EX-088, EX-089) |
+| DEC-172 | Proposed | Each question comes before the first change (ADOPT-003, SUPD-002). The script first finds all the conflicts. When a conflict has no answer, it prints one line `CONFLICT: <path> \| <line of the repository> \| <rule of Sherpa>` (the update: `ASK: <path> \| <release of the project>`) for each one, changes no file, and ends with exit code 3. The skill asks the human about one line in each message, and then runs the script again with all the answers: `--keep "<path>\|<line>"` (the repository wins) or `--take "<path>\|<line>"` (Sherpa wins). A conflict of a whole file has the line `*`. The update takes `--keep <path>` and `--take <path>`. Before the first run of the script, the skill reads the `CLAUDE.md` and the `README.md` of the repository against the rules of the `CLAUDE.md` of Sherpa, because a script cannot compare the meaning of two rules. It asks about each line that disagrees, and gives the answer `take` for that line, which removes the line. The answer `keep` for a line of `CLAUDE.md` keeps the line and adds it to the section Project, with the words "This rule of the project comes before the rule of Sherpa". | The tool of a session cannot answer a prompt of a script on its input. A script that stops with the open questions and runs again with the answers changes nothing before the answers. Alternative: a page of the dashboard for the answers. It is more code for a step that a human does one time |
+| DEC-173 | Proposed | The start in an existing repository needs a tree with no change. Then `init_project.py` writes the files of Sherpa with the merge of DEC-171, makes one commit `Start Sherpa` on the current branch, and turns on the hook. With a remote `origin`, it pushes the current branch. Without one, it makes the GitHub repository as in v1, or keeps the repository local with `--no-github`. The tests of the existing behavior need no new rule: a test that passes at once counts when it fails on a mutant whose file ran (DEC-085, DEC-086). | One commit is easy to review and to revert. A change of the tree in the same commit would mix the work of the human with the files of Sherpa |
+| DEC-174 | Proposed | The draft from the existing code (ADOPT-001). The shipped `/write-spec` and `/write-design` get the part "Start from the existing code". `/write-spec` reads the code, its tests and its documents (also `docs/reference/before-sherpa/`), writes each behavior that it sees as a requirement with the Status `Proposed`, the Source `existing code: <file>` and an example from the code, and then asks the human about the gaps, as in a new spec. `/write-design` names the files and the modules that exist, and writes the rows of the table Tools from the tools that the repository already uses. Then the reviews and the approvals are those of a new project. `/write-plan` gives each milestone of an adopted project the tests of the behavior that exists, and a build only where a test fails. | The human approves what the code does now, before a run changes it. The steps after the draft stay the same in each project |
+| DEC-175 | Proposed | `skills/project-init/scripts/releases.json` holds, for each release, the SHA-256 of the text with LF line ends of each file that a project gets as it is: each file of `assets/` of the release with no `{{` placeholder, at its path in the project, but not `CLAUDE_GOLDEN.md` and `CLAUDE_GOLDEN.md.646`. It also holds `CLAUDE.md#<heading>` for each `## ` section of the golden master with no placeholder. A milestone fills the rows of the tags `v2026.12.02`, `v2026.12.03` and `v2026.12.22` with `project_files.release_hashes`. Then `scripts/update_rig.py --release` adds the row of the new release before its release commit. The file stays in the skill, and no project gets it. | SUPD-002 compares a file with the file of the release that the project has, and the installed skill holds only the last release. Alternative: get the old release from GitHub at each update. It needs the network and access to the repository of Sherpa, and a project of another person can have no such access |
+| DEC-176 | Proposed | The release of a project is the first line of `scripts/sherpa/VERSION`. A project with no such file is of the old workflow: its release is the release of `releases.json` whose hashes are equal to the most files of the project, and the newer one when two releases have the same count. A version that `releases.json` does not have (also `unreleased`), or no equal file, stops the update with a message that names the cause. | The old workflow had no file VERSION (EX-093). Most of its files are the same as the files of their release, because a project changes few of them |
+| DEC-177 | Proposed | The update refuses (SUPD-001) when the tree has a change, when the table `Milestones at a glance` of `docs/plan.md` has a row (each row is an open milestone in the two workflows, because a built milestone leaves the plan), or when `.claude/logs/runner.lock` names a process that works (`guard.working_runner`, the same lock in the two workflows). The message names each milestone, as `M3` (EX-090), or the process. It changes no file. | A milestone of the old plan would run with new scripts and new formats. A run that works reads the files that the update changes |
+| DEC-178 | Proposed | The files of the update (SUPD-002). The files that Sherpa owns are the paths of the row of the old release in `releases.json` below `scripts/`, `.githooks/`, `.claude/settings.json`, `.claude/skills/`, `.claude/plugins/`, `.github/workflows/` and `docs/workflow.*`, and the same paths of the new release. A file that the project did not change gets the text of the new release, or leaves the project when the new release does not have it. A changed file is a question: `take` does the same, and `keep` leaves the file as it is. A file of the project in these folders that the old release did not have (a script of the project) stays. A file of the old release outside these folders, such as a tool config or a rules file, stays as a file of the project, and `/write-design` names it. `CLAUDE.md`: each `## ` section of the project whose text has the hash of its section in the old release gets the text of the new release, a changed section is a question with the path `CLAUDE.md#<heading>`, a new section goes at the end, and a section that the new release does not have leaves when it did not change. A section with a placeholder in the golden master (Project, Directory structure) stays. | The same parts as the update of the rig (`update_rig.py`, PARTS). The removal of a tool config would stop the checks of the project before its design names a tool. `CLAUDE.md` holds the rules of the workflow, so an update that left it would keep the old rules |
+| DEC-179 | Proposed | A failed update changes nothing (SUPD-003). `update_project.py` adds a git worktree of `HEAD` in a new temporary folder outside the project, and does each change there: the files, the conversion of DEC-181 and its check. Then it runs `python scripts/check.py --fast` of the new release in the worktree, when `docs/design.md` has a table Tools with a row (a project of the old workflow has none before its design step). Then it commits `Update Sherpa to <version>`. With a remote `origin`, it pushes that commit to the current branch of the remote, and then it moves the branch of the project with `git merge --ff-only`. A failure at any step removes the worktree, prints `Stopped: <the step and its cause>` (EX-092 names the check), and ends with exit code 1. The files and the branch of the project stay as they were. | The method of `update_rig.py`, which works. The push comes before the move of the local branch, so a failed push leaves no change too |
+| DEC-180 | Proposed | The version of a project after an update (SUPD-004) is the file `scripts/sherpa/VERSION` of the new release, which the update copies with the scripts. The message of the commit names the old and the new version. | One file holds the version, as in a new project (INIT-003) |
+| DEC-181 | Proposed | The conversion of the documents of the old workflow (SUPD-005), only for the releases `2026.12.02` and `2026.12.03`, by `convert_docs.py` with no AI. (1) The spec: the line `Status:` leaves, a heading `### SCN-NNN: <name>` becomes `### <name>`, the column `Scenarios` of the functional requirements leaves, and the section `Launch checklist` of the template, with its ten rows and empty cells, goes before the section `Review and approval`. Each other line stays. (2) The design: each line stays, and each heading of the template that the design does not have goes at its end with its empty table. (3) The plan: the template of the release, with the `Next milestone number` of the old plan. Then `lost_requirements` compares the two specs: each ID of a row of the requirement tables and of the examples must be in a row of the new spec with the same text in each cell that stays. A lost ID stops the update (DEC-179). The converted spec and design have no approval: the human fills the gaps with `/write-spec` and `/write-design` and presses `Approve`. A project of a later release keeps its documents and their approvals. | A script keeps each ID and each text by a check, not by the care of a session. The old and the new templates differ only in these parts (the diff of `v2026.12.03` and `v2026.12.22`). The launch checklist and the table Tools need answers of the human, so the update leaves them empty, and the approval waits for them. Alternative: a Claude session converts the documents. Then only a review would show a changed text |
+| DEC-182 | Proposed | The two new cases are steps of the workflow of a project: `A/docs/workflow.md` and its page `A/docs/workflow.html` get them in the same commit, and the skill `project-init` gets the three cases in its steps and in its description. The scripts of `P` import the package `sherpa` of `A/scripts` from the folder of the skill, with `sys.path`, for `documents.table` and `guard.working_runner`. | The rule of `CLAUDE.md` keeps the page in step with the workflow. The update uses the code of the release that it installs, and no copy of it |
 
 ## 2. Architecture
 
@@ -205,8 +218,18 @@ flowchart LR
   log --> dashboard
   human --> release[release.py]
   log --> release
+  human --> init[project-init: init_project.py]
+  init -- "CONFLICT lines, then --keep / --take" --> human
+  init -- "empty or existing: build_instance.py, project_files.py" --> files[(Files of a project)]
+  init -- "sherpa: update_project.py" --> update[update_project.py]
+  hashes[(releases.json)] -- "hashes of each release" --> update
+  update -- "ASK lines, then --keep / --take" --> human
+  update -- "worktree: files, convert_docs.py, check.py --fast" --> files
+  files --> skills
 ```
 
+- `init_project.py` and `update_project.py` run from the installed skill, which is the new
+  release (DEC-170).
 - The skills talk with the human and write the three documents.
 - The runner is a plain script. It starts each session, reads its report lines and runs each check.
 - `run.jsonl` is the one log of a run. The dashboard and the release only read it.
@@ -249,6 +272,15 @@ flowchart LR
 | `sherpa/run_review.py` | The run review: its session, and the lines of the cause list | M37 |
 | `sherpa/VERSION` | The version of Sherpa (point 49): one line, the date of its last release (`YYYY.MM.DD`), or `unreleased` before the first release. A project gets it with the scripts | M25 |
 
+| File in `P` | Its one task | Made by |
+| --- | --- | --- |
+| `init_project.py` | The steps of the skill: the case of the folder, the checks, the commit and the push (DEC-170, DEC-173) | v1, v2 |
+| `build_instance.py` | The files of a new project | v1 |
+| `project_files.py` | The case of a folder, the merge of a file that exists and its conflicts, and the hashes of a release (DEC-171, DEC-175) | v2 |
+| `update_project.py` | The update of a project with an older Sherpa (DEC-176 to DEC-180) | v2 |
+| `convert_docs.py` | The conversion of the documents of the old workflow, and its check (DEC-181) | v2 |
+| `releases.json` | The hashes of the files of each release (DEC-175). It is data, not code | v2 |
+
 ### 2.3 Settings
 
 The runner gives these variables to a session, a hook or a test.
@@ -264,6 +296,10 @@ The runner gives these variables to a session, a hook or a test.
 - `documents.py`, `records.py`, `commands.py` and `reports.py` import no other module of Sherpa.
 - No import goes in a circle. `milestones-runner.py` is at the top, and no module imports it.
 - A module of `sherpa/` can import `check` and `spec_coverage`.
+- In `P`: `project_files.py` and `convert_docs.py` import no other script of `P`.
+  `init_project.py` imports `project_files`. `update_project.py` imports `project_files`,
+  `convert_docs` and `build_instance`, and the package `sherpa` of `A/scripts` (DEC-182). No module
+  of `A/scripts` imports a script of `P`.
 
 ### 2.5 Libraries
 
@@ -673,6 +709,49 @@ def causes_of(report: str) -> list[Cause]                         # the CAUSE li
 def add_causes(root: Path, found: Sequence[Cause], run: str, day: str) -> None  # DEC-125
 def run_review(root: Path, run: str) -> bool                      # False: the session failed
 def reviewed(root: Path, run: str) -> bool                        # a line names the run (DEC-165)
+
+# P/project_files.py (v2)
+STATES: tuple[str, ...] = ("empty", "existing", "sherpa")         # DEC-170
+OWNED_PARTS: tuple[str, ...]      # scripts/, .githooks/, .claude/settings.json, .claude/skills/,
+                                  # .claude/plugins/, .github/workflows/, docs/workflow.* (DEC-178)
+BEFORE_SHERPA: str = "docs/reference/before-sherpa"               # DEC-171(5)
+@dataclass(frozen=True)
+class Conflict: path: str; line: str; rule: str     # line "*": the whole file (DEC-172)
+    def key(self) -> str                            # "<path>|<line>", the form of an answer
+@dataclass(frozen=True)
+class Merge:
+    files: dict[str, bytes]          # path -> new content, for each file to write
+    moved: dict[str, str]            # path -> path below BEFORE_SHERPA (the answer `take`)
+    conflicts: tuple[Conflict, ...]  # those with no answer; with one or more, nothing is written
+    stop: str = ""                   # the path of an answer `keep` of a whole file (DEC-171(5))
+def project_state(folder: Path) -> str
+def merge_files(folder: Path, sherpa: Mapping[str, bytes], keep: Collection[str],
+                take: Collection[str]) -> Merge                # ADOPT-002, ADOPT-003
+def apply_merge(folder: Path, merge: Merge) -> None
+def text_hash(data: bytes) -> str              # SHA-256 of the text with LF line ends (DEC-175)
+def release_hashes(assets: Path) -> dict[str, str]     # path or CLAUDE.md#<heading> -> hash
+def sections(text: str) -> dict[str, str]      # the heading of each `## ` section -> its text
+
+# P/convert_docs.py (v2, DEC-181)
+OLD_WORKFLOW: tuple[str, ...] = ("2026.12.02", "2026.12.03")
+def convert_spec(old: str, template: str) -> str
+def convert_design(old: str, template: str) -> str
+def convert_plan(old: str, template: str) -> str
+def lost_requirements(old: str, new: str) -> list[str]     # each ID with no equal row in new
+
+# init_project.py: [--name N] [--purpose P] [--test-writer W] [--public] [--no-github]
+#                  [--remote-url U] [--keep "PATH|LINE" ...] [--take "PATH|LINE" ...]
+#   exit 3: one line `CONFLICT: <path> | <line> | <rule>` for each open conflict, no change
+#   (the case `sherpa`: exit 2 and the command of update_project.py)
+
+# update_project.py: [FOLDER] [--keep PATH ...] [--take PATH ...] [--releases FILE] (v2)
+#   --releases: the file of DEC-175; the default is releases.json next to the script
+#   exit 0: `Updated Sherpa from <old> to <new>`; exit 1: `Stopped: <step>: <cause>`, no change;
+#   exit 3: one line `ASK: <path> | <release of the project>` for each changed file, no change
+def project_release(folder: Path, known: Mapping[str, Mapping[str, str]]) -> str   # DEC-176
+def refusals(folder: Path) -> list[str]        # DEC-177; [] when the update can start
+def changed_files(folder: Path, old: Mapping[str, str]) -> list[str]   # DEC-178
+def update(folder: Path, keep: Collection[str], take: Collection[str]) -> int      # the exit code
 ```
 
 ## 5. Test design
@@ -700,12 +779,9 @@ def reviewed(root: Path, run: str) -> bool                        # a line names
 - No test waits longer than one second. A wait of the runner is a value that the test makes short.
 - An older test that the new behavior replaces leaves the suite or changes, also when the entry Old
   tests does not name it. Do not make a test weaker for another reason.
-- Before M26, a test that compares a skill, a template or a script with `A/docs/workflow.md` or its
-  page leaves the suite in the milestone that changes that file.
-- The set `NOT_YET` in `tests/helpers.py` holds the shipped files that still name a tool of a
-  language. A milestone that cleans such a file does not change the set: its own test
-  `test_nfr_001_...` reads the file. M26 removes the set and `is_not_yet`. In the same change, the
-  two tests that call `is_not_yet` lose the call, so they fail with a wrong result until the build.
+- A test of `update_project.py` makes its own `releases.json` with two small releases in
+  `tmp_path`, and gives its path with `--releases`. No test reads the `releases.json` of the
+  skill, because the clean machine of GitHub has no tag.
 
 ### 5.2 Test levels
 
@@ -801,30 +877,38 @@ text, and the human test of M17 uses the real service.
 | LEARN-003 | `unit` | Real files |
 | LEARN-004 | `e2e` | Real git, the fake `claude` |
 | LEARN-005 | `e2e` | Real git, the fake `claude` that fails |
+| ADOPT-002 | `e2e` | Real git, the fake `gh`: `init_project.py` in a repository with commits |
+| ADOPT-003 | `e2e` | Real git, the fake `gh`: a conflict of `.claude/settings.json` (EX-089) |
+| SUPD-001 | `e2e` | Real git, a real process in the lock: `update_project.py` |
+| SUPD-002 | `e2e` | Real git, a `releases.json` of two small releases that the test makes |
+| SUPD-003 | `e2e` | Real git, a Tools table with a command that fails |
+| SUPD-004 | `e2e` | Real git, a `releases.json` of two small releases |
+| SUPD-005 | `e2e` | Real git, the spec, design and plan of a project of the old workflow |
 | NFR-001 | `unit` | Real files |
 | NFR-002 | `unit` | Real files |
 | NFR-003 | `unit` | Real files |
 
 ## 6. Open design questions
 
-None.
+| Question | Who decides | What it blocks |
+| --- | --- | --- |
+| How does a test prove ADOPT-001, the draft of the spec and the design from the code? Only an AI makes the draft (DEC-174). | The user | The test level of ADOPT-001, and the plan of v2 |
 
 ## 7. Rules for each milestone
 
 - `spec.md`, `workflow.md` and the folder `references/` do not change during the run.
-- The work is on the branch `rebuild`. `main` gets it after the trial projects (`plan.md`). The
-  installed skill is a copy, so the user keeps the old version until then.
+- The work is on the branch `version/<name>` that the rig makes. The release of the version moves
+  `main` (`update_rig.py --release`). The installed skill is a copy, so the user keeps the last
+  release until then.
 - A shipped script names no language and no library, and it imports only the standard library of
   Python 3.12 and the package `sherpa`.
 - Windows is the only target, but `check.py` and the modules that it imports also run on Linux.
 - Each function obeys the limits of point 27, and it has type hints and a documentation comment.
 - The built `CLAUDE.md` of a new project has fewer than 200 lines.
 - All prose is in ASD-STE100: short sentences, active voice, and one name for one thing.
-- **One exception to `CLAUDE.md`:** before M26, no milestone changes `A/docs/workflow.md` and its
-  page. M26 writes the two one time. After M26, M37 adds the step run review to the two.
-- The files in `scripts/` at the root of this repository run the rebuild. No milestone changes them.
-  `scripts/milestones-runner.py` is also the source of the code that the new runner keeps: move a
-  function from it where it fits, and change it only where a requirement asks for it.
+- The files in `scripts/` at the root of this repository are the rig. No milestone changes them.
+  The change of `scripts/update_rig.py` for DEC-175 (the row of the new release in
+  `releases.json`) is made in a chat after the run, before the release of the version.
 - Delete a file with `git rm`. A rule refuses `rm -r`, an install and a push.
 
 ## 8. Cases to look for in a review
@@ -836,3 +920,8 @@ The spec implies these cases, and they are the most probable ones to hurt a user
 3. A crash or Ctrl+C: the next start loses nothing that passed (M17).
 4. Two milestones that change the same test file: no test disappears (M14).
 5. A path with a space or an accent, and a `|` in a cell of a table (M2, M5).
+6. A project whose files have CRLF line ends: the hash of DEC-175 is equal, so no false question.
+7. An update whose push fails, or a machine that stops in the middle of an update: the files and
+   the branch of the project are as before, and the next update starts again (DEC-179).
+8. A file of the repository that a new line of `.gitignore` hides, or a JSON file that does not
+   parse: a conflict or a stop, never a silent change (DEC-171).
