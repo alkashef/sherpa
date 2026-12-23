@@ -73,6 +73,9 @@ PLAN_TABLE = "Milestones at a glance"
 WORKTREE_PREFIX = "sherpa-update-"  # the start of the name of the folder of a worktree
 REMOTE = "origin"
 SPEC = "docs/spec.md"
+# The old workflow wrote the name of the project into these files, so no row of releases.json has
+# them (DEC-175), and nothing tells if the project changed one.
+FILLED_FILES = ("scripts/milestones-runner.py", "scripts/run-check.sh")
 CONVERSIONS = {SPEC: convert_spec, "docs/design.md": convert_design, "docs/plan.md": convert_plan}
 STOPPED = 1  # the exit codes of an update that changed nothing
 OPEN_QUESTIONS = 3
@@ -271,18 +274,34 @@ def changed_files(folder: Path, old: Mapping[str, str]) -> list[str]:
     ]
 
 
-def questions(folder: Path, old: Mapping[str, str], new: Release) -> list[str]:
+@dataclass(frozen=True)
+class Job:
+    """An update that can start: the project, its release, the new one, and what the human keeps."""
+
+    folder: Path
+    branch: str
+    version: str  # the release of the project
+    old: Mapping[str, str]  # the hashes of that release
+    new: Release
+    keep: Collection[str]
+
+
+def questions(job: Job) -> list[str]:
     """Return the path of each part that the human must decide (SUPD-002).
 
     These are the changes of the project, and each part of the project in the place of a new part
     of Sherpa. A part that is already as in the new release is no question. The file VERSION is
     none, because the project must hold the new version (SUPD-004), and neither is a section that
-    the builder filled, because it stays.
+    the builder filled, because it stays. In a project of the old workflow, FILLED_FILES are none:
+    they get the text of the new release.
     """
-    own = _own_hashes(folder, old.keys() | new.hashes.keys())
+    old, new = job.old, job.new
+    own = _own_hashes(job.folder, old.keys() | new.hashes.keys())
     in_its_place = {name for name in new.hashes if name in own and name not in old}
+    if job.version in OLD_WORKFLOW:
+        in_its_place -= set(FILLED_FILES)
     filled = {f"{SECTION_KEY}{heading}" for heading in new.rules} - new.hashes.keys()
-    found = {*changed_files(folder, old), *in_its_place} - filled - {VERSION_FILE}
+    found = {*changed_files(job.folder, old), *in_its_place} - filled - {VERSION_FILE}
     return sorted(name for name in found if own.get(name) != new.hashes.get(name))
 
 
@@ -300,18 +319,6 @@ def open_questions(found: Sequence[str], keep: Collection[str], take: Collection
 
 
 # The files of the new release, in the worktree (DEC-178).
-
-
-@dataclass(frozen=True)
-class Job:
-    """An update that can start: the project, its release, the new one, and what the human keeps."""
-
-    folder: Path
-    branch: str
-    version: str  # the release of the project
-    old: Mapping[str, str]  # the hashes of that release
-    new: Release
-    keep: Collection[str]
 
 
 def _git(folder: Path, *args: str) -> str:
@@ -567,7 +574,7 @@ def _run_request(request: Request) -> int:
         print(f"The project already has Sherpa {job.version}. Nothing has changed.")
         return 0
     with step("answers"):
-        found = questions(job.folder, job.old, job.new)
+        found = questions(job)
         left = open_questions(found, request.keep, request.take)
     for name in left:
         print(f"ASK: {name} | {job.version}")

@@ -3,8 +3,10 @@
 SUPD-001 (M47): the update refuses while the plan has an open milestone or a run works, and changes
 nothing (DEC-177). It also finds the release that the project has (DEC-176).
 SUPD-002, SUPD-003 and SUPD-004 (M48): the update of the files (DEC-178 to DEC-180).
+SUPD-002 (M53): a part of the project in the place of a new part, and the files of the old workflow.
 
-Each test makes its own `releases.json` with two small releases (docs/design.md, section 5.1).
+Each test makes its own `releases.json` with two small releases (docs/design.md, section 5.1). One
+test reads the `releases.json` of the skill, because the fault is in its rows. It needs no tag.
 """
 
 import hashlib
@@ -545,6 +547,13 @@ def rules_key(update: Update) -> str:
     return str(key)
 
 
+def new_section_key(update: Update) -> str:
+    """Give the path that `releases.json` has for the section that only LATEST has."""
+    known = json.loads(update.releases.read_text(encoding="utf-8"))
+    [key] = [path for path in known[LATEST] if re.fullmatch(r"CLAUDE\.md#.*\bPart that came", path)]
+    return str(key)
+
+
 def outside_files(sandbox: Sandbox) -> dict[str, bytes]:
     """Give each file of the project outside the folders that Sherpa owns."""
     files, _ = state_of(sandbox)
@@ -677,6 +686,112 @@ def test_supd_002_changed_section_of_claude_md_is_a_question(update: Update, ans
     sections = sections_in(update.text(RULES))
     assert sections["Rules"] == sections_in(source)["Rules"]
     assert sections["Part that came"] == sections_in(LATEST_MASTER)["Part that came"]
+
+
+# --- The faults of the update (M53: SUPD-002) -----------------------------------------------------
+
+OWN_PART = '"""A part of the project, with the name of a new part of Sherpa."""\n'
+OWN_CAME = "The project had this section before the new release."
+
+RUN_CHECK = "scripts/run-check.sh"
+# The old workflow filled the name of the project in these two files, so the row of an old release
+# does not have them (DEC-175).
+FILLED_FILES = {
+    RUNNER: 'print("runner of demo, of the old workflow")\n',
+    RUN_CHECK: "#!/bin/sh\necho 'the checks of demo, of the old workflow'\n",
+}
+OLD_WORKFLOW_RELEASES = ["2026.12.02", "2026.12.03"]  # DEC-181
+# Files that the two releases of the old workflow copied into a project, and that left Sherpa.
+LEFT_WITH_THE_OLD_WORKFLOW = {
+    ".claude/skills/find-bugs/SKILL.md",
+    ".github/workflows/check.yml",
+    ".github/workflows/mutation.yml",
+    "scripts/cleanup.py",
+    "scripts/ste_lint.py",
+}
+
+
+def commit_old_workflow(sandbox: Sandbox, changes: Mapping[str, str]) -> None:
+    """Commit a project of the old workflow with these other files. It has no file VERSION."""
+    old_plan = f"{plan('')}\n**Next milestone number: M4**\n"
+    commit_project(sandbox, {SPEC: OLD_WORKFLOW_SPEC, PLAN: old_plan, **changes})
+    sandbox.git("rm", VERSION)
+    sandbox.git("commit", "-m", "No file VERSION")
+
+
+def prepare_old_workflow(sandbox: Sandbox, release: str) -> Update:
+    """Install the skill of NEW for a project of the old workflow, whose row has no filled file."""
+    row = {path: text for path, text in OLD_FILES.items() if path not in {VERSION, *FILLED_FILES}}
+    return prepare(sandbox, row, (release, NEW))
+
+
+@pytest.mark.parametrize("answer", ["--keep", "--take"])
+def test_supd_002_own_file_in_the_place_of_a_new_part_is_a_question(
+    update: Update, answer: str
+) -> None:
+    # The old release did not have the file, so its text is work of the project.
+    commit_before(update, {ADDED: OWN_PART})
+    assert update.asked() == [(ADDED, BEFORE)]
+
+    update.updated(answer, ADDED)
+
+    assert update.text(ADDED) == (OWN_PART if answer == "--keep" else update.shipped(ADDED))
+    assert update.text(VERSION) == f"{LATEST}\n"
+
+
+@pytest.mark.parametrize("answer", ["--keep", "--take"])
+def test_supd_002_own_section_in_the_place_of_a_new_section_is_a_question(
+    update: Update, answer: str
+) -> None:
+    commit_before(update, {RULES: f"{OWN_RULES}\n## Part that came\n\n{OWN_CAME}\n"})
+    key = new_section_key(update)
+    assert update.asked() == [(key, BEFORE)]
+
+    update.updated(answer, key)
+
+    text = update.text(RULES)
+    new = sections_in(LATEST_MASTER)["Part that came"]
+    assert sections_in(text)["Part that came"] == (OWN_CAME if answer == "--keep" else new)
+    assert text.count("## Part that came") == 1
+
+
+@pytest.mark.parametrize("release", OLD_WORKFLOW_RELEASES)
+def test_supd_002_release_row_has_the_files_that_left_with_the_old_workflow(
+    sandbox: Sandbox, release: str
+) -> None:
+    # The rows of the skill itself. The project changed each file, so each one is a question.
+    update = prepare(sandbox, OLD_FILES, (OLD, NEW))
+    update.releases = update.skill / "scripts" / "releases.json"
+    changed = dict.fromkeys(LEFT_WITH_THE_OLD_WORKFLOW, "A text of the project.\n")
+    commit_project(sandbox, {SPEC: OLD_WORKFLOW_SPEC, VERSION: f"{release}\n", **changed})
+
+    asked = update.asked()
+
+    assert sorted({(path, release) for path in changed} - set(asked)) == []
+
+
+@pytest.mark.parametrize("release", OLD_WORKFLOW_RELEASES)
+def test_supd_002_filled_files_of_the_old_workflow_are_no_question(
+    sandbox: Sandbox, release: str
+) -> None:
+    update = prepare_old_workflow(sandbox, release)
+    commit_old_workflow(sandbox, FILLED_FILES)
+
+    done = update.updated()
+
+    assert "ASK:" not in done.stdout
+    for name in FILLED_FILES:
+        assert update.text(name) == update.shipped(name), name
+
+
+def test_supd_002_own_file_in_a_project_of_the_old_workflow_is_the_only_question(
+    sandbox: Sandbox,
+) -> None:
+    # Only the two filled files get no question: a file of the project still gets one.
+    update = prepare_old_workflow(sandbox, OLD)
+    commit_old_workflow(sandbox, {**FILLED_FILES, ADDED: OWN_PART})
+
+    assert update.asked() == [(ADDED, OLD)]
 
 
 def test_supd_003_ex_092_failed_check_leaves_each_file_and_is_named(update: Update) -> None:
