@@ -21,7 +21,7 @@ Stays.
 - **Stays:** <the reason>
 ```
 
-**Next milestone number: M54**
+**Next milestone number: M55**
 
 ## Milestones at a glance
 

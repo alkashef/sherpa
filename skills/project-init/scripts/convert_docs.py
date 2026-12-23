@@ -139,13 +139,17 @@ def _without_scenarios(lines: list[str]) -> list[str]:
 
 
 def _with_checklist(lines: list[str], template: list[str]) -> str:
-    """Put the launch checklist of the template before the section of the approval."""
+    """Put the launch checklist of the template before the section of the approval.
+
+    Its heading gets no number, because a section of the old spec can have that number already.
+    """
     places = {heading.title: heading.index for heading in reversed(_headings(lines))}
     if CHECKLIST.lower() in places:
         return "\n".join(lines)
     at = places.get(APPROVAL.lower(), len(lines))
     body = section(template, CHECKLIST)
-    parts = (lines[:at], template[body.start - 1 : body.stop], lines[at:])
+    checklist = [f"## {CHECKLIST}", *template[body.start : body.stop]]
+    parts = (lines[:at], checklist, lines[at:])
     texts = ["\n".join(part).strip("\n") for part in parts]
     return "\n\n".join(text for text in texts if text) + "\n"
 
@@ -167,7 +171,8 @@ def convert_spec(old: str, template: str) -> str:
 def _id_rows(text: str) -> Iterator[tuple[str, tuple[tuple[str, str], ...]]]:
     """Give the ID of each row that has one, with the column and the text of each cell that stays.
 
-    It reads the cells by their columns, and shares no step with the conversion that it checks.
+    The check compares the cells by the names of their columns. It shares only the reading of the
+    tables (`_tables` and `cells`) with the conversion that it checks.
     """
     lines = text.split("\n")
     for rows in _tables(lines, range(len(lines))):
