@@ -4,7 +4,8 @@ INIT-002 (M6): the installer makes the git repository and the GitHub repository,
 environment (point 17, DEC-001).
 
 ADOPT-002 and ADOPT-003 (M45): the start in a repository that has commits and no Sherpa
-(DEC-170 to DEC-173).
+(DEC-170 to DEC-173). M50: a section that both have gets the lines of Sherpa, and a later line of
+Sherpa that overrides an attribute of the repository is a question.
 """
 
 import json
@@ -14,8 +15,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import project_files
 import pytest
-from helpers import ASSETS, Sandbox, make_sandbox
+from helpers import ASSETS, Sandbox, make_sandbox, without_error
 
 ENVIRONMENT_MARKS = ("pyvenv.cfg", "conda-meta", "node_modules")
 
@@ -30,6 +32,11 @@ SWITCH = "Bash(git switch main)"  # a rule of the list `allow` of Sherpa
 OWN_SPEC = "# The flock\n\nEach sheep counts one time.\n"
 OWN_RULE = "Push with force when the branch is yours."
 OWN_CLAUDE_MD = f"# Rules of the flock\n\n{OWN_RULE}\n\nCount each sheep one time.\n"
+# Two small files of Sherpa for a merge in the process of the test. Each has a section Security.
+SMALL_SHERPA = {
+    "CLAUDE.md": "# demo\n\n## Security\n\nKeep each secret out of git.\n\n## Testing\n\nRun it.\n",
+    "README.md": "# demo\n\n## Security\n\nTell the owner.\n\n## Start\n\nRun `python add.py`.\n",
+}
 FIRST_WORDS = "This rule of the project comes before the rule of Sherpa"  # DEC-172
 
 
@@ -109,6 +116,50 @@ def sections_of(text: str) -> dict[str, str]:
     return {part.splitlines()[0]: part.strip() for part in parts}
 
 
+def missing_lines(shipped: str, merged: str) -> list[str]:
+    """Return the lines of a section of Sherpa that the merged section does not have."""
+    present = merged.splitlines()
+    return [line for line in shipped.splitlines() if line.strip() and line not in present]
+
+
+def merge_of(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch, sherpa: dict[str, str]
+) -> project_files.Merge:
+    """Merge these files of Sherpa into the repository with no answer, and write nothing.
+
+    The merge runs in the process of the test, so the coverage has its lines and TEST-003 can
+    change them. A script that a test starts gives the coverage no line.
+    """
+    for name in ("PATH", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"):
+        monkeypatch.setenv(name, sandbox.env[name])
+    parts = {name: text.encode("utf-8") for name, text in sherpa.items()}
+    before = state(sandbox)
+    merge = without_error(
+        lambda: project_files.merge_files(sandbox.folder, parts, (), ()), "merge_files"
+    )
+    assert state(sandbox) == before
+    return merge
+
+
+def check_markdown(own: str, sherpa: str, merged: str) -> None:
+    """Check that the text of the repository stays, and that each section of Sherpa is there."""
+    assert merged.startswith(own.rstrip())
+    mine, shipped, found = sections_of(own), sections_of(sherpa), sections_of(merged)
+    headings = [line for line in merged.splitlines() if line.startswith("## ")]
+    assert sorted(headings) == sorted(set(shipped) | set(mine))  # each heading one time
+    for heading, section in shipped.items():
+        if heading in mine:
+            assert found[heading].startswith(mine[heading]), heading
+            assert missing_lines(section, found[heading]) == [], heading
+        else:
+            assert found[heading] == section, heading
+
+
+def attribute(sandbox: Sandbox, name: str, path: str) -> str:
+    """Return the value that git gives an attribute of a path in the repository."""
+    return sandbox.git("check-attr", name, "--", path).rsplit(": ", 1)[1]
+
+
 def settings_with(kind: str, rule: str) -> dict[str, str]:
     """Return the `.claude/settings.json` of a repository with one rule in the list `kind`."""
     return {SETTINGS: json.dumps({"permissions": {kind: [rule]}}, indent=2) + "\n"}
@@ -148,22 +199,65 @@ def test_adopt_002_gitattributes_keeps_its_line(sandbox: Sandbox, tmp_path: Path
 
 
 def test_adopt_002_markdown_keeps_its_text_and_gets_the_sections(
-    sandbox: Sandbox, tmp_path: Path
+    sandbox: Sandbox, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # `## Security` is also a section of the CLAUDE.md of Sherpa: the one of the repository stays.
+    # `## Security` is also a section of the CLAUDE.md of Sherpa: the text of the repository stays,
+    # and the lines of Sherpa come after it.
     own = {
         "CLAUDE.md": "# Rules of the flock\n\n## Security\n\nKeep the gate closed.\n",
         "README.md": "# The flock\n\nThe sheep of the north.\n",
     }
     existing_repository(sandbox, own)
+    merge = merge_of(sandbox, monkeypatch, SMALL_SHERPA)
+    assert merge.conflicts == ()
+    assert set(merge.files) == set(own)
+    for name, text in own.items():
+        check_markdown(text, SMALL_SHERPA[name], merge.files[name].decode("utf-8"))
     started(sandbox)
     fresh = new_project(tmp_path)
     for name, text in own.items():
         merged = (sandbox.folder / name).read_text(encoding="utf-8")
-        assert merged.startswith(text.rstrip()), name
-        expected = sections_of((fresh / name).read_text(encoding="utf-8")) | sections_of(text)
-        assert sections_of(merged) == expected, name
-    assert lines_of(sandbox.folder / "CLAUDE.md").count("## Security") == 1
+        check_markdown(text, (fresh / name).read_text(encoding="utf-8"), merged)
+
+
+def test_adopt_002_each_section_that_both_have_gets_the_lines_of_sherpa(
+    sandbox: Sandbox, tmp_path: Path
+) -> None:
+    # The repository has each heading of the CLAUDE.md of Sherpa, with one line of its own.
+    shipped = sections_of((new_project(tmp_path) / "CLAUDE.md").read_text(encoding="utf-8"))
+    assert "## Testing" in shipped
+    mine = {heading: f"{heading}\n\nThe flock has rule {n}." for n, heading in enumerate(shipped)}
+    own = "# Rules of the flock\n\n" + "\n\n".join(mine.values()) + "\n"
+    existing_repository(sandbox, {"CLAUDE.md": own})
+    started(sandbox)
+    merged = (sandbox.folder / "CLAUDE.md").read_text(encoding="utf-8")
+    found = sections_of(merged)
+    headings = [line for line in merged.splitlines() if line.startswith("## ")]
+    assert headings == list(shipped)  # each heading one time, in the order of the repository
+    for heading, section in shipped.items():
+        assert found[heading].startswith(mine[heading]), heading
+        assert missing_lines(section, found[heading]) == [], heading
+
+
+def test_adopt_002_lines_of_sherpa_go_to_the_end_of_the_section_that_both_have(
+    sandbox: Sandbox, tmp_path: Path
+) -> None:
+    # The section Testing of the repository has a line of its own and one line of Sherpa.
+    shipped = sections_of((new_project(tmp_path) / "CLAUDE.md").read_text(encoding="utf-8"))
+    both = next(line for line in shipped["## Testing"].splitlines()[1:] if line.strip())
+    testing = f"## Testing\n\nRun `python add.py 1 2`.\n\n{both}"
+    flock = "## Flock\n\nCount each sheep one time."
+    existing_repository(sandbox, {"CLAUDE.md": f"# Rules\n\n{testing}\n\n{flock}\n"})
+    started(sandbox)
+    merged = (sandbox.folder / "CLAUDE.md").read_text(encoding="utf-8")
+    found = sections_of(merged)
+    assert found["## Testing"].startswith(testing)
+    assert missing_lines(shipped["## Testing"], found["## Testing"]) == []
+    assert found["## Testing"].splitlines().count(both) == 1
+    # The next section of the repository comes after them, with no change.
+    assert list(found)[:2] == ["## Testing", "## Flock"]
+    assert found["## Flock"] == flock
+    assert merged.splitlines().count("## Testing") == 1
 
 
 def test_adopt_002_settings_keep_each_rule_and_get_those_of_sherpa(
@@ -309,11 +403,60 @@ def test_adopt_003_ignore_line_that_hides_a_tracked_file_is_a_question(
     assert "dashboard.html" in sandbox.git("ls-files").splitlines()
 
 
-def test_adopt_003_other_attributes_of_a_pattern_are_a_question(sandbox: Sandbox) -> None:
+def test_adopt_003_other_attributes_of_a_pattern_are_a_question(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
     rules = [line for line in lines_of(ASSETS / ".gitattributes") if not line.startswith("#")]
     line = f"{rules[0].split()[0]} flock=north"
+    # Sherpa has no line for the second pattern, so only the first line is a question.
+    existing_repository(sandbox, {".gitattributes": f"{line}\n*.wool merge=union\n"})
+    merge = merge_of(sandbox, monkeypatch, {".gitattributes": f"{rules[0]}\n"})
+    assert {(item.path, item.line) for item in merge.conflicts} == {(".gitattributes", line)}
+    assert [item.rule for item in merge.conflicts if rules[0] not in item.rule] == []
+    assert {(path, own) for path, own, _ in asked(sandbox)} == {(".gitattributes", line)}
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["*.ps1 text eol=crlf", "*.ps1 eol=crlf", "*.sheep -text", "flock/*.txt eol=crlf"],
+    ids=["both", "eol", "text", "folder"],
+)
+def test_adopt_003_attribute_that_a_later_line_of_sherpa_overrides_is_a_question(
+    sandbox: Sandbox, line: str
+) -> None:
+    # Sherpa adds `* text=auto eol=lf` below the line, and in git the later line wins.
+    existing_repository(sandbox, {".gitattributes": f"{line}\n"})
+    found = asked(sandbox)
+    assert {(path, own) for path, own, _ in found} == {(".gitattributes", line)}
+    shipped = [text for text in lines_of(ASSETS / ".gitattributes") if not text.startswith("#")]
+    for _, _, rule in found:
+        assert [text for text in shipped if text in rule], rule
+
+
+def test_adopt_003_only_the_attribute_with_another_value_is_a_question(sandbox: Sandbox) -> None:
+    # Sherpa gives `*.md` the same `eol`, and it has no line for the attribute `merge` of `*.wool`.
+    own = "*.md eol=lf\n*.ps1 text eol=crlf\n*.wool merge=union\n"
+    existing_repository(sandbox, {".gitattributes": own})
+    expected = {(".gitattributes", "*.ps1 text eol=crlf")}
+    assert {(path, line) for path, line, _ in asked(sandbox)} == expected
+
+
+@pytest.mark.parametrize(
+    ("answer", "text", "eol"),
+    [("--keep", "set", "crlf"), ("--take", "auto", "lf")],
+    ids=["keep", "take"],
+)
+def test_adopt_003_answer_decides_the_attribute_that_git_uses(
+    sandbox: Sandbox, answer: str, text: str, eol: str
+) -> None:
+    line = "*.ps1 text eol=crlf"
     existing_repository(sandbox, {".gitattributes": f"{line}\n"})
     assert {(path, own) for path, own, _ in asked(sandbox)} == {(".gitattributes", line)}
+    started(sandbox, answer, f".gitattributes|{line}")
+    assert attribute(sandbox, "text", "shear.ps1") == text
+    assert attribute(sandbox, "eol", "shear.ps1") == eol
+    if answer == "--keep":
+        assert line in lines_of(sandbox.folder / ".gitattributes")
 
 
 def test_adopt_003_take_moves_a_whole_file(sandbox: Sandbox) -> None:

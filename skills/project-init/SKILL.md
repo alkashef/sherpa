@@ -74,7 +74,9 @@ user to put a Python 3.12 or later on the PATH.
 
    - **Before the first run**, read the `CLAUDE.md` and the `README.md` of the repository against
      the rules of `assets/CLAUDE_GOLDEN.md`. Ask the user about each line that disagrees with a
-     rule, one line in each message: which one stays?
+     rule, one line in each message: which one stays? Give each of these answers on the first run,
+     as `--take '<path>|<line>'` (the line goes away) or `--keep '<path>|<line>'` (the line stays,
+     and a line of `CLAUDE.md` also goes into the section Project).
    - **Exit code 3** means that nothing has changed and that the script has questions. Each line
      `CONFLICT: <path> | <line of the repository> | <rule of Sherpa>` is one question. Ask the
      user about one line in each message. The line `*` is the whole file: if Sherpa wins, the file

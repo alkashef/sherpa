@@ -16,6 +16,7 @@ import shutil
 import subprocess
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,10 @@ CACHES = {"__pycache__", ".ruff_cache"}
 LOGS = (".claude", "logs")  # a run writes it, and no release has it
 # The files that keep each line of the repository. Sherpa needs each other file whole.
 MERGED = (IGNORE, ATTRIBUTES, *MARKDOWN, SETTINGS, "config/sherpa.json")
+BINARY = "binary"  # the attribute of git for a file that is no text: it holds `-text`
+MACRO = "[attr]"  # the start of a line that gives a name to attributes, and names no path
+AGAIN = "# In git the last line wins, so these lines of the repository come again after Sherpa."
+WHOLE_BLOCK = re.compile(r"^\s*(?:```|~~~|\|)", re.MULTILINE)  # a block of code or a table
 FIRST_WORDS = "This rule of the project comes before the rule of Sherpa"
 
 
@@ -221,37 +226,90 @@ def _merge_ignore(answers: _Answers, text: str, sherpa: str) -> str:
     return _with_lines(text, sherpa, dropped)
 
 
-def _merge_attributes(answers: _Answers, text: str, sherpa: str) -> str:
-    """Merge .gitattributes. The same pattern with other attributes is a conflict."""
-    rules = {line.split()[0]: line for line in sherpa.splitlines() if _is_rule(line)}
-    dropped: list[str] = []
+def _attributes(line: str) -> dict[str, str]:
+    """Return each attribute that a line of .gitattributes sets, with its value."""
+    words = line.split()[1:]
+    if BINARY in words:
+        words = ["-text", *words]
+    return {
+        word.lstrip("-!").partition("=")[0]: word[0] if word[0] in "-!" else word.partition("=")[2]
+        for word in words
+    }
+
+
+def _overriding(line: str, later: Iterable[str]) -> str:
+    """Return the later rule that gives an attribute of the line another value, or an empty text.
+
+    A later rule counts when its pattern matches each path of the line. When more than one sets the
+    attribute, the last one counts, as in git.
+    """
+    path = line.split()[0]
+    last: dict[str, str] = {}
+    for rule in later:
+        pattern = rule.split()[0]
+        # A pattern with no `/` matches the name of a file in each folder.
+        if fnmatchcase(path if "/" in pattern else path.rpartition("/")[2], pattern):
+            last |= dict.fromkeys(_attributes(rule), rule)
+    own = _attributes(line).items()
+    hits = [last[key] for key, value in own if key in last and _attributes(last[key])[key] != value]
+    return hits[0] if hits else ""
+
+
+def _same_rule(line: str, rule: str) -> bool:
+    """Return True when two lines of .gitattributes have the same words in any order."""
+    return set(line.split()) == set(rule.split())
+
+
+def _settle_attributes(
+    answers: _Answers, lines: list[str], rules: list[str]
+) -> tuple[set[str], set[str]]:
+    """Ask about each line that disagrees. Return the lines and the rules of Sherpa that lose."""
+    have = {rule for rule in rules if any(_same_rule(line, rule) for line in lines)}
+    later = [rule for rule in rules if rule not in have]
     taken: set[str] = set()
-    for line in filter(_is_rule, text.splitlines()):
-        rule = rules.get(line.split()[0])
-        if rule is None:
+    dropped = set(have)
+    for line in lines:
+        same = [rule for rule in rules if rule.split()[0] == line.split()[0]]
+        # The rules of Sherpa are for text files, so a line with `binary` is no question.
+        rule = same[0] if same else "" if BINARY in line.split() else _overriding(line, later)
+        if not rule or _same_rule(line, rule):
             continue
-        same = set(line.split()) == set(rule.split())
-        answer = "keep" if same else answers.ask(Conflict(ATTRIBUTES, line.strip(), rule))
-        if answer == "keep":
-            dropped.append(rule)
+        answer = answers.ask(Conflict(ATTRIBUTES, line.strip(), rule))
         if answer == "take":
             taken.add(line)
+        if answer == "keep" and same:
+            dropped.add(rule)
+    return taken, dropped
+
+
+def _merge_attributes(answers: _Answers, text: str, sherpa: str) -> str:
+    """Merge .gitattributes. A line that a rule of Sherpa changes is a conflict.
+
+    In git, the last line that sets an attribute of a path wins, and the rules of Sherpa go at the
+    end. Thus the lines that stay and that a rule overrides come again after the rules, with each
+    line below them, in their order.
+    """
+    lines = [x for x in text.splitlines() if _is_rule(x) and not x.startswith(MACRO)]
+    rules = [line for line in sherpa.splitlines() if _is_rule(line)]
+    taken, dropped = _settle_attributes(answers, lines, rules)
     left = "".join(x for x in text.splitlines(keepends=True) if x.rstrip("\n") not in taken)
-    return _with_lines(left, sherpa, dropped)
+    merged = _with_lines(left, sherpa, dropped)
+    stay = [line for line in lines if line not in taken]
+    later = [rule for rule in rules if rule not in dropped]
+    lost = [number for number, line in enumerate(stay) if _overriding(line, later)]
+    return "\n".join([merged, AGAIN, *stay[lost[0] :]]) + "\n" if lost else merged
 
 
 # The Markdown files: CLAUDE.md and README.md.
 
 
-def split_sections(text: str) -> tuple[str, list[tuple[str, str]]]:
-    """Return the text before the first `## ` section, and the heading and the text of each one.
+def _section_lines(text: str) -> list[tuple[str, list[str]]]:
+    """Return the heading and the lines of each `## ` section, with no change of a line.
 
-    A heading has no marks. The text of a section starts with the line of its heading, and no text
-    has a blank line at its ends. A `## ` line in a block of code is no heading.
+    The first item has no heading: it holds the lines before the first section.
     """
-    first: list[str] = []
-    found: list[tuple[str, list[str]]] = []
-    lines = first
+    lines: list[str] = []
+    found = [("", lines)]
     fence = ""
     for line in text.split("\n"):
         mark = line.lstrip()[:3]
@@ -261,7 +319,17 @@ def split_sections(text: str) -> tuple[str, list[tuple[str, str]]]:
             lines = []
             found.append((line[3:].strip(), lines))
         lines.append(line)
-    return "\n".join(first).strip(), [(name, "\n".join(body).strip()) for name, body in found]
+    return found
+
+
+def split_sections(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """Return the text before the first `## ` section, and the heading and the text of each one.
+
+    A heading has no marks. The text of a section starts with the line of its heading, and no text
+    has a blank line at its ends. A `## ` line in a block of code is no heading.
+    """
+    first, *found = [(name, "\n".join(lines).strip()) for name, lines in _section_lines(text)]
+    return first[1], found
 
 
 def sections(text: str) -> dict[str, str]:
@@ -278,14 +346,34 @@ def _settled_lines(answers: _Answers, path: str, text: str) -> tuple[str, list[s
     return "\n".join(left), kept
 
 
+def _missing_text(own: str, sherpa: str) -> str:
+    """Return the lines of a section of Sherpa that a section does not have, with no heading.
+
+    A block of code or a table that lacks a line comes whole, because a part of it has no meaning.
+    """
+    have = {line.rstrip() for line in own.splitlines()}
+    blocks: list[str] = []
+    for block in re.split(r"\n{2,}", sherpa.partition("\n")[2].strip("\n")):
+        new = [line for line in block.split("\n") if line.rstrip() not in have]
+        blocks.append(block if new and WHOLE_BLOCK.search(block) else "\n".join(new))
+    return "\n\n".join(block for block in blocks if block)
+
+
+def _with_section(own: str, sherpa: str) -> str:
+    """Add the lines of a section of Sherpa that a section does not have at its end."""
+    new = _missing_text(own, sherpa)
+    text = own.rstrip("\n")
+    return f"{text}\n\n{new}{own[len(text) :]}" if new else own
+
+
 def _merge_markdown(answers: _Answers, path: str, text: str, sherpa: str) -> str:
-    """Add each section of Sherpa whose heading the text does not have at its end."""
+    """Add the lines of Sherpa to each section that both have, and each other section at the end."""
     text, kept = _settled_lines(answers, path, text)
-    have = {heading.casefold() for heading in sections(text)}
-    parts = sections(sherpa).items()
-    new = [body for heading, body in parts if heading.casefold() not in have]
-    if new:
-        text = "\n\n".join([part for part in (text.rstrip("\n"), *new) if part]) + "\n"
+    left = {heading.casefold(): body for heading, body in sections(sherpa).items()}
+    own = [(heading, "\n".join(lines)) for heading, lines in _section_lines(text)]
+    text = "\n".join(_with_section(body, left.pop(name.casefold(), "")) for name, body in own)
+    if left:
+        text = "\n\n".join(part for part in (text.rstrip("\n"), *left.values()) if part) + "\n"
     return _first_in_project(text, kept) if path == RULES and kept else text
 
 
