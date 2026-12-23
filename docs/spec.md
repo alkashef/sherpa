@@ -12,7 +12,7 @@ Source gives the number of the point. If a requirement and its point disagree, t
 ## 1. Version
 
 - **Name:** v2
-- **UI design:** no new screens. The dashboard keeps its look.
+- **UI design:** no
 - **In scope:**
   - The start of Sherpa in an existing repository that has code and no Sherpa.
   - The update of a project that has an older Sherpa to the last release: any older version,
