@@ -27,29 +27,12 @@ Stays.
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M45** Start in an existing repository | `/project-init` in a repository with code merges the files of Sherpa, keeps each line, and asks about each conflict before a change | opus | high | no | open |
 | **M46** Draft from the existing code | The shipped skills draft the spec and the design from the code of an adopted repository, and the skill and the workflow name the case | sonnet | medium | yes | open |
 | **M47** The release of a project, and the refusal | `update_project.py` finds the release of a project from `releases.json`, and refuses while a milestone is open or a run works | sonnet | high | no | open |
 | **M48** The update of the files | The update asks about each changed file, works in a worktree, and changes the project only after its checks pass | opus | high | no | open |
 | **M49** The conversion of the old workflow | The update converts the spec, the design and the plan of the old workflow and keeps each requirement, and the skill and the workflow name the update | opus | high | no | open |
 
 ## Milestones
-
-### M45 — Start in an existing repository
-
-- **Refs:** ADOPT-002, ADOPT-003, EX-088, EX-089, DEC-170, DEC-171, DEC-172, DEC-173
-- **Module:** `skills/project-init/scripts/project_files.py`, `skills/project-init/scripts/init_project.py`
-- **Depends on:** none
-- **Build:**
-  - Add `project_files.py` with `project_state`, `Conflict`, `Merge`, `merge_files`, `apply_merge`
-    and `sections` (section 4 of the design): the kinds of DEC-171, and the line form and the
-    answers of DEC-172.
-  - In `init_project.py`, take the case of the folder from `project_state` (DEC-170). In the case
-    `existing`: refuse a tree with a change, write the files with the merge, print each open
-    conflict and end with exit code 3 with no change, take the answers `--keep` and `--take`, make
-    the commit `Start Sherpa` on the current branch, turn on the hook, and push or make the
-    repository (DEC-173). In the case `sherpa`: end with exit code 2 and the command of
-    `update_project.py`. The case `empty` stays as in v1.
 
 ### M46 — Draft from the existing code
 

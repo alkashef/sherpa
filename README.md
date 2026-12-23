@@ -78,7 +78,10 @@ checked on Windows, and nothing checks them on Linux or macOS.
 
 1. `scripts/init_project.py` checks the folder, git and the `gh` login (and changes nothing if a
    check fails), runs `git init`, calls the builder, commits, turns on the pre-commit hook, runs
-   `gh repo create`, and pushes. It makes no environment and installs nothing (INIT-002).
+   `gh repo create`, and pushes. It makes no environment and installs nothing (INIT-002). In an
+   existing repository, `scripts/project_files.py` merges the files of Sherpa with those of the
+   repository: each line stays (ADOPT-002). For each line that disagrees with a rule of Sherpa, the
+   script prints a `CONFLICT:` line and changes nothing until it gets the answer (ADOPT-003).
 2. `scripts/build_instance.py` writes each section of the master `assets/CLAUDE_GOLDEN.md` into a
    `CLAUDE.md` of fewer than 200 lines, and copies or fills in the other files from `assets/`. It
    writes the same files in every project, and no file for a language (INIT-001, DEC-025).
@@ -151,6 +154,7 @@ skills/project-init/            the skill. Install by copying this folder.
   scripts/
     init_project.py             folder, git, GitHub: the entry point
     build_instance.py           writes the files, the same in every project
+    project_files.py            the case of a folder, and the merge with an existing repository
   assets/                       everything a new project receives, laid out as in a project
     CLAUDE_GOLDEN.md            the master, in tagged sections. Never copied.
     CLAUDE_GOLDEN.md.646        the master before the cut to the line budget. Reference only.
@@ -448,7 +452,8 @@ system that sherpa supports (Approach, "Which system").
   conda of the machine is never called (INIT-002); the repository is created private (or
   `--public`) with the purpose; `--no-github`, `--remote-url`, an existing empty repository and an
   existing `origin` work without calling `gh`; a failed push says how to finish; and each of eight
-  refusals stops with its message and changes nothing in the folder.
+  refusals stops with its message and changes nothing in the folder. In an existing repository, each
+  line stays (ADOPT-002), and each conflict is a question that changes nothing (ADOPT-003).
 - `test_checks.py`: init turns on the pre-commit hook and marks the hook scripts executable; the
   scripts have LF endings; `check.py` passes on a new project and fails on a lint error; after an
   edit it fixes the file and sends the rest back as a `block` decision, and ignores other files; a

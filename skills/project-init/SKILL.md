@@ -56,21 +56,39 @@ user to put a Python 3.12 or later on the PATH.
    Options: `--public`, `--no-github` (local repository only), `--remote-url <url>` (push to a
    repository that already exists), `--test-writer` (default `claude`).
 
-   The script: (1) checks the name, that the folder is empty (apart from `.git`, `.claude`,
-   `.vscode`), git and its identity, the `gh` login, and that no GitHub repository has that name;
+   In an empty folder (apart from `.git`, `.claude`, `.vscode`), the script: (1) checks the name,
+   git and its identity, the `gh` login, and that no GitHub repository has that name;
    (2) runs `git init -b main` unless the folder is already a repository with no commits;
    (3) runs `build_instance.py`, which keeps any file that already exists; (4) commits, then turns
    on the pre-commit hook (`git config core.hooksPath .githooks`); (5) runs `gh repo create`
    unless `origin` already exists, then pushes `main`. The first commit holds all the files, so
    the push is never empty. The script makes no environment and installs nothing.
 
+   **In an existing repository** (it has commits and no Sherpa), the same script adds the files of
+   Sherpa and keeps each line of the repository. It needs a tree with no change. It makes one
+   commit, `Start Sherpa`, on the current branch, and pushes that branch.
+
+   - **Before the first run**, read the `CLAUDE.md` and the `README.md` of the repository against
+     the rules of `assets/CLAUDE_GOLDEN.md`. Ask the user about each line that disagrees with a
+     rule, one line in each message: which one stays?
+   - **Exit code 3** means that nothing has changed and that the script has questions. Each line
+     `CONFLICT: <path> | <line of the repository> | <rule of Sherpa>` is one question. Ask the
+     user about one line in each message. The line `*` is the whole file: if Sherpa wins, the file
+     of the user moves to `docs/reference/before-sherpa/`; if the user keeps it, Sherpa cannot
+     start.
+   - **Then run the script again** with the same options and all the answers, one option for each:
+     `--keep '<path>|<line>'` (the repository wins) or `--take '<path>|<line>'` (Sherpa wins).
+     Copy the line as it is. In PowerShell, write `'` as `''` and `"` as `\"` in it. Never answer
+     for the user.
+
 3. **If it fails**, show the error as printed and give the fix. Do not delete anything.
    - `gh` is missing or not logged in: ask the user to run `winget install GitHub.cli` and then
      `gh auth login`. Do not install it yourself.
-   - The folder holds other files, or the repository already has commits: this skill is for a
-     new project. Ask the user to use an empty folder.
-   - The push failed after the repository was created: the project is committed locally. Fix the
-     cause, then run `git push -u origin main` in the project folder.
+   - The folder holds files that are not in a commit: the message names the git command that
+     repairs it. Ask the user to run it, and do not commit the files of the user yourself.
+   - Exit code 2: the project already has Sherpa. The message gives the command of the update.
+   - The push failed: the project is committed locally. Fix the cause, then run the `git push`
+     command that the message gives in the project folder.
    - Anything else: the script says what to change. Rerun
      `python "<this skill's folder>\scripts\init_project.py"` with the corrected input.
 
