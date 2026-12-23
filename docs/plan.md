@@ -21,13 +21,14 @@ Stays.
 - **Stays:** <the reason>
 ```
 
-**Next milestone number: M55**
+**Next milestone number: M56**
 
 ## Milestones at a glance
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
 | **M46** Draft from the existing code | The shipped skills draft the spec and the design from the code of an adopted repository, and the skill and the workflow name the case | sonnet | medium | yes | stays |
+| **M55** Fix the faults of `skills/project-init/scripts/project_files.py`, `skills/project-init/scripts/init_project.py` | Fix the faults of `skills/project-init/scripts/project_files.py`, `skills/project-init/scripts/init_project.py` | opus | high | no | open |
 
 ## Milestones
 
@@ -58,6 +59,17 @@ Stays.
   6. Approve the spec, and run `/sherpa` again for `/write-design`.
   7. Expected: the draft design names `add.py`.
 - **Stays:** The tests have problems after one repair: tests/test_assets.py::test_nfr_003_removed_parts_are_not_named: the test passes, and it fails on no mutant of the lines that it runs.
+
+### M55 — Fix the faults of `skills/project-init/scripts/project_files.py`, `skills/project-init/scripts/init_project.py`
+
+- **Refs:** ADOPT-002
+- **Module:** `skills/project-init/scripts/project_files.py`, `skills/project-init/scripts/init_project.py`
+- **Depends on:** none
+- **Build:**
+  - Repair this behavior fault that review found: The review of the version: ADOPT-002 | skills/project-init/scripts/project_files.py:430 | When a later rule of Sherpa with another pattern overrides one attribute of a line of `.gitattributes` and the answer is `take`, the merge removes the whole line, with its other attributes. For example, `*.ps1 eol=crlf diff=powershell` with `--take` loses `diff=powershell`, which no rule of Sherpa sets. I confirmed this in the process: the merged file has only the lines of Sherpa. | For a rule with another pattern (the `_overriding` case), keep the line in its place when the answer is `take`. The later rule of Sherpa already wins for its own attribute. Do not add the line to `taken`, and do not write it again after `AGAIN`.
+  - Repair this quality fault that review found: The review of the version: correct | skills/project-init/scripts/project_files.py:490 | _missing_text` removes each line of a paragraph of Sherpa that the section of the repository already has, and adds the remainder. When one line of a wrapped paragraph is the same by chance, the added paragraph loses a line in the middle of a sentence. For example, if the repository already has `Run them all.`, the added text of Sherpa is `Write the tests first, and\nkeep each test fast.` without its end. Only blocks of code and tables come whole. | Add a paragraph block (not a list) whole when it has a missing line, as for a block of code or a table. Keep the per-line add only for the items of a list.
+  - Repair this tool fault that clean found: The tests on the clean machine gave no report with a test that ran (CHK-003). environment sherpa ✓ Set up Node.js ✓ Install the tools * The tests in a random order * Upload the reports * Post Set up Node.js * Post Set up the conda environment sherpa * Post Run actions/checkout@v4 Refreshing run status every 3 seconds. Press Ctrl+C to quit. * version/v2 Clean · 51411598021 Triggered via push about 18 minutes ago JOBS * clean (ID 158856903284) ✓ Set up job ✓ Run actions/checkout@v4 ✓ Set up the conda environment sherpa ✓ Set up Node.js ✓ Install the tools ✓ The tests in a random order ✓ Upload the reports ✓ Post Set up Node.js ✓ Post Set up the conda environment sherpa * Post Run actions/checkout@v4 ✓ version/v2 Clean · 51411598021 Triggered via push about 18 minutes ago JOBS ✓ clean in 18m30s (ID 158856903284) ✓ Set up job ✓ Run actions/checkout@v4 ✓ Set up the conda environment sherpa ✓ Set up Node.js ✓ Install the tools ✓ The tests in a random ...
+- **Fixes:** M45, M50
 
 ## Trial projects
 
