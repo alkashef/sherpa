@@ -27,7 +27,7 @@ Stays.
 
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
-| **M46** Draft from the existing code | The shipped skills draft the spec and the design from the code of an adopted repository, and the skill and the workflow name the case | sonnet | medium | yes | open |
+| **M46** Draft from the existing code | The shipped skills draft the spec and the design from the code of an adopted repository, and the skill and the workflow name the case | sonnet | medium | yes | stays |
 | **M47** The release of a project, and the refusal | `update_project.py` finds the release of a project from `releases.json`, and refuses while a milestone is open or a run works | sonnet | high | no | open |
 | **M48** The update of the files | The update asks about each changed file, works in a worktree, and changes the project only after its checks pass | opus | high | no | open |
 | **M49** The conversion of the old workflow | The update converts the spec, the design and the plan of the old workflow and keeps each requirement, and the skill and the workflow name the update | opus | high | no | open |
@@ -60,6 +60,7 @@ Stays.
      `existing code: add.py` (EX-087).
   6. Approve the spec, and run `/sherpa` again for `/write-design`.
   7. Expected: the draft design names `add.py`.
+- **Stays:** The tests have problems after one repair: tests/test_assets.py::test_nfr_003_removed_parts_are_not_named: the test passes, and it fails on no mutant of the lines that it runs.
 
 ### M47 — The release of a project, and the refusal
 
