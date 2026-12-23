@@ -191,6 +191,7 @@ The user approved these decisions on December 15, 2026. The decisions of v2 star
 | DEC-180 | Proposed | The version of a project after an update (SUPD-004) is the file `scripts/sherpa/VERSION` of the new release, which the update copies with the scripts. The message of the commit names the old and the new version. | One file holds the version, as in a new project (INIT-003) |
 | DEC-181 | Proposed | The conversion of the documents of the old workflow (SUPD-005), only for the releases `2026.12.02` and `2026.12.03`, by `convert_docs.py` with no AI. (1) The spec: the line `Status:` leaves, a heading `### SCN-NNN: <name>` becomes `### <name>`, the column `Scenarios` of the functional requirements leaves, and the section `Launch checklist` of the template, with its ten rows and empty cells, goes before the section `Review and approval`. Each other line stays. (2) The design: each line stays, and each heading of the template that the design does not have goes at its end with its empty table. (3) The plan: the template of the release, with the `Next milestone number` of the old plan. Then `lost_requirements` compares the two specs: each ID of a row of the requirement tables and of the examples must be in a row of the new spec with the same text in each cell that stays. A lost ID stops the update (DEC-179). The converted spec and design have no approval: the human fills the gaps with `/write-spec` and `/write-design` and presses `Approve`. A project of a later release keeps its documents and their approvals. | A script keeps each ID and each text by a check, not by the care of a session. The old and the new templates differ only in these parts (the diff of `v2026.12.03` and `v2026.12.22`). The launch checklist and the table Tools need answers of the human, so the update leaves them empty, and the approval waits for them. Alternative: a Claude session converts the documents. Then only a review would show a changed text |
 | DEC-182 | Proposed | The two new cases are steps of the workflow of a project: `A/docs/workflow.md` and its page `A/docs/workflow.html` get them in the same commit, and the skill `project-init` gets the three cases in its steps and in its description. The scripts of `P` import the package `sherpa` of `A/scripts` from the folder of the skill, with `sys.path`, for `documents.table` and `guard.working_runner`. | The rule of `CLAUDE.md` keeps the page in step with the workflow. The update uses the code of the release that it installs, and no copy of it |
+| DEC-183 | Decided | The proof of ADOPT-001. A `unit` test reads the shipped `/write-spec` and `/write-design`: each has the part "Start from the existing code" of DEC-174. The milestone of ADOPT-001 has a human test with EX-087: in a copy of a repository with `add.py`, `/write-spec` drafts a requirement for the sum of two numbers, and `/write-design` names `add.py`. No check of Sherpa uses the real Claude. | Only an AI makes the draft, and the fake `claude` cannot prove it. The user chose the human test on December 23, 2026: one test of about 10 minutes after the run, and no usage of Claude in the checks. Alternative: a `live` test with the real Claude at each version check. It costs usage and time, and it needs a path of the skill with no questions, which no human uses |
 
 ## 2. Architecture
 
@@ -877,6 +878,7 @@ text, and the human test of M17 uses the real service.
 | LEARN-003 | `unit` | Real files |
 | LEARN-004 | `e2e` | Real git, the fake `claude` |
 | LEARN-005 | `e2e` | Real git, the fake `claude` that fails |
+| ADOPT-001 | `unit` | Real files: the shipped skills, and the human test of EX-087 (DEC-183) |
 | ADOPT-002 | `e2e` | Real git, the fake `gh`: `init_project.py` in a repository with commits |
 | ADOPT-003 | `e2e` | Real git, the fake `gh`: a conflict of `.claude/settings.json` (EX-089) |
 | SUPD-001 | `e2e` | Real git, a real process in the lock: `update_project.py` |
@@ -890,9 +892,7 @@ text, and the human test of M17 uses the real service.
 
 ## 6. Open design questions
 
-| Question | Who decides | What it blocks |
-| --- | --- | --- |
-| How does a test prove ADOPT-001, the draft of the spec and the design from the code? Only an AI makes the draft (DEC-174). | The user | The test level of ADOPT-001, and the plan of v2 |
+None.
 
 ## 7. Rules for each milestone
 
