@@ -7,13 +7,15 @@ import fnmatch
 import hashlib
 import json
 import re
+import runpy
+import sys
 from pathlib import Path
 from typing import Any
 
 import helpers
 import project_files
 import pytest
-from helpers import ASSETS, REPO, Sandbox, git_path, is_plugin, run, without_error
+from helpers import ASSETS, REPO, SCRIPTS, Sandbox, git_path, is_plugin, run, without_error
 
 SHELLS = ("Bash", "PowerShell")
 
@@ -836,13 +838,36 @@ WORKFLOW_STEPS = (
 )
 
 
-def test_way_001_workflow_names_each_step_of_the_design() -> None:
-    # EX-037: the workflow that a new project gets names the steps in the order of the design.
-    path = ASSETS / "docs" / "workflow.md"
-    assert path.is_file(), path
-    labels = [step_name(found[1]) for found in ITEM.finditer(path.read_text(encoding="utf-8"))]
-    named = list(dict.fromkeys(label for label in labels if label in WORKFLOW_STEPS))
-    assert named == list(WORKFLOW_STEPS)
+def test_way_001_workflow_names_each_step_of_the_design(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # EX-037: the workflow of the skill, and the one that a new project gets from it, name the
+    # steps in the order of the design.
+    for root in (ASSETS, new_project(tmp_path, monkeypatch)):
+        path = root / "docs" / "workflow.md"
+        assert path.is_file(), path
+        labels = [step_name(found[1]) for found in ITEM.finditer(path.read_text(encoding="utf-8"))]
+        named = list(dict.fromkeys(label for label in labels if label in WORKFLOW_STEPS))
+        assert named == list(WORKFLOW_STEPS), path
+
+
+def new_project(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Make the files of a new project with the command line of build_instance.py.
+
+    The script runs in the process of the test, so the coverage has its lines and TEST-003 can
+    change them. A script that a test starts gives the coverage no line.
+    """
+    script = SCRIPTS / "build_instance.py"
+    assert script.is_file(), script
+    project = folder / "my-app"
+    monkeypatch.setattr(sys, "argv", [str(script), str(project), "--purpose", "Counts sheep"])
+    code: str | int | None = 0
+    try:
+        without_error(lambda: runpy.run_path(str(script), run_name="__main__"), script.name)
+    except SystemExit as end:
+        code = end.code
+    assert code in {0, None}, code
+    return project
 
 
 # M26: the parts that left Sherpa (docs/design.md, section 2.8). The test holds its own copy of the
@@ -859,6 +884,8 @@ REMOVED_PARTS = (
     "SCN-",
 )
 REFERENCE_COPY = "CLAUDE_GOLDEN.md.646"  # nothing reads it, and nobody edits it
+# The paths of the files of each old release (DEC-175): data that the update compares (SUPD-002).
+RELEASE_HASHES = "skills/project-init/scripts/releases.json"
 
 
 def tracked_files(folder: str) -> list[Path]:
@@ -868,27 +895,53 @@ def tracked_files(folder: str) -> list[Path]:
     return [REPO / name for name in done.stdout.split("\0") if name]
 
 
-def removed_parts_in(path: Path) -> list[str]:
-    """Return the removed parts that the path of a file, or its text, names."""
-    name = path.relative_to(REPO).as_posix()
+def removed_parts_in(path: Path, root: Path) -> list[str]:
+    """Return the removed parts that the path of a file below root, or its text, names."""
+    name = path.relative_to(root).as_posix()
     text = name + "\n" + path.read_bytes().decode("utf-8", errors="replace")
     return [part for part in REMOVED_PARTS if part in text]
 
 
-def test_nfr_003_removed_parts_are_not_named() -> None:
+# Files of a new project that the search must read: one of each place that the skill fills.
+SEARCHED_FILES = {
+    ".claude/settings.json",
+    ".claude/skills/sherpa/SKILL.md",
+    "CLAUDE.md",
+    "README.md",
+    "docs/workflow.md",
+    "scripts/check.py",
+    "scripts/sherpa/documents.py",
+}
+
+
+def test_nfr_003_removed_parts_are_not_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # NFR-003: no file of the skill that git tracks, and not its README, names a part that left.
-    # The plugin of the role build is not written by Sherpa (as for the tests of the words).
+    # The plugin of the role build is not written by Sherpa (as for the tests of the words). The
+    # hashes of the old releases have the paths of their files, so that one path is skipped too.
     readme = REPO / "README.md"
     assert readme.is_file(), readme
     files = tracked_files("skills")
     assert files, "git tracks no file in skills/"
-    skipped = (REFERENCE_COPY,)
     found = {
-        path.relative_to(REPO).as_posix(): removed_parts_in(path)
+        path.relative_to(REPO).as_posix(): removed_parts_in(path, REPO)
         for path in [*files, readme]
-        if path.is_file() and path.name not in skipped and written_by_sherpa(path)
+        if path.is_file()
+        and path.name != REFERENCE_COPY
+        and path != REPO / RELEASE_HASHES
+        and written_by_sherpa(path)
     }
     assert {name: parts for name, parts in found.items() if parts} == {}
+    # The files that the skill makes for a new project do not name a removed part either.
+    project = new_project(tmp_path, monkeypatch)
+    made = {
+        path.relative_to(project).as_posix(): removed_parts_in(path, project)
+        for path in project.rglob("*")
+        if path.is_file() and not is_plugin(path.relative_to(project).as_posix())
+    }
+    assert sorted(SEARCHED_FILES - set(made)) == []
+    assert {name: parts for name, parts in made.items() if parts} == {}
 
 
 def test_adopt_001_write_spec_drafts_from_the_existing_code() -> None:
