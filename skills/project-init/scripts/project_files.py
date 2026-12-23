@@ -1,12 +1,15 @@
-"""The case of a folder, and the merge of the files of Sherpa into a repository that has files.
+"""The case of a folder, the merge of files into a repository, and the hashes of a release.
 
 `project_state` says which case a folder is: `empty`, `existing` or `sherpa` (DEC-170).
 `merge_files` finds each conflict and makes the new content of each file, and changes nothing
 (ADOPT-002, ADOPT-003, DEC-171, DEC-172). `apply_merge` writes a merge that has no open conflict.
+`release_hashes` gives the hashes of the files of a release, which the update of a project compares
+with its files (SUPD-001, DEC-175).
 
-It asks the human nothing and makes no commit: `init_project.py` does that. It only reads git.
+It asks the human nothing and makes no commit: the callers do that. It only reads git.
 """
 
+import hashlib
 import json
 import re
 import shutil
@@ -27,6 +30,11 @@ ATTRIBUTES = ".gitattributes"
 RULES = "CLAUDE.md"
 MARKDOWN = (RULES, "README.md")
 SETTINGS = ".claude/settings.json"
+GOLDEN = "CLAUDE_GOLDEN.md"  # the master of CLAUDE.md in the assets of a release
+SECTION_KEY = f"{RULES}#"  # the start of the key of the hash of a section of CLAUDE.md
+PLACEHOLDER = re.compile(r"\{\{[A-Z_]+\}\}")  # the builder fills it
+CACHES = {"__pycache__", ".ruff_cache"}
+LOGS = (".claude", "logs")  # a run writes it, and no release has it
 # The files that keep each line of the repository. Sherpa needs each other file whole.
 MERGED = (IGNORE, ATTRIBUTES, *MARKDOWN, SETTINGS, "config/sherpa.json")
 FIRST_WORDS = "This rule of the project comes before the rule of Sherpa"
@@ -76,7 +84,7 @@ def _run_git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return run([shutil.which("git") or "git", "--no-optional-locks", *args], folder)
 
 
-def _git(folder: Path, *args: str) -> str:
+def read_git(folder: Path, *args: str) -> str:
     """Return the output of a git command that only reads. Raise ValueError when git fails."""
     result = _run_git(folder, *args)
     if result.returncode != 0:
@@ -110,7 +118,7 @@ def _check_repository(folder: Path, holds: str) -> None:
             f"{holds}, and it is not the root of a git repository. Open the root folder, or run "
             "`git init` and commit the files. Then start again."
         )
-    changes = _git(folder, "status", "--porcelain", "--untracked-files=normal").splitlines()
+    changes = read_git(folder, "status", "--porcelain", "--untracked-files=normal").splitlines()
     if _run_git(folder, "rev-parse", "--verify", "HEAD").returncode != 0:
         raise ValueError(
             f"{holds}, and git has no commit. Run `git add` and `git commit` for the files. "
@@ -183,7 +191,7 @@ def _hidden(folder: Path, lines: Iterable[str]) -> dict[str, list[str]]:
         if line.startswith("!"):
             continue
         options = ["--cached", "--ignored", "-z", f"--exclude={line}", *again]
-        tracked = _git(folder, "ls-files", *options)
+        tracked = read_git(folder, "ls-files", *options)
         if tracked:
             found.setdefault(tracked.split("\0")[0], []).append(line)
     return found
@@ -392,6 +400,57 @@ def _merge_json(answers: _Answers, path: str, text: str, sherpa: str) -> str:
         return text
     indent = re.search(r"^([ \t]+)\S", text, re.MULTILINE)
     return json.dumps(merged, indent=indent[1] if indent else 2, ensure_ascii=False) + "\n"
+
+
+# The hashes of a release.
+
+
+def text_hash(data: bytes) -> str:
+    """Return the SHA-256 of a text with LF line ends (DEC-175)."""
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def golden_text(golden: str) -> str:
+    """Return the sections of the golden master as CLAUDE.md holds them: with no comment."""
+    text = re.sub(r"<!--.*?-->[ \t]*\n?", "", golden, flags=re.DOTALL)
+    body = text[text.index("\n## ") + 1 :]
+    return re.sub(r"\n{3,}", "\n\n", body).strip() + "\n"
+
+
+def _section_hashes(golden: Path) -> dict[str, str]:
+    """Return the hash of each section of the golden master that has no placeholder."""
+    text = golden_text(golden.read_text(encoding="utf-8"))
+    return {
+        f"{SECTION_KEY}{heading}": text_hash(body.encode("utf-8"))
+        for heading, body in sections(text).items()
+        if not PLACEHOLDER.search(body)
+    }
+
+
+def _copied_hashes(assets: Path) -> dict[str, str]:
+    """Return the hash of each file of the assets that a project gets as it is.
+
+    The builder of a release fills each file with a placeholder, and it makes CLAUDE.md from the
+    golden master and its copies. It copies each other file, at the same path.
+    """
+    found: dict[str, str] = {}
+    for path in sorted(assets.rglob("*")):
+        name = path.relative_to(assets)
+        skipped = CACHES & set(name.parts) or name.parts[:2] == LOGS or name.name.startswith(GOLDEN)
+        if skipped or not path.is_file():
+            continue
+        data = path.read_bytes()
+        if not PLACEHOLDER.search(data.decode("utf-8", errors="replace")):
+            found[name.as_posix()] = text_hash(data)
+    return found
+
+
+def release_hashes(assets: Path) -> dict[str, str]:
+    """Return the hashes of a release from its `assets/` folder (DEC-175).
+
+    Each key is the path of a file in a project, or `CLAUDE.md#<heading>` for a section.
+    """
+    return {**_copied_hashes(assets), **_section_hashes(assets / GOLDEN)}
 
 
 # The merge of all the files.

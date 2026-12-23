@@ -20,9 +20,10 @@ Usage:
 
 import argparse
 import json
-import re
 import shutil
 from pathlib import Path
+
+from project_files import golden_text
 
 # The files of assets/ that get their {{placeholders}} filled.
 RENDERED = ("README.md", "docs/spec.md", "docs/design.md", "docs/plan.md")
@@ -150,10 +151,7 @@ def claude_md(golden: Path) -> str:
     Returns:
         The text of CLAUDE.md, with its placeholders still in it.
     """
-    text = golden.read_text(encoding="utf-8")
-    text = re.sub(r"<!--.*?-->[ \t]*\n?", "", text, flags=re.DOTALL)
-    body = text[text.index("\n## ") + 1 :]
-    return "# CLAUDE.md\n\n" + re.sub(r"\n{3,}", "\n\n", body).strip() + "\n"
+    return "# CLAUDE.md\n\n" + golden_text(golden.read_text(encoding="utf-8"))
 
 
 def plan_outputs(target: Path, fills: dict[str, str]) -> dict[Path, str]:

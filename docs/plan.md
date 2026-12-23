@@ -28,7 +28,6 @@ Stays.
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
 | **M46** Draft from the existing code | The shipped skills draft the spec and the design from the code of an adopted repository, and the skill and the workflow name the case | sonnet | medium | yes | stays |
-| **M47** The release of a project, and the refusal | `update_project.py` finds the release of a project from `releases.json`, and refuses while a milestone is open or a run works | sonnet | high | no | open |
 | **M48** The update of the files | The update asks about each changed file, works in a worktree, and changes the project only after its checks pass | opus | high | no | open |
 | **M49** The conversion of the old workflow | The update converts the spec, the design and the plan of the old workflow and keeps each requirement, and the skill and the workflow name the update | opus | high | no | open |
 
@@ -61,21 +60,6 @@ Stays.
   6. Approve the spec, and run `/sherpa` again for `/write-design`.
   7. Expected: the draft design names `add.py`.
 - **Stays:** The tests have problems after one repair: tests/test_assets.py::test_nfr_003_removed_parts_are_not_named: the test passes, and it fails on no mutant of the lines that it runs.
-
-### M47 — The release of a project, and the refusal
-
-- **Refs:** SUPD-001, EX-090, DEC-175, DEC-176, DEC-177
-- **Module:** `skills/project-init/scripts/update_project.py`, `skills/project-init/scripts/releases.json`
-- **Depends on:** none
-- **Build:**
-  - Add `text_hash` and `release_hashes` to `project_files.py` (DEC-175).
-  - Write `releases.json` with the rows of the tags `v2026.12.02`, `v2026.12.03` and
-    `v2026.12.22`, from `release_hashes` of the `assets/` of each tag. Read each tag with
-    `git show` or `git archive` into a temporary folder, because the guard refuses a git command
-    that changes something (DEC-175).
-  - Add `update_project.py` with its command line, `project_release` (DEC-176) and `refusals`
-    (DEC-177). A refusal prints the milestones or the process, changes no file, and ends with exit
-    code 1. It imports the package `sherpa` of `A/scripts` (DEC-182).
 
 ### M48 — The update of the files
 
