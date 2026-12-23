@@ -23,6 +23,25 @@ Read [the design guide](references/design-guide.md) when choosing drivers, bound
 Read [the technology guide](references/technology-guide.md) before recommending a stack or new dependency.
 A new project gets `docs/design.md` with all its headings and tables. Write into it, and preserve its format.
 
+## Start from the existing code
+
+Do this part when the spec has requirements with the Source `existing code: <file>` and the design
+does not describe that code yet: `/project-init` started Sherpa in a repository that already had
+code.
+
+- Read the code, its manifests and its tests. Describe the structure that exists: name each file and
+  each module that exists, with its path and its task, in the components, the directory structure
+  and the module boundaries. Name the interfaces that exist as the code has them.
+- Write the rows of the table Tools from the tools that the repository already uses, with the
+  commands of its manifests, scripts and workflows. Look for a new tool only for a check that no
+  tool of the repository does.
+- Write a row of Approved parts for each library and each service that the code already uses. The
+  user confirms these rows, as each other row.
+- Do not design a new structure for code that works. A change of the structure needs a requirement
+  or a decision of the user.
+
+The review and the approval are the same as for a new project.
+
 ## Keep each fact in its proper file
 
 Keep requirements and EARS statements in `spec.md`. Cite their IDs in design instead of copying their text.

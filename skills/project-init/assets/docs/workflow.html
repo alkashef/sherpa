@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="description" content="The spec-driven development workflow of this project: who does each step, what it makes, and which check proves it.">
-<meta name="workflow-md-sha256" content="4b8cc7f6373fdef744e128f853b3b623af4cb60373000ef1b3a3053fd9aef78e">
+<meta name="workflow-md-sha256" content="f472567e0b4f603e0599068e05722bef1b7ec01027bf8a9e1fd2117f2b72f01a">
 <title>Sherpa SDD workflow</title>
 <style>
   /* Layout: three slim bars and five rows of cards. The /sherpa bar is the way into the steps before
@@ -344,7 +344,7 @@
 
       <button type="button" class="node" data-step="start" aria-pressed="false" aria-controls="panel" style="grid-area: start">
         <b>Project start</b>
-        <span class="note">One time for each project, and the update of Sherpa</span>
+        <span class="note">A new project or an existing repository, and the update of Sherpa</span>
         <span class="who"><svg class="icon" viewBox="0 0 24 24" role="img" aria-label="AI"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V5M2 13v3M22 13v3M9.5 17.5h5"/><circle class="dot" cx="12" cy="3.6" r="1.2"/><circle class="dot" cx="9" cy="13" r="1.3"/><circle class="dot" cx="15" cy="13" r="1.3"/></svg></span>
       </button>
       <div class="arrow right uv" style="grid-area: a1" aria-hidden="true"><span class="ar"></span></div>
@@ -554,7 +554,7 @@
     start: {
       eyebrow: 'One time for each project · before the run',
       title: 'Project start',
-      actors: [['ai', 'a skill sets up the folder, and starts the update of Sherpa'], ['human', 'decides about each changed file in an update'], ['script', 'makes the update and checks it']],
+      actors: [['ai', 'a skill sets up the folder, and starts the update of Sherpa'], ['human', 'decides about each line that disagrees with a rule of Sherpa, and about each changed file in an update'], ['script', 'adds the files, and makes the update and checks it']],
       sections: [
         ['What happens',
           ul([
@@ -563,6 +563,15 @@
             'These files are the same in every project.',
             'It creates a GitHub repository.'
           ])],
+        ['An existing repository',
+          p('The human can also start `/project-init` in a git repository that has code and no Sherpa.'),
+          ol([
+            'The repository has no change that is not committed.',
+            'For each line that disagrees with a rule of Sherpa, the human decides which one stays. Nothing changes before the last answer.',
+            'The script keeps each line of the files of the repository and adds the parts of Sherpa. A file that Sherpa must replace moves to `docs/reference/before-sherpa/`.',
+            'It makes one commit, `Start Sherpa`.'
+          ]),
+          p('Then the spec and the design start from the existing code, and the human approves them as in a new project.')],
         ['Each language and each type of software',
           ul([
             'The skill writes no file for a language or for a type of software.',
@@ -601,6 +610,12 @@
             'A non-functional requirement states its limit, so it needs no example.',
             'A glossary gives each term one name.',
             'For software with screens (UI design `yes`), `/write-ui` designs the screens on the draft: one plain HTML file for each screen, and the index `ui.md`. The requirements that a screen needs go into the spec.'
+          ])],
+        ['A start from the existing code',
+          ul([
+            'In a repository that had code before Sherpa, the AI first reads the code, its tests and its documents.',
+            'It drafts each behavior that it sees as a requirement with the Status `Proposed`, the Source `existing code: &lt;file&gt;` and an example.',
+            'Then it asks the human about the gaps.'
           ])],
         ['Check',
           p('Before the human approves the spec, a script refuses it if a functional requirement has no example.')],
@@ -664,6 +679,8 @@
             'Test levels: for each requirement, the lowest level that can prove it.',
             'Tools: the tool that does each check in the language of the project. If no tool exists, the row says "not applicable" with a reason, and the review looks for the faults of that check. The table also names the commands that build, install, start and publish the package. The scripts of the project read each command from it.'
           ])],
+        ['A start from the existing code',
+          p('In a repository that had code before Sherpa, the design names the files and the modules that exist. The table Tools gets the tools that the repository already uses.')],
         ['The four test levels',
           ul([
             '`unit`: the code alone, with no other dependency. All of them run at each milestone.',
@@ -736,6 +753,8 @@
             'A human test, only when no tool can prove the result'
           ]),
           p('The plan holds no test code. It names no gate, because the gate is the same for each milestone.')],
+        ['A start from the existing code',
+          p('In a repository that had code before Sherpa, each milestone gets the tests of the existing behavior, and a build only where a test fails.')],
         ['Each fix is a milestone',
           ul([
             'A fault that a check, a review or the human finds goes through the milestone loop.',

@@ -3,7 +3,8 @@
 **A Spec-Driven Development (SDD) framework that helps a developer build software with an AI coding
 assistant.** For now it supports Claude Code only (see [Approach](#approach)). It is delivered as a
 Claude Code skill, `project-init`, that sets up a new project. You create an
-empty folder and open it in VS Code, then run the skill. It gives the new project its starting
+empty folder and open it in VS Code, then run the skill. The skill also starts Sherpa in an existing
+git repository that has code. It gives the project its starting
 files: `CLAUDE.md` and path-scoped rules, docs, README, tool configs and starting folders. Then it
 commits, creates a GitHub repository, and pushes.
 
@@ -271,7 +272,10 @@ Do "Set up the machine" above once. Then, for each new project:
 
 1. Create an empty folder for the project, for example `%USERPROFILE%\GitHub\my-app`.
 2. Open it in VS Code (File > Open Folder). The folder may hold only `.git`, `.claude` and
-   `.vscode`. A repository with commits is refused, because the skill is for new projects.
+   `.vscode`. An existing git repository with commits works too, if it has no change that is not
+   committed: the skill keeps its files, asks about each line that disagrees with a rule of Sherpa,
+   and makes one commit, `Start Sherpa`. Then `/write-spec` and `/write-design` draft the spec and
+   the design from its code (ADOPT-001).
 3. Open Claude Code in that folder (the VS Code extension, or `claude` in the VS Code terminal).
 
 #### 2. Run the skill

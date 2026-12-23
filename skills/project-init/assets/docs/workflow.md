@@ -127,6 +127,26 @@ next step starts.
     the release with its date and pushes. `--without ID` releases with no proof of that
     requirement, and the row records the ID. One release ends a version.
 
+## The start in an existing repository
+
+The human can also start Sherpa in a git repository that has code and no Sherpa. The human starts
+`/project-init` in the repository, and the steps of the first version are then the same as in a new
+project, with these differences:
+
+1. `/project-init` needs a repository with no change that is not committed. It keeps each line of
+   the files of the repository and adds the parts of Sherpa. When a line disagrees with a rule of
+   Sherpa, the human decides which one stays. Nothing changes before the last answer. A file that
+   Sherpa must replace moves to `docs/reference/before-sherpa/`. The result is one commit,
+   `Start Sherpa`.
+2. `/write-spec` reads the code, its tests and its documents. It drafts each behavior that it sees as
+   a requirement with the Status `Proposed`, the Source `existing code: <file>` and an example. Then
+   it asks the human about the gaps.
+3. `/write-design` names the files and the modules that exist. It writes the table Tools from the
+   tools that the repository already uses.
+4. The human approves the spec and the design, as in a new project.
+5. `/write-plan` gives each milestone the tests of the existing behavior, and a build only where a
+   test fails. So the first run proves what the code does now.
+
 ## The update of Sherpa
 
 Between two versions, the human can put the last release of Sherpa into the project. The human

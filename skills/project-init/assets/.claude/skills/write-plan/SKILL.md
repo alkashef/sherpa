@@ -58,6 +58,19 @@ not write code, install dependencies, or start a milestone.
    open, the milestone's session decides and records it (`docs/workflow.md`, Rules): do not turn it
    into a question.
 
+## Start from the existing code
+
+Do this part when the spec has requirements with the Source `existing code: <file>` that no
+milestone delivered yet: the project had code before Sherpa. Cut the milestones as above, with
+these differences:
+
+- Each milestone gets the tests of the existing behavior of its requirements. The test session
+  writes them, as for each milestone. A test of a behavior that exists passes at once, and it counts
+  when it fails on a mutant of the code.
+- The **Build** entry says to build only where a test fails. When each test passes, the code stays as
+  it is. Do not plan to write again code that works.
+- The **Module** entry names the module that exists in the design.
+
 ## Write the tools
 
 The table Tools of `design.md` names the command of each check. Write what these commands need:

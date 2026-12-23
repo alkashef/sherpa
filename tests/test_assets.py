@@ -11,7 +11,9 @@ from pathlib import Path
 from typing import Any
 
 import helpers
-from helpers import ASSETS, REPO, git_path, is_plugin, run
+import project_files
+import pytest
+from helpers import ASSETS, REPO, Sandbox, git_path, is_plugin, run, without_error
 
 SHELLS = ("Bash", "PowerShell")
 
@@ -887,6 +889,160 @@ def test_nfr_003_removed_parts_are_not_named() -> None:
         if path.is_file() and path.name not in skipped and written_by_sherpa(path)
     }
     assert {name: parts for name, parts in found.items() if parts} == {}
+
+
+def test_adopt_001_write_spec_drafts_from_the_existing_code() -> None:
+    # DEC-174: the skill reads the code, its tests and its documents. Each behavior is a requirement
+    # that waits for the human, with its source and an example. Then the human fills the gaps.
+    part = existing_part("write-spec")
+    reads = (r"\bcode\b", r"\btests?\b", r"\bdocuments?\b", r"docs/reference/before-sherpa/")
+    writes = (r"\brequirement", r"\bProposed\b", r"\bexisting code: ", r"\bexample")
+    asks = (r"\bask", r"\bgaps?\b")
+    assert missing_from(part, *reads, *writes, *asks) == []
+
+
+# M51: the start in a repository that has code and no Sherpa. The proof of ADOPT-001 is in the
+# shipped skills (DEC-183), because only an AI makes the draft.
+EXISTING_PART = "Start from the existing code"  # DEC-174
+EXISTING_BEHAVIOR = (
+    r"\bexisting behavior|\bbehavior that (?:already )?exists|\bbehavior of the existing code"
+)
+DISAGREES = r"\b(?:disagree|contradict)"
+
+
+def sections_below(text: str) -> dict[str, str]:
+    """Return the text of each heading, on one line, up to the next heading of its level."""
+    found = {}
+    for match in re.finditer(r"(?m)^(#{2,6})[ \t]+(.+?)[ \t]*$", text):
+        rest = text[match.end() :]
+        end = re.search(rf"(?m)^#{{1,{len(match.group(1))}}}[ \t]", rest)
+        found[match.group(2)] = flat(rest[: end.start()] if end else rest)
+    return found
+
+
+def existing_part(name: str) -> str:
+    """Return the part of a shipped skill that drafts from the existing code (DEC-174)."""
+    path = ASSETS / ".claude" / "skills" / name / "SKILL.md"
+    assert path.is_file(), path
+    parts = sections_below(path.read_text(encoding="utf-8"))
+    found = [text for heading, text in parts.items() if EXISTING_PART.lower() in heading.lower()]
+    assert found != [], f"{name}/SKILL.md has no part '{EXISTING_PART}'"
+    return found[0]
+
+
+def missing_from(text: str, *patterns: str) -> list[str]:
+    """Return the patterns that the text does not match, with no case."""
+    return [pattern for pattern in patterns if not re.search(pattern, text, re.IGNORECASE)]
+
+
+def flat_sentences(text: str) -> list[str]:
+    """Split a text into its sentences, also when a sentence goes over two or more lines."""
+    return re.split(r"(?<=[.!?])\s+", flat(text))
+
+
+def project_init_text() -> str:
+    """Return the SKILL.md of /project-init."""
+    path = ASSETS.parent / "SKILL.md"
+    assert path.is_file(), path
+    return path.read_text(encoding="utf-8")
+
+
+def test_adopt_001_write_design_drafts_from_the_existing_code() -> None:
+    # DEC-174: the design names the files and the modules that exist, and the rows of the table
+    # Tools come from the tools that the repository already uses.
+    part = existing_part("write-design")
+    assert missing_from(part, r"\bfiles?\b", r"\bmodules?\b", r"\bexist") == []
+    assert says(flat_sentences(part), r"\bTools\b", r"\b(?:already|exist)"), "no rule for Tools"
+
+
+def test_adopt_001_write_plan_tests_the_existing_behavior() -> None:
+    # DEC-174: each milestone of an adopted project gets the tests of the behavior that exists, and
+    # a build only where a test fails. The two rules are in one part of the skill.
+    path = ASSETS / ".claude" / "skills" / "write-plan" / "SKILL.md"
+    assert path.is_file(), path
+    parts = sections_below(path.read_text(encoding="utf-8"))
+    found = [
+        heading
+        for heading, text in parts.items()
+        if says(flat_sentences(text), EXISTING_BEHAVIOR, r"\btests?\b")
+        and says(flat_sentences(text), r"\bbuild", r"\bonly\b", r"\bfail")
+    ]
+    assert found != [], "write-plan/SKILL.md has no rule for the tests of the existing behavior"
+
+
+def test_adopt_001_description_of_the_skill_covers_an_existing_repository() -> None:
+    # DEC-170, DEC-182: one skill serves the cases, and Claude selects a skill by its description.
+    match = re.search(r"(?ms)^description:(.*?)^(?:[\w-]+:|---)", project_init_text())
+    assert match is not None, "SKILL.md has no description"
+    found = flat_sentences(match.group(1))
+    assert not says(found, r"\bnot for adding files to an existing project\b")
+    refusal = re.compile(r"\b(?:not|never)\b", re.IGNORECASE)
+    covers = [sentence for sentence in found if not refusal.search(sentence)]
+    assert says(covers, r"\bexisting\b[^.]*\b(?:repository|project|code)\b"), found
+
+
+# DEC-171, DEC-172: a repository that allows two commands that Sherpa refuses, in sorted order.
+SETTINGS = ".claude/settings.json"
+REFUSED = ("Bash(git push --force *)", "Bash(git reset --hard *)")
+
+
+def commit_disagreements(sandbox: Sandbox) -> None:
+    """Make a repository whose settings and CLAUDE.md disagree with the files of Sherpa."""
+    allowed = {"permissions": {"allow": ["Bash(git status)", *REFUSED]}}
+    files = {
+        "CLAUDE.md": "# Rules\n\nPush with force when the branch is yours.\n",
+        "README.md": "# Sheep\n\nCounts sheep.\n",
+        SETTINGS: json.dumps(allowed),
+    }
+    sandbox.git("init", "-b", "main")
+    for name, text in files.items():
+        path = sandbox.folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
+    sandbox.git("add", "-A")
+    sandbox.git("commit", "-m", "The code")
+
+
+def settings_conflicts(folder: Path, *answers: str) -> list[str]:
+    """Merge three small files of Sherpa into the repository, and return the open questions.
+
+    The merge runs in the process of the test, so the coverage has its lines (TEST-003).
+    """
+    rules = json.dumps({"permissions": {"allow": [], "deny": list(REFUSED)}})
+    parts = {
+        "CLAUDE.md": b"# demo\n\n## Git\n\nNever push with force.\n",
+        "README.md": b"# demo\n\n## Start\n\nRun the script.\n",
+        SETTINGS: rules.encode("utf-8"),
+    }
+    merge = without_error(
+        lambda: project_files.merge_files(folder, parts, (), answers), "merge_files"
+    )
+    return sorted(conflict.key() for conflict in merge.conflicts)
+
+
+def test_adopt_001_skill_asks_about_each_disagreement_before_a_change(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # DEC-172: a script cannot compare the meaning of two rules. So before its first run the skill
+    # reads CLAUDE.md and README.md of the repository and asks about each line that disagrees, and
+    # then about each CONFLICT line of the script: one line in each message.
+    # The script gives one question for each rule that Sherpa refuses, and none for the line of
+    # CLAUDE.md, so only the skill can ask about that line. An answer closes its question alone.
+    for name in ("PATH", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"):
+        monkeypatch.setenv(name, sandbox.env[name])
+    commit_disagreements(sandbox)
+    questions = [f"{SETTINGS}|{rule}" for rule in REFUSED]
+    assert settings_conflicts(sandbox.folder) == questions
+    assert settings_conflicts(sandbox.folder, questions[0]) == questions[1:]
+    assert settings_conflicts(sandbox.folder, *questions) == []
+    blocks = [
+        flat(block) for block in re.split(r"\n\s*\n|\n(?=\s*(?:[-*]|\d+\.)\s)", project_init_text())
+    ]
+    before_the_run = (r"CLAUDE\.md", r"README\.md", DISAGREES, r"\bbefore\b", r"\b(?:script|run)")
+    assert says(blocks, *before_the_run), "no step compares the two files before the script runs"
+    assert says(blocks, r"\bask", r"\b(?:each|every)\b", r"\bline", DISAGREES)
+    assert says(blocks, r"\bask", r"\b(?:each|every)\b", r"\bCONFLICT\b")
+    assert says(blocks, r"\bone (?:line|question)\b[^.]*\b(?:each|per|a|one) (?:message|time)\b")
 
 
 def test_nfr_001_not_yet_is_empty() -> None:

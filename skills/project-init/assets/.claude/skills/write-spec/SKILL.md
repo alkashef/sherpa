@@ -67,6 +67,28 @@ its input from the user before the next one starts.
   answer, edit the spec and commit it. The change ends the approval of the spec: the user
   approves it again with the design, on the page `#design-review`, which shows the change.
 
+## Start from the existing code
+
+Do this part when `/project-init` started Sherpa in a repository that already had code, and the
+spec has no functional requirement yet. The commit `Start Sherpa` shows this case:
+`git log -1 --format=%h --grep="^Start Sherpa$"` prints its hash. The files of the project are the
+files before that commit: `git ls-tree -r --name-only <hash>~1`. The other files are the files of
+Sherpa, and they are not behavior of the project.
+
+1. Read the code, its tests and its documents. Read also the documents in
+   `docs/reference/before-sherpa/`, if that folder exists: they are the files of the repository that
+   Sherpa replaced.
+2. Write section 1 with the user, as for a new spec (above).
+3. Write each behavior that you see in the code as a requirement in the draft, with the Status
+   `Proposed`, the Source `existing code: <file>` (the path of the file that has the behavior), and
+   an acceptance example from the code or its tests. Write what the code does now, not what it
+   should do. Do not write a behavior that you only suppose.
+4. Ask the user about the gaps, one question in each message, as for a new spec: the purpose, a
+   behavior that looks like a fault, a document that disagrees with the code, a failure that the
+   code does not handle, and the launch checklist. Do not ask about a fact that the code shows.
+
+The review and the approval are the same as for a new spec.
+
 ## Put decisions to the user
 
 These rules hold in every run. An open item is a question or a decision that needs the user's

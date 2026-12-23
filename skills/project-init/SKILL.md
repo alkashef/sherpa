@@ -1,12 +1,12 @@
 ---
 name: project-init
-description: Set up the current folder as a new project from the golden templates and push it to GitHub. Run it in a new, empty project folder that is open in VS Code. Writes CLAUDE.md, docs/ (workflow, spec, design, plan, unapproved ideas, releases), the /sherpa, /write-spec, /write-ui, /write-design, /write-plan, /write-tests and /code-review-sherpa skills, the settings, the git hook, the scripts and the dashboard, the same in every project, then commits, creates the GitHub repository and pushes. It writes no file for a language and makes no environment. Use whenever the user wants to start, init, bootstrap or scaffold a new project or repo, or says "new project", even if they do not mention GitHub or the docs. Use it also in a project that has an older Sherpa, to update it to this release, when the user says "update Sherpa" or "upgrade Sherpa". Not for adding files to an existing project.
+description: Set up the current folder as a project with Sherpa and push it to GitHub. Run it in a new, empty folder, or in an existing git repository that has code and no Sherpa. Writes CLAUDE.md, docs/ (workflow, spec, design, plan, unapproved ideas, releases), the /sherpa, /write-spec, /write-ui, /write-design, /write-plan, /write-tests and /code-review-sherpa skills, the settings, the git hook, the scripts and the dashboard, the same in every project, then commits, creates the GitHub repository and pushes. In an existing repository it keeps the files and asks about each line that disagrees with Sherpa. It writes no file for a language and makes no environment. Use whenever the user wants to start, init, bootstrap or scaffold a new project or repo, or says "new project", or to add Sherpa to an existing project, even if they do not mention GitHub or the docs. Use it also in a project that has an older Sherpa, to update it to this release, when the user says "update Sherpa" or "upgrade Sherpa".
 ---
 
 # Project init
 
-The user creates the project folder and opens it in VS Code first. This skill sets up that folder
-(the current working directory). It is self-contained:
+The user opens the project folder in VS Code first. This skill sets up that folder (the current
+working directory). It is self-contained:
 
 - `scripts/init_project.py` runs the steps below. `scripts/build_instance.py` writes the files.
 - `scripts/update_project.py` updates a project that has an older Sherpa (Update, below).
@@ -19,8 +19,13 @@ A new project gets the same files in every language. It gets no file for a langu
 file, no tool config, no folder for the code or the tests, and no environment. The design of the
 project selects the language and its tools, and the plan writes their files.
 
-If the folder has `docs/workflow.md` or `scripts/milestones-runner.py`, the project has Sherpa
-already. Do not ask the questions of step 1: do the steps of Update, below.
+Look at the folder first. It is one of three cases:
+
+- **Empty** (no file but `.git`, `.claude` and `.vscode`): a new project. Do the Steps.
+- **An existing repository** (a git repository with one commit or more, and no Sherpa): do the
+  Steps, and in step 2 do the part "In an existing repository" before you run the script.
+- **A project that has Sherpa** (`docs/workflow.md` or `scripts/milestones-runner.py` exists): do
+  not ask the questions of step 1. Do the steps of Update, below.
 
 ## Steps
 
@@ -121,6 +126,8 @@ user to put a Python 3.12 or later on the PATH.
    - In the new session, type `/sherpa`. It reads the state of the docs, names the next step of
      `docs/workflow.md`, and starts that step's skill: first `/write-spec`, which interviews the
      user about the project, starting from the purpose given here, and writes `docs/spec.md`.
+     In an existing repository, it first drafts the requirements from the code, and `/write-design`
+     then describes the code that exists.
      For an app with a user interface, `/write-ui` then designs its screens in
      `docs/reference/ui/`, and the user approves the spec with them.
      When the user approves the spec, `/write-design` writes `docs/design.md`, with the language,
