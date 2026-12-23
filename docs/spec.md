@@ -1,7 +1,8 @@
 # Spec of Sherpa
 
-Status: Draft. It restates the approved points of the reference, and it adds no wish. The start of
-the run by the user is the approval.
+Status: Draft of v2. The requirements of v1 restate the approved points of the reference. The
+requirements of v2 (ADOPT and SUPD) come from the interview of December 23, 2026. The button
+Approve of the spec review is the approval.
 
 What the new Sherpa does. The reason for each requirement is in
 [design-choices.md](references/sherpa-design/design-choices.md), the agreed design, and the column
@@ -10,17 +11,18 @@ Source gives the number of the point. If a requirement and its point disagree, t
 
 ## 1. Version
 
-- **Name:** v1
+- **Name:** v2
 - **UI design:** no new screens. The dashboard keeps its look.
 - **In scope:**
-  - The skill that starts a project, and all the files that a project gets.
-  - The steps spec, design, plan, run, run report, run review and release.
-  - The dashboard with the pages of these steps, and the table of measures.
+  - The start of Sherpa in an existing repository that has code and no Sherpa.
+  - The update of a project that has an older Sherpa to the last release: any older version,
+    also a project of the old workflow (releases `v2026.12.02` and `v2026.12.03`).
 - **Out of scope:**
   - An AI coding assistant other than Claude Code. The test writer is the one exception.
   - Linux and macOS for the developer. Only `check.py` also runs on Linux.
   - A rule that comes from the numbers of one project alone.
-  - The move of an existing project from the old workflow to the new one.
+
+The requirements of v1 (release `v2026.12.22`) stay. This version adds to them.
 
 ## 2. Purpose
 
@@ -54,6 +56,10 @@ The Definitions and the Units of the principles hold the other terms. The spec a
 | Ceiling | The largest amount of money that one run can spend on a service | Budget, cap |
 | Clean machine | A machine with nothing of the developer on it | Fresh box |
 | Cause | The reason of a stop or of a block by the last review, with a key from a fixed list | Root cause |
+| Existing repository | A git repository that has code and no file of Sherpa | Legacy project, brownfield |
+| Update | The step that puts the files of the last release of Sherpa into a project that has an older Sherpa | Upgrade, migration |
+| Old workflow | The Sherpa of the releases `v2026.12.02` and `v2026.12.03`, with other formats of the documents | Legacy Sherpa |
+| File that Sherpa owns | A file that each project gets from Sherpa with the same text, such as `scripts/check.py` | Sherpa file |
 
 ## 4. User scenarios
 
@@ -86,6 +92,25 @@ The Definitions and the Units of the principles hold the other terms. The spec a
 - **Main path:** the human reads one page, does the human tests, answers the questions, approves or
   rejects each change that the run review proposes, and gives the go.
 - **Failure:** a proof is missing. The release refuses, with a list.
+
+### Start Sherpa in an existing repository
+
+- **Start:** the human starts Sherpa in a repository that has code and no Sherpa.
+- **Main path:** Sherpa adds its files and keeps each line of the files of the repository. It
+  drafts the spec and the design from the existing code, and the human approves them. The first run
+  writes the tests of the existing behavior.
+- **Failure:** a line of the repository disagrees with a rule of Sherpa. Sherpa asks the human which
+  one stays, and changes nothing before the answer.
+
+### Update the Sherpa of a project
+
+- **Start:** between two versions, the human starts the update of a project that has an older
+  Sherpa.
+- **Main path:** the update asks about each file that Sherpa owns and that the project changed. It
+  puts the files of the release in place, and converts the documents of the old workflow. The human
+  approves the converted spec and design.
+- **Failure:** the plan has an open milestone, or a step fails. The update refuses or stops, and
+  each file of the project stays as it was.
 
 ## 5. Functional requirements
 
@@ -267,6 +292,19 @@ Each one is in EARS syntax, and this version must have each one. An ID never cha
 | LEARN-004 | Sherpa shall change no spec, no design and no plan from a line of the run review. | Point 51 | EX-085 |
 | LEARN-005 | If the session of the run review fails, then Sherpa shall record the failure in the log of the run and end the run with no stop. | Point 51 | EX-086 |
 
+### 5.19 Start in an existing repository and update of Sherpa
+
+| ID | Requirement | Source | Example |
+| --- | --- | --- | --- |
+| ADOPT-001 | When the human starts Sherpa in a repository that has code and no Sherpa, Sherpa shall draft the spec and the design from the behavior of the existing code, for the approval of the human. | The user, December 23, 2026 | EX-087 |
+| ADOPT-002 | When Sherpa starts in a repository that has a file that Sherpa also writes, Sherpa shall keep each line of the file and add its own parts. | The user, December 23, 2026 | EX-088 |
+| ADOPT-003 | If a line of a file of the repository disagrees with a rule of Sherpa, then Sherpa shall ask the human which one stays, and change nothing before the answer. | The user, December 23, 2026 | EX-089 |
+| SUPD-001 | If the human starts the update of Sherpa while the plan has an open milestone or a run works, then Sherpa shall refuse the update and change nothing. | The user, December 23, 2026 | EX-090 |
+| SUPD-002 | If a file that Sherpa owns differs in the project from the file of the release that the project has, then the update shall ask the human, for each such file, to keep the change of the project or to take the new file. | The user, December 23, 2026 | EX-091 |
+| SUPD-003 | If a step of the update fails, then Sherpa shall leave each file of the project as it was before the update. | Inferred, December 23, 2026: as `update_rig.py` | EX-092 |
+| SUPD-004 | When the update ends, the project shall hold the version of the new Sherpa. | Inferred, December 23, 2026: as INIT-003 | EX-093 |
+| SUPD-005 | When the update starts in a project of the old workflow, Sherpa shall convert its spec, its design and its plan into the formats of the release, with the text and the ID of each requirement, for the approval of the human. | The user, December 23, 2026 | EX-094 |
+
 ## 6. Non-functional requirements
 
 | ID | Requirement | Source | Evidence |
@@ -367,6 +405,14 @@ Each example is one case of a test of its requirement.
 | EX-084 | LEARN-003 | The cause list has `review-block` with the count 1, and the run has one more block | The same line has the count 2 and one proposed requirement |
 | EX-085 | LEARN-004 | A run review that proposes a change | `docs/spec.md`, `docs/design.md` and `docs/plan.md` do not change |
 | EX-086 | LEARN-005 | The session of the run review ends with an error | The log has a record of the failure, and the run ends with no stop |
+| EX-087 | ADOPT-001 | A repository with one script `add.py` that prints the sum of its two arguments, and no Sherpa | The draft spec has a requirement for the sum of two numbers, and the draft design names `add.py` |
+| EX-088 | ADOPT-002 | A repository whose `.gitignore` has the line `build/` | `.gitignore` still has `build/`, and also has the lines of Sherpa |
+| EX-089 | ADOPT-003 | A repository whose `.claude/settings.json` allows `Bash(git push --force *)`, which Sherpa denies | Sherpa asks which rule stays, and no file has changed |
+| EX-090 | SUPD-001 | A project with an older Sherpa whose plan has the open milestone M3 | The update stops with a message that names M3, and no file has changed |
+| EX-091 | SUPD-002 | A project whose `scripts/check.py` has one line that the release of the project does not have | The update asks about `scripts/check.py` alone, and the answer "keep" leaves that line in the file |
+| EX-092 | SUPD-003 | An update whose checks fail after the copy of the new files | Each file of the project is as before the update, and the message names the failed check |
+| EX-093 | SUPD-004 | A project of Sherpa 2026.12.03 after an update to 2026.12.22 | The version of Sherpa in the project is 2026.12.22 |
+| EX-094 | SUPD-005 | A project of the old workflow whose spec has the requirement RUN-12 | The new spec has RUN-12 with the same text, and the spec review shows the new spec |
 
 ## 8. Assumptions and open questions
 
@@ -401,8 +447,8 @@ Sherpa is a skill and its scripts. One developer runs them on one Windows machin
 | Monitoring | LOG-001, DASH-002, REP-001 | The log of the run, the live table and the run report show each event of a run. |
 | Security | GUARD-001, GUARD-002, GUARD-003, GUARD-004 | The permission rules and the guard limit what each session can change. |
 | External dependencies | START-001 | The start checks show each missing program, sign-in and approved part before the first session. |
-| Release and rollback | REL-001, REL-002, REL-003 | A release needs the proofs of the last files, and the tag of each release stays. |
+| Release and rollback | REL-001, REL-002, REL-003, SUPD-001, SUPD-003 | A release needs the proofs of the last files, and the tag of each release stays. An update runs only between two versions, and a failed update changes no file. |
 | Messages and failures | START-001, REP-001 | Each problem of the start and each stop of a run gives a line that names its cause. |
 | Input and machine of the user | not applicable | Sherpa supports Windows only (section 1, Out of scope), and its input is the documents of the project. |
 | Operation for years | LEARN-001, MEAS-002 | The run review counts each cause of a stop, and a cause that occurs two times proposes a change. |
-| Data after a crash and an update | RUN-001 | The work of a run is on the branch of the version, and git keeps it. Sherpa keeps no other data. |
+| Data after a crash and an update | RUN-001, SUPD-002, SUPD-003, SUPD-005 | The work of a run is on the branch of the version, and git keeps it. Sherpa keeps no other data. An update of Sherpa keeps the changes of the project that the human keeps, and each requirement with its ID. |
