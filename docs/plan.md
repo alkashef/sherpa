@@ -28,7 +28,6 @@ Stays.
 | Milestone | Description | Model | Effort | Human test | Status |
 | --- | --- | --- | --- | --- | --- |
 | **M46** Draft from the existing code | The shipped skills draft the spec and the design from the code of an adopted repository, and the skill and the workflow name the case | sonnet | medium | yes | stays |
-| **M48** The update of the files | The update asks about each changed file, works in a worktree, and changes the project only after its checks pass | opus | high | no | open |
 | **M49** The conversion of the old workflow | The update converts the spec, the design and the plan of the old workflow and keeps each requirement, and the skill and the workflow name the update | opus | high | no | open |
 
 ## Milestones
@@ -60,21 +59,6 @@ Stays.
   6. Approve the spec, and run `/sherpa` again for `/write-design`.
   7. Expected: the draft design names `add.py`.
 - **Stays:** The tests have problems after one repair: tests/test_assets.py::test_nfr_003_removed_parts_are_not_named: the test passes, and it fails on no mutant of the lines that it runs.
-
-### M48 — The update of the files
-
-- **Refs:** SUPD-002, SUPD-003, SUPD-004, EX-091, EX-092, EX-093, DEC-178, DEC-179, DEC-180
-- **Module:** `skills/project-init/scripts/update_project.py`
-- **Depends on:** SUPD-001
-- **Build:**
-  - Add `changed_files`, and the `ASK` lines with exit code 3 and no change (DEC-172, DEC-178).
-  - Add `update`: the worktree in a new temporary folder outside the project, the files and the
-    sections of `CLAUDE.md` of DEC-178, the fast checks when the design has a table Tools with a
-    row, the commit `Update Sherpa to <version>`, the push, and `git merge --ff-only` (DEC-179,
-    DEC-180). A failure removes the worktree and prints `Stopped: <step>: <cause>`.
-  - Before a new update, remove each worktree whose folder name starts with `sherpa-update-`,
-    and no other one (DEC-179).
-  - Give `update` the keyword parameter `assets` of section 4 of the design.
 
 ### M49 — The conversion of the old workflow
 

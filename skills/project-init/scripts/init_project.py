@@ -37,7 +37,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from project_files import Merge, apply_merge, merge_files, project_state, run
+from project_files import EXECUTABLES, Merge, apply_merge, merge_files, project_state, run
 
 START_MESSAGE = "Start Sherpa"  # the commit in an existing repository
 HAS_SHERPA = 2  # the exit codes of the cases that change nothing
@@ -166,11 +166,6 @@ def preflight(args: argparse.Namespace, git: str) -> Plan:
     return Plan(git, gh, has_repo, has_origin)
 
 
-def executable_scripts() -> list[str]:
-    """Return the project files that git must mark executable: the hook and its launcher."""
-    return [".githooks/pre-commit", "scripts/run-check.sh"]
-
-
 def create_project(args: argparse.Namespace, folder: Path, plan: Plan) -> list[str]:
     """Start the repository and build the files. Return the builder's report."""
     if plan.has_repo:
@@ -189,7 +184,7 @@ def commit_project(git: str, folder: Path) -> None:
     """Commit all the files, then turn on the pre-commit hook."""
     run_ok([git, "add", "-A"], folder)
     # Executable in git, so the scripts run as hooks after a clone on Linux or macOS too.
-    run_ok([git, "update-index", "--chmod=+x", *executable_scripts()], folder)
+    run_ok([git, "update-index", "--chmod=+x", *EXECUTABLES], folder)
     run_ok([git, "commit", "-m", "Initial scaffold from project-init"], folder)
     # Turned on after the first commit, which is the skill's own and needs no checking.
     turn_on_hook(git, folder)
@@ -298,7 +293,7 @@ def commit_start(git: str, folder: Path, merge: Merge) -> None:
     run_ok([git, "add", "-A"], folder)
     # With -f, because the .gitignore of the repository can ignore a file of Sherpa.
     run_ok([git, "add", "-f", "--", *written], folder)
-    scripts = names_on_disk(folder, executable_scripts())
+    scripts = names_on_disk(folder, list(EXECUTABLES))
     run_ok([git, "update-index", "--chmod=+x", *scripts], folder)
     result = run([git, "commit", "-m", START_MESSAGE], folder)
     if result.returncode != 0:

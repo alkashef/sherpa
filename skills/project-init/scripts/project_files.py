@@ -20,7 +20,19 @@ from pathlib import Path
 from typing import Any
 
 STATES: tuple[str, ...] = ("empty", "existing", "sherpa")
+# The start of the path of each file that Sherpa owns in a project (DEC-178).
+OWNED_PARTS: tuple[str, ...] = (
+    "scripts/",
+    ".githooks/",
+    ".claude/settings.json",
+    ".claude/skills/",
+    ".claude/plugins/",
+    ".github/workflows/",
+    "docs/workflow.",
+)
 BEFORE_SHERPA: str = "docs/reference/before-sherpa"
+# The files that git must mark executable: the hook and its launcher.
+EXECUTABLES: tuple[str, ...] = (".githooks/pre-commit", "scripts/run-check.sh")
 
 SHERPA_MARKS = ("docs/workflow.md", "scripts/milestones-runner.py")
 NO_PROJECT_FILES = {".git", ".claude", ".vscode"}  # an empty folder can have these
@@ -231,14 +243,15 @@ def _merge_attributes(answers: _Answers, text: str, sherpa: str) -> str:
 # The Markdown files: CLAUDE.md and README.md.
 
 
-def sections(text: str) -> dict[str, str]:
-    """Return the heading of each `## ` section, without its marks, and the text of the section.
+def split_sections(text: str) -> tuple[str, list[tuple[str, str]]]:
+    """Return the text before the first `## ` section, and the heading and the text of each one.
 
-    The text starts with the line of the heading and has no blank line at its end. A `## ` line in
-    a block of code is no heading.
+    A heading has no marks. The text of a section starts with the line of its heading, and no text
+    has a blank line at its ends. A `## ` line in a block of code is no heading.
     """
-    found: dict[str, list[str]] = {}
-    lines: list[str] = []  # the lines before the first heading are in no section
+    first: list[str] = []
+    found: list[tuple[str, list[str]]] = []
+    lines = first
     fence = ""
     for line in text.split("\n"):
         mark = line.lstrip()[:3]
@@ -246,9 +259,14 @@ def sections(text: str) -> dict[str, str]:
             fence = "" if fence else mark
         if line.startswith("## ") and not fence:
             lines = []
-            found[line[3:].strip()] = lines
+            found.append((line[3:].strip(), lines))
         lines.append(line)
-    return {heading: "\n".join(body).strip() for heading, body in found.items()}
+    return "\n".join(first).strip(), [(name, "\n".join(body).strip()) for name, body in found]
+
+
+def sections(text: str) -> dict[str, str]:
+    """Return the heading of each `## ` section, without its marks, and the text of the section."""
+    return dict(split_sections(text)[1])
 
 
 def _settled_lines(answers: _Answers, path: str, text: str) -> tuple[str, list[str]]:
@@ -456,7 +474,7 @@ def release_hashes(assets: Path) -> dict[str, str]:
 # The merge of all the files.
 
 
-def _text(path: str, data: bytes) -> str:
+def text_of(path: str, data: bytes) -> str:
     """Return the text of a file with LF line ends. Raise ValueError when it is not UTF-8."""
     try:
         return data.decode("utf-8").replace("\r\n", "\n")
@@ -466,7 +484,7 @@ def _text(path: str, data: bytes) -> str:
 
 def _merge_text(answers: _Answers, path: str, own: bytes, sherpa: bytes) -> bytes:
     """Merge a file that keeps each line of the repository, with its form of a line end."""
-    text, new = _text(path, own), _text(path, sherpa)
+    text, new = text_of(path, own), text_of(path, sherpa)
     if path == IGNORE:
         merged = _merge_ignore(answers, text, new)
     elif path == ATTRIBUTES:
@@ -491,7 +509,7 @@ def _ask_whole_file(answers: _Answers, path: str, own: bytes, sherpa: bytes) -> 
         raise ValueError(f"{moved} already exists. Rename it and commit the change.")
 
 
-def _check_place(folder: Path, path: str) -> None:
+def check_place(folder: Path, path: str) -> None:
     """Raise ValueError when Sherpa cannot write its file at this path of the repository."""
     place = folder / path
     parents = [folder / parent for parent in Path(path).parents]
@@ -507,7 +525,7 @@ def _check_place(folder: Path, path: str) -> None:
 
 def _merge_file(answers: _Answers, path: str, sherpa: bytes) -> bytes | None:
     """Return the new content of one file, or None when the file does not change."""
-    _check_place(answers.folder, path)
+    check_place(answers.folder, path)
     place = answers.folder / path
     there = place.is_file()
     own = place.read_bytes() if there else b""
