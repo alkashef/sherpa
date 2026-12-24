@@ -21,7 +21,7 @@ Stays.
 - **Stays:** <the reason>
 ```
 
-**Next milestone number: M56**
+**Next milestone number: M57**
 
 ## Milestones at a glance
 
@@ -29,6 +29,7 @@ Stays.
 | --- | --- | --- | --- | --- | --- |
 | **M46** Draft from the existing code | The shipped skills draft the spec and the design from the code of an adopted repository, and the skill and the workflow name the case | sonnet | medium | yes | stays |
 | **M55** Fix the faults of `skills/project-init/scripts/project_files.py`, `skills/project-init/scripts/init_project.py` | Fix the faults of `skills/project-init/scripts/project_files.py`, `skills/project-init/scripts/init_project.py` | opus | high | no | open |
+| **M56** The live table while a run works | The Build page and its live table open from the start of a run, also before the first milestone commit | sonnet | medium | no | open |
 
 ## Milestones
 
@@ -70,6 +71,18 @@ Stays.
   - Repair this quality fault that review found: The review of the version: correct | skills/project-init/scripts/project_files.py:490 | _missing_text` removes each line of a paragraph of Sherpa that the section of the repository already has, and adds the remainder. When one line of a wrapped paragraph is the same by chance, the added paragraph loses a line in the middle of a sentence. For example, if the repository already has `Run them all.`, the added text of Sherpa is `Write the tests first, and\nkeep each test fast.` without its end. Only blocks of code and tables come whole. | Add a paragraph block (not a list) whole when it has a missing line, as for a block of code or a table. Keep the per-line add only for the items of a list.
   - Repair this tool fault that clean found: The tests on the clean machine gave no report with a test that ran (CHK-003). environment sherpa ✓ Set up Node.js ✓ Install the tools * The tests in a random order * Upload the reports * Post Set up Node.js * Post Set up the conda environment sherpa * Post Run actions/checkout@v4 Refreshing run status every 3 seconds. Press Ctrl+C to quit. * version/v2 Clean · 51411598021 Triggered via push about 18 minutes ago JOBS * clean (ID 158856903284) ✓ Set up job ✓ Run actions/checkout@v4 ✓ Set up the conda environment sherpa ✓ Set up Node.js ✓ Install the tools ✓ The tests in a random order ✓ Upload the reports ✓ Post Set up Node.js ✓ Post Set up the conda environment sherpa * Post Run actions/checkout@v4 ✓ version/v2 Clean · 51411598021 Triggered via push about 18 minutes ago JOBS ✓ clean in 18m30s (ID 158856903284) ✓ Set up job ✓ Run actions/checkout@v4 ✓ Set up the conda environment sherpa ✓ Set up Node.js ✓ Install the tools ✓ The tests in a random ...
 - **Fixes:** M45, M50
+
+### M56 — The live table while a run works
+
+- **Refs:** DASH-002, EX-007, DEC-185
+- **Module:** `skills/project-init/assets/scripts/dashboard.py`
+- **Depends on:** none
+- **Build:**
+  - In the stage rules, a build is in progress when the plan has a row and either a milestone
+    commit exists after the last release tag, or `guard.working_runner` names a working runner
+    (DEC-185). With a working runner and no milestone commit, the stage is `build`, not
+    `design-review`, so the button Build is on and the live table opens.
+- **Fixes:** M23
 
 ## Trial projects
 
