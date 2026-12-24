@@ -5,6 +5,7 @@ No check of the project runs: each test puts a stand-in in place of `run_checks`
 
 import importlib.util
 import shutil
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from types import ModuleType
@@ -31,6 +32,7 @@ def load_update_rig() -> ModuleType:
 
 
 update_rig = load_update_rig()
+real_missing_proofs = update_rig.missing_proofs  # the fixture `rig` puts a stand-in in its place
 
 
 def lines(path: Path) -> list[str]:
@@ -46,6 +48,21 @@ def no_check(folder: Path) -> None:
 def failed_check(folder: Path) -> None:
     """Stand in for the fast checks: they fail."""
     raise update_rig.RigError(f"the fast checks failed in {folder}")
+
+
+def all_proofs(root: Path, without: Sequence[str]) -> list[str]:
+    """Stand in for the proofs of the last run: none is missing."""
+    del root, without
+    return []
+
+
+MISSING = "full checks: the last run has no proof that they passed on the last files."
+
+
+def no_proofs(root: Path, without: Sequence[str]) -> list[str]:
+    """Stand in for the proofs of the last run: the full checks have none."""
+    del root, without
+    return [MISSING]
 
 
 def remote_refs(rig: Sandbox) -> dict[str, str]:
@@ -81,6 +98,7 @@ def rig(sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch) -> Sandbox:
     for key, value in sandbox.env.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(update_rig, "run_checks", no_check)
+    monkeypatch.setattr(update_rig, "missing_proofs", all_proofs)
     write_files(sandbox.folder)
     sandbox.git("init", "--quiet", "-b", "main")
     sandbox.git("add", "--all")
@@ -175,8 +193,12 @@ def released_version(rig: Sandbox, tag: bool) -> str:
 
 
 @pytest.mark.parametrize("tag", [True, False], ids=["stopped-at-the-push", "stopped-at-the-tag"])
-def test_release_that_stopped_goes_on_with_its_version(rig: Sandbox, tag: bool) -> None:
+def test_release_that_stopped_goes_on_with_its_version(
+    rig: Sandbox, tag: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     released = released_version(rig, tag)
+    # The proofs are for the commit below the version, so a second call does not ask again.
+    monkeypatch.setattr(update_rig, "missing_proofs", no_proofs)
 
     assert update_rig.release(rig.folder, date(2026, 12, 22)) == 0
 
@@ -219,3 +241,85 @@ def test_release_with_a_failed_check_gives_the_version_file_its_text_back(
     assert lines(rig.folder / update_rig.VERSION_FILE) == before
     assert rig.git("status", "--porcelain") == ""
     assert rig.git("tag", "--list", "v2026.12.22") == ""
+
+
+def test_release_with_a_missing_proof_is_refused_and_changes_nothing(
+    rig: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(update_rig, "missing_proofs", no_proofs)
+    commit_file(rig, "work.txt", "Work")
+    head = rig.git("rev-parse", "HEAD")
+    before = lines(rig.folder / update_rig.VERSION_FILE)
+
+    with pytest.raises(update_rig.RigError, match="full checks: the last run has no proof"):
+        update_rig.release(rig.folder, date(2026, 12, 22))
+
+    assert rig.git("rev-parse", "HEAD") == head
+    assert lines(rig.folder / update_rig.VERSION_FILE) == before
+    assert rig.git("tag", "--list", "v2026.12.22") == ""
+    assert "refs/tags/v2026.12.22" not in remote_refs(rig)
+
+
+def test_release_gives_the_ids_of_without_to_the_proofs(
+    rig: Sandbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[list[str]] = []
+
+    def proofs(root: Path, without: Sequence[str]) -> list[str]:
+        del root
+        asked.append(list(without))
+        return []
+
+    monkeypatch.setattr(update_rig, "missing_proofs", proofs)
+    monkeypatch.setattr(update_rig, "ROOT", rig.folder)
+    monkeypatch.setattr(update_rig, "update", lambda root: 0)
+    commit_file(rig, "work.txt", "Work")
+
+    assert update_rig.main(["--release", "--without", "PAY-002", "PAY-001", "PAY-002"]) == 0
+
+    assert asked == [["PAY-001", "PAY-002"]]
+
+
+def test_without_with_no_release_is_a_bad_argument() -> None:
+    with pytest.raises(SystemExit) as stopped:
+        update_rig.main(["--without", "PAY-001"])
+
+    assert stopped.value.code == 2
+
+
+def rig_with_scripts(rig: Sandbox) -> Path:
+    """Give the sandbox the scripts of this rig and a spec of the version v9, and commit them on
+    the branch version/v9. Return the root."""
+    root = rig.folder
+    shutil.copytree(
+        REPO / "scripts",
+        root / "scripts",
+        dirs_exist_ok=True,
+        ignore=shutil.ignore_patterns("__pycache__"),
+    )
+    (root / "docs" / "spec.md").write_text(
+        "# Spec\n\n## 1. Version\n\n- **Name:** v9\n", encoding="utf-8"
+    )
+    rig.git("switch", "--quiet", "-c", "version/v9")
+    rig.git("add", "--all")
+    rig.git("commit", "--quiet", "--message", "The scripts of the rig")
+    return root
+
+
+def test_missing_proofs_of_the_rig_name_each_group_with_no_run(rig: Sandbox) -> None:
+    root = rig_with_scripts(rig)
+
+    missing = real_missing_proofs(root, [])
+
+    assert missing
+    assert any("full checks" in line or "cannot read the proofs" in line for line in missing)
+
+
+def test_missing_proofs_refuse_a_head_that_is_not_the_version(rig: Sandbox) -> None:
+    root = rig_with_scripts(rig)
+    rig.git("switch", "--quiet", "-c", "other")
+    commit_file(rig, "work.txt", "Work")
+
+    missing = real_missing_proofs(root, [])
+
+    assert any("HEAD is not the last commit of version/v9" in line for line in missing)

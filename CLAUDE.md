@@ -146,8 +146,10 @@ Windows machine of GitHub.
 
 ## Release
 
-On a clean tree, in the environment `sherpa`, run `python scripts/update_rig.py --release`. It
-writes the date into `skills/project-init/assets/scripts/sherpa/VERSION`, runs the fast checks,
+On a clean tree, in the environment `sherpa`, run `python scripts/update_rig.py --release`. First
+it asks `scripts/release.py` of the rig for the proofs of the last run, for HEAD on the branch of
+the version, and refuses with a list when one is missing (`--without ID` releases with no proof of
+that requirement). Then it writes the date into `skills/project-init/assets/scripts/sherpa/VERSION`, runs the fast checks,
 commits, tags the commit `v<date>`, moves `main` to it and pushes. Then it puts the release in
 place of the rig, with the same checks. Then copy `skills/project-init/` to
 `~/.claude/skills/project-init/`, so that the next new project gets the release.

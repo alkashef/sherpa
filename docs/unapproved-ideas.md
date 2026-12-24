@@ -68,10 +68,6 @@ plan, test or build from this file.
   tokens. The script can start no session for such a run. The decider of M37 found it, and no case
   occurred. A repair must change the tests of LEARN-005, which fail the session of a run with no
   stop, and it must not hide a session that fails for a run with a cause.
-- 2026-12-22: the release of Sherpa (`update_rig.py --release`) writes `VERSION`, tags and moves
-  `main` with no proof of a run. `release.py` asks for the proofs of the last run, but it does not
-  write `VERSION`. When the rig has a run of the new runner, the release of Sherpa can use
-  `release.py`, and `update_rig.py` can only update the rig.
 - 2026-12-22: the table Tools of Sherpa has no dependency audit and no secret scan (`not
   applicable`), as the old rig had none. A tool such as `pip-audit` or `gitleaks` can fill each row.
 - 2026-12-22: the fast checks of Sherpa take about 10 minutes (598 seconds in a worktree, with the

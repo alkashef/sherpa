@@ -3,7 +3,8 @@
 The release of Sherpa runs it (CLAUDE.md, Release):
 
     python scripts/update_rig.py             # the rig gets the files of the newest tag `v*`
-    python scripts/update_rig.py --release   # release Sherpa first, then update the rig
+    python scripts/update_rig.py --release [--without ID ...]   # release Sherpa first, then
+                                                                 # update the rig
 
 The rig is the part of a project that runs the workflow: `scripts/`, `.githooks/`, the settings,
 the skills and the plugins of `.claude/`, and `docs/workflow.md` with its page. The script builds
@@ -13,11 +14,16 @@ goes away, but `scripts/update_rig.py` stays. Then the fast checks run in the wo
 (`scripts/check.py --fast`). If they pass, the worktree commits, the branch moves to the commit
 (fast-forward only), and git pushes the branch. If they fail, the branch does not change.
 
-`--release` writes the date (`YYYY.MM.DD`, then `.2` for a second release of the same day) into
-`skills/project-init/assets/scripts/sherpa/VERSION`, runs the fast checks, commits, and tags the
-commit `v<version>`. It moves `main` to the commit (fast-forward only) and pushes the branch,
-`main` and the tag in one push. Then it updates the rig. After a stop, a second call goes on: a
-VERSION that HEAD already has is not committed again, and a release tag on HEAD is not made again.
+`--release` first asks `scripts/release.py` of the rig for the proofs of the last run (REL-001):
+the full checks, the hidden scenarios, the release checks and each requirement, for HEAD, which
+must be the last commit of the branch of the version. A missing proof refuses the release, with
+the list, and changes nothing. `--without ID` releases with no proof of that requirement
+(REL-002). Then it writes the date (`YYYY.MM.DD`, then `.2` for a second release of the same
+day) into `skills/project-init/assets/scripts/sherpa/VERSION`, runs the fast checks, commits, and
+tags the commit `v<version>`. It moves `main` to the commit (fast-forward only) and pushes the
+branch, `main` and the tag in one push. Then it updates the rig. After a stop, a second call goes
+on: a VERSION that HEAD already has is not committed again, and its proofs are not checked again,
+and a release tag on HEAD is not made again.
 
 Uncommitted files or a HEAD that is not on a branch stop each mode. The exit code is 0 when the
 work is done, or 1 when a step stopped it, with the reason.
@@ -57,6 +63,27 @@ REMOTE: Final = "origin"
 EXIT_OK: Final = 0
 EXIT_STOPPED: Final = 1
 DESCRIPTION: Final = "Put the last release of Sherpa in place of the rig."
+# The proofs of the release of a project, without its own files: Sherpa has no docs/releases.md,
+# because its release is a tag. It runs in `scripts/`, so `release` is the script of the rig.
+PROOFS: Final = """\
+import sys
+import check
+import release
+from sherpa import repository
+root, without = release.ROOT, sys.argv[1:]
+try:
+    name = repository.version_name(root)
+    branch = f"{repository.VERSION_PREFIX}{name}"
+    lines = release.unknown_ids(root, without)
+    if repository.has_branch(root, branch) and (
+        repository.commit_of(root, branch) != repository.commit_of(root, "HEAD")
+    ):
+        lines.append(f"HEAD is not the last commit of {branch}, which the proofs are for.")
+    lines += release.proof_problems(root, name, without)
+except (OSError, ValueError, check.CheckError) as error:
+    lines = [f"The release cannot read the proofs: {error}"]
+print("\\n".join(lines))
+"""
 
 
 class RigError(Exception):
@@ -299,6 +326,22 @@ def publish_refs(root: Path, branch: str, tag: str) -> list[str]:
     return [*refs, f"refs/tags/{tag}"]
 
 
+def missing_proofs(root: Path, without: Sequence[str]) -> list[str]:
+    """Return one line for each proof of the last run that HEAD lacks, or [] (REL-001, REL-002).
+
+    Raises:
+        RigError: If the check cannot run.
+    """
+    output = run([sys.executable, "-c", PROOFS, *without], root / "scripts", check_env())
+    return output.splitlines()
+
+
+def has_version(root: Path, version: str) -> bool:
+    """Tell if VERSION already holds the version: a release that stopped after its commit."""
+    path = root / VERSION_FILE
+    return path.is_file() and path.read_text(encoding="utf-8") == f"{version}\n"
+
+
 def commit_version(root: Path, version: str) -> None:
     """Write the version into VERSION, run the fast checks, and commit the file.
 
@@ -308,9 +351,9 @@ def commit_version(root: Path, version: str) -> None:
     Raises:
         RigError: If a check or git fails. VERSION then gets its text back.
     """
-    path = root / VERSION_FILE
-    if path.is_file() and path.read_text(encoding="utf-8") == f"{version}\n":
+    if has_version(root, version):
         return
+    path = root / VERSION_FILE
     path.write_text(f"{version}\n", encoding="utf-8", newline="\n")
     try:
         run_checks(root)
@@ -320,17 +363,27 @@ def commit_version(root: Path, version: str) -> None:
     git(root, "commit", "--quiet", "--message", f"Release Sherpa {version}", "--", VERSION_FILE)
 
 
-def release(root: Path, today: date) -> int:
-    """Release Sherpa: commit the version, tag it, move `main`, push, then update the rig.
+def release(root: Path, today: date, without: Sequence[str] = ()) -> int:
+    """Release Sherpa: the proofs, the version, the tag, `main`, the push, then the rig.
+
+    A release that stopped after the commit of its version does not check the proofs again: they
+    are for the commit below it.
 
     Raises:
-        RigError: If a step or a check fails.
+        RigError: If a proof is missing, or a step or a check fails.
     """
     branch = current_branch(root)
     require_main_below(root, branch)
     tag = head_tag(root)
     if tag is None:
         version = next_version(root, today)
+        if not has_version(root, version):
+            missing = missing_proofs(root, without)
+            if missing:
+                raise RigError(
+                    "the release is refused. These proofs are missing:\n"
+                    + "\n".join(f"- {line}" for line in missing)
+                )
         tag = f"v{version}"
         commit_version(root, version)
         git(root, "tag", "--annotate", tag, "--message", f"Sherpa {version}")
@@ -343,9 +396,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Read the command line, then release and update, or only update."""
     parser = argparse.ArgumentParser(description=DESCRIPTION, allow_abbrev=False)
     parser.add_argument("--release", action="store_true", help="release Sherpa first")
+    parser.add_argument(
+        "--without",
+        action="extend",
+        nargs="+",
+        default=[],
+        metavar="ID",
+        help="with --release: a requirement to release with no proof",
+    )
     args = parser.parse_args(argv)
+    if args.without and not args.release:
+        parser.error("--without needs --release")
+    without = sorted(set(args.without))
     try:
-        return release(ROOT, date.today()) if args.release else update(ROOT)
+        return release(ROOT, date.today(), without) if args.release else update(ROOT)
     except RigError as error:
         print(f"Stopped: {error}", file=sys.stderr)
         return EXIT_STOPPED
