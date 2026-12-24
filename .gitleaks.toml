@@ -1,0 +1,9 @@
+# The secret scan of this repository: the row `secrets` of the table Tools of docs/design.md.
+# It uses the rules of gitleaks, with one exception.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "releases.json holds the SHA-256 of each file of each release (DEC-175), not secrets"
+paths = ['''^skills/project-init/scripts/releases\.json$''']

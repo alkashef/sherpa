@@ -354,14 +354,16 @@ No requirement asks for these parts, and the user approved their removal:
 The checks of this repository, which the rig runs: the released Sherpa reads them here (section
 3.1). They are the checks of the old rig: ruff, mypy and the suite of `requirements-dev.txt`, in the
 conda environment `sherpa`. `scripts/` is a copy of the shipped scripts of the last release, which
-their own checks passed, so only `scripts/update_rig.py` of that folder is checked here.
+their own checks passed, so only `scripts/update_rig.py` of that folder is checked here. The
+secret scan of the full checks uses `gitleaks` (`winget install Gitleaks.Gitleaks`), on the git
+history, with the exception of `.gitleaks.toml`: the hashes of `releases.json` (December 24, 2026).
 
 | Check | Command | Files | Report |
 | --- | --- | --- | --- |
 | install | not applicable: the conda environment sherpa holds the pinned tools of requirements-dev.txt (README) | | |
 | versions | python -m pip freeze --all | | |
 | test-files | not applicable: a list of files | tests/*.py | |
-| locked-files | not applicable: a list of files | scripts, .githooks, .github, ruff.toml, mypy.ini, pytest.ini, requirements-dev.txt | |
+| locked-files | not applicable: a list of files | scripts, .githooks, .github, ruff.toml, mypy.ini, pytest.ini, requirements-dev.txt, .gitleaks.toml | |
 | missing-part | ModuleNotFoundError\|cannot import name | | |
 | wrong-result | AssertionError | | |
 | real-services | not applicable: the tests use the fake claude and the fake gh, and no real service | | |
@@ -377,8 +379,8 @@ their own checks passed, so only `scripts/update_rig.py` of that folder is check
 | live | not applicable: no requirement has the level live (section 5.2) | | |
 | random | python -m pytest -q -n auto --junitxml=.reports/random.xml {files} | tests/test_*.py, scripts/update_rig.py, skills/project-init, README.md | .reports/random.xml |
 | coverage | not applicable: the unit command writes it | | .reports/unit.lcov |
-| dependencies | not applicable: the old rig had no dependency audit | | |
-| secrets | not applicable: the old rig had no secret scan | | |
+| dependencies | not applicable: the shipped scripts use only the standard library of Python, and the pinned tools of requirements-dev.txt never ship | | |
+| secrets | gitleaks git --no-banner --redact --config .gitleaks.toml . | | |
 | security | not applicable: the lint command runs the security rules S of ruff | | |
 | build | not applicable: Sherpa ships as the folder skills/project-init, which the user copies (README) | | |
 | install-package | not applicable: Sherpa has no package | | |
