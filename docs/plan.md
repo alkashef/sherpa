@@ -21,7 +21,7 @@ Stays.
 - **Stays:** <the reason>
 ```
 
-**Next milestone number: M57**
+**Next milestone number: M58**
 
 ## Milestones at a glance
 
@@ -30,6 +30,7 @@ Stays.
 | **M46** Draft from the existing code | The shipped skills draft the spec and the design from the code of an adopted repository, and the skill and the workflow name the case | sonnet | medium | yes | stays |
 | **M55** Fix the faults of `skills/project-init/scripts/project_files.py`, `skills/project-init/scripts/init_project.py` | Fix the faults of `skills/project-init/scripts/project_files.py`, `skills/project-init/scripts/init_project.py` | opus | high | no | open |
 | **M56** The live table while a run works | The Build page and its live table open from the start of a run, also before the first milestone commit | sonnet | medium | no | open |
+| **M57** Copy the files of a commit with two git calls | The folder of a test session and the bases of a change come from one checkout of the commit, not from one git process for each file | opus | high | no | open |
 
 ## Milestones
 
@@ -83,6 +84,22 @@ Stays.
     (DEC-185). With a working runner and no milestone commit, the stage is `build`, not
     `design-review`, so the button Build is on and the live table opens.
 - **Fixes:** M23
+
+### M57 — Copy the files of a commit with two git calls
+
+- **Refs:** TEST-001, TEST-002, EX-042, EX-043, DEC-186
+- **Module:** `skills/project-init/assets/scripts/sherpa/new_tests.py`
+- **Depends on:** none
+- **Build:**
+  - In `checkout_files`, fill a temporary index with `git read-tree <commit>`
+    (`GIT_INDEX_FILE` names a file below a temporary folder), and write the chosen paths with
+    `git --attr-source=<commit> checkout-index --stdin -z -f --prefix=<temporary folder>/`. Read the
+    bytes of each path from that folder, then remove the folder and the index (DEC-186).
+  - Keep the return value and the callers as they are: `copy_files` and the bases of
+    `apply_change` get the same bytes as with DEC-077.
+  - Test that a call makes at most two git calls for any number of files, that a `.cmd` file of
+    `eol=crlf` gets CRLF when the `.gitattributes` of the working tree says another thing, and that
+    the index and the status of the project do not change.
 
 ## Trial projects
 
