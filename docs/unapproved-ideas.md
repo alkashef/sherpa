@@ -41,13 +41,6 @@ plan, test or build from this file.
   example is `**kwargs)` on a line of its own, in a call that no test runs. The last review of M35
   found it, and no case occurred. The review still gets the first line of the statement when that
   line changed. A repair must not count a line of a block comment as code.
-- 2026-12-20: give Sherpa the decider of the rig. When a review blocks a merge, a session of a
-  stronger model answers the question: repair the findings, or merge as it is and add a fix
-  milestone. Then the run continues, and the developer gets no stop. Source: point 50. On
-  December 19 and 20, 2026, the decider of the rig answered 16 blocks and one human test, and the
-  run from M11 to M35 had no stop. This is one case, from the rig only (principle 7). The spec,
-  the design and the reference do not name a decider. Only `plan.md` names it, as a tool of the
-  rig.
 - 2026-12-20: each command of a check gets the environment of the runner (`commands.py`). When the
   human starts the runner with the setting of the row `real-services` in the environment, the
   `e2e` and `ui` tests and the hidden scenarios can use the real services, with no ceiling. The
