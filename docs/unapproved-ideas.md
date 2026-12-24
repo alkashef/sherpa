@@ -62,10 +62,6 @@ plan, test or build from this file.
   such a row at the next start, so M42 stopped the start with `--resume`. `fix_plan_problem` does
   not check the Refs. One case occurred. A new check must not make the decider stop for a decision
   that is `Proposed` because the run made it.
-- 2026-12-22: the table Tools of Sherpa has no dependency audit and no secret scan (`not
-  applicable`), as the old rig had none. A tool such as `pip-audit` or `gitleaks` can fill each row.
-- 2026-12-22: the fast checks of Sherpa take about 10 minutes (598 seconds in a worktree, with the
-  coverage of the unit tests). They run at each update of the rig and at the gate of each milestone.
 - 2026-12-24: bring back the table in the console with all the previous details. While a run works,
   the runner redraws a table of the milestones every second, as the old rig did (tag `rig-last`):
   ID, Title, Model, Effort, Duration, Decisions, Result, a line for each step, a Total row and a
