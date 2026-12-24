@@ -4,6 +4,7 @@ No check of the project runs: each test puts a stand-in in place of `run_checks`
 """
 
 import importlib.util
+import re
 import shutil
 from collections.abc import Sequence
 from datetime import date
@@ -50,18 +51,18 @@ def failed_check(folder: Path) -> None:
     raise update_rig.RigError(f"the fast checks failed in {folder}")
 
 
-def all_proofs(root: Path, without: Sequence[str]) -> list[str]:
+def all_proofs(root: Path, target: str, without: Sequence[str]) -> list[str]:
     """Stand in for the proofs of the last run: none is missing."""
-    del root, without
+    del root, target, without
     return []
 
 
 MISSING = "full checks: the last run has no proof that they passed on the last files."
 
 
-def no_proofs(root: Path, without: Sequence[str]) -> list[str]:
+def no_proofs(root: Path, target: str, without: Sequence[str]) -> list[str]:
     """Stand in for the proofs of the last run: the full checks have none."""
-    del root, without
+    del root, target, without
     return [MISSING]
 
 
@@ -197,8 +198,14 @@ def test_release_that_stopped_goes_on_with_its_version(
     rig: Sandbox, tag: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     released = released_version(rig, tag)
-    # The proofs are for the commit below the version, so a second call does not ask again.
-    monkeypatch.setattr(update_rig, "missing_proofs", no_proofs)
+    targets: list[str] = []
+
+    def proofs(root: Path, target: str, without: Sequence[str]) -> list[str]:
+        del root, without
+        targets.append(target)
+        return []
+
+    monkeypatch.setattr(update_rig, "missing_proofs", proofs)
 
     assert update_rig.release(rig.folder, date(2026, 12, 22)) == 0
 
@@ -208,6 +215,23 @@ def test_release_that_stopped_goes_on_with_its_version(
         "Release Sherpa 2026.12.22"
     ]
     assert remote_refs(rig)["refs/tags/v2026.12.22"] == released
+    assert targets == ["HEAD^"]  # the proofs are for the commit below the version
+
+
+def test_release_refuses_a_version_that_another_commit_holds(rig: Sandbox) -> None:
+    rig.git("switch", "--quiet", "-c", "rebuild")
+    (rig.folder / update_rig.VERSION_FILE).write_text("2026.12.22\n", encoding="utf-8")
+    rig.git("add", update_rig.VERSION_FILE)
+    commit_file(rig, "work.txt", "Work and the version")
+    head = rig.git("rev-parse", "HEAD")
+
+    with pytest.raises(
+        update_rig.RigError, match=re.escape("is not the commit `Release Sherpa 2026.12.22`")
+    ):
+        update_rig.release(rig.folder, date(2026, 12, 22))
+
+    assert rig.git("rev-parse", "HEAD") == head
+    assert rig.git("tag", "--list", "v2026.12.22") == ""
 
 
 def test_second_release_of_a_day_gets_a_number(rig: Sandbox) -> None:
@@ -233,6 +257,7 @@ def test_release_with_a_failed_check_gives_the_version_file_its_text_back(
     rig: Sandbox, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(update_rig, "run_checks", failed_check)
+    commit_file(rig, "work.txt", "Work")
     before = lines(rig.folder / update_rig.VERSION_FILE)
 
     with pytest.raises(update_rig.RigError, match="fast checks failed"):
@@ -265,8 +290,8 @@ def test_release_gives_the_ids_of_without_to_the_proofs(
 ) -> None:
     asked: list[list[str]] = []
 
-    def proofs(root: Path, without: Sequence[str]) -> list[str]:
-        del root
+    def proofs(root: Path, target: str, without: Sequence[str]) -> list[str]:
+        del root, target
         asked.append(list(without))
         return []
 
@@ -309,7 +334,7 @@ def rig_with_scripts(rig: Sandbox) -> Path:
 def test_missing_proofs_of_the_rig_name_each_group_with_no_run(rig: Sandbox) -> None:
     root = rig_with_scripts(rig)
 
-    missing = real_missing_proofs(root, [])
+    missing = real_missing_proofs(root, "HEAD", [])
 
     assert missing
     assert any("full checks" in line or "cannot read the proofs" in line for line in missing)
@@ -320,6 +345,6 @@ def test_missing_proofs_refuse_a_head_that_is_not_the_version(rig: Sandbox) -> N
     rig.git("switch", "--quiet", "-c", "other")
     commit_file(rig, "work.txt", "Work")
 
-    missing = real_missing_proofs(root, [])
+    missing = real_missing_proofs(root, "HEAD", [])
 
     assert any("HEAD is not the last commit of version/v9" in line for line in missing)

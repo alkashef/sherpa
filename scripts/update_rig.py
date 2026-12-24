@@ -22,8 +22,9 @@ the list, and changes nothing. `--without ID` releases with no proof of that req
 day) into `skills/project-init/assets/scripts/sherpa/VERSION`, runs the fast checks, commits, and
 tags the commit `v<version>`. It moves `main` to the commit (fast-forward only) and pushes the
 branch, `main` and the tag in one push. Then it updates the rig. After a stop, a second call goes
-on: a VERSION that HEAD already has is not committed again, and its proofs are not checked again,
-and a release tag on HEAD is not made again.
+on: a VERSION that HEAD already has is not committed again, a release tag on HEAD is not made
+again, and the proofs are those of the commit below the commit of the version. A VERSION or a tag
+on HEAD that is not that commit refuses the release.
 
 Uncommitted files or a HEAD that is not on a branch stop each mode. The exit code is 0 when the
 work is done, or 1 when a step stopped it, with the reason.
@@ -70,16 +71,20 @@ import sys
 import check
 import release
 from sherpa import repository
-root, without = release.ROOT, sys.argv[1:]
+root, target, without = release.ROOT, sys.argv[1], sys.argv[2:]
 try:
     name = repository.version_name(root)
     branch = f"{repository.VERSION_PREFIX}{name}"
     lines = release.unknown_ids(root, without)
-    if repository.has_branch(root, branch) and (
-        repository.commit_of(root, branch) != repository.commit_of(root, "HEAD")
-    ):
-        lines.append(f"HEAD is not the last commit of {branch}, which the proofs are for.")
-    lines += release.proof_problems(root, name, without)
+    if not repository.has_branch(root, branch):
+        lines.append(f"The branch {branch} of the version is not there.")
+    elif repository.commit_of(root, branch) != repository.commit_of(root, "HEAD"):
+        lines.append(f"HEAD is not the last commit of {branch}.")
+    commit = repository.commit_of(root, target)
+    proofs = release.counted_proofs(root, commit)
+    lines += release.group_problems(proofs, commit)
+    lines += release.checksum_problems(root, proofs)
+    lines += release.requirement_problems(root, proofs, without)
 except (OSError, ValueError, check.CheckError) as error:
     lines = [f"The release cannot read the proofs: {error}"]
 print("\\n".join(lines))
@@ -326,13 +331,18 @@ def publish_refs(root: Path, branch: str, tag: str) -> list[str]:
     return [*refs, f"refs/tags/{tag}"]
 
 
-def missing_proofs(root: Path, without: Sequence[str]) -> list[str]:
-    """Return one line for each proof of the last run that HEAD lacks, or [] (REL-001, REL-002).
+def missing_proofs(root: Path, target: str, without: Sequence[str]) -> list[str]:
+    """Return one line for each proof of the last run that the target lacks, or [] (REL-001).
+
+    The target is HEAD, or the commit below the commit of the version after a release that
+    stopped. HEAD must be the last commit of the branch of the version. `without` holds the
+    requirements that need no proof (REL-002).
 
     Raises:
         RigError: If the check cannot run.
     """
-    output = run([sys.executable, "-c", PROOFS, *without], root / "scripts", check_env())
+    command = [sys.executable, "-c", PROOFS, target, *without]
+    output = run(command, root / "scripts", check_env())
     return output.splitlines()
 
 
@@ -340,6 +350,53 @@ def has_version(root: Path, version: str) -> bool:
     """Tell if VERSION already holds the version: a release that stopped after its commit."""
     path = root / VERSION_FILE
     return path.is_file() and path.read_text(encoding="utf-8") == f"{version}\n"
+
+
+def is_release_commit(root: Path, version: str) -> bool:
+    """Tell if HEAD is the commit of the version that `commit_version` makes, and only that.
+
+    It has one parent, it changes only VERSION, and its message is `Release Sherpa <version>`.
+    """
+    parents = git(root, "rev-list", "--parents", "--max-count=1", "HEAD").split()[1:]
+    if len(parents) != 1:
+        return False
+    changed = git(root, "diff", "--name-only", "HEAD^", "HEAD").splitlines()
+    subject = git(root, "log", "-1", "--format=%s")
+    return changed == [VERSION_FILE] and subject == f"Release Sherpa {version}"
+
+
+def proof_target(root: Path, version: str, tagged: bool) -> str:
+    """Return the commit whose proofs the release needs: HEAD, or HEAD^ after a stop.
+
+    A release that stopped after the commit of its version, or after its tag, has the proofs of
+    the commit below it. A VERSION or a tag that another commit holds refuses the release, so that
+    no commit skips the proofs.
+
+    Raises:
+        RigError: If HEAD has the version or a tag, but is not the commit of the version.
+    """
+    if not tagged and not has_version(root, version):
+        return "HEAD"
+    if is_release_commit(root, version):
+        return "HEAD^"
+    raise RigError(
+        f"HEAD has the version {version} or a release tag, but it is not the commit "
+        f"`Release Sherpa {version}` that changes only {VERSION_FILE}."
+    )
+
+
+def require_proofs(root: Path, target: str, without: Sequence[str]) -> None:
+    """Refuse the release when a proof of the last run is missing.
+
+    Raises:
+        RigError: With the list of the missing proofs.
+    """
+    missing = missing_proofs(root, target, without)
+    if missing:
+        raise RigError(
+            "the release is refused. These proofs are missing:\n"
+            + "\n".join(f"- {line}" for line in missing)
+        )
 
 
 def commit_version(root: Path, version: str) -> None:
@@ -366,8 +423,8 @@ def commit_version(root: Path, version: str) -> None:
 def release(root: Path, today: date, without: Sequence[str] = ()) -> int:
     """Release Sherpa: the proofs, the version, the tag, `main`, the push, then the rig.
 
-    A release that stopped after the commit of its version does not check the proofs again: they
-    are for the commit below it.
+    A release that stopped after the commit of its version checks the proofs of the commit below
+    it (`proof_target`).
 
     Raises:
         RigError: If a proof is missing, or a step or a check fails.
@@ -375,15 +432,9 @@ def release(root: Path, today: date, without: Sequence[str] = ()) -> int:
     branch = current_branch(root)
     require_main_below(root, branch)
     tag = head_tag(root)
+    version = next_version(root, today) if tag is None else tag.removeprefix("v")
+    require_proofs(root, proof_target(root, version, tag is not None), without)
     if tag is None:
-        version = next_version(root, today)
-        if not has_version(root, version):
-            missing = missing_proofs(root, without)
-            if missing:
-                raise RigError(
-                    "the release is refused. These proofs are missing:\n"
-                    + "\n".join(f"- {line}" for line in missing)
-                )
         tag = f"v{version}"
         commit_version(root, version)
         git(root, "tag", "--annotate", tag, "--message", f"Sherpa {version}")
