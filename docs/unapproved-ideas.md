@@ -83,6 +83,10 @@ plan, test or build from this file.
   applicable`), as the old rig had none. A tool such as `pip-audit` or `gitleaks` can fill each row.
 - 2026-12-22: the fast checks of Sherpa take about 10 minutes (598 seconds in a worktree, with the
   coverage of the unit tests). They run at each update of the rig and at the gate of each milestone.
+- 2026-12-24: bring back the table in the console with all the previous details. While a run works,
+  the runner redraws a table of the milestones every second, as the old rig did (tag `rig-last`):
+  ID, Title, Model, Effort, Duration, Decisions, Result, a line for each step, a Total row and a
+  progress bar. Adapt it to the two lanes. The user chose v3 for it, not an exception in v2.
 
 ## Causes from the runs
 
